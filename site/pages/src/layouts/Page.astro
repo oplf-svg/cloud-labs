@@ -2,6 +2,7 @@
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/atkinson-hyperlegible-mono";
 import "../styles/site.css";
+import { everyCloud } from "../text/clouds.ts";
 import { OWNER } from "../text/owner.ts";
 import { WORDS } from "../text/recordings.ts";
 import { to } from "../text/paths.ts";
@@ -30,7 +31,7 @@ const pages = [
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
     <title>{`${title ?? words.title} · ${OWNER.name}`}</title>
-    <meta name="description" content={description ?? words.description} />
+    <meta name="description" content={description ?? words.description(everyCloud(lang))} />
     <meta name="author" content={OWNER.name} />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f9f5" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c1413" />

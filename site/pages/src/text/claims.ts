@@ -22,9 +22,9 @@ export const CLAIMS = typeset<Claim[]>([
     id: "no-keys", doors: ["cloud", "security"], project: "cloud-labs", holds: "clouds",
     seen: { kind: "sign-in", checks: "sign in as .+" },
     claim: {
-      en: "GitHub signs in to three clouds without a stored cloud key.",
-      es: "GitHub inicia sesión en tres nubes sin ninguna clave de nube guardada.",
-      fr: "GitHub se connecte à trois clouds sans aucune clé de cloud stockée.",
+      en: "GitHub signs in to every cloud here without a stored cloud key.",
+      es: "GitHub inicia sesión en cada nube que se usa aquí sin ninguna clave de nube guardada.",
+      fr: "GitHub se connecte sans aucune clé de cloud stockée à chaque cloud utilisé ici.",
     },
     limit: {
       en: "Seen with one project, and on Google Cloud not yet with the identity that deploys. The other projects are set up, but have not signed in yet.",
@@ -57,9 +57,9 @@ export const CLAIMS = typeset<Claim[]>([
       fr: "L'identité en lecture seule ne peut pas emprunter celle qui déploie.",
     },
     limit: {
-      en: "Tried on AWS and on Google Cloud. On Azure it does not know the other identities, so it cannot even try.",
-      es: "Intentado en AWS y en Google Cloud. En Azure no conoce las otras identidades, así que ni siquiera puede intentarlo.",
-      fr: "Tenté sur AWS et sur Google Cloud. Sur Azure, elle ne connaît pas les autres identités, donc elle ne peut même pas essayer.",
+      en: "On Azure it does not know the other identities, so it cannot even try.",
+      es: "En Azure no conoce las otras identidades, así que ni siquiera puede intentarlo.",
+      fr: "Sur Azure, elle ne connaît pas les autres identités, donc elle ne peut même pas essayer.",
     },
     evidence: [RUN, SCRIPT],
   },

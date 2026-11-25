@@ -22,7 +22,7 @@ for (const build of ["Angular", "React"]) {
     test("starts with the latest real run, complete", async ({ page }) => {
       const recorder = await open(page);
       await expect(page.getByRole("radio", { name: build })).toBeChecked();
-      await expect(recorder.getByRole("button", { name: "All three clouds" })).toHaveAttribute("aria-pressed", "true");
+      await expect(recorder.getByRole("button", { name: "The latest recording" })).toHaveAttribute("aria-pressed", "true");
       await expect(recorder.locator(".rec-tag")).toHaveText("Real run");
       await expect(recorder.locator(".rec-lane")).toHaveCount(3);
       await expect(recorder.locator(".rec-pen path:not(.rest)")).toHaveCount(33);
@@ -137,7 +137,7 @@ for (const build of ["Angular", "React"]) {
       expect(seen.size).toBeLessThan(12);
     });
 
-    for (const [path, play, title] of [["/es/", "Reproducir", "Las tres nubes"], ["/fr/", "Lecture", "Les trois clouds"]] as const) {
+    for (const [path, play, title] of [["/es/", "Reproducir", "La última grabación"], ["/fr/", "Lecture", "Le dernier enregistrement"]] as const) {
       test(`speaks the language of ${path}`, async ({ page }) => {
         const recorder = await open(page, path);
         await expect(recorder.getByRole("button", { name: play })).toBeVisible();
@@ -149,7 +149,7 @@ for (const build of ["Angular", "React"]) {
       test(`has no accessibility problems that axe can find, ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
         const recorder = await open(page);
-        for (const name of ["All three clouds", "The first try", "A bad day", "Agents attack together"]) {
+        for (const name of ["The latest recording", "The first try", "A bad day", "Agents attack together"]) {
           await recorder.getByRole("button", { name }).click();
           const { violations } = await new AxeBuilder({ page }).include(`recorder-${build.toLowerCase()}`).analyze();
           expect(violations.map((violation) => `${name}: ${violation.id} ${violation.nodes[0]?.html}`)).toEqual([]);
@@ -160,7 +160,7 @@ for (const build of ["Angular", "React"]) {
     test("fits a narrow phone", async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 700 });
       const recorder = await open(page);
-      for (const name of ["All three clouds", "The first try", "A bad day", "Agents attack together"]) {
+      for (const name of ["The latest recording", "The first try", "A bad day", "Agents attack together"]) {
         await recorder.getByRole("button", { name }).click();
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       }

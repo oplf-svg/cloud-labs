@@ -46,7 +46,7 @@ export interface Note {
 export interface SiteWords {
   language: string;
   title: string;
-  description: string;
+  description: (clouds: string) => string;
   skip: string;
   menu: string;
   languages: string;
@@ -66,7 +66,7 @@ export interface SiteWords {
   };
   /** Before the owner's name, on every page. */
   by: string;
-  hero: { flag: string; quiet: string; loud: string; lead: string; proof: string; how: string };
+  hero: { flag: string; quiet: string; loud: string; lead: (clouds: string) => string; proof: string; how: string };
   recorder: {
     title: string; lead: string; builtWith: string;
     /** With {kb} and {ms}. */
@@ -74,7 +74,7 @@ export interface SiteWords {
     needsScript: string; failed: string; list: string;
     /** The runs on file are named by their numbers and days: newer ones may have come since. */
     runs: (first: number, last: number) => string; runName: (n: number, date: string) => string;
-    first: string; firstAbout: string; latest: string; latestAbout: (verdict: string, clouds: number, run: string) => string;
+    first: string; firstAbout: (clouds: string) => string; latest: string; latestAbout: (verdict: string, clouds: string, run: string) => string;
     example: string; exampleAbout: string; attack: string; attackAbout: string;
     player: Words;
     results: { in: string; refused: string; confirmed: string; empty: string };

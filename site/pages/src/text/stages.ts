@@ -1,13 +1,13 @@
 import stacks from "../../../../stacks.json";
-import list from "../../../packages/core/data/clouds.json";
 import file from "../../../packages/core/data/runs.json";
 import { CLAIMS } from "./claims.ts";
-import { names, passed, stage, wanted, weakest, STAGES, type Stage, type Standing, type World } from "./stage.ts";
+import { CLOUDS, named } from "./clouds.ts";
+import { passed, stage, wanted, weakest, STAGES, type Stage, type Standing, type World } from "./stage.ts";
 import type { Claim, Lang } from "./types.ts";
 
 /** What the stages follow from: the clouds that count, those that serve this site, and the recorded runs. */
 export const WORLD: World = {
-  clouds: list.clouds,
+  clouds: CLOUDS,
   site: stacks.stacks.find(({ name }) => name === "site")!.clouds,
   runs: file.runs.map(({ date, checks }) => ({ kind: "sign-in", date, checks })),
 };
@@ -28,5 +28,5 @@ export const countOf = (claims: Claim[]): Record<Stage, number> => Object.fromEn
 export function where(claim: Claim, lang: Lang): { on: string; notYet: string } {
   if (stageOf(claim) === "planned") return { on: "", notYet: "" };
   const on = passed(standing(claim), WORLD);
-  return { on: names(on, WORLD.clouds, lang), notYet: names(wanted(standing(claim), WORLD).filter((cloud) => !on.includes(cloud)), WORLD.clouds, lang) };
+  return { on: named(on, lang), notYet: named(wanted(standing(claim), WORLD).filter((cloud) => !on.includes(cloud)), lang) };
 }

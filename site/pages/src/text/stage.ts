@@ -103,7 +103,7 @@ export function weakest(stages: Stage[]): Stage {
   return STAGES[Math.max(...stages.map((one) => STAGES.indexOf(one)), stages.length ? 0 : STAGES.length - 1)]!;
 }
 
-/** "AWS, Azure and Google Cloud", in the language of the page. */
+/** Their names as a sentence has them, in the language of the page. */
 export function names(ids: string[], clouds: Cloud[], lang: "en" | "es" | "fr"): string {
   const list = clouds.filter((cloud) => ids.includes(cloud.id)).map((cloud) => cloud.name);
   return new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(list);

@@ -1,5 +1,6 @@
 import type { Data, Mark, Recording } from "@recorder/core";
 import file from "../../../packages/core/data/runs.json";
+import { named } from "./clouds.ts";
 import { en } from "./en.ts";
 import { es } from "./es.ts";
 import { fr } from "./fr.ts";
@@ -25,7 +26,7 @@ export const runsName = (lang: Lang, runs: Run[] = RUNS) => WORDS[lang].recorder
 export const newerRuns = (lang: Lang, runs: Run[] = RUNS) => WORDS[lang].proof.runs.newer(runs[runs.length - 1]!.number);
 export const aboutLatest = (lang: Lang, run: Run = LATEST) => {
   const words = WORDS[lang];
-  return words.recorder.latestAbout(words.score.verdict(run.checks.length, wrongIn(run.checks)), run.lanes.length, runName(lang, run));
+  return words.recorder.latestAbout(words.score.verdict(run.checks.length, wrongIn(run.checks)), named(run.lanes.map((lane) => lane.id), lang), runName(lang, run));
 };
 export const scoreTitle = (lang: Lang, run: Run = LATEST) => WORDS[lang].score.title(runName(lang, run));
 /** Every run of the sign-in test, for as long as GitHub keeps them. */
@@ -119,12 +120,13 @@ function example(id: string, title: string, about: string, hour: number, lanes: 
 
 export function recorderData(lang: Lang): Data {
   const words = WORDS[lang];
+  const on = (run: Run) => named(run.lanes.map((lane) => lane.id), lang);
   const { latest, first, firstAbout, player, example: day, exampleAbout, attack, attackAbout } = words.recorder;
   return {
     words: player,
     recordings: [
       fromRun(LATEST, "latest", latest, aboutLatest(lang), words),
-      fromRun(FIRST, "first", first, firstAbout, words),
+      fromRun(FIRST, "first", first, firstAbout(on(FIRST)), words),
       example("day", day, exampleAbout, 9, LANES, DAY, UNSEEN, lang),
       example("attack", attack, attackAbout, 2, ATTACKERS, NIGHT, UNNOTICED, lang),
     ],

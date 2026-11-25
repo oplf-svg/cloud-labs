@@ -5,7 +5,9 @@ import { LANGS, type Lang, type Text } from "../src/text/types.ts";
 
 /** What the functions among the words are asked here. A new one needs a line. */
 const ASKED: Record<string, unknown[][]> = {
-  latestAbout: [["X", 2]],
+  description: [["X"]],
+  firstAbout: [["X"]],
+  latestAbout: [["X", "Y"]],
   verdict: [[5, 0], [5, 1], [5, 2]],
   count: [[{ proven: 1, shown: 1, rehearsed: 1, planned: 0 }], [{ proven: 2, shown: 2, rehearsed: 3, planned: 4 }]],
   on: [["X"]],
