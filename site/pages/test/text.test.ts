@@ -55,8 +55,8 @@ describe("claims", () => {
     const at = (stage: string) => CLAIMS.filter((claim) => stageOf(claim) === stage).map(({ id }) => id);
     expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "pinned"]);
     expect(at("shown")).toEqual(["no-borrowing"]);
-    expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "same-for-machines", "once"]);
-    expect(at("planned").length).toBe(CLAIMS.length - 11);
+    expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "same-for-machines", "same-bytes", "once", "no-runaway-bill"]);
+    expect(at("planned").length).toBe(CLAIMS.length - 14);
     const words = (id: string) => where(CLAIMS.find((claim) => claim.id === id)!, "en");
     expect(words("no-keys")).toEqual({ on: "AWS, Azure and Google Cloud", notYet: "" });
     expect(words("no-borrowing")).toEqual({ on: "AWS and Google Cloud", notYet: "Azure" });

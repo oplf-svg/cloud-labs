@@ -61,7 +61,7 @@ describe("French as it is printed", () => {
 // Where one language has its word for a term, the others have theirs. `also`: other English that the same word may stand for.
 const TERMS: { term: string; en: RegExp; es?: RegExp; fr: RegExp; also?: RegExp; never?: RegExp }[] = [
   { term: "rehearsed", en: /\brehears/i, es: /\bensay/i, fr: /\bess(?:ai|ay)/i, also: /\btr(?:y|ied)\b/i, never: /\brépét|\bmises? en scène/i },
-  { term: "check", en: /\bcheck(?:s|ed)?\b(?! data)/i, es: /\bcomprob/i, fr: /\bcontrôl/i, never: /\bvérification/i },
+  { term: "check", en: /\bcheck(?:s|ed)?\b(?! data)/i, es: /\bcompr(?:ob|ueb)/i, fr: /\bcontrôl/i, never: /\bvérification/i },
   { term: "checked data", en: /\bchecked data\b/i, es: /\bverific/i, fr: /\bvérifi/i },
   { term: "on a plan", en: /\bon (?:[a-z]+ ){0,2}plans?\b/i, fr: /\bsur [a-zé]+ offres?\b/i, never: /\butilis[a-zé]* [a-zé]+ offres?\b/i },
   { term: "own identity", en: /\bown identity\b|\bidentity of (?:its|their) own\b/i, es: /\bpropia identidad\b|\bidentidad propia\b/i, fr: /\b(?:sa|leur) propre identité(?!\p{L})/iu, never: /\bidentité propre\b/i },

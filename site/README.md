@@ -31,7 +31,7 @@ keyboard and set as it is printed (`pages/src/text/typeset.ts`), and a term has 
 |---|---|---|
 | Served by | CloudFront, from a private S3 bucket in London | Static Web Apps, settings in Central US |
 | Plan | Free flat-rate plan: no overage charges | Free plan: overage cannot be bought |
-| When the allowance is used up | AWS may slow it down | It stops until the next month |
+| When the allowance is used up | AWS may slow it down | More cannot be bought. What visitors get then, [Microsoft's page](https://learn.microsoft.com/en-us/azure/static-web-apps/quotas) does not say |
 | A flood of made-up addresses | [edge.js](infra/aws/edge.js) turns them all into one, which CloudFront keeps, so the storage is asked about it once a day per place | Counts towards the allowance |
 | Headers and file types | AWS's own security headers policy | [staticwebapp.config.json](deploy/staticwebapp.config.json) |
 

@@ -15,6 +15,10 @@ const FILTER: Link = { href: file("site/scripts/import-runs.mjs"), text: { en: "
 // At its commit and not at main, because nothing here can see whether a file in another repository is still there.
 const ONCE = "https://github.com/oplf-svg/webhook-platform";
 const ONCE_AT = "2905be4b28aae3ac840aff487f8283a0d6258fb6";
+// The page of the workflow and not one run, because GitHub deletes a run after 90 days.
+const DEPLOYS: Link = { href: `${LABS}/actions/workflows/site.yml`, text: WORKFLOW.text };
+/** A file that is named by its path, which is the same in every language. */
+const path = (name: string): Link => ({ href: file(`site/${name}`), text: { en: name, es: name, fr: name } });
 const tests = (path: string): Link => ({ href: file(path), text: { en: "The tests", es: "Las pruebas", fr: "Les tests" } });
 
 export const CLAIMS = typeset<Claim[]>([
@@ -82,6 +86,20 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [{ href: file("bootstrap/scripts/run.sh"), text: { en: "The script", es: "El script", fr: "Le script" } }, RUN_TESTS],
   },
   {
+    id: "only-what-was-seen", doors: ["cloud", "security", "agents", "leadership"], project: "cloud-labs", holds: "site",
+    claim: {
+      en: "A deploy does only what its look has shown, and stops if anything is different by then.",
+      es: "Un despliegue hace solo lo que su vista previa mostró, y se detiene si en ese momento algo es distinto.",
+      fr: "Un déploiement ne fait que ce que son aperçu a montré, et s'arrête si quelque chose est différent à ce moment-là.",
+    },
+    limit: {
+      en: "Differences were tried against stand-ins for the clouds. In public it has stopped once, because no night run had succeeded yet.",
+      es: "Se pusieron a prueba algunas diferencias, con sustitutos de las nubes. En público se detuvo una vez, porque todavía no había ninguna ejecución nocturna correcta.",
+      fr: "Des différences ont été testées avec des doublures des clouds. En public, il s'est arrêté une fois, parce qu'aucune exécution de nuit n'avait encore réussi.",
+    },
+    evidence: [tests("site/deploy/test_deploy.py"), { href: `${LABS}/actions/runs/45454760453`, text: { en: "The run", es: "La ejecución", fr: "L'exécution" } }],
+  },
+  {
     id: "blocked-terms", doors: ["security", "leadership"], project: "cloud-labs", holds: "here",
     claim: {
       en: "Every pull request is searched for private terms, and its log never shows them.",
@@ -125,6 +143,21 @@ export const CLAIMS = typeset<Claim[]>([
       fr: "Ce qu'une machine lit sur ce site est ce qu'une personne peut voir : pas de texte caché, pas de caractères invisibles, rien qui vienne d'ailleurs.",
     },
     evidence: [tests("site/e2e/pages.spec.ts")],
+  },
+  {
+    id: "same-bytes", doors: ["cloud", "security"], project: "cloud-labs", holds: "site",
+    seen: { kind: "deploy", checks: "\\d+ addresses with the bytes that were built|headers that protect visitors|cookies" },
+    claim: {
+      en: "Every copy of this site serves exactly the files that were built, with the same protection, and without cookies.",
+      es: "Cada copia de este sitio sirve exactamente los archivos que se construyeron, con la misma protección y sin cookies.",
+      fr: "Chaque copie de ce site sert exactement les fichiers qui ont été construits, avec la même protection et sans cookies.",
+    },
+    limit: {
+      en: "Checked right after each deploy, from one place.",
+      es: "Se comprueba justo después de cada despliegue, desde un solo lugar.",
+      fr: "Contrôlée juste après chaque déploiement, depuis un seul endroit.",
+    },
+    evidence: [DEPLOYS, { href: file("site/deploy/deploy.py"), text: { en: "The check", es: "La comprobación", fr: "Le contrôle" } }, tests("site/deploy/test_deploy.py")],
   },
   {
     id: "pinned", doors: ["agents", "security"], project: "cloud-labs", holds: "here",
@@ -246,9 +279,9 @@ export const CLAIMS = typeset<Claim[]>([
   {
     id: "own-identity", doors: ["agents", "security", "leadership"], project: "cloud-labs", holds: "here",
     claim: {
-      en: "An agent works under its own identity, which cannot approve, merge or change a rule.",
-      es: "Un agente trabaja con su propia identidad, que no puede aprobar, fusionar ni cambiar una regla.",
-      fr: "Un agent travaille sous sa propre identité, qui ne peut ni approuver, ni fusionner, ni changer une règle.",
+      en: "An agent works under its own identity, which cannot approve its own work, merge what nobody approved, or change a rule.",
+      es: "Un agente trabaja con su propia identidad, que no puede aprobar su propio trabajo, fusionar lo que nadie aprobó ni cambiar una regla.",
+      fr: "Un agent travaille sous sa propre identité, qui ne peut ni approuver son propre travail, ni fusionner ce que personne n'a approuvé, ni changer une règle.",
     },
     evidence: [],
   },
@@ -282,11 +315,16 @@ export const CLAIMS = typeset<Claim[]>([
   {
     id: "no-runaway-bill", doors: ["agents", "cloud"], project: "cloud-labs", holds: "site",
     claim: {
-      en: "However many attackers come, they cannot run up a bill: the site is on plans that stop instead of charging.",
-      es: "Por muchos atacantes que vengan, no pueden disparar la factura: el sitio usa planes que se detienen en lugar de cobrar.",
-      fr: "Aussi nombreux que soient les attaquants, ils ne peuvent pas faire monter la facture : le site est sur des offres qui s'arrêtent au lieu de facturer.",
+      en: "However many attackers come, they cannot run up a bill: every copy of this site is on a free plan without overage charges.",
+      es: "Por muchos atacantes que vengan, no pueden hacer subir la factura: cada copia de este sitio está en un plan gratuito sin cargos por exceso.",
+      fr: "Aussi nombreux que soient les attaquants, ils ne peuvent pas faire monter la facture : chaque copie de ce site est sur une offre gratuite sans frais de dépassement.",
     },
-    evidence: [],
+    limit: {
+      en: "Checked at each deploy and not in between. Shown by the plans and by tests, not by a flood. The few requests that reach the storage on AWS are not part of its plan.",
+      es: "Se comprueba en cada despliegue y no entre uno y otro. Lo muestran los planes y unas pruebas, no una avalancha de peticiones. Las pocas peticiones que llegan al almacenamiento en AWS no entran en su plan.",
+      fr: "Contrôlée à chaque déploiement, pas entre deux. Montrée par les offres et par des tests, pas par un déluge de requêtes. Les quelques requêtes qui atteignent le stockage sur AWS ne font pas partie de son offre.",
+    },
+    evidence: [DEPLOYS, path("deploy/test_deploy.py"), path("deploy/edge.test.mjs"), path("infra/aws/tests/site.tftest.hcl"), path("infra/azure/tests/site.tftest.hcl")],
   },
   {
     id: "rehearsed", doors: ["agents", "security", "leadership"], project: "webhook-platform", holds: "clouds", signed: true,
