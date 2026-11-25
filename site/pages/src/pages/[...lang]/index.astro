@@ -9,7 +9,8 @@ import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { LATEST, WORDS, recorderData, runsName, scoreTitle, wrongIn } from "../../text/recordings.ts";
-import { DOORS, STATUSES, type Door, type Lang, type Status } from "../../text/types.ts";
+import { countOf } from "../../text/stages.ts";
+import { DOORS, type Door, type Lang } from "../../text/types.ts";
 import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
@@ -18,8 +19,7 @@ const words = WORDS[lang];
 const { recorder, score, doors } = words;
 const builds = [["angular", "Angular"], ["react", "React"]] as const;
 const kilobytes = (bytes: number) => new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(bytes / 1024);
-const count = (door: Door) =>
-  doors.count(Object.fromEntries(STATUSES.map((status) => [status, CLAIMS.filter((claim) => claim.status === status && claim.doors.includes(door)).length])) as Record<Status, number>);
+const count = (door: Door) => doors.count(countOf(CLAIMS.filter((claim) => claim.doors.includes(door))));
 // The line under the headline is the first real run, drawn with one pen.
 const all = recorderData(lang);
 const first = all.recordings.find((recording) => recording.id === "first")!;

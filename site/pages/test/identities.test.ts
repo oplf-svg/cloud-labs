@@ -37,8 +37,11 @@ it.each(["One identity has one job and lasts minutes", "It lasts minutes", "Iden
 });
 
 it("says as much in every language of the rules and of the identities", () => {
-  const states = (lang: Lang) => [WORDS[lang].how.agents.rules, WORDS[lang].how.keys.tiers].map((list) => list.map(({ state }) => state));
-  for (const lang of LANGS) expect(states(lang), lang).toEqual([["proven", "proven", "planned", "planned", "planned", "planned", "planned"], ["tested", "used", "tested"]]);
+  const states = (lang: Lang) => WORDS[lang].how.keys.tiers.map(({ state }) => state);
+  for (const lang of LANGS) {
+    expect(WORDS[lang].how.agents.rules, lang).toHaveLength(7);
+    expect(states(lang), lang).toEqual(["tested", "used", "tested"]);
+  }
 });
 
 it.each(["three identities", "three separate identities", "cinco identidades", "trois petites identités", "3 identities"])("would notice: %s", (said) => {

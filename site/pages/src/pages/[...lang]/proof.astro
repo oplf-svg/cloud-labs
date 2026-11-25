@@ -5,7 +5,8 @@ import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
 import { day, everyLang } from "../../text/paths.ts";
 import { ALL_RUNS, RUNS, WORDS, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
-import { DOORS, STATUSES, type Lang } from "../../text/types.ts";
+import { stageOf, where } from "../../text/stages.ts";
+import { DOORS, STAGES, type Lang } from "../../text/types.ts";
 import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
@@ -25,13 +26,15 @@ const { proof, doors, score } = words;
       <button type="button" value="" aria-pressed="true">{proof.everyone}</button>
       {DOORS.map((door) => <button type="button" value={door} aria-pressed="false">{doors.names[door]}</button>)}
     </div>
-    {STATUSES.map((status) => (
-      <section data-group aria-labelledby={`status-${status}`}>
-        <h2 class="group" id={`status-${status}`}><span class={`status ${status}`}>{proof.statuses[status]}</span></h2>
+    {STAGES.map((stage) => (
+      <section data-group aria-labelledby={`status-${stage}`}>
+        <h2 class="group" id={`status-${stage}`}><span class={`status ${stage}`}>{proof.stages[stage]}</span></h2>
+        {stage !== "planned" && <p class="quiet-text about">{proof.about[stage]}</p>}
         <ul class="claims">
-          {CLAIMS.filter((claim) => claim.status === status).map((claim) => (
-            <li data-doors={claim.doors.join(" ")}>
+          {CLAIMS.filter((claim) => stageOf(claim) === stage).map((claim) => ({ claim, ...where(claim, lang) })).map(({ claim, on, notYet }) => (
+            <li id={claim.id} data-doors={claim.doors.join(" ")}>
               <p class="text">{claim.claim[lang]}</p>
+              {(on || notYet) && <p class="where">{[on && proof.on(on), notYet && proof.notYet(notYet)].filter(Boolean).join(" ")}</p>}
               <div class="proof">
                 <code>{claim.project}</code>
                 {claim.evidence.length > 0 && <ul aria-label={proof.evidence}>{claim.evidence.map((link) => <li><a href={link.href}>{link.text[lang]}</a></li>)}</ul>}

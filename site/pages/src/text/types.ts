@@ -1,5 +1,8 @@
 import type { Words } from "@recorder/core";
 import type { Event, Result, SlotState, State } from "../live/feed.ts";
+import type { Holds, Stage } from "./stage.ts";
+
+export { STAGES, type Stage } from "./stage.ts";
 
 export const LANGS = ["en", "es", "fr"] as const;
 export type Lang = (typeof LANGS)[number];
@@ -8,10 +11,6 @@ export type Text = Record<Lang, string>;
 
 export const DOORS = ["backend", "frontend", "cloud", "data", "ai", "security", "agents", "leadership"] as const;
 export type Door = (typeof DOORS)[number];
-
-/** proven: a public run or test. planned: not built. */
-export const STATUSES = ["proven", "planned"] as const;
-export type Status = (typeof STATUSES)[number];
 
 export interface Link {
   href: string;
@@ -22,7 +21,11 @@ export interface Claim {
   id: string;
   doors: Door[];
   project: string;
-  status: Status;
+  /** Where it has to hold. How far it is follows from that, from its evidence and from what was recorded, see stage.ts. */
+  holds: Holds;
+  signed?: true;
+  often?: { kind: string; times: number; checks: string[] };
+  seen?: { kind: string; checks: string };
   claim: Text;
   /** What the proof does not cover. */
   limit?: Text;
@@ -83,16 +86,18 @@ export interface SiteWords {
     title: (run: string) => string; lead: string; cloud: string; checks: string; in: string; refused: string; empty: string; wrong: string; answer: string; open: string; note: string;
     verdict: (checks: number, wrong: number) => string;
   };
-  doors: { title: string; lead: string; names: Record<Door, string>; lines: Record<Door, string>; count: (counts: Record<Status, number>) => string };
+  doors: { title: string; lead: string; names: Record<Door, string>; lines: Record<Door, string>; count: (counts: Record<Stage, number>) => string };
   notes: { title: string; lead: string; happened: string; silent: string; now: string; evidence: string; all: string };
   proof: {
-    title: string; lead: string; filter: string; everyone: string; statuses: Record<Status, string>; limit: string; evidence: string; project: string; none: string;
+    title: string; lead: string; filter: string; everyone: string; stages: Record<Stage, string>; about: Record<Exclude<Stage, "planned">, string>;
+    on: (clouds: string) => string; notYet: (clouds: string) => string;
+    limit: string; evidence: string; project: string; none: string;
     runs: { lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
   };
   how: {
     title: string; lead: string;
     keys: { title: string; text: string[]; tiers: { name: string; who: string; can: string; state: "tested" | "used" }[]; tested: string; used: string };
-    agents: { title: string; text: string[]; rules: { rule: string; state: Status }[] };
+    agents: { title: string; text: string[]; rules: string[] };
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
     rules: { title: string; list: string[] };

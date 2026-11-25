@@ -1,0 +1,7 @@
+{
+  "clouds": [
+    { "id": "aws", "name": "AWS", "counts": true },
+    { "id": "azure", "name": "Azure", "counts": true },
+    { "id": "gcp", "name": "Google Cloud", "counts": true }
+  ]
+}

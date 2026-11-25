@@ -7,7 +7,9 @@ import { LANGS, type Lang, type Text } from "../src/text/types.ts";
 const ASKED: Record<string, unknown[][]> = {
   latestAbout: [["X", 2]],
   verdict: [[5, 0], [5, 1], [5, 2]],
-  count: [[{ proven: 1, planned: 0 }], [{ proven: 2, planned: 3 }]],
+  count: [[{ proven: 1, shown: 1, rehearsed: 1, planned: 0 }], [{ proven: 2, shown: 2, rehearsed: 3, planned: 4 }]],
+  on: [["X"]],
+  notYet: [["X"]],
   run: [[5]],
   lead: [["X"]],
   line: [["X"]],

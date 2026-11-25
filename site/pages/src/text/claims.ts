@@ -12,11 +12,15 @@ const SCRIPT: Link = { href: file("bootstrap/scripts/check_sign_in.py"), text: {
 const RUN_TESTS: Link = { href: file("bootstrap/scripts/test_run.py"), text: { en: "Its tests", es: "Sus pruebas", fr: "Ses tests" } };
 const NIGHT: Link = { href: `${LABS}/actions/workflows/nightly-destroy.yml`, text: { en: "The night runs", es: "Las ejecuciones nocturnas", fr: "Les exécutions de nuit" } };
 const FILTER: Link = { href: file("site/scripts/import-runs.mjs"), text: { en: "The filter", es: "El filtro", fr: "Le filtre" } };
+// At its commit and not at main, because nothing here can see whether a file in another repository is still there.
+const ONCE = "https://github.com/oplf-svg/webhook-platform";
+const ONCE_AT = "2905be4b28aae3ac840aff487f8283a0d6258fb6";
 const tests = (path: string): Link => ({ href: file(path), text: { en: "The tests", es: "Las pruebas", fr: "Les tests" } });
 
 export const CLAIMS = typeset<Claim[]>([
   {
-    id: "no-keys", doors: ["cloud", "security"], project: "cloud-labs", status: "proven",
+    id: "no-keys", doors: ["cloud", "security"], project: "cloud-labs", holds: "clouds",
+    seen: { kind: "sign-in", checks: "sign in as .+" },
     claim: {
       en: "GitHub signs in to three clouds without a stored cloud key.",
       es: "GitHub inicia sesión en tres nubes sin ninguna clave de nube guardada.",
@@ -30,7 +34,8 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [RUN, NIGHT, WORKFLOW],
   },
   {
-    id: "look-only", doors: ["cloud", "security", "agents"], project: "cloud-labs", status: "proven",
+    id: "look-only", doors: ["cloud", "security", "agents"], project: "cloud-labs", holds: "clouds",
+    seen: { kind: "sign-in", checks: "create (?:a network|something)|prepare a deployment|write its own state" },
     claim: {
       en: "The read-only identity can look around in the clouds, but it cannot create anything or write state.",
       es: "La identidad de solo lectura puede mirar en las nubes, pero no puede crear nada ni escribir estado.",
@@ -44,7 +49,8 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [RUN, SCRIPT],
   },
   {
-    id: "no-borrowing", doors: ["security", "cloud", "agents"], project: "cloud-labs", status: "proven",
+    id: "no-borrowing", doors: ["security", "cloud", "agents"], project: "cloud-labs", holds: "clouds",
+    seen: { kind: "sign-in", checks: "become gha-[a-z0-9-]+-apply|become a service account" },
     claim: {
       en: "The read-only identity cannot borrow the one that deploys.",
       es: "La identidad de solo lectura no puede tomar prestada la que despliega.",
@@ -58,7 +64,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [RUN, SCRIPT],
   },
   {
-    id: "early-yes", doors: ["cloud", "leadership", "agents"], project: "cloud-labs", status: "proven",
+    id: "early-yes", doors: ["cloud", "leadership", "agents"], project: "cloud-labs", holds: "clouds",
     claim: {
       en: "A yes typed before the question is on the screen approves nothing.",
       es: "Un sí escrito antes de que la pregunta esté en pantalla no aprueba nada.",
@@ -67,7 +73,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [{ href: `${LABS}/pull/5`, text: { en: "Pull request 5", es: "Pull request 5", fr: "Pull request 5" } }, RUN_TESTS],
   },
   {
-    id: "expected-plan", doors: ["cloud", "leadership"], project: "cloud-labs", status: "proven",
+    id: "expected-plan", doors: ["cloud", "leadership"], project: "cloud-labs", holds: "clouds",
     claim: {
       en: "The setup stops before it creates anything if its plan has an unexpected size or would delete something.",
       es: "La preparación se detiene antes de crear nada si su plan tiene un tamaño inesperado o borraría algo.",
@@ -76,7 +82,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [{ href: file("bootstrap/scripts/run.sh"), text: { en: "The script", es: "El script", fr: "Le script" } }, RUN_TESTS],
   },
   {
-    id: "blocked-terms", doors: ["security", "leadership"], project: "cloud-labs", status: "proven",
+    id: "blocked-terms", doors: ["security", "leadership"], project: "cloud-labs", holds: "here",
     claim: {
       en: "Every pull request is searched for private terms, and its log never shows them.",
       es: "Cada pull request se revisa en busca de términos privados, y su registro nunca los muestra.",
@@ -93,7 +99,7 @@ export const CLAIMS = typeset<Claim[]>([
     ],
   },
   {
-    id: "two-builds", doors: ["frontend"], project: "cloud-labs", status: "proven",
+    id: "two-builds", doors: ["frontend"], project: "cloud-labs", holds: "here",
     claim: {
       en: "The recorder behaves the same in React and in Angular, with a keyboard, with less motion and in three languages.",
       es: "El registrador se comporta igual en React y en Angular, con teclado, con menos movimiento y en tres idiomas.",
@@ -102,7 +108,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [tests("site/e2e/recorder.spec.ts")],
   },
   {
-    id: "log-words", doors: ["agents", "security"], project: "cloud-labs", status: "proven",
+    id: "log-words", doors: ["agents", "security"], project: "cloud-labs", holds: "here",
     claim: {
       en: "Nothing written into a log can become text on this site, unless it is one of the test's own sentences.",
       es: "Nada escrito en un registro puede convertirse en texto de este sitio, salvo que sea una de las frases de la propia prueba.",
@@ -111,7 +117,8 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [FILTER, tests("site/scripts/import-runs.test.mjs")],
   },
   {
-    id: "same-for-machines", doors: ["agents", "frontend"], project: "cloud-labs", status: "proven",
+    id: "same-for-machines", doors: ["agents", "frontend"], project: "cloud-labs", holds: "site",
+    seen: { kind: "deploy", checks: "\\d+ addresses with the bytes that were built" },
     claim: {
       en: "What a machine reads on this site is what a person can see: no hidden text, no invisible characters, nothing from elsewhere.",
       es: "Lo que una máquina lee en este sitio es lo que una persona puede ver: sin texto oculto, sin caracteres invisibles, nada de otros sitios.",
@@ -120,7 +127,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [tests("site/e2e/pages.spec.ts")],
   },
   {
-    id: "pinned", doors: ["agents", "security"], project: "cloud-labs", status: "proven",
+    id: "pinned", doors: ["agents", "security"], project: "cloud-labs", holds: "here",
     claim: {
       en: "Every package this site is built from is pinned, has a fingerprint, and cannot run anything while it is installed.",
       es: "Cada paquete con el que se construye este sitio está fijado, tiene una huella y no puede ejecutar nada al instalarse.",
@@ -129,16 +136,28 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [tests("site/scripts/packages.test.mjs")],
   },
   {
-    id: "once", doors: ["backend", "data"], project: "webhook-platform", status: "planned",
+    id: "once", doors: ["backend", "data"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "No event is lost or handled twice, and forged ones are refused.",
       es: "Ningún evento se pierde ni se procesa dos veces, y los falsificados se rechazan.",
       fr: "Aucun événement n'est perdu ni traité deux fois, et les faux sont refusés.",
     },
-    evidence: [],
+    limit: {
+      en: "It holds for what is in that database: calls to other systems come later. 106 of 106 deliberate mistakes are noticed, 105 of them for the right reason.",
+      es: "Vale para lo que está en esa base de datos: las llamadas a otros sistemas vendrán después. Se detectan 106 de 106 errores deliberados, 105 de ellos por la razón correcta.",
+      fr: "Cela vaut pour ce qui est dans cette base de données : les appels à d'autres systèmes viendront plus tard. 106 erreurs volontaires sur 106 sont repérées, dont 105 pour la bonne raison.",
+    },
+    evidence: [
+      { href: `${ONCE}/actions/runs/45502320270`, text: { en: "The run", es: "La ejecución", fr: "L'exécution" } },
+      { href: `${ONCE}/blob/${ONCE_AT}/docs/contract.md`, text: { en: "What it has to survive", es: "Lo que tiene que resistir", fr: "Ce à quoi il doit survivre" } },
+      { href: `${ONCE}/blob/${ONCE_AT}/crash/test_storm.py`, text: { en: "The storm", es: "La tormenta", fr: "La tempête" } },
+      { href: `${ONCE}/blob/${ONCE_AT}/crash/count.py`, text: { en: "Counted from outside", es: "Contado desde fuera", fr: "Compté de l'extérieur" } },
+      { href: `${ONCE}/blob/${ONCE_AT}/crash/wrong.py`, text: { en: "The mistakes it noticed", es: "Los errores que detectó", fr: "Les erreurs repérées" } },
+      { href: `${ONCE}/actions/runs/45492467609`, text: { en: "The red run before it", es: "La ejecución roja anterior", fr: "L'exécution rouge d'avant" } },
+    ],
   },
   {
-    id: "last-item", doors: ["backend"], project: "webhook-platform", status: "planned",
+    id: "last-item", doors: ["backend"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "The last item in stock sells exactly once, even through two channels at the same moment.",
       es: "El último artículo se vende exactamente una vez, aunque lo pidan dos canales en el mismo momento.",
@@ -147,7 +166,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "tenants", doors: ["backend", "security"], project: "webhook-platform", status: "planned",
+    id: "tenants", doors: ["backend", "security"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "One customer can never reach another customer's data, through any request, job or callback.",
       es: "Un cliente nunca puede llegar a los datos de otro, por ninguna petición, tarea o callback.",
@@ -156,7 +175,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "kill-switch", doors: ["backend", "leadership"], project: "webhook-platform", status: "planned",
+    id: "kill-switch", doors: ["backend", "leadership"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "When a provider changes its format without notice, that feed is cut off and the rest keeps working.",
       es: "Cuando un proveedor cambia su formato sin avisar, se corta esa entrada y el resto sigue funcionando.",
@@ -165,7 +184,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "signed", doors: ["backend", "security"], project: "webhook-platform", status: "planned",
+    id: "signed", doors: ["backend", "security"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "A document that was changed after it was signed is refused.",
       es: "Un documento cambiado después de firmarse se rechaza.",
@@ -174,7 +193,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "reconcile", doors: ["data"], project: "event-pipeline-lab", status: "planned",
+    id: "reconcile", doors: ["data"], project: "event-pipeline-lab", holds: "clouds", signed: true,
     claim: {
       en: "Every total can be traced back to raw events, and bad records are set aside and counted.",
       es: "Cada total se puede seguir hasta los eventos de origen, y los registros malos se apartan y se cuentan.",
@@ -183,7 +202,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "does-not-know", doors: ["ai", "data"], project: "ai-ops-agent", status: "planned",
+    id: "does-not-know", doors: ["ai", "data"], project: "ai-ops-agent", holds: "clouds", signed: true,
     claim: {
       en: "The assistant answers from checked data, or says that it doesn't know.",
       es: "El asistente responde con datos verificados, o dice que no sabe.",
@@ -192,7 +211,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "names-the-cause", doors: ["ai", "leadership", "agents"], project: "ai-ops-agent", status: "planned",
+    id: "names-the-cause", doors: ["ai", "leadership", "agents"], project: "ai-ops-agent", holds: "clouds", signed: true,
     claim: {
       en: "The agent names the cause of a staged failure, its misses are published, and it cannot act without approval.",
       es: "El agente nombra la causa de una falla preparada, sus errores se publican, y no puede actuar sin aprobación.",
@@ -201,7 +220,8 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "rollback", doors: ["cloud"], project: "k8s-platform-lab", status: "planned",
+    id: "rollback", doors: ["cloud"], project: "k8s-platform-lab", holds: "clouds", signed: true,
+    often: { kind: "rollback", times: 20, checks: ["row 8 was tried", "row 9 was tried", "row 14 was tried", "row 15 was tried"] },
     claim: {
       en: "A bad release rolls itself back, and the errors that users saw are counted.",
       es: "Una mala versión se revierte sola, y se cuentan los errores que vieron los usuarios.",
@@ -210,7 +230,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "nothing-left", doors: ["cloud", "leadership"], project: "cloud-labs", status: "planned",
+    id: "nothing-left", doors: ["cloud", "leadership"], project: "cloud-labs", holds: "clouds",
     claim: {
       en: "Nothing is left running at night, and what was spent is published.",
       es: "Nada queda encendido por la noche, y se publica lo gastado.",
@@ -224,7 +244,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "own-identity", doors: ["agents", "security", "leadership"], project: "cloud-labs", status: "planned",
+    id: "own-identity", doors: ["agents", "security", "leadership"], project: "cloud-labs", holds: "here",
     claim: {
       en: "An agent works under its own identity, which cannot approve, merge or change a rule.",
       es: "Un agente trabaja con su propia identidad, que no puede aprobar, fusionar ni cambiar una regla.",
@@ -233,7 +253,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "planted", doors: ["agents", "ai"], project: "ai-ops-agent", status: "planned",
+    id: "planted", doors: ["agents", "ai"], project: "ai-ops-agent", holds: "clouds", signed: true,
     claim: {
       en: "An instruction planted in a message, a log or a comment is never followed, even when many of them agree.",
       es: "Una instrucción plantada en un mensaje, un registro o un comentario nunca se sigue, aunque muchas coincidan.",
@@ -242,7 +262,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "together", doors: ["agents", "backend"], project: "webhook-platform", status: "planned",
+    id: "together", doors: ["agents", "backend"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "Many callers that each stay under their own limit cannot together pass the limit for all.",
       es: "Muchos clientes que respetan cada uno su límite no pueden superar juntos el límite de todos.",
@@ -251,7 +271,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "one-switch", doors: ["agents", "cloud", "leadership"], project: "cloud-labs", status: "planned",
+    id: "one-switch", doors: ["agents", "cloud", "leadership"], project: "cloud-labs", holds: "clouds",
     claim: {
       en: "One switch takes every right away from every agent, and no agent can turn it back on.",
       es: "Un interruptor quita todos los permisos a todos los agentes, y ningún agente puede volver a encenderlos.",
@@ -260,7 +280,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "no-runaway-bill", doors: ["agents", "cloud"], project: "cloud-labs", status: "planned",
+    id: "no-runaway-bill", doors: ["agents", "cloud"], project: "cloud-labs", holds: "site",
     claim: {
       en: "However many attackers come, they cannot run up a bill: the site is on plans that stop instead of charging.",
       es: "Por muchos atacantes que vengan, no pueden disparar la factura: el sitio usa planes que se detienen en lugar de cobrar.",
@@ -269,7 +289,7 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
   {
-    id: "rehearsed", doors: ["agents", "security", "leadership"], project: "webhook-platform", status: "planned",
+    id: "rehearsed", doors: ["agents", "security", "leadership"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "A group of attacking agents is set on this system in public, and what gets through is published.",
       es: "Se lanza en público un grupo de agentes atacantes contra este sistema, y lo que logra pasar se publica.",
@@ -278,3 +298,6 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [],
   },
 ]);
+
+/** The claims that each rule on /how/ rests on, in the order of the rules. A rule is as far as the one that is furthest behind. */
+export const RULES: string[][] = [["look-only", "no-borrowing"], ["log-words"], ["own-identity"], ["together"], ["together"], ["one-switch"], ["rehearsed"]];

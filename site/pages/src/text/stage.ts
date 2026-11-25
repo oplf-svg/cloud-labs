@@ -1,0 +1,110 @@
+// Which stage a claim has reached. Nobody types it: it follows from its tests, from what was recorded, and from the
+// list of clouds. Nothing in here knows how many clouds there are.
+
+export const STAGES = ["proven", "shown", "rehearsed", "planned"] as const;
+export type Stage = (typeof STAGES)[number];
+
+/** Where a claim has to hold: on every cloud, where this site is served from, or only in the code and on these pages. */
+export type Holds = "clouds" | "site" | "here";
+
+export interface Cloud {
+  id: string;
+  name: string;
+  /** A cloud counts from the day that a person says so. Before, it is only named as the next one. */
+  counts: boolean;
+}
+
+export interface Check {
+  lane: string;
+  what: string;
+  got: string;
+  ok: boolean;
+}
+
+export interface Recorded {
+  kind: string;
+  date: string;
+  /** The fingerprint of the image that ran. The importer fills it in only after it has checked the signature. */
+  image?: string;
+  checks: Check[];
+}
+
+export interface Standing {
+  holds: Holds;
+  /** How many tests that can fail it has. They run in CI. */
+  tests: number;
+  /** For a claim about which one green run says little: what the newest recorded run on GitHub's machines has to have said. */
+  often?: { kind: string; times: number; checks: string[] };
+  /** A project that runs as an image is shown only from a signed one. */
+  signed?: boolean;
+  /** Which recorded checks show it, as a pattern over the test's own sentences. */
+  seen?: { kind: string; checks: string };
+}
+
+export interface World {
+  clouds: Cloud[];
+  /** The clouds that serve this site, from stacks.json. */
+  site: string[];
+  runs: Recorded[];
+}
+
+/** The clouds on which the claim has to hold. */
+export function wanted({ holds }: Standing, { clouds, site }: World): string[] {
+  if (holds === "here") return [];
+  return holds === "site" ? site : clouds.filter((cloud) => cloud.counts).map((cloud) => cloud.id);
+}
+
+/** The newest run of one kind that asked this lane, with what it said there. */
+function newest({ runs }: World, kind: string, lane: string): { run: Recorded; said: Check[] } | undefined {
+  const asked = runs.filter((run) => run.kind === kind && run.checks.some((check) => check.lane === lane));
+  const run = asked.toSorted((a, b) => a.date.localeCompare(b.date)).at(-1);
+  return run && { run, said: run.checks.filter((check) => check.lane === lane) };
+}
+
+const right = (check: Check) => check.ok && check.got !== "nothing there";
+const whole = (pattern: string) => new RegExp(`^(?:${pattern})$`);
+
+/** Those of them on which the newest run that asked has shown it: by at least one check, and none that was wrong or empty. */
+export function passed(claim: Standing, world: World): string[] {
+  if (!claim.seen) return [];
+  const { kind, checks } = claim.seen;
+  return wanted(claim, world).filter((cloud) => {
+    const last = newest(world, kind, cloud);
+    if (!last || (claim.signed && !last.run.image)) return false;
+    const found = last.said.filter((check) => whole(checks).test(check.what));
+    return found.length > 0 && found.every(right);
+  });
+}
+
+/** How often in a row it was right on GitHub's machines, by the newest run that counted. 0 if anything in it was wrong, is missing or is said twice. */
+export function inARow({ often }: Standing, world: World): number {
+  if (!often) return 0;
+  const said = newest(world, often.kind, "ci")?.said ?? [];
+  if (!said.every(right) || !often.checks.every((one) => said.some((check) => whole(one).test(check.what)))) return 0;
+  const counted = said.flatMap((check) => /^right (\d+) times in a row$/.exec(check.what)?.slice(1).map(Number) ?? []);
+  return counted.length === 1 ? counted[0]! : 0;
+}
+
+/** Of 100 runs, how many could still fail at most if it was right so often in a row, with 95% certainty. */
+export const couldFail = (times: number): number => Math.ceil(100 * (1 - 0.05 ** (1 / times)));
+
+export function stage(claim: Standing, world: World): Stage {
+  if (claim.tests === 0) return "planned";
+  if (claim.often && inARow(claim, world) < claim.often.times) return "planned";
+  if (claim.holds === "here") return "proven";
+  const all = wanted(claim, world);
+  const there = passed(claim, world);
+  if (there.length === 0) return "rehearsed";
+  return there.length === all.length ? "proven" : "shown";
+}
+
+/** A rule of the house rests on claims, so it is as far as the one that is furthest behind. */
+export function weakest(stages: Stage[]): Stage {
+  return STAGES[Math.max(...stages.map((one) => STAGES.indexOf(one)), stages.length ? 0 : STAGES.length - 1)]!;
+}
+
+/** "AWS, Azure and Google Cloud", in the language of the page. */
+export function names(ids: string[], clouds: Cloud[], lang: "en" | "es" | "fr"): string {
+  const list = clouds.filter((cloud) => ids.includes(cloud.id)).map((cloud) => cloud.name);
+  return new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(list);
+}

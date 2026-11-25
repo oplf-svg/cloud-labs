@@ -3,7 +3,9 @@ import Part from "../../components/Part.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
 import { everyLang, to } from "../../text/paths.ts";
+import { RULES } from "../../text/claims.ts";
 import { WORDS } from "../../text/recordings.ts";
+import { stageOfAll } from "../../text/stages.ts";
 import type { Lang } from "../../text/types.ts";
 
 export const getStaticPaths = everyLang;
@@ -37,9 +39,9 @@ const builds = [["React", sizes.react], ["Angular", sizes.angular]] as const;
     <div class="prose">
       {how.agents.text.map((text) => <p>{text}</p>)}
       <ul class="rows tiers">
-        {how.agents.rules.map(({ rule, state }) => (
+        {how.agents.rules.map((rule, i) => ({ rule, stage: stageOfAll(RULES[i]!) })).map(({ rule, stage }) => (
           <li>
-            <div class="tier two"><span>{rule}</span><span><span class={`status ${state}`}>{proof.statuses[state]}</span></span></div>
+            <div class="tier two"><span>{rule}</span><span><span class={`status ${stage}`}>{proof.stages[stage]}</span></span></div>
           </li>
         ))}
       </ul>
