@@ -33,6 +33,7 @@ export const es: SiteWords = {
     off: (workflow, state) => `${workflow} está ${state}.`,
     change: (workflow, result) => `Cambio: la ejecución de ${workflow} está ${result}.`,
   },
+  by: "por",
   hero: {
     flag: "Una ejecución real: ¿qué era su marca roja?",
     quiet: "Fallas silenciosas,",
@@ -131,7 +132,7 @@ export const es: SiteWords = {
     ai: {
       title: "IA con límites",
       text: [
-        "Hasta ahora Claude escribe la mayor parte del código. Sus sesiones no tienen credenciales de ninguna nube, así que no puede desplegar nada. Yo apruebo cada paso y ejecuto la preparación en las nubes personalmente.",
+        "Hasta ahora Claude escribe el código. Sus sesiones no tienen credenciales de ninguna nube, así que no puede desplegar nada. Yo apruebo cada paso y ejecuto la preparación en las nubes personalmente.",
         "Lo que escribe pasa por las mismas pruebas y los mismos pull requests públicos que todo lo demás. Sus errores están en las notas, junto a los míos.",
       ],
     },
@@ -145,11 +146,36 @@ export const es: SiteWords = {
       list: [
         "Las grabaciones reales están marcadas como reales y enlazan a su ejecución. Los ejemplos están marcados como ejemplos.",
         "Una ejecución fallida se queda registrada.",
-        "Sin clientes reales, sin datos reales, sin nombres privados.",
+        "Sin clientes reales, sin datos reales, sin más nombres que el mío.",
         "Sin cookies ni rastreo.",
       ],
     },
   },
-  footer: { text: "Lo real está marcado como real y los ejemplos como ejemplos. Sin cookies ni rastreo.", source: "Código en GitHub" },
+  who: {
+    title: "Quién hizo esto",
+    lead: (name) => `Soy ${name} y este es mi portafolio público. El «yo» de estas páginas soy yo.`,
+    line: (name) => `Dirigido y aprobado por ${name}. El código, las pruebas y los textos los escribe Claude, un agente de IA que propone sus cambios con una identidad propia.`,
+    mine: {
+      title: "Lo que es mío",
+      list: [
+        "La idea, la dirección y las decisiones.",
+        "Las aprobaciones: apruebo lo que se fusiona y lo que se despliega, y ejecuto la preparación en las nubes personalmente.",
+        "Las cuentas, y lo que cuestan.",
+        "Código y SQL solo donde un proyecto lo dice. De lo que pide criterio, Claude escribe un primer borrador y yo lo corrijo, y el proyecto también lo dice.",
+      ],
+    },
+    claude: {
+      title: "Lo que es de Claude",
+      list: [
+        "Hasta ahora, el código y las pruebas. Claude es un modelo de IA hecho por Anthropic.",
+        "La primera versión de estos textos. Los leo antes de que se publiquen.",
+        "En GitHub trabaja con una identidad propia, oplf-svg-agent, desde el pull request 6 de cloud-labs.",
+        "Los commits anteriores llevan mi nombre, con Claude como coautor.",
+      ],
+    },
+    code: { title: "El código", repositories: "Todos los repositorios", licence: "El código de este sitio está bajo la licencia Apache 2.0." },
+    reach: "Cómo contactarme",
+  },
+  footer: { part: (name) => `Parte del portafolio público de ${name}.`, text: "Lo real está marcado como real y los ejemplos como ejemplos. Sin cookies ni rastreo.", source: "Código en GitHub" },
   missing: { title: "Esta página no está aquí", text: "Nada silencioso: la dirección no existe.", back: "Volver al inicio" },
 };

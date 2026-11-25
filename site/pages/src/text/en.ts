@@ -33,6 +33,7 @@ export const en: SiteWords = {
     off: (workflow, state) => `${workflow} is ${state}.`,
     change: (workflow, result) => `Change: the run of ${workflow} is ${result}.`,
   },
+  by: "by",
   hero: {
     flag: "A real run: what was its red mark?",
     quiet: "Silent failures,",
@@ -131,7 +132,7 @@ export const en: SiteWords = {
     ai: {
       title: "AI with limits",
       text: [
-        "Claude writes most of the code so far. Its sessions hold no cloud credentials, so it cannot deploy anything. I approve each step, and I run the setup in the clouds myself.",
+        "Claude writes the code so far. Its sessions hold no cloud credentials, so it cannot deploy anything. I approve each step, and I run the setup in the clouds myself.",
         "What it writes goes through the same tests and the same public pull requests as anything else. Its mistakes are in the notes, next to mine.",
       ],
     },
@@ -145,11 +146,36 @@ export const en: SiteWords = {
       list: [
         "Real recordings are marked as real and link to their run. Examples are marked as examples.",
         "A failed run stays on record.",
-        "No real customers, no real data, no private names.",
+        "No real customers, no real data, no names but mine.",
         "No cookies and no tracking.",
       ],
     },
   },
-  footer: { text: "Real runs are marked as real, examples as examples. No cookies, no tracking.", source: "Source on GitHub" },
+  who: {
+    title: "Who made this",
+    lead: (name) => `I am ${name}, and this is my public portfolio. The “I” on these pages is me.`,
+    line: (name) => `Directed and approved by ${name}. Code, tests and texts are written by Claude, an AI agent that proposes its changes under an identity of its own.`,
+    mine: {
+      title: "What is mine",
+      list: [
+        "The idea, the direction and the decisions.",
+        "The approvals: I approve what is merged and what is deployed, and I run the setup in the clouds myself.",
+        "The accounts, and what they cost.",
+        "Code and SQL only where a project says so. What takes judgement, Claude drafts and I correct, and the project says that too.",
+      ],
+    },
+    claude: {
+      title: "What is Claude's",
+      list: [
+        "The code and the tests so far. Claude is an AI model made by Anthropic.",
+        "The first version of these texts. I read them before they go public.",
+        "On GitHub it works under an identity of its own, oplf-svg-agent, since pull request 6 of cloud-labs.",
+        "The commits before that carry my name, with Claude as co-author.",
+      ],
+    },
+    code: { title: "The code", repositories: "All repositories", licence: "The code of this site is under the Apache License 2.0." },
+    reach: "How to reach me",
+  },
+  footer: { part: (name) => `Part of the public portfolio of ${name}.`, text: "Real runs are marked as real, examples as examples. No cookies, no tracking.", source: "Source on GitHub" },
   missing: { title: "This page isn't here", text: "Nothing silent about it: the address doesn't exist.", back: "Back to the start" },
 };

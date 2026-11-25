@@ -33,6 +33,7 @@ export const fr: SiteWords = {
     off: (workflow, state) => `${workflow} est ${state}.`,
     change: (workflow, result) => `Changement : l'exécution de ${workflow} est ${result}.`,
   },
+  by: "par",
   hero: {
     flag: "Une vraie exécution : qu'était sa marque rouge ?",
     quiet: "Pannes silencieuses,",
@@ -131,7 +132,7 @@ export const fr: SiteWords = {
     ai: {
       title: "Une IA avec des limites",
       text: [
-        "Jusqu'ici, Claude écrit la plus grande partie du code. Ses sessions n'ont aucun identifiant de cloud : elles ne peuvent rien déployer. J'approuve chaque étape et j'exécute moi-même la mise en place dans les clouds.",
+        "Jusqu'ici, Claude a écrit le code. Ses sessions n'ont aucun identifiant de cloud : elles ne peuvent rien déployer. J'approuve chaque étape et j'exécute moi-même la mise en place dans les clouds.",
         "Ce que Claude écrit passe par les mêmes tests et les mêmes pull requests publiques que le reste. Ses erreurs sont dans les notes, à côté des miennes.",
       ],
     },
@@ -145,11 +146,36 @@ export const fr: SiteWords = {
       list: [
         "Les vrais enregistrements sont signalés comme vrais et renvoient à leur exécution. Les exemples sont signalés comme exemples.",
         "Une exécution échouée reste en mémoire.",
-        "Pas de vrais clients, pas de vraies données, pas de noms privés.",
+        "Pas de vrais clients, pas de vraies données, pas d'autre nom que le mien.",
         "Ni cookies ni suivi.",
       ],
     },
   },
-  footer: { text: "Le vrai est signalé comme vrai, les exemples comme exemples. Ni cookies ni suivi.", source: "Code sur GitHub" },
+  who: {
+    title: "Qui a fait ce portfolio",
+    lead: (name) => `Je suis ${name}, et voici mon portfolio public. Le « je » de ces pages, c'est moi.`,
+    line: (name) => `Dirigé et approuvé par ${name}. Le code, les tests et les textes sont écrits par Claude, un agent IA qui propose ses modifications sous sa propre identité.`,
+    mine: {
+      title: "Ma part",
+      list: [
+        "L'idée, la direction et les décisions.",
+        "Les approbations : j'approuve ce qui est fusionné et ce qui est déployé, et je lance moi-même la mise en place dans les clouds.",
+        "Les comptes, et ce qu'ils coûtent.",
+        "Du code et du SQL seulement là où un projet le dit. Ce qui demande du jugement, Claude en rédige une première version et je la corrige, et le projet le dit aussi.",
+      ],
+    },
+    claude: {
+      title: "La part de Claude",
+      list: [
+        "Jusqu'ici, le code et les tests. Claude est un modèle d'IA créé par Anthropic.",
+        "La première version de ces textes. Je les lis avant leur publication.",
+        "Sur GitHub, Claude travaille sous sa propre identité, oplf-svg-agent, depuis la pull request 6 de cloud-labs.",
+        "Les commits précédents portent mon nom, avec Claude comme coauteur.",
+      ],
+    },
+    code: { title: "Le code", repositories: "Tous les dépôts", licence: "Le code de ce site est sous licence Apache 2.0." },
+    reach: "Comment me joindre",
+  },
+  footer: { part: (name) => `Fait partie du portfolio public de ${name}.`, text: "Le vrai est signalé comme vrai, les exemples comme exemples. Ni cookies ni suivi.", source: "Code sur GitHub" },
   missing: { title: "Cette page n'est pas ici", text: "Rien de silencieux : cette adresse n'existe pas.", back: "Retour au début" },
 };

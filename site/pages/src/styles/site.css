@@ -46,7 +46,10 @@ code { font-family: var(--mono); font-size: 0.94em; overflow-wrap: anywhere; }
 .quiet-text { color: var(--ink-2); }
 
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.75rem; padding-block: 1rem; }
-.top .home { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-weight: 600; text-decoration: none; margin-inline-end: auto; }
+.top .whose { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; margin-inline-end: auto; }
+.top .whose p { color: var(--ink-2); }
+.top .whose p a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink); }
+.top .home { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-weight: 600; text-decoration: none; }
 .top .home svg { width: 2.25rem; height: 1.25rem; fill: none; stroke: var(--pen-red); stroke-width: 2; stroke-linejoin: round; }
 .top ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0; padding: 0; list-style: none; }
 .top li a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration-color: transparent; }

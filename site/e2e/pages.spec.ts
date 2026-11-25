@@ -1,11 +1,24 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
+import { OWNER } from "../pages/src/text/owner.ts";
 
-const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/"];
+const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/"];
 // /live/ asks GitHub; here it gets a recorded answer instead.
 const ANSWER = readFileSync(new URL("../pages/fixtures/github/runs-2026-12-01.json", import.meta.url), "utf8");
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
+
+/** Every page says whose it is, where a person sees it, and leads to the page about that in its own language. */
+async function saysWhose(page: Page, prefix: string): Promise<void> {
+  const author = page.getByRole("banner").locator("a[rel=author]");
+  await expect(author).toHaveCount(1);
+  await expect(author).toBeVisible();
+  await expect(author).toHaveText(OWNER.name);
+  await expect(author).toHaveAttribute("href", `${prefix}/who/`);
+  await expect(page.locator("meta[name=author]")).toHaveAttribute("content", OWNER.name);
+  await expect(page).toHaveTitle(new RegExp(` · ${OWNER.name}$`));
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: OWNER.name })).toHaveAttribute("href", `${prefix}/who/`);
+}
 
 for (const [lang, prefix] of Object.entries(PREFIXES)) {
   for (const path of PATHS) {
@@ -19,6 +32,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await expect(page.locator(`link[rel=alternate]`)).toHaveCount(3);
+      await saysWhose(page, prefix);
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         const { violations } = await new AxeBuilder({ page }).analyze();
@@ -41,9 +55,11 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     seen.add(path);
     expect((await request.get(path)).status(), path).toBe(200);
     await page.goto(path);
+    await saysWhose(page, /^\/(?:es|fr)(?=\/)/.exec(path)?.[0] ?? "");
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  expect(seen.size).toBe(24);
+  // Nine pages, in three languages.
+  expect(seen.size).toBe(27);
 });
 
 test("serves the licences of what others wrote beside the builds", async ({ request }) => {
@@ -166,5 +182,6 @@ test("refuses scripts that are not the site's own", async ({ page }) => {
 test("says so when a page does not exist", async ({ page }) => {
   const response = await page.goto("/nowhere/");
   expect(response?.status()).toBe(404);
+  await saysWhose(page, "");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
 });

@@ -21,7 +21,7 @@ npm run dev        # both recorders, then the pages, at http://localhost:4321
 ```
 
 Rules: real recordings link to their run, examples are marked as examples, nothing counts as proven without a public
-test, and no text may hold a name, an account or an address. `npm test` checks what it can of that.
+test, and no text may hold a name but the owner's, an account or a private address. `npm test` checks what it can of that.
 
 ## Where it runs
 

@@ -2,6 +2,7 @@
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/atkinson-hyperlegible-mono";
 import "../styles/site.css";
+import { OWNER } from "../text/owner.ts";
 import { WORDS } from "../text/recordings.ts";
 import { to } from "../text/paths.ts";
 import { LANGS, type Lang } from "../text/types.ts";
@@ -28,8 +29,9 @@ const pages = [
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
-    <title>{title ? `${title} · oplf-svg` : `${words.title} · oplf-svg`}</title>
+    <title>{`${title ?? words.title} · ${OWNER.name}`}</title>
     <meta name="description" content={description ?? words.description} />
+    <meta name="author" content={OWNER.name} />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f9f5" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c1413" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -38,10 +40,13 @@ const pages = [
   <body>
     <a class="skip" href="#content">{words.skip}</a>
     <header class="wide top">
-      <a class="home" href={to(lang)}>
-        <svg viewBox="0 0 36 20" aria-hidden="true"><path d="M0 10h12l3-8 5 16 3-8h13"></path></svg>
-        <span>oplf-svg</span>
-      </a>
+      <div class="whose">
+        <a class="home" href={to(lang)}>
+          <svg viewBox="0 0 36 20" aria-hidden="true"><path d="M0 10h12l3-8 5 16 3-8h13"></path></svg>
+          <span>oplf-svg</span>
+        </a>
+        <p>{words.by} <a rel="author" href={to(lang, "/who/")} aria-current={path === "/who/" ? "page" : undefined}>{OWNER.name}</a></p>
+      </div>
       <nav aria-label={words.menu}>
         <ul>
           {pages.map((page) => (
@@ -59,6 +64,7 @@ const pages = [
     </header>
     <main id="content"><slot /></main>
     <footer class="wide foot">
+      <a href={to(lang, "/who/")}>{words.footer.part(OWNER.name)}</a>
       <span>{words.footer.text}</span>
       <a href="https://github.com/oplf-svg/cloud-labs/tree/main/site">{words.footer.source}</a>
     </footer>

@@ -61,6 +61,8 @@ export interface SiteWords {
     slots: { started: (late: string) => string } & Record<Exclude<SlotState, "started">, string>;
     off: (workflow: string, state: string) => string; change: (workflow: string, result: string) => string;
   };
+  /** Before the owner's name, on every page. */
+  by: string;
   hero: { flag: string; quiet: string; loud: string; lead: string; proof: string; how: string };
   recorder: {
     title: string; lead: string; builtWith: string;
@@ -93,6 +95,7 @@ export interface SiteWords {
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
     rules: { title: string; list: string[] };
   };
-  footer: { text: string; source: string };
+  who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
+  footer: { part: (name: string) => string; text: string; source: string };
   missing: { title: string; text: string; back: string };
 }
