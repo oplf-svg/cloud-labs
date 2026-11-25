@@ -1,9 +1,8 @@
 import stacks from "../../../../stacks.json";
-import deploys from "../../../packages/core/data/deploys.json";
-import file from "../../../packages/core/data/runs.json";
 import { CLAIMS } from "./claims.ts";
 import { CLOUDS, named } from "./clouds.ts";
-import { passed, stage, wanted, weakest, STAGES, type Recorded, type Stage, type Standing, type World } from "./stage.ts";
+import { failed, passed, stage, wanted, weakest, STAGES, type Recorded, type Stage, type Standing, type World } from "./stage.ts";
+import { DEPLOYS, RUNS } from "./runs.ts";
 import type { Claim, Lang } from "./types.ts";
 
 /** What the stages follow from: the clouds that count, those that serve this site, and the recorded runs. */
@@ -14,7 +13,7 @@ export const recorded = (signIns: Seen[], deploys: Seen[]): Recorded[] => [...si
 export const WORLD: World = {
   clouds: CLOUDS,
   site: stacks.stacks.find(({ name }) => name === "site")!.clouds,
-  runs: recorded(file.runs, deploys.runs),
+  runs: recorded(RUNS, DEPLOYS),
 };
 
 export const standing = (claim: Claim): Standing => ({ ...claim, tests: claim.evidence.length });
@@ -29,9 +28,10 @@ export const stageOf = (claim: Claim): Stage => stage(standing(claim), WORLD);
 export const stageOfAll = (ids: string[]): Stage => weakest(ids.map((id) => stageOf(claimOf(id))));
 export const countOf = (claims: Claim[]): Record<Stage, number> => Object.fromEntries(STAGES.map((one) => [one, claims.filter((claim) => stageOf(claim) === one).length])) as Record<Stage, number>;
 
-/** Where it passed and where it did not yet, in words. Empty for what has nothing to do with a cloud, and for what is to come. */
-export function where(claim: Claim, lang: Lang): { on: string; notYet: string } {
-  if (stageOf(claim) === "planned") return { on: "", notYet: "" };
-  const on = passed(standing(claim), WORLD);
-  return { on: named(on, lang), notYet: named(wanted(standing(claim), WORLD).filter((cloud) => !on.includes(cloud)), lang) };
+/** Where it passed, where it failed and where it was not asked yet, in words. Empty for what has nothing to do with a cloud, and for what is to come. */
+export function where(claim: Claim, lang: Lang, world = WORLD): { on: string; off: string; notYet: string } {
+  const it = standing(claim);
+  if (stage(it, world) === "planned") return { on: "", off: "", notYet: "" };
+  const [on, off] = [passed(it, world), failed(it, world)];
+  return { on: named(on, lang), off: named(off, lang), notYet: named(wanted(it, world).filter((cloud) => !on.includes(cloud) && !off.includes(cloud)), lang) };
 }

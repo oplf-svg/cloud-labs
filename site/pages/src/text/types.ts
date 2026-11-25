@@ -25,7 +25,7 @@ export interface Claim {
   holds: Holds;
   signed?: true;
   often?: { kind: string; times: number; checks: string[] };
-  seen?: { kind: string; checks: string };
+  seen?: { kind: string; checks: string[]; got: string };
   claim: Text;
   /** What the proof does not cover. */
   limit?: Text;
@@ -90,10 +90,10 @@ export interface SiteWords {
   notes: { title: string; lead: string; happened: string; silent: string; now: string; evidence: string; all: string };
   proof: {
     title: string; lead: string; filter: string; everyone: string; stages: Record<Stage, string>; about: Record<Exclude<Stage, "planned">, string>;
-    on: (clouds: string) => string; notYet: (clouds: string) => string;
+    on: (clouds: string) => string; failed: (clouds: string) => string; notYet: (clouds: string) => string;
     limit: string; evidence: string; project: string; none: string;
     machines: { before: string; after: string };
-    runs: { lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
+    runs: { title: (signIn: string) => string; lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
   };
   how: {
     title: string; lead: string;
@@ -101,7 +101,7 @@ export interface SiteWords {
     agents: { title: string; text: string[]; rules: string[] };
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
-    places: { title: string; built: (clouds: string) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string };
+    places: { title: string; built: (clouds: string, one: boolean) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string };
     rules: { title: string; list: string[] };
   };
   who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };

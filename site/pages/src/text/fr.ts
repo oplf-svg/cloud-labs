@@ -106,10 +106,10 @@ export const fr: SiteWords = {
       shown: "Le test a réussi sur au moins un des clouds auxquels il est destiné.",
       rehearsed: "Le test a réussi sur les machines de GitHub, mais sur aucun cloud pour l'instant.",
     },
-    on: (clouds) => `Réussi sur ${clouds}.`, notYet: (clouds) => `Pas encore sur ${clouds}.`,
+    on: (clouds) => `Réussi sur ${clouds}.`, failed: (clouds) => `Échoué sur ${clouds}.`, notYet: (clouds) => `Pas encore sur ${clouds}.`,
     limit: "Limite", evidence: "Éléments de preuve", project: "Projet", none: "Pas encore de preuve",
     machines: { before: "La même chose pour les machines :", after: "Il ne dit rien qui ne soit pas sur ces pages." },
-    runs: { lead: "Les exécutions échouées restent dans la liste. Les mots sont ceux du test lui-même, en anglais.", newer: (last) => `Les exécutions après la ${last} ne sont peut-être pas encore ici.`, list: "La liste complète sur GitHub", run: (n) => `Exécution ${n}`, open: "Ouvrir sur GitHub" },
+    runs: { title: (signIn) => `${signIn}, et les déploiements du site`, lead: "Les exécutions échouées restent dans la liste. Les mots sont ceux du test lui-même, en anglais.", newer: (last) => `Les exécutions de la connexion après la ${last}, et les déploiements suivants, ne sont peut-être pas encore ici.`, list: "La liste complète sur GitHub", run: (n) => `Exécution ${n}`, open: "Ouvrir sur GitHub" },
   },
   how: {
     title: "Comment c'est fait",

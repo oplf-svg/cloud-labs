@@ -1,4 +1,4 @@
 [
-  { "id": "GHSA-3g3m-2fjr-6pw4", "package": "glob", "until": "2026-12-31", "why": "Only ng update loads it, and this site never runs that. Goes with Angular 22" },
-  { "id": "GHSA-g3hv-75wg-m249", "package": "minimatch", "until": "2026-12-31", "why": "The same" }
+  { "id": "GHSA-3g3m-2fjr-6pw4", "package": "glob", "version": "13.0.7", "until": "2026-12-31", "why": "Only ng update loads it, and this site never runs that. Goes with Angular 22" },
+  { "id": "GHSA-g3hv-75wg-m249", "package": "minimatch", "version": "10.2.6", "until": "2026-12-31", "why": "The same" }
 ]

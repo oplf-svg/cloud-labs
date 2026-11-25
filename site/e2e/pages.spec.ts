@@ -68,14 +68,17 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     if (seen.has(path)) continue;
     seen.add(path);
     expect((await request.get(path)).status(), path).toBe(200);
+    // The file for machines is no page.
+    if (!path.endsWith("/")) continue;
     await page.goto(path);
     await saysWhose(page, /^\/(?:es|fr)(?=\/)/.exec(path)?.[0] ?? "");
     if (path === "/fr/") await expect(page.locator(".rec")).toBeVisible();
     if (path.startsWith("/fr/")) await isPrintedFrench(page);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  // Nine pages, in three languages.
-  expect(seen.size).toBe(27);
+  // Nine pages, in three languages, and the file for machines.
+  expect(seen.size).toBe(28);
+  expect([...seen].filter((path) => !path.endsWith("/"))).toEqual(["/status.json"]);
 });
 
 test("serves the licences of what others wrote beside the builds", async ({ request }) => {
@@ -121,7 +124,8 @@ test("opens with the first real run, and says what its red mark was", async ({ p
 
 test("keeps the failed run on the list", async ({ page }) => {
   await page.goto("/proof/");
-  await expect(page.locator("#runs summary")).toHaveCount(5);
+  const on = (file: string): unknown[] => JSON.parse(readFileSync(new URL(`../packages/core/data/${file}.json`, import.meta.url), "utf8")).runs;
+  await expect(page.locator("#runs summary")).toHaveCount(on("runs").length + on("deploys").length);
   const first = page.locator("#runs details").first();
   await expect(first.locator("summary")).toContainText("21 checks, 1 wrong answer");
   await first.locator("summary").click();
@@ -137,6 +141,25 @@ test("says where the copies of the site are, and where each lists its files", as
     const links = await part.getByRole("link").evaluateAll((all) => all.map((one) => one.getAttribute("href")));
     expect(links).toEqual(places.filter((host) => host !== "off").flatMap((host) => [`https://${host}${prefix}/`, `https://${host}/files.txt`]));
     await expect(page.getByRole("contentinfo").locator(`a[href="${prefix}/how/#places"]`)).toBeVisible();
+  }
+});
+
+test("says what each claim does not cover, and where its evidence is", async ({ page }) => {
+  await page.goto("/proof/");
+  await expect(page.locator("#no-borrowing .limit")).toHaveText("Limit: On Azure it does not know the other identities, so it cannot even try.");
+  await expect(page.locator("#no-borrowing .where")).toHaveText("Passed on AWS and Google Cloud. Not yet on Azure.");
+  await expect(page.locator("#no-borrowing .proof a").first()).toHaveAttribute("href", /^https:\/\/github\.com\/oplf-svg\/cloud-labs\/actions\/runs\/\d+(?:\/attempts\/\d+)?$/);
+  expect(await page.locator(".claims .limit").count()).toBeGreaterThan(8);
+  expect(await page.locator(".claims .proof a").count()).toBeGreaterThan(30);
+});
+
+test("says what is the owner's and what is Claude's", async ({ page }) => {
+  for (const prefix of Object.values(PREFIXES)) {
+    await page.goto(`${prefix}/who/`);
+    await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveCount(4);
+    await expect(page.locator("main").getByRole("listitem")).toHaveCount(12);
+    await expect(page.locator("main").getByRole("link")).toHaveCount(4);
+    for (const item of await page.locator("main").getByRole("listitem").all()) await expect(item).toBeVisible();
   }
 });
 

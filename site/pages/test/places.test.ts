@@ -36,8 +36,9 @@ describe("where the copies are", () => {
 
   it("is on the page: one link to each copy and to its list, and the words about plans only if all are on", () => {
     const page = read("pages/src/pages/[...lang]/how.astro");
-    for (const part of ["how.places.built(named(ON, lang))", "{ON.length === COPIES.length && <p>{how.places.plan}</p>}", "href={`https://${host}${to(lang)}`}", "href={`https://${host}/files.txt`}", ") : how.places.off(named([id], lang))}"]) expect(page, part).toContain(part);
+    for (const part of ["how.places.built(named(ON, lang), ON.length === 1)", "{ON.length === COPIES.length && <p>{how.places.plan}</p>}", "href={`https://${host}${to(lang)}`}", "href={`https://${host}/files.txt`}", ") : how.places.off(named([id], lang))}"]) expect(page, part).toContain(part);
     expect(read("pages/src/layouts/Page.astro")).toContain("{words.footer.served(named(ON, lang))}");
-    for (const lang of LANGS) for (const say of [WORDS[lang].how.places.built, WORDS[lang].how.places.copy, WORDS[lang].how.places.off, WORDS[lang].footer.served]) expect(say("Somewhere Else"), lang).toContain("Somewhere Else");
+    for (const lang of LANGS) for (const said of [WORDS[lang].how.places.built("Somewhere Else", true), WORDS[lang].how.places.copy("Somewhere Else"), WORDS[lang].how.places.off("Somewhere Else"), WORDS[lang].footer.served("Somewhere Else")]) expect(said, lang).toContain("Somewhere Else");
+    expect([true, false].map((one) => WORDS.es.how.places.built("X", one).includes("lo sirve X"))).toEqual([true, false]);
   });
 });

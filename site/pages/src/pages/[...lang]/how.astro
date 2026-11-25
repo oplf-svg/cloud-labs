@@ -65,7 +65,7 @@ const builds = [["React", sizes.react], ["Angular", sizes.angular]] as const;
   </Part>
   <Part id="places" title={how.places.title}>
     <div class="prose">
-      <p>{how.places.built(named(ON, lang))}</p>
+      <p>{how.places.built(named(ON, lang), ON.length === 1)}</p>
       <p>{how.places.compare}</p>
       {ON.length === COPIES.length && <p>{how.places.plan}</p>}
       <ul>

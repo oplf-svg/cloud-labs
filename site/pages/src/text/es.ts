@@ -106,10 +106,10 @@ export const es: SiteWords = {
       shown: "La prueba pasó al menos en una de las nubes para las que está pensada.",
       rehearsed: "La prueba pasó en las máquinas de GitHub, y todavía en ninguna nube.",
     },
-    on: (clouds) => `Pasó en ${clouds}.`, notYet: (clouds) => `Todavía no en ${clouds}.`,
+    on: (clouds) => `Pasó en ${clouds}.`, failed: (clouds) => `Falló en ${clouds}.`, notYet: (clouds) => `Todavía no en ${clouds}.`,
     limit: "Límite", evidence: "Evidencia", project: "Proyecto", none: "Aún sin evidencia",
     machines: { before: "Lo mismo para máquinas:", after: "No dice nada que no esté en estas páginas." },
-    runs: { lead: "Las ejecuciones fallidas se quedan en la lista. Las palabras son las de la propia prueba, en inglés.", newer: (last) => `Puede que las ejecuciones posteriores a la ${last} todavía no estén aquí.`, list: "La lista completa en GitHub", run: (n) => `Ejecución ${n}`, open: "Abrir en GitHub" },
+    runs: { title: (signIn) => `${signIn}, y los despliegues del sitio`, lead: "Las ejecuciones fallidas se quedan en la lista. Las palabras son las de la propia prueba, en inglés.", newer: (last) => `Puede que las ejecuciones del inicio de sesión posteriores a la ${last}, y los despliegues siguientes, todavía no estén aquí.`, list: "La lista completa en GitHub", run: (n) => `Ejecución ${n}`, open: "Abrir en GitHub" },
   },
   how: {
     title: "Cómo está hecho",
@@ -151,7 +151,7 @@ export const es: SiteWords = {
     },
     places: {
       title: "Cada copia, los mismos archivos",
-      built: (clouds) => `Este sitio se construye una vez y lo sirven ${clouds}. Después de cada despliegue, una comprobación le pide a cada copia cada página y cada archivo, como un visitante, y falla si no recibe lo que se construyó.`,
+      built: (clouds, one) => `Este sitio se construye una vez y lo ${one ? "sirve" : "sirven"} ${clouds}. Después de cada despliegue, una comprobación le pide a cada copia cada página y cada archivo, como un visitante, y falla si no recibe lo que se construyó.`,
       compare: "También puedes compararlas: cada copia tiene la lista de sus archivos con su SHA-256.",
       plan: "Cada una está en un plan gratuito sin cargos por exceso. Las nubes ven la dirección desde la que visitas el sitio, como cualquier servidor. Este sitio no añade cookies ni rastreo.",
       copy: (cloud) => `La copia en ${cloud}`,

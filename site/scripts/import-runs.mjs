@@ -4,13 +4,17 @@
 //
 // It needs gh, signed in to any account: the logs are public, but GitHub wants a sign-in to download them. Only the test's
 // own words are taken. A line that looks like anything else stops the import, so nothing else can reach the site. Every
-// attempt of a run is kept, because a failed run stays on record.
+// attempt of a run is kept, because a failed run stays on record, and what is on file stays there.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const SOURCE = "oplf-svg/cloud-labs";
 const WORKFLOW = "sign-in.yml";
+// Only main can sign in, since pull request 9. Before that a pull request could, and these seven were ours. No other run is
+// taken that is not main's: a pull request can change what the test says.
+const OURS = new Set([45378179269, 45379124198, 45380640301, 45381178412, 45383236941, 45398467442, 45433835416]);
+const FILE = new URL("../packages/core/data/runs.json", import.meta.url);
 export const LANES = JSON.parse(readFileSync(new URL("../packages/core/data/clouds.json", import.meta.url), "utf8")).clouds.map(({ id, name }) => ({ id, name }));
 
 // Every sentence that the test can say. A log is written by a machine that others may try to steer, so nothing else is
@@ -32,12 +36,18 @@ const SENTENCES = [
   `read (?:its own resource group|the resource group of (?:${REPO}|the bootstrap))`,
   `(?:read|list) (?:its own state|the state of (?:${REPO}|the bootstrap))`,
   "write its own state",
+  "call (?:claude-haiku-5-5|another model) as a workload",
+  "use models in another way as a workload",
+  "use a model as a pipeline",
 ];
-export const WHAT = new RegExp(`^(?:${SENTENCES.join("|")})$`);
+// Not a sentence of the test: a job that ended red without saying what was wrong.
+const BROKE_OFF = "end with an answer";
+export const WHAT = new RegExp(`^(?:${[...SENTENCES, BROKE_OFF].join("|")})$`);
+const SAID = new RegExp(`^(?:${SENTENCES.join("|")})$`);
 const GOT = new Set(["allowed", "denied", "yes", "nothing there"]);
 // What the test prints when it got any other answer: a code, a status, or that there was none. It is never shown, because a
 // cloud wrote it. The site says "an error".
-const OTHER = /^(?:[A-Za-z][A-Za-z0-9._]{1,63}|HTTP [1-5][0-9]{2}|no answer|no error code)$/;
+const OTHER = /^(?:[A-Za-z][A-Za-z0-9._]{1,63}|HTTP [1-5][0-9]{2}|no answer|no error code|not allowed, but not denied|not always the same)$/;
 const LINE = /^(\S+)\t[^\t]*\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z) (ok  |FAIL) (.+)$/;
 
 /** Reads one log. Returns the checks in the order of their time, with milliseconds since the first. */
@@ -55,31 +65,30 @@ export function parseLog(log) {
     const [got, wanted, more] = words.slice(at + 2).split(", should be ");
     const ok = verdict === "ok  ";
     const known = GOT.has(got);
-    if (!WHAT.test(what) || more !== undefined || ok !== (wanted === undefined) || (ok ? !known : !GOT.has(wanted)) || (!known && !OTHER.test(got))) {
+    if (!SAID.test(what) || more !== undefined || ok !== (wanted === undefined) || (ok ? !known : !GOT.has(wanted)) || (!known && !OTHER.test(got))) {
       throw new Error("a line of the log is not in the expected form, so nothing was imported");
     }
     checks.push({ lane, time: Date.parse(time), what, got: known ? got : "error", ok, ...(ok ? {} : { wanted }) });
   }
-  if (checks.length === 0) throw new Error("no checks found");
   checks.sort((a, b) => a.time - b.time);
-  const start = checks[0].time;
-  return checks.map(({ time, ...check }) => ({ at: time - start, ...check }));
+  return checks.map(({ time, ...check }) => ({ at: time - checks[0].time, ...check }));
 }
 
-/** Stops if a job ended in another way than its answers say. One that broke off before it said anything must not look like a good one. */
+/** Looks at how each job ended. A green one with a wrong answer or with none stops the import. One that is red without saying why is a wrong answer, so that it never looks like a good one. */
 export function agree(jobs, checks) {
+  const all = [...checks];
   for (const { id } of LANES) {
     const job = jobs.find((one) => one.name === id);
     const own = checks.filter((check) => check.lane === id);
-    const good = own.length > 0 && own.every((check) => check.ok);
-    const ended = job ? job.conclusion === "success" : own.length === 0;
-    if (job ? good !== ended || (!ended && own.length === 0) : !ended) throw new Error(`the job of ${id} ended in another way than its answers say`);
+    const wrong = own.some((check) => !check.ok);
+    if (!job ? own.length > 0 : job.conclusion === "success" && (wrong || own.length === 0)) throw new Error(`the job of ${id} ended in another way than its answers say`);
+    if (job && !["success", "cancelled", "skipped"].includes(job.conclusion) && !wrong) all.push({ at: checks.at(-1)?.at ?? 0, lane: id, what: BROKE_OFF, got: "error", ok: false, wanted: "yes" });
   }
+  return all;
 }
 
 /** One attempt. `info.attempts` is how many the run had: a run that was never repeated needs no number. */
-export function toRun(info, log) {
-  const checks = parseLog(log);
+export function toRun(info, checks) {
   const repeated = info.attempts > 1;
   const url = repeated ? `${info.url}/attempts/${info.attempt}` : info.url;
   return {
@@ -96,29 +105,38 @@ export function toRun(info, log) {
   };
 }
 
-export const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 26 });
+export function gh(...args) {
+  try {
+    return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
+  } catch {
+    throw new Error(`gh ${args.join(" ")}: no answer`);
+  }
+}
+/** The logs of those jobs that began. GitHub has none of the others, and asked for all at once it would give none at all. */
+export const logs = (ask, source, jobs) => jobs.filter(({ steps }) => steps.length > 0).map(({ databaseId }) => ask("run", "view", "--repo", source, "--job", `${databaseId}`, "--log")).join("\n");
 
-/** All attempts of all runs, the oldest first. `ask` is gh, or a stand-in for it. */
-export function collect(ask = gh) {
-  const list = JSON.parse(ask("run", "list", "--repo", SOURCE, "--workflow", WORKFLOW, "--limit", "50", "--json", "databaseId,number,attempt"));
-  const runs = [];
-  for (const { databaseId, number, attempt: attempts } of list.toSorted((a, b) => a.number - b.number)) {
+/** What is on file, and every attempt that came since, the oldest run first. `ask` is gh, or a stand-in for it. */
+export function collect(ask = gh, old = []) {
+  const list = JSON.parse(ask("run", "list", "--repo", SOURCE, "--workflow", WORKFLOW, "--limit", "200", "--json", "databaseId,number,attempt,event,headBranch"));
+  const runs = [...old];
+  for (const { databaseId, number, attempt: attempts, event, headBranch } of list.toSorted((a, b) => a.number - b.number)) {
+    if (!OURS.has(databaseId) && !(headBranch === "main" && ["push", "schedule", "workflow_dispatch"].includes(event))) continue;
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
+      if (old.some((run) => run.number === number && (run.attempt ?? 1) === attempt)) continue;
       const one = ["run", "view", `${databaseId}`, "--repo", SOURCE, "--attempt", `${attempt}`];
-      const info = JSON.parse(ask(...one, "--json", "url,headSha,startedAt,status,conclusion,jobs"));
-      if (info.status !== "completed" || !["success", "failure"].includes(info.conclusion)) continue;
-      // gh names the attempt in the address of a repeated run, or does not. Only the run's own address is kept.
-      const run = toRun({ ...info, url: info.url.replace(/\/attempts\/\d+$/, ""), number, attempt, attempts }, ask(...one, "--log"));
-      agree(info.jobs, run.checks);
-      runs.push(run);
+      const info = JSON.parse(ask(...one, "--json", "headSha,startedAt,status,jobs"));
+      if (info.status !== "completed") continue;
+      const checks = agree(info.jobs, parseLog(logs(ask, SOURCE, info.jobs.filter(({ name }) => LANES.some(({ id }) => id === name)))));
+      // One that was cancelled before it asked anything says nothing.
+      if (checks.length > 0) runs.push(toRun({ ...info, url: `https://github.com/${SOURCE}/actions/runs/${databaseId}`, number, attempt, attempts }, checks));
     }
   }
-  return { repo: SOURCE, workflow: WORKFLOW, runs };
+  return { repo: SOURCE, workflow: WORKFLOW, runs: runs.toSorted((a, b) => a.number - b.number || (a.attempt ?? 1) - (b.attempt ?? 1)) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const all = collect();
-  writeFileSync(new URL("../packages/core/data/runs.json", import.meta.url), JSON.stringify(all, null, 1) + "\n");
+  const all = collect(gh, JSON.parse(readFileSync(FILE, "utf8")).runs);
+  writeFileSync(FILE, JSON.stringify(all, null, 1) + "\n");
   for (const run of all.runs) {
     console.log(`run ${run.number}${run.attempt ? `, attempt ${run.attempt}` : ""} ${run.commit}: ${run.checks.filter((c) => c.ok).length} of ${run.checks.length} as intended`);
   }

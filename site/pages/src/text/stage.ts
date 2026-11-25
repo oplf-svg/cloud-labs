@@ -31,14 +31,14 @@ export interface Recorded {
 
 export interface Standing {
   holds: Holds;
-  /** How many tests that can fail it has. They run in CI. */
+  /** How many links to its evidence it has. They lead to tests that can fail and run in CI. */
   tests: number;
   /** For a claim about which one green run says little: what the newest recorded run on GitHub's machines has to have said. */
   often?: { kind: string; times: number; checks: string[] };
   /** A project that runs as an image is shown only from a signed one. */
   signed?: boolean;
-  /** Which recorded checks show it, as a pattern over the test's own sentences. */
-  seen?: { kind: string; checks: string };
+  /** Which recorded checks show it: each of these sentences, as a pattern, has to be there with this answer and no other. */
+  seen?: { kind: string; checks: string[]; got: string };
 }
 
 export interface World {
@@ -64,17 +64,22 @@ function newest({ runs }: World, kind: string, lane: string): { run: Recorded; s
 const right = (check: Check) => check.ok && check.got !== "nothing there";
 const whole = (pattern: string) => new RegExp(`^(?:${pattern})$`);
 
-/** Those of them on which the newest run that asked has shown it: by at least one check, and none that was wrong or empty. */
-export function passed(claim: Standing, world: World): string[] {
-  if (!claim.seen) return [];
-  const { kind, checks } = claim.seen;
-  return wanted(claim, world).filter((cloud) => {
-    const last = newest(world, kind, cloud);
-    if (!last || (claim.signed && !last.run.image)) return false;
-    const found = last.said.filter((check) => whole(checks).test(check.what));
-    return found.length > 0 && found.every(right);
-  });
+/** What the newest run that asked said about a claim on one cloud. "Nothing there" says nothing, for or against. */
+function answer(claim: Standing, cloud: string, world: World): "passed" | "failed" | "open" {
+  if (!claim.seen) return "open";
+  const { kind, checks, got } = claim.seen;
+  const last = newest(world, kind, cloud);
+  if (!last || (claim.signed && !last.run.image)) return "open";
+  const found = checks.map((one) => last.said.filter((check) => whole(one).test(check.what)));
+  if (found.flat().some((check) => !check.ok || (check.got !== got && check.got !== "nothing there"))) return "failed";
+  if (found.length > 0 && found.every((some) => some.length > 0 && some.every((check) => check.got === got))) return "passed";
+  // It was wrong somewhere else and never came to this, for example because the sign-in was refused.
+  return found.some((some) => some.length === 0) && !last.said.every((check) => check.ok) ? "failed" : "open";
 }
+
+/** Those of them on which the newest run that asked has shown it, and those on which it was wrong. */
+export const passed = (claim: Standing, world: World): string[] => wanted(claim, world).filter((cloud) => answer(claim, cloud, world) === "passed");
+export const failed = (claim: Standing, world: World): string[] => wanted(claim, world).filter((cloud) => answer(claim, cloud, world) === "failed");
 
 /** How often in a row it was right on GitHub's machines, by the newest run that counted. 0 if anything in it was wrong, is missing or is said twice. */
 export function inARow({ often }: Standing, world: World): number {

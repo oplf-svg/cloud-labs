@@ -4,12 +4,13 @@
 // looked at it: then it stands in looked-at.json with a reason and a last day. Older attacks have no id of their own kind
 // there, so no id is let through for how it looks. deploy/build.sh asks it before anything is built, so nobody has to think of
 // it. Sends only public names and versions, and prints nothing that is not in a known form.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const NAME = /^(?:@[a-z0-9~._-]+\/)?[a-z0-9~._-]+$/i;
 const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/;
 const ID = /^[A-Z]{2,10}-[0-9A-Za-z-]{4,40}$/;
+const DAY = /^20\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/;
 
 // An attack that OSV knows. If it does not know this one, its silence about the others means nothing.
 export const KNOWN = { name: "debug", version: "4.4.2" };
@@ -35,7 +36,7 @@ export function judge(asked, results, lookedAt, today) {
     if (results[i]?.next_page_token) throw new Error("OSV has more to say than was read");
     for (const { id } of results[i]?.vulns ?? []) {
       if (!ID.test(id)) throw new Error("OSV named something in an unknown form");
-      const seen = lookedAt.some((one) => one.id === id && one.package === name && one.why && one.until >= today);
+      const seen = lookedAt.some((one) => one.id === id && one.package === name && one.version === version && one.why && DAY.test(one.until) && one.until >= today);
       lines.push({ name, version, id, seen });
     }
   }
@@ -52,21 +53,25 @@ async function ask(some) {
 export async function main([lock, list], today, send = ask, say = console.log) {
   try {
     const packages = versions(JSON.parse(readFileSync(lock, "utf8")));
-    const asked = [KNOWN, ...packages];
-    const results = [];
-    for (let i = 0; i < asked.length; i += 500) results.push(...((await send(asked.slice(i, i + 500))) ?? []));
-    const lines = judge(asked, results, JSON.parse(readFileSync(list, "utf8")), today);
     const isKnown = ({ name, version }) => name === KNOWN.name && version === KNOWN.version;
-    if (!lines.some((line) => isKnown(line) && line.id.startsWith("MAL-"))) throw new Error("OSV does not know an attack that it has to know");
-    const ours = packages.some(isKnown) ? lines : lines.filter((line) => !isKnown(line));
+    const lookedAt = JSON.parse(readFileSync(list, "utf8"));
+    const ours = [];
+    // Each question has the known attack in it, so that none of them can be answered with nothing.
+    for (let i = 0; i < packages.length; i += 500) {
+      const asked = [KNOWN, ...packages.slice(i, i + 500)];
+      const lines = judge(asked, (await send(asked)) ?? [], lookedAt, today);
+      if (!lines.some((line) => isKnown(line) && line.id.startsWith("MAL-"))) throw new Error("OSV does not know an attack that it has to know");
+      ours.push(...(packages.slice(i, i + 500).some(isKnown) ? lines : lines.filter((line) => !isKnown(line))));
+    }
     for (const { name, version, id, seen } of ours) say(`${seen ? "looked at" : "NEW      "} ${name} ${version}: ${id}`);
     const fresh = ours.filter(({ seen }) => !seen).length;
     say(`${packages.length} package versions: ${fresh} new, ${ours.length - fresh} looked at`);
     return fresh ? 1 : 0;
   } catch (problem) {
-    say(`Not answered, so nothing is built: ${problem.message}`);
+    // An answer that cannot be read quotes itself.
+    say(`Not answered, so nothing is built: ${problem instanceof SyntaxError ? "something was not JSON" : problem.message}`);
     return 1;
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) process.exitCode = await main(process.argv.slice(2), new Date().toISOString().slice(0, 10));
+if (import.meta.url === pathToFileURL(realpathSync(process.argv[1] ?? ".")).href) process.exitCode = await main(process.argv.slice(2), new Date().toISOString().slice(0, 10));

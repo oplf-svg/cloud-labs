@@ -35,12 +35,14 @@ export function statusFile(claims: Said[], world: World, night: Night): string {
   if (ids.some((id) => !night.jobs.includes(id))) throw new Error("a cloud that counts has no job at night");
   const said = {
     form: 1,
-    // The newest run that is on record. The stages follow from the recorded runs, so they cannot be younger.
+    // The newest run that is on file: what moves a stage by itself cannot be younger. Links to evidence can.
     as_of: newest,
     clouds: world.clouds.filter(({ id }) => ids.includes(id)).map(({ id, name }) => ({ id, name })),
     claims: claims.map(({ id, project, text, standing }) => {
-      const on = stage(standing, world) === "planned" ? [] : passed(standing, world);
-      return { id, project, stage: stage(standing, world), title: { en: text.en, es: text.es, fr: text.fr }, on, not_yet: wanted(standing, world).filter((cloud) => !on.includes(cloud)) };
+      const on = passed(standing, world);
+      const far = stage(standing, world);
+      // Nothing is said of a cloud for what is to come, as on the pages.
+      return { id, project, stage: far, title: { en: text.en, es: text.es, fr: text.fr }, on: far === "planned" ? [] : on, not_yet: far === "planned" ? [] : wanted(standing, world).filter((cloud) => !on.includes(cloud)) };
     }),
     night: { jobs: night.jobs, repo: night.repo, workflow: night.workflow },
   };

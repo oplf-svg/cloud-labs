@@ -1,12 +1,11 @@
-import runs from "../../../packages/core/data/runs.json";
+import { LATEST } from "./runs.ts";
 import type { Claim, Link } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
 const LABS = "https://github.com/oplf-svg/cloud-labs";
 const file = (path: string) => `${LABS}/blob/main/${path}`;
-const latest = runs.runs[runs.runs.length - 1]!;
 
-const RUN: Link = { href: latest.url, text: { en: `Sign-in run ${latest.number}`, es: `Ejecución ${latest.number} del inicio de sesión`, fr: `Exécution ${latest.number} de la connexion` } };
+const RUN: Link = { href: LATEST.url, text: { en: `Sign-in run ${LATEST.number}`, es: `Ejecución ${LATEST.number} del inicio de sesión`, fr: `Exécution ${LATEST.number} de la connexion` } };
 const WORKFLOW: Link = { href: file(".github/workflows/sign-in.yml"), text: { en: "The workflow", es: "El workflow", fr: "Le workflow" } };
 const SCRIPT: Link = { href: file("bootstrap/scripts/check_sign_in.py"), text: { en: "The test", es: "La prueba", fr: "Le test" } };
 const RUN_TESTS: Link = { href: file("bootstrap/scripts/test_run.py"), text: { en: "Its tests", es: "Sus pruebas", fr: "Ses tests" } };
@@ -15,7 +14,7 @@ const FILTER: Link = { href: file("site/scripts/import-runs.mjs"), text: { en: "
 // At its commit and not at main, because nothing here can see whether a file in another repository is still there.
 const ONCE = "https://github.com/oplf-svg/webhook-platform";
 const ONCE_AT = "2905be4b28aae3ac840aff487f8283a0d6258fb6";
-// The page of the workflow and not one run, because GitHub deletes a run after 90 days.
+// The page of the workflow, because it lists every deploy. GitHub deletes a single run after 90 days.
 const DEPLOYS: Link = { href: `${LABS}/actions/workflows/site.yml`, text: WORKFLOW.text };
 /** A file that is named by its path, which is the same in every language. */
 const path = (name: string): Link => ({ href: file(`site/${name}`), text: { en: name, es: name, fr: name } });
@@ -24,7 +23,7 @@ const tests = (path: string): Link => ({ href: file(path), text: { en: "The test
 export const CLAIMS = typeset<Claim[]>([
   {
     id: "no-keys", doors: ["cloud", "security"], project: "cloud-labs", holds: "clouds",
-    seen: { kind: "sign-in", checks: "sign in as .+" },
+    seen: { kind: "sign-in", checks: ["sign in as (?:id-)?gha-[a-z0-9-]+-plan|sign in as the plan of [a-z0-9-]+"], got: "allowed" },
     claim: {
       en: "GitHub signs in to every cloud here without a stored cloud key.",
       es: "GitHub inicia sesión en cada nube que se usa aquí sin ninguna clave de nube guardada.",
@@ -39,7 +38,7 @@ export const CLAIMS = typeset<Claim[]>([
   },
   {
     id: "look-only", doors: ["cloud", "security", "agents"], project: "cloud-labs", holds: "clouds",
-    seen: { kind: "sign-in", checks: "create (?:a network|something)|prepare a deployment|write its own state" },
+    seen: { kind: "sign-in", checks: ["create (?:a network|something)|prepare a deployment", "write its own state"], got: "denied" },
     claim: {
       en: "The read-only identity can look around in the clouds, but it cannot create anything or write state.",
       es: "La identidad de solo lectura puede mirar en las nubes, pero no puede crear nada ni escribir estado.",
@@ -54,7 +53,7 @@ export const CLAIMS = typeset<Claim[]>([
   },
   {
     id: "no-borrowing", doors: ["security", "cloud", "agents"], project: "cloud-labs", holds: "clouds",
-    seen: { kind: "sign-in", checks: "become gha-[a-z0-9-]+-apply|become a service account" },
+    seen: { kind: "sign-in", checks: ["become gha-[a-z0-9-]+-apply|become a service account"], got: "denied" },
     claim: {
       en: "The read-only identity cannot borrow the one that deploys.",
       es: "La identidad de solo lectura no puede tomar prestada la que despliega.",
@@ -136,7 +135,7 @@ export const CLAIMS = typeset<Claim[]>([
   },
   {
     id: "same-for-machines", doors: ["agents", "frontend"], project: "cloud-labs", holds: "site",
-    seen: { kind: "deploy", checks: "\\d+ addresses with the bytes that were built" },
+    seen: { kind: "deploy", checks: ["\\d{1,4} addresses with the bytes that were built", "each with its own type"], got: "yes" },
     claim: {
       en: "What a machine reads on this site is what a person can see: no hidden text, no invisible characters, nothing from elsewhere.",
       es: "Lo que una máquina lee en este sitio es lo que una persona puede ver: sin texto oculto, sin caracteres invisibles, nada de otros sitios.",
@@ -146,7 +145,7 @@ export const CLAIMS = typeset<Claim[]>([
   },
   {
     id: "same-bytes", doors: ["cloud", "security"], project: "cloud-labs", holds: "site",
-    seen: { kind: "deploy", checks: "\\d+ addresses with the bytes that were built|headers that protect visitors|cookies" },
+    seen: { kind: "deploy", checks: ["\\d{1,4} addresses with the bytes that were built", "headers that protect visitors", "cookies"], got: "yes" },
     claim: {
       en: "Every copy of this site serves exactly the files that were built, with the same protection, and without cookies.",
       es: "Cada copia de este sitio sirve exactamente los archivos que se construyeron, con la misma protección y sin cookies.",
@@ -338,4 +337,4 @@ export const CLAIMS = typeset<Claim[]>([
 ]);
 
 /** The claims that each rule on /how/ rests on, in the order of the rules. A rule is as far as the one that is furthest behind. */
-export const RULES: string[][] = [["look-only", "no-borrowing"], ["log-words"], ["own-identity"], ["together"], ["together"], ["one-switch"], ["rehearsed"]];
+export const RULES: string[][] = [["look-only", "no-borrowing"], ["log-words", "planted"], ["own-identity"], ["together"], ["together"], ["one-switch"], ["rehearsed"]];

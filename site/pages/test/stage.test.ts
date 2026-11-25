@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { couldFail, inARow, names, passed, stage, wanted, weakest, type Check, type Recorded, type Standing, type World } from "../src/text/stage.ts";
+import { couldFail, failed, inARow, names, passed, stage, wanted, weakest, type Check, type Recorded, type Standing, type World } from "../src/text/stage.ts";
 
 const CLOUDS = [{ id: "aws", name: "AWS", counts: true }, { id: "azure", name: "Azure", counts: true }, { id: "gcp", name: "Google Cloud", counts: true }];
 const NEXT = { id: "oci", name: "Oracle Cloud", counts: false };
 const ok = (lane: string, what = "keep every order once"): Check => ({ lane, what, got: "yes", ok: true });
 const run = (checks: Check[], more: Partial<Recorded> = {}): Recorded => ({ kind: "once", date: "2026-12-10T10:00:00Z", image: "sha256:0a", checks, ...more });
 const world = (runs: Recorded[], more: Partial<World> = {}): World => ({ clouds: CLOUDS, site: ["aws", "azure"], runs, ...more });
-const ONCE: Standing = { holds: "clouds", tests: 3, signed: true, seen: { kind: "once", checks: "keep every order once|refuse every forged one" } };
+const ONCE: Standing = { holds: "clouds", tests: 3, signed: true, seen: { kind: "once", checks: ["keep every order once"], got: "yes" } };
 const ALL = [ok("aws"), ok("azure"), ok("gcp")];
 
 test("climbs from not built to rehearsed, shown and proven", () => {
@@ -30,8 +30,36 @@ test("a wrong, an empty or a missing answer is no pass, and one bad check is eno
   const empty = { ...ok("gcp"), got: "nothing there" };
   for (const checks of [[wrong], [empty], [ok("gcp"), wrong], [empty, ok("gcp")], [ok("gcp", "do something else")], [ok("gcp", "keep every order once, or twice")], []])
     assert.deepEqual(passed(ONCE, world([run([ok("aws"), ok("azure"), ...checks])])), ["aws", "azure"], JSON.stringify(checks));
-  const second = { ...ok("gcp", "refuse every forged one"), ok: false };
-  assert.equal(stage(ONCE, world([run([...ALL, second])])), "shown");
+  const both: Standing = { ...ONCE, seen: { kind: "once", checks: ["keep every order once", "refuse every forged one"], got: "yes" } };
+  const second = (lane: string) => ok(lane, "refuse every forged one");
+  assert.equal(stage(both, world([run([...ALL, second("aws"), second("azure"), { ...second("gcp"), ok: false }])])), "shown");
+  // Each of its sentences has to be there. One of them says nothing about the other.
+  assert.deepEqual(passed(both, world([run([...ALL, second("azure")])])), ["azure"]);
+  assert.equal(stage({ ...both, seen: { ...both.seen!, checks: [] } }, world([run([...ALL, ...["aws", "azure", "gcp"].map(second)])])), "rehearsed");
+});
+
+test("says where it failed, and takes no other answer for a right one", () => {
+  const said = (...checks: Check[]) => world([run([ok("aws"), ...checks])]);
+  const of = (one: World) => [passed(ONCE, one), failed(ONCE, one)];
+  assert.deepEqual(of(said(ok("azure"))), [["aws", "azure"], []]);
+  assert.deepEqual(of(said({ ...ok("azure"), ok: false })), [["aws"], ["azure"]]);
+  assert.deepEqual(of(said({ ...ok("azure"), ok: false, got: "nothing there" })), [["aws"], ["azure"]]);
+  // "ok" beside an answer that is not the one that has to come, for example "create a network: allowed".
+  assert.deepEqual(of(said({ ...ok("azure"), got: "allowed" })), [["aws"], ["azure"]]);
+  // Nothing there, not asked, or asked something else: neither.
+  for (const none of [[{ ...ok("azure"), got: "nothing there" }], [], [ok("azure", "do something else")]]) assert.deepEqual(of(said(...none)), [["aws"], []]);
+  // It broke off before it came to this: the newest run has not shown it, whatever an older one did.
+  const refused = { ...ok("azure", "sign in"), ok: false };
+  assert.deepEqual(of(said(refused)), [["aws"], ["azure"]]);
+  assert.deepEqual(of(world([run([ok("azure")]), run([refused], { date: "2026-12-11T10:00:00Z" })])), [[], ["azure"]]);
+  // It came to this and it was right, and something else was wrong: that is for another claim.
+  assert.deepEqual(of(said(ok("azure"), { ...ok("azure", "do something else"), ok: false })), [["aws", "azure"], []]);
+  assert.deepEqual(of(said({ ...ok("azure"), got: "nothing there" }, { ...ok("azure", "do something else"), ok: false })), [["aws"], []]);
+  // A newer run that went well is what counts.
+  const bad = run([{ ...ok("azure"), ok: false }]);
+  assert.deepEqual(of(world([bad, run([ok("azure")], { date: "2026-12-11T10:00:00Z" })])), [["azure"], []]);
+  assert.deepEqual(of(world([run([ok("azure")]), { ...bad, date: "2026-12-11T10:00:00Z" }])), [[], ["azure"]]);
+  assert.equal(stage(ONCE, world([bad])), "rehearsed");
 });
 
 test("the newest run decides, and a claim can fall back", () => {
@@ -45,7 +73,7 @@ test("the newest run decides, and a claim can fall back", () => {
 });
 
 test("where one green run says little, it is rehearsed only after enough of them in a row", () => {
-  const OFTEN: Standing = { holds: "clouds", tests: 2, often: { kind: "rollback", times: 20, checks: ["row 8 was tried", "row 9 was tried"] }, seen: { kind: "rollback", checks: "a bad release went back" } };
+  const OFTEN: Standing = { holds: "clouds", tests: 2, often: { kind: "rollback", times: 20, checks: ["row 8 was tried", "row 9 was tried"] }, seen: { kind: "rollback", checks: ["a bad release went back"], got: "yes" } };
   const said = (times: number, more: Check[] = [], date = "2026-12-10T10:00:00Z") => run([ok("ci", `right ${times} times in a row`), ok("ci", "row 8 was tried"), ok("ci", "row 9 was tried"), ...more], { kind: "rollback", date });
   const at = (...runs: Recorded[]) => stage(OFTEN, world(runs));
   assert.deepEqual([at(), at(said(3)), at(said(19)), at(said(20)), at(said(21)), at(said(100))], ["planned", "planned", "planned", "rehearsed", "rehearsed", "rehearsed"]);
@@ -93,7 +121,7 @@ test("an empty list proves nothing", () => {
 });
 
 test("a claim about this site needs the clouds that serve it, and no others", () => {
-  const SITE: Standing = { holds: "site", tests: 1, seen: { kind: "deploy", checks: "\\d+ addresses with the bytes that were built" } };
+  const SITE: Standing = { holds: "site", tests: 1, seen: { kind: "deploy", checks: ["\\d+ addresses with the bytes that were built"], got: "yes" } };
   const line = (lane: string) => ok(lane, "31 addresses with the bytes that were built");
   assert.equal(stage(SITE, world([run([line("azure")], { kind: "deploy" })])), "shown");
   assert.equal(stage(SITE, world([run([line("azure"), line("aws")], { kind: "deploy" })])), "proven");

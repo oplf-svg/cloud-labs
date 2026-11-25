@@ -106,10 +106,10 @@ export const en: SiteWords = {
       shown: "The test passed on at least one of the clouds it is meant for.",
       rehearsed: "The test passed on GitHub's machines, and on no cloud yet.",
     },
-    on: (clouds) => `Passed on ${clouds}.`, notYet: (clouds) => `Not yet on ${clouds}.`,
+    on: (clouds) => `Passed on ${clouds}.`, failed: (clouds) => `Failed on ${clouds}.`, notYet: (clouds) => `Not yet on ${clouds}.`,
     limit: "Limit", evidence: "Evidence", project: "Project", none: "No evidence yet",
     machines: { before: "The same for machines:", after: "It says nothing that does not stand on these pages." },
-    runs: { lead: "Failed runs stay on the list. The words are the test's own.", newer: (last) => `Runs after number ${last} may not be here yet.`, list: "The full list on GitHub", run: (n) => `Run ${n}`, open: "Open on GitHub" },
+    runs: { title: (signIn) => `${signIn}, and the site's deploys`, lead: "Failed runs stay on the list. The words are the test's own.", newer: (last) => `Sign-in runs after number ${last}, and later deploys, may not be here yet.`, list: "The full list on GitHub", run: (n) => `Run ${n}`, open: "Open on GitHub" },
   },
   how: {
     title: "How it's built",

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CLAIMS, RULES } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
-import { FIRST, LATEST, RUNS, WORDS, recorderData, runName, toMark, wrongIn, type Check } from "../src/text/recordings.ts";
+import { FIRST, LATEST, RUNS, WORDS, recorderData, runName, toMark, type Check } from "../src/text/recordings.ts";
 import { stage } from "../src/text/stage.ts";
 import { claimOf, recorded, stageOf, stageOfAll, standing, where, WORLD } from "../src/text/stages.ts";
 import { DOORS, LANGS, STAGES } from "../src/text/types.ts";
@@ -61,38 +61,68 @@ describe("claims", () => {
     expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "same-for-machines", "same-bytes", "once", "no-runaway-bill"]);
     expect(at("planned").length).toBe(CLAIMS.length - 14);
     const words = (id: string) => where(CLAIMS.find((claim) => claim.id === id)!, "en");
-    expect(words("no-keys")).toEqual({ on: "AWS, Azure and Google Cloud", notYet: "" });
-    expect(words("no-borrowing")).toEqual({ on: "AWS and Google Cloud", notYet: "Azure" });
-    expect(words("same-for-machines")).toEqual({ on: "", notYet: "AWS and Azure" });
-    expect(words("pinned")).toEqual({ on: "", notYet: "" });
-    expect(words("rollback")).toEqual({ on: "", notYet: "" });
+    expect(words("no-keys")).toEqual({ on: "AWS, Azure and Google Cloud", off: "", notYet: "" });
+    expect(words("no-borrowing")).toEqual({ on: "AWS and Google Cloud", off: "", notYet: "Azure" });
+    expect(words("same-for-machines")).toEqual({ on: "", off: "", notYet: "AWS and Azure" });
+    expect(words("pinned")).toEqual({ on: "", off: "", notYet: "" });
+    expect(words("rollback")).toEqual({ on: "", off: "", notYet: "" });
     // A list without clouds would prove nothing.
     expect([WORLD.clouds.length > 2, WORLD.site, WORLD.runs.length]).toEqual([true, ["aws", "azure"], RUNS.length + JSON.parse(read("packages/core/data/deploys.json")).runs.length]);
+  });
+
+  it("rests on what is typed here, and on nothing that moved by itself", () => {
+    const clouds = ["no-keys", "look-only", "no-borrowing", "early-yes", "expected-plan", "nothing-left", "one-switch"];
+    const signed = ["once", "last-item", "tenants", "kill-switch", "signed", "reconcile", "does-not-know", "names-the-cause", "rollback", "planted", "together", "rehearsed"];
+    const site = ["only-what-was-seen", "same-for-machines", "same-bytes", "no-runaway-bill"];
+    const here = ["blocked-terms", "two-builds", "log-words", "pinned", "own-identity"];
+    const of = (holds: string, image: boolean) => CLAIMS.filter((claim) => claim.holds === holds && Boolean(claim.signed) === image).map(({ id }) => id);
+    expect([of("clouds", false), of("clouds", true), of("site", false), of("here", false), CLAIMS.length]).toEqual([clouds, signed, site, here, clouds.length + signed.length + site.length + here.length]);
+    expect(Object.fromEntries(CLAIMS.filter(({ seen }) => seen).map(({ id, seen }) => [id, [seen!.kind, seen!.got, seen!.checks.length]]))).toEqual({
+      "no-keys": ["sign-in", "allowed", 1], "look-only": ["sign-in", "denied", 2], "no-borrowing": ["sign-in", "denied", 1], "same-for-machines": ["deploy", "yes", 2], "same-bytes": ["deploy", "yes", 3],
+    });
+    // Each pattern, on each cloud, finds a sentence of the newest run that is about it, and no other.
+    const found = (id: string) => WORLD.clouds.map((cloud) => claimOf(id).seen!.checks.map((one) => LATEST.checks.filter(({ lane, what }) => lane === cloud.id && new RegExp(`^(?:${one})$`).test(what)).map(({ what }) => what)));
+    expect(found("no-keys")).toEqual([[["sign in as gha-cloud-labs-plan"]], [["sign in as id-gha-cloud-labs-plan"]], [["sign in as the plan of cloud-labs"]]]);
+    expect(found("look-only")).toEqual([[["create a network"], ["write its own state"]], [["prepare a deployment"], ["write its own state"]], [["create something"], ["write its own state"]]]);
+    expect(found("no-borrowing")).toEqual([[["become gha-cloud-labs-apply"]], [[]], [["become a service account"]]]);
+    expect(RULES).toEqual([["look-only", "no-borrowing"], ["log-words", "planted"], ["own-identity"], ["together"], ["together"], ["one-switch"], ["rehearsed"]]);
+  });
+
+  it("calls the newest run the latest, also if an older one was repeated after it", () => {
+    for (const run of RUNS) expect(run.date <= LATEST.date && run.date >= FIRST.date, run.url).toBe(true);
+    expect(read("pages/src/text/runs.ts")).toContain("runs.toSorted((a, b) => a.date.localeCompare(b.date))");
+    expect([FIRST.number, claimOf("no-keys").evidence[0]!.href]).toEqual([1, LATEST.url]);
   });
 
   it("takes both kinds of runs that are on file", () => {
     const seen = { date: "2026-11-27T10:00:00Z", checks: [] };
     expect(recorded([seen], [seen, seen]).map(({ kind }) => kind)).toEqual(["sign-in", "deploy", "deploy"]);
-    expect(read("pages/src/text/stages.ts")).toContain("runs: recorded(file.runs, deploys.runs),");
+    expect(read("pages/src/text/stages.ts")).toContain("runs: recorded(RUNS, DEPLOYS),");
   });
 
   it("lets what is said about the site be shown by its deploys, and fall back", () => {
-    const said = (lane: string, wrong = "") => ["32 addresses with the bytes that were built", "headers that protect visitors", "cookies"].map((what) => ({ lane, what, got: what === wrong ? "error" : "yes", ok: what !== wrong }));
-    const at = (id: string, ...runs: ReturnType<typeof said>[]) => stage(standing(claimOf(id)), { ...WORLD, runs: runs.map((checks, i) => ({ kind: "deploy", date: `2026-11-2${i}T10:00:00Z`, checks })) });
+    const said = (lane: string, wrong = "") => ["32 addresses with the bytes that were built", "each with its own type", "headers that protect visitors", "cookies"].map((what) => ({ lane, what, got: what === wrong ? "error" : "yes", ok: what !== wrong }));
+    const world = (...runs: ReturnType<typeof said>[]) => ({ ...WORLD, runs: runs.map((checks, i) => ({ kind: "deploy", date: `2026-11-2${i}T10:00:00Z`, checks })) });
+    const at = (id: string, ...runs: ReturnType<typeof said>[]) => stage(standing(claimOf(id)), world(...runs));
     for (const id of ["same-bytes", "same-for-machines"]) {
       expect([at(id), at(id, said("azure")), at(id, said("azure"), said("aws")), at(id, [...said("azure"), ...said("aws")])], id).toEqual(["rehearsed", "shown", "proven", "proven"]);
       expect(at(id, [...said("azure"), ...said("aws")], said("aws", "32 addresses with the bytes that were built")), id).toBe("shown");
     }
-    expect([at("same-bytes", said("azure", "cookies")), at("same-bytes", said("azure", "headers that protect visitors")), at("same-for-machines", said("azure", "cookies"))]).toEqual(["rehearsed", "rehearsed", "shown"]);
+    expect([at("same-bytes", said("azure", "cookies")), at("same-bytes", said("azure", "headers that protect visitors")), at("same-for-machines", said("azure", "cookies")), at("same-for-machines", said("azure", "each with its own type"))]).toEqual(["rehearsed", "rehearsed", "shown", "rehearsed"]);
+    // Where a newer deploy found something wrong, that is said, and not that it was never asked.
+    expect(where(claimOf("same-bytes"), "en", world([...said("azure"), ...said("aws")], said("aws", "cookies")))).toEqual({ on: "Azure", off: "AWS", notYet: "" });
+    expect(where(claimOf("same-bytes"), "en", world(said("azure")))).toEqual({ on: "Azure", off: "", notYet: "AWS" });
     // No deploy has said anything about the plan yet, so it shows nothing of it.
     expect(at("no-runaway-bill", [...said("azure"), ...said("aws")])).toBe("rehearsed");
   });
 
   it("puts on the pages what the rule says, and nothing typed", () => {
     const page = (name: string) => readFileSync(new URL(`../src/pages/[...lang]/${name}.astro`, import.meta.url), "utf8");
-    for (const part of ["CLAIMS.filter((claim) => stageOf(claim) === stage)", "class={`status ${stage}`}>{proof.stages[stage]}<", "{proof.about[stage]}", "on && proof.on(on)", "notYet && proof.notYet(notYet)"]) expect(page("proof"), part).toContain(part);
+    for (const part of ["CLAIMS.filter((claim) => stageOf(claim) === stage)", "class={`status ${stage}`}>{proof.stages[stage]}<", "{proof.about[stage]}", "{(on || off || notYet) && <p", "on && proof.on(on)", "off && proof.failed(off)", "notYet && proof.notYet(notYet)", "{claim.claim[lang]}</p>", "claim.evidence.map((link) => <li><a href={link.href}>{link.text[lang]}</a></li>)", '{claim.limit && <p class="limit">{proof.limit}{colon(lang)}{claim.limit[lang]}</p>}', "[...RUNS.map((run) => ({ run, workflow: \"sign-in.yml\" })), ...DEPLOYED.map((run) => ({ run, workflow: \"site.yml\" }))]"]) expect(page("proof"), part).toContain(part);
     for (const part of ["stageOfAll(RULES[i]!)", "class={`status ${stage}`}>{proof.stages[stage]}<"]) expect(page("how"), part).toContain(part);
     expect(page("index")).toContain("doors.count(countOf(CLAIMS.filter((claim) => claim.doors.includes(door))))");
+    expect(page("index")).toContain("{words.hero.lead(everyCloud(lang))}");
+    expect(readFileSync(new URL("../src/layouts/Page.astro", import.meta.url), "utf8")).toContain("content={description ?? words.description(everyCloud(lang))}");
     for (const name of ["proof", "index"]) expect(page(name), name).not.toMatch(/"(?:proven|shown|rehearsed)"/);
     // One green run says little about it, so it is not even rehearsed before it was right twenty times in a row.
     expect(CLAIMS.filter(({ often }) => often).map(({ id, often }) => [id, often!.times, often!.checks.length])).toEqual([["rollback", 20, 4]]);
@@ -100,7 +130,7 @@ describe("claims", () => {
 
   it("lets a rule be as far as the claim that is furthest behind", () => {
     for (const lang of LANGS) expect(WORDS[lang].how.agents.rules.length, lang).toBe(RULES.length);
-    expect(RULES.map(stageOfAll)).toEqual(["shown", "proven", "planned", "planned", "planned", "planned", "planned"]);
+    expect(RULES.map(stageOfAll)).toEqual(["shown", "planned", "planned", "planned", "planned", "planned", "planned"]);
     for (const rule of RULES) expect(rule.length).toBeGreaterThan(0);
     expect(() => stageOfAll(["no-such-claim"])).toThrow(/no-such-claim/);
   });
@@ -116,10 +146,6 @@ describe("claims", () => {
     for (const door of DOORS) expect(CLAIMS.filter((claim) => claim.doors.includes(door)).length, door).toBeGreaterThan(0);
     expect(new Set(CLAIMS.map((claim) => claim.id)).size).toBe(CLAIMS.length);
     expect(new Set(CLAIMS.map(stageOf))).toEqual(new Set(STAGES));
-  });
-
-  it("does not call the read-only sign-in proven if the latest run was not as intended", () => {
-    expect(wrongIn(LATEST.checks)).toBe(0);
   });
 });
 

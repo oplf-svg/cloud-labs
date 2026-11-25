@@ -1,10 +1,10 @@
 import type { Data, Mark, Recording } from "@recorder/core";
-import file from "../../../packages/core/data/runs.json";
-import { named } from "./clouds.ts";
+import { CLOUDS, named } from "./clouds.ts";
 import { en } from "./en.ts";
 import { es } from "./es.ts";
 import { fr } from "./fr.ts";
 import { day as dayOf } from "./paths.ts";
+import { DEPLOYS, FIRST, LATEST, type Run } from "./runs.ts";
 import type { Lang, SiteWords, Text } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
@@ -12,11 +12,10 @@ export const WORDS = typeset<Record<Lang, SiteWords>>({ en, es, fr });
 
 type Got = keyof SiteWords["recorder"]["got"];
 type Wanted = keyof SiteWords["recorder"]["wanted"];
-export type Run = (typeof file.runs)[number];
+export { FIRST, LATEST, RUNS, type Run } from "./runs.ts";
 export type Check = Run["checks"][number] & { wanted?: string };
-export const RUNS: Run[] = file.runs;
-export const FIRST = RUNS[0]!;
-export const LATEST = RUNS[RUNS.length - 1]!;
+/** The deploys in the form of the other runs: with the clouds that were asked. */
+export const DEPLOYED: Run[] = DEPLOYS.map((run) => ({ ...run, lanes: CLOUDS.filter(({ id }) => run.checks.some((check) => check.lane === id)).map(({ id, name }) => ({ id, name, url: run.url })) }));
 
 /** A run that was repeated has one entry for each time, told apart by its number. */
 export const entryName = (run: { number: number; attempt?: number }, words: SiteWords): string => words.proof.runs.run(run.number) + (run.attempt ? ` (${run.attempt})` : "");

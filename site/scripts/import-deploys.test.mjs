@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
-import { SAID, agree, collect, parseLog } from "./import-deploys.mjs";
+import { BEFORE, OFF, SAID, agree, collect, parseLog } from "./import-deploys.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const RIGHT = ["32 addresses with the bytes that were built: all", "each with its own type: all", "headers that protect visitors: all", "cookies: none", "sign-in pages: none", "an address that does not exist: 404 and its page", "a page without its last slash: moved there", "a visit without TLS: moved to TLS", "something sent to it: refused"];
@@ -26,8 +26,13 @@ test("the sentences are those of deploy.py", () => {
 
 test("keeps that something was wrong, and not a letter of what came", () => {
   const checks = parseLog(log("aws", instead(2, "FAIL headers that protect visitors: not x-frame-options, <b>hello</b>, should be all")));
-  assert.deepEqual(checks[2], { at: 2000, lane: "aws", what: "headers that protect visitors", got: "error", ok: false });
+  assert.deepEqual(checks[2], { at: 2000, lane: "aws", what: "headers that protect visitors", got: "error", ok: false, wanted: "yes" });
   assert.doesNotMatch(JSON.stringify(checks), /frame|hello/);
+});
+
+test("what it says when it changed nothing, or left the copy off, stands in deploy.py", () => {
+  const source = read("deploy/deploy.py");
+  for (const text of [...BEFORE, OFF]) assert.ok(source.includes(text), text);
 });
 
 test("says nothing for a deploy that stopped before it asked, or left the copy off", () => {
@@ -52,29 +57,57 @@ test("stops at anything that is not one of the sentences, or is said twice or no
   assert.throws(() => parseLog(log("nowhere")), /unknown lane/);
 });
 
-test("a job that ended in another way than its answers say stops the import", () => {
-  const good = parseLog(log("azure"));
-  const bad = parseLog(log("azure", instead(3, "FAIL cookies: 2, should be none")));
-  const ended = (conclusion) => [{ name: "deploy-azure", conclusion }, { name: "look-azure", conclusion: "success" }];
-  agree(ended("success"), good);
-  agree(ended("failure"), bad);
-  agree(ended("failure"), []);
-  for (const [jobs, checks] of [[ended("failure"), good], [ended("success"), bad], [ended("cancelled"), good], [[], good]]) assert.throws(() => agree(jobs, checks), /ended in another way/);
+const job = (cloud, conclusion, steps = [1]) => ({ name: `deploy-${cloud}`, conclusion, steps, databaseId: 0 });
+const none = (lane, more) => ({ at: 0, lane, what: "0 addresses with the bytes that were built", ...more });
+const wrong = (lane) => none(lane, { got: "error", ok: false, wanted: "yes" });
+
+test("a deploy that ended in the middle, or that nobody asked about, is wrong", () => {
+  const of = (conclusion, text) => agree([job("azure", conclusion)], parseLog(text), text);
+  const good = log("azure"), bad = log("azure", instead(3, "FAIL cookies: 2, should be none"));
+  assert.deepEqual(of("success", good), parseLog(good));
+  assert.deepEqual(of("failure", bad), parseLog(bad));
+  for (const conclusion of ["failure", "cancelled", "timed_out"]) {
+    for (const text of ["", line("deploy-azure", "Stopped. The upload failed."), line("deploy-azure", "Stopped. What visitors get is not what was built."), line("deploy-azure", "Stopped by KeyError.")]) assert.deepEqual(of(conclusion, text), [wrong("azure")], `${conclusion} ${text}`);
+    // It says itself that it stopped before anything was changed.
+    for (const text of BEFORE) assert.deepEqual(of(conclusion, line("deploy-azure", `Stopped. ${text}x`)), [], text);
+  }
+  // That of another job, or in the middle of a line, is not its own.
+  for (const text of [line("look-azure", `Stopped. ${BEFORE[0]}`), line("deploy-aws", `Stopped. ${BEFORE[0]}`), line("deploy-azure", `it said: Stopped. ${BEFORE[0]}`)]) assert.deepEqual(of("failure", text), [wrong("azure")], text);
+  // A copy that is off shows nothing, and takes back what was shown before.
+  assert.deepEqual(of("success", line("deploy-azure", `${OFF} See site/README.md.`)), [none("azure", { got: "nothing there", ok: true })]);
+  // Nobody approved it, so it never began.
+  for (const one of [[], [job("azure", "cancelled", [])], [job("azure", "skipped", [])]]) assert.deepEqual(agree(one, [], ""), []);
+  // What cannot be stops the import.
+  for (const [one, text] of [[[job("azure", "success")], bad], [[job("azure", "success")], `${bad}\n${line("deploy-azure", OFF)}`], [[job("azure", "success")], ""], [[job("azure", "failure")], good], [[job("azure", "cancelled")], good], [[], good], [[job("azure", "cancelled", [])], good]]) assert.throws(() => agree(one, parseLog(text), text), /ended in another way|never began/, JSON.stringify(one));
 });
 
-test("keeps every attempt that asked, the oldest run first, and none of the clock or a pull request", () => {
+const on = (more) => ({ event: "push", headBranch: "main", attempt: 1, ...more });
+test("keeps every attempt on main that did something, the oldest run first, and none of the clock or a pull request", () => {
   const asked = [];
   const ask = (...args) => {
     asked.push(args.join(" "));
-    if (args[1] === "list") return JSON.stringify([{ databaseId: 90, number: 9, attempt: 2, event: "workflow_dispatch" }, { databaseId: 80, number: 8, attempt: 1, event: "schedule" }, { databaseId: 70, number: 7, attempt: 1, event: "push" }, { databaseId: 60, number: 6, attempt: 1, event: "push" }, { databaseId: 50, number: 5, attempt: 1, event: "push" }, { databaseId: 40, number: 4, attempt: 1, event: "pull_request" }]);
-    const [id, attempt] = [args[2], Number(args[args.indexOf("--attempt") + 1])];
-    if (args.includes("--log")) return id === "70" ? line("deploy-azure", "Stopped. Not deployed, because of the night run: x.") : attempt === 1 ? log("azure", instead(0, "FAIL 32 addresses with the bytes that were built: not /, should be all")) : `${log("azure")}\n${log("aws")}`;
-    const jobs = id === "50" ? [{ name: "deploy-azure", conclusion: "failure" }] : id === "60" ? [{ name: "look-azure", conclusion: "failure" }, { name: "deploy-azure", conclusion: "skipped" }] : id === "70" ? [{ name: "deploy-azure", conclusion: "failure" }] : [{ name: "deploy-azure", conclusion: attempt === 1 ? "failure" : "success" }, { name: "deploy-aws", conclusion: attempt === 1 ? "cancelled" : "success" }];
-    return JSON.stringify({ headSha: "0123456789", startedAt: `2026-11-27T1${attempt}:00:00Z`, status: "completed", jobs });
+    if (args[1] === "list") return JSON.stringify([on({ databaseId: 90, number: 9, attempt: 2, event: "workflow_dispatch" }), on({ databaseId: 80, number: 8, event: "schedule" }), on({ databaseId: 70, number: 7 }), on({ databaseId: 60, number: 6 }), on({ databaseId: 50, number: 5 }), on({ databaseId: 40, number: 4, event: "pull_request" }), on({ databaseId: 30, number: 3, headBranch: "other" }), on({ databaseId: 20, number: 2 })]);
+    // The log of a job: its number holds the run, the attempt and the cloud.
+    const [, id, attempt, cloud] = args.includes("--log") ? /^(\d\d)(\d)(\d)$/.exec(args[args.indexOf("--job") + 1]) : [null, args[2], args[args.indexOf("--attempt") + 1], "0"];
+    if (args.includes("--log")) return id === "70" ? line("deploy-azure", "Stopped. Not deployed, because of the night run: x.") : id === "50" ? line("deploy-azure", "Stopped. The upload failed.") : attempt === "1" ? log("azure", instead(0, "FAIL 32 addresses with the bytes that were built: not /, should be all")) : log(cloud === "0" ? "azure" : "aws");
+    const list = { 70: [job("azure", "failure")], 60: [{ name: "look-azure", conclusion: "failure", steps: [1] }, { name: "build", conclusion: "success", steps: [1] }, job("azure", "skipped", [])], 50: [job("azure", "failure"), job("aws", "cancelled", [])], 20: [job("azure", "failure")] }[id];
+    return JSON.stringify({ headSha: "0123456789", startedAt: `2026-11-27T1${attempt}:00:00Z`, status: id === "20" ? "in_progress" : "completed", jobs: (list ?? [job("azure", attempt === "1" ? "failure" : "success"), job("aws", attempt === "1" ? "cancelled" : "success", attempt === "1" ? [] : [1])]).map((one) => ({ ...one, databaseId: one.name.startsWith("look-") ? 999 : Number(`${id}${attempt}${one.name.endsWith("aws") ? 1 : 0}`) })) });
   };
-  const { runs } = collect(ask);
-  assert.deepEqual(runs.map(({ number, attempt, url, checks }) => [number, attempt, url.slice(-13), checks.length, checks.filter(({ ok }) => !ok).length]), [[5, 1, "50/attempts/1", 9, 1], [9, 1, "90/attempts/1", 9, 1], [9, 2, "90/attempts/2", 18, 0]]);
-  assert.equal(asked.some((one) => /view (?:40|80)/.test(one) || (one.includes("view 60") && one.includes("--log"))), false);
+  const { runs, repo, workflow } = collect(ask);
+  assert.deepEqual([repo, workflow], ["oplf-svg/cloud-labs", "site.yml"]);
+  assert.deepEqual(runs.map(({ number, attempt, url, checks }) => [number, attempt, url.slice(-13), checks.length, checks.filter(({ ok }) => !ok).length]), [[5, 1, "50/attempts/1", 1, 1], [9, 1, "90/attempts/1", 9, 1], [9, 2, "90/attempts/2", 18, 0]]);
+  assert.equal(asked[0], "run list --repo oplf-svg/cloud-labs --workflow site.yml --branch main --limit 200 --json databaseId,number,attempt,event,headBranch");
+  for (const one of asked.slice(1)) assert.match(one, /^run view (?:(?:20|50|60|70|90) --repo oplf-svg\/cloud-labs --attempt \d --json headSha,startedAt,status,jobs|--repo oplf-svg\/cloud-labs --job \d+ --log)$/);
+  // No log of a run that has not ended or only looked, and none of a deploy that never began: GitHub has none.
+  assert.equal(asked.some((one) => /--job (?:20\d\d|60\d\d|999) /.test(one) || /--job (?:501|901)1 /.test(one)), false);
+  // A red job with nothing but right answers cannot be, and is not passed over.
+  const strange = (...args) => (args.includes("--json") && args[1] === "view" ? JSON.stringify({ ...JSON.parse(ask(...args)), jobs: [job("azure", "failure")] }) : args.includes("--log") ? log("azure") : ask(...args));
+  assert.throws(() => collect(strange), /ended in another way/);
+  // What is on file stays, also if GitHub has it no more.
+  const old = [{ number: 1, attempt: 1 }, { number: 9, attempt: 1 }];
+  asked.length = 0;
+  assert.deepEqual(collect(ask, old).runs.map(({ number, attempt }) => [number, attempt]), [[1, 1], [5, 1], [9, 1], [9, 2]]);
+  assert.equal(asked.some((one) => one.includes("view 90") && one.includes("--attempt 1 ")), false);
 });
 
 test("has only deploys on file that pass the same rules", () => {
@@ -82,6 +115,7 @@ test("has only deploys on file that pass the same rules", () => {
   for (const { url, date, checks } of runs) {
     assert.match(url, /^https:\/\/github\.com\/oplf-svg\/cloud-labs\/actions\/runs\/\d+\/attempts\/\d+$/);
     assert.match(date, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-    assert.ok(checks.length > 0 && checks.length % 9 === 0);
+    assert.ok(Date.parse(date) < Date.now(), date);
+    for (const { what, got, ok } of checks) assert.deepEqual([Object.keys(SAID).some((sentence) => new RegExp(`^(?:${sentence})$`).test(what)), ok ? ["yes", "nothing there"].includes(got) : got === "error"], [true, true], what);
   }
 });
