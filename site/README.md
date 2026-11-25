@@ -9,7 +9,7 @@ the same browser tests.
 | `pages` | The pages (Astro), and their words in `src/text`. `src/live` is `/live/`: what the browser takes from GitHub's API, the clock's times from the workflow files, and a copy of GitHub's answer kept with the site (`copy.json`); `fixtures/github` holds GitHub's recorded answers for its tests |
 | `packages/core` | The recorder's data, drawing and player, its look, and the real runs in `data/runs.json` |
 | `packages/recorder-react`, `packages/recorder-angular` | The two builds, each a custom element |
-| `scripts` | `import-runs.mjs` fetches the public logs of the sign-in test, `import-live.mjs` renews the copy that `/live/` shows first, `collect-builds.mjs` measures the builds and puts the licences of what others wrote beside them (`third-party.mjs`) |
+| `scripts` | `import-runs.mjs` fetches the public logs of the sign-in test, `import-live.mjs` renews the copy that `/live/` shows first, `collect-builds.mjs` measures the builds and puts the licences of what others wrote beside them (`third-party.mjs`), `ask-osv.mjs` asks what is known about each package |
 | `e2e` | The browser tests |
 | `infra/aws`, `infra/azure` | One small Terraform stack per cloud |
 | `deploy` | How it is built, deployed and checked |
