@@ -38,7 +38,7 @@ export const es: SiteWords = {
     flag: "Una ejecución real: ¿qué era su marca roja?",
     quiet: "Fallas silenciosas,",
     loud: "a la vista.",
-    lead: "Las peores fallas no hacen ruido: un mensaje procesado dos veces, un total que se desvía, una prueba que pasa por la razón equivocada. Este es un laboratorio público en AWS, Azure y Google Cloud para atraparlas. Aquí nada cuenta como probado hasta que una prueba que podía fallar no falló.",
+    lead: "Las peores fallas no hacen ruido: un mensaje procesado dos veces, un total que se desvía, una comprobación que pasa por la razón equivocada. Este es un laboratorio público en AWS, Azure y Google Cloud para atraparlas. Aquí nada cuenta como probado hasta que una prueba que podía fallar no falló.",
     proof: "Ver lo que está probado",
     how: "Cómo está hecho",
   },

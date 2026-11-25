@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 import { OWNER } from "../pages/src/text/owner.ts";
+import { TYPED } from "../pages/test/typed.ts";
 
 const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/"];
 // /live/ asks GitHub; here it gets a recorded answer instead.
@@ -18,6 +19,19 @@ async function saysWhose(page: Page, prefix: string): Promise<void> {
   await expect(page.locator("meta[name=author]")).toHaveAttribute("content", OWNER.name);
   await expect(page).toHaveTitle(new RegExp(` · ${OWNER.name}$`));
   await expect(page.getByRole("contentinfo").getByRole("link", { name: OWNER.name })).toHaveAttribute("href", `${prefix}/who/`);
+}
+
+/** French stands on the page as it is printed, also where a page puts two texts together. What the test itself said is in English. */
+async function isPrintedFrench(page: Page): Promise<void> {
+  const texts = await page.evaluate(() => {
+    const found = [document.title, document.querySelector("meta[name=description]")!.getAttribute("content")!];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement!.closest("script, style, code, .said, :not(html)[lang]")) found.push(node.textContent!);
+    for (const element of document.querySelectorAll("[aria-label]")) if (!element.closest(":not(html)[lang]")) found.push(element.getAttribute("aria-label")!);
+    return found;
+  });
+  expect(texts).toContain("Comment c’est fait");
+  expect(texts.filter((text) => TYPED.test(text))).toEqual([]);
 }
 
 for (const [lang, prefix] of Object.entries(PREFIXES)) {
@@ -56,6 +70,8 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     expect((await request.get(path)).status(), path).toBe(200);
     await page.goto(path);
     await saysWhose(page, /^\/(?:es|fr)(?=\/)/.exec(path)?.[0] ?? "");
+    if (path === "/fr/") await expect(page.locator(".rec")).toBeVisible();
+    if (path.startsWith("/fr/")) await isPrintedFrench(page);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
   // Nine pages, in three languages.
@@ -184,4 +200,6 @@ test("says so when a page does not exist", async ({ page }) => {
   expect(response?.status()).toBe(404);
   await saysWhose(page, "");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
+  await expect(page.locator("main p[lang=fr]")).toContainText("Cette page n’est pas ici");
+  expect(await page.locator("main p[lang=fr]").textContent()).not.toMatch(TYPED);
 });

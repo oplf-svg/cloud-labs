@@ -1,0 +1,47 @@
+import { CLAIMS } from "../src/text/claims.ts";
+import { NOTES } from "../src/text/notes.ts";
+import { WORDS, recorderData } from "../src/text/recordings.ts";
+import { LANGS, type Lang, type Text } from "../src/text/types.ts";
+
+/** What the functions among the words are asked here. A new one needs a line. */
+const ASKED: Record<string, unknown[][]> = {
+  latestAbout: [["X", 2]],
+  wrong: [["X", "Y"]],
+  verdict: [[5, 0], [5, 1], [5, 2]],
+  count: [[{ proven: 1, planned: 0 }], [{ proven: 2, planned: 3 }]],
+  run: [[5]],
+  lead: [["X"]],
+  line: [["X"]],
+  part: [["X"]],
+};
+
+const inEvery = <T>(from: (lang: Lang) => T) => Object.fromEntries(LANGS.map((lang) => [lang, from(lang)])) as Record<Lang, T>;
+
+/** The same place in every language. */
+function* together(values: Record<Lang, unknown>, path: string): Generator<[string, Text]> {
+  const { en } = values;
+  if (typeof en === "string") yield [path, values as Text];
+  else if (typeof en === "function") {
+    const name = path.slice(path.lastIndexOf(".") + 1);
+    if (!ASKED[name]) throw new Error(`${path} is a function, and nothing is asked of it`);
+    for (const given of ASKED[name]) yield* together(inEvery((lang) => (values[lang] as (...given: unknown[]) => unknown)(...given)), `${path}(${JSON.stringify(given)})`);
+  } else if (en && typeof en === "object") {
+    for (const key of Object.keys(en)) yield* together(inEvery((lang) => (values[lang] as Record<string, unknown>)[key]), `${path}.${key}`);
+  }
+}
+
+/** The texts that stand next to each other in one place. */
+function* apart(value: unknown, path: string): Generator<[string, Text]> {
+  if (!value || typeof value !== "object") return;
+  if ("en" in value && "fr" in value) yield [path, value as Text];
+  else for (const [key, item] of Object.entries(value)) yield* apart(item, `${path}.${key}`);
+}
+
+/** Every text of the site in every language, with where it is. Names and the test's own words are the same in all of them, and left out. */
+export const everyText = (): [string, Text][] =>
+  [
+    ...together(WORDS, "words"),
+    ...together(inEvery((lang) => recorderData(lang).recordings), "recordings"),
+    ...apart(CLAIMS, "claims"),
+    ...apart(NOTES, "notes"),
+  ].filter(([, text]) => new Set(Object.values(text)).size > 1);

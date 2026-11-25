@@ -126,13 +126,13 @@ export const fr: SiteWords = {
         { rule: "Les limites comptent tout le monde ensemble. Beaucoup de petites demandes rencontrent le même mur.", state: "planned" },
         { rule: "Refuser coûte moins que demander.", state: "planned" },
         { rule: "Un seul interrupteur arrête tout, et aucun agent ne le détient.", state: "planned" },
-        { rule: "Les attaques sont répétées contre ce système uniquement, et ce qui passe est publié.", state: "planned" },
+        { rule: "Les attaques ne sont essayées que contre ce système, et ce qui passe est publié.", state: "planned" },
       ],
     },
     ai: {
       title: "Une IA avec des limites",
       text: [
-        "Jusqu'ici, Claude a écrit le code. Ses sessions n'ont aucun identifiant de cloud : elles ne peuvent rien déployer. J'approuve chaque étape et j'exécute moi-même la mise en place dans les clouds.",
+        "Jusqu'ici, Claude a écrit le code. Ses sessions n'ont aucun identifiant de cloud : elles ne peuvent rien déployer. J'approuve chaque étape et je lance moi-même la mise en place dans les clouds.",
         "Ce que Claude écrit passe par les mêmes tests et les mêmes pull requests publiques que le reste. Ses erreurs sont dans les notes, à côté des miennes.",
       ],
     },

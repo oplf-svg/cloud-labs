@@ -1,5 +1,6 @@
 import runs from "../../../packages/core/data/runs.json";
 import type { Claim, Link } from "./types.ts";
+import { typeset } from "./typeset.ts";
 
 const LABS = "https://github.com/oplf-svg/cloud-labs";
 const file = (path: string) => `${LABS}/blob/main/${path}`;
@@ -13,7 +14,7 @@ const NIGHT: Link = { href: `${LABS}/actions/workflows/nightly-destroy.yml`, tex
 const FILTER: Link = { href: file("site/scripts/import-runs.mjs"), text: { en: "The filter", es: "El filtro", fr: "Le filtre" } };
 const tests = (path: string): Link => ({ href: file(path), text: { en: "The tests", es: "Las pruebas", fr: "Les tests" } });
 
-export const CLAIMS: Claim[] = [
+export const CLAIMS = typeset<Claim[]>([
   {
     id: "no-keys", doors: ["cloud", "security"], project: "cloud-labs", status: "proven",
     claim: {
@@ -218,7 +219,7 @@ export const CLAIMS: Claim[] = [
     limit: {
       en: "This site stays on, on plans that cost nothing.",
       es: "Este sitio sigue encendido, con planes que no cuestan nada.",
-      fr: "Ce site reste en ligne, avec des offres qui ne coûtent rien.",
+      fr: "Ce site reste en ligne, sur des offres qui ne coûtent rien.",
     },
     evidence: [],
   },
@@ -263,7 +264,7 @@ export const CLAIMS: Claim[] = [
     claim: {
       en: "However many attackers come, they cannot run up a bill: the site is on plans that stop instead of charging.",
       es: "Por muchos atacantes que vengan, no pueden disparar la factura: el sitio usa planes que se detienen en lugar de cobrar.",
-      fr: "Aussi nombreux que soient les attaquants, ils ne peuvent pas faire exploser la facture : le site utilise des offres qui s'arrêtent au lieu de facturer.",
+      fr: "Aussi nombreux que soient les attaquants, ils ne peuvent pas faire monter la facture : le site est sur des offres qui s'arrêtent au lieu de facturer.",
     },
     evidence: [],
   },
@@ -276,4 +277,4 @@ export const CLAIMS: Claim[] = [
     },
     evidence: [],
   },
-];
+]);

@@ -10,6 +10,7 @@ import { CLAIMS } from "../../text/claims.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { LATEST, WORDS, recorderData, runsName, scoreTitle, wrongIn } from "../../text/recordings.ts";
 import { DOORS, STATUSES, type Door, type Lang, type Status } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
@@ -62,7 +63,7 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
       </div>
       <script type="application/json" id="recorder-data" set:html={data} is:inline />
       <details>
-        <summary>{recorder.list}: {recorder.latest}</summary>
+        <summary>{recorder.list}{colon(lang)}{recorder.latest}</summary>
         <CheckList lang={lang} run={LATEST} />
         <p class="after"><a href={`${to(lang, "/proof/")}#runs`}>{runsName(lang)}</a></p>
       </details>
@@ -90,7 +91,7 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
                 <td class="num" data-label={score.refused}>{got("denied")}</td>
                 <td class="num" data-label={score.empty}>{got("nothing there")}</td>
                 <td class={`num big ${wrongIn(checks) ? "k-wrong" : "k-refused"}`} data-label={score.wrong}>{wrongIn(checks)}</td>
-                <td data-label="GitHub"><a href={lane.url} aria-label={`${score.open}: ${lane.name}`}>{score.open}</a></td>
+                <td data-label="GitHub"><a href={lane.url} aria-label={`${score.open}${colon(lang)}${lane.name}`}>{score.open}</a></td>
               </tr>
             );
           })}

@@ -6,6 +6,7 @@ import { CLAIMS } from "../../text/claims.ts";
 import { day, everyLang } from "../../text/paths.ts";
 import { ALL_RUNS, RUNS, WORDS, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
 import { DOORS, STATUSES, type Lang } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
@@ -35,7 +36,7 @@ const { proof, doors, score } = words;
                 <code>{claim.project}</code>
                 {claim.evidence.length > 0 && <ul aria-label={proof.evidence}>{claim.evidence.map((link) => <li><a href={link.href}>{link.text[lang]}</a></li>)}</ul>}
               </div>
-              {claim.limit && <p class="limit">{proof.limit}: {claim.limit[lang]}</p>}
+              {claim.limit && <p class="limit">{proof.limit}{colon(lang)}{claim.limit[lang]}</p>}
             </li>
           ))}
         </ul>
@@ -51,10 +52,10 @@ const { proof, doors, score } = words;
         <details>
           <summary>
             <span>
-              {proof.runs.run(run.number)}, {day(lang, run.date)}: <span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
+              {proof.runs.run(run.number)}, {day(lang, run.date)}{colon(lang)}<span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
             </span>
           </summary>
-          <p class="before"><a href={run.url} aria-label={`${proof.runs.open}: ${proof.runs.run(run.number)}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
+          <p class="before"><a href={run.url} aria-label={`${proof.runs.open}${colon(lang)}${proof.runs.run(run.number)}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
           <CheckList lang={lang} run={run} />
         </details>
       );

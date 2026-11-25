@@ -1,11 +1,12 @@
 import runs from "../../../packages/core/data/runs.json";
 import type { Note } from "./types.ts";
+import { typeset } from "./typeset.ts";
 
 const LABS = "https://github.com/oplf-svg/cloud-labs";
 const pull = (n: number) => ({ href: `${LABS}/pull/${n}`, text: { en: `Pull request ${n}`, es: `Pull request ${n}`, fr: `Pull request ${n}` } });
 const run = (n: number) => ({ href: runs.runs.find((known) => known.number === n)!.url, text: { en: `Sign-in run ${n}`, es: `Ejecución ${n}`, fr: `Exécution ${n}` } });
 
-export const NOTES: Note[] = [
+export const NOTES = typeset<Note[]>([
   {
     slug: "the-check-that-proved-nothing",
     date: "2026-11-24",
@@ -95,4 +96,4 @@ export const NOTES: Note[] = [
     },
     evidence: [pull(3)],
   },
-];
+]);

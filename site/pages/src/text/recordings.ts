@@ -5,8 +5,9 @@ import { es } from "./es.ts";
 import { fr } from "./fr.ts";
 import { day as dayOf } from "./paths.ts";
 import type { Lang, SiteWords, Text } from "./types.ts";
+import { typeset } from "./typeset.ts";
 
-export const WORDS: Record<Lang, SiteWords> = { en, es, fr };
+export const WORDS = typeset<Record<Lang, SiteWords>>({ en, es, fr });
 
 type Got = keyof SiteWords["recorder"]["got"];
 export type Run = (typeof file.runs)[number];
@@ -106,10 +107,11 @@ const UNNOTICED: Moment[] = [
 ];
 
 function example(id: string, title: string, about: string, hour: number, lanes: Record<string, Text>, seen: Moment[], unseen: Moment[], lang: Lang): Recording {
-  const marks = (moments: Moment[]): Mark[] => moments.map((m) => ({ at: m.minute * 60000, lane: m.lane, kind: m.kind, what: m.what[lang], result: m.result[lang] }));
+  const say = (text: Text) => typeset(text)[lang];
+  const marks = (moments: Moment[]): Mark[] => moments.map((m) => ({ at: m.minute * 60000, lane: m.lane, kind: m.kind, what: say(m.what), result: say(m.result) }));
   return {
     id, real: false, title, about, length: 20 * 60000, clock: hour * 60,
-    lanes: Object.entries(lanes).map(([lane, name]) => ({ id: lane, name: name[lang] })),
+    lanes: Object.entries(lanes).map(([lane, name]) => ({ id: lane, name: say(name) })),
     marks: marks(seen), unseen: marks(unseen),
   };
 }
