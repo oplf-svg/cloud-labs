@@ -5,7 +5,7 @@ import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
 import { AS_OF, NIGHT } from "../../text/machines.ts";
 import { day, everyLang } from "../../text/paths.ts";
-import { ALL_RUNS, RUNS, WORDS, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
+import { ALL_RUNS, RUNS, WORDS, entryName, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
 import { stageOf, where } from "../../text/stages.ts";
 import { DOORS, STAGES, type Lang } from "../../text/types.ts";
 import { colon } from "../../text/typeset.ts";
@@ -58,10 +58,10 @@ const { proof, doors, score } = words;
         <details>
           <summary>
             <span>
-              {proof.runs.run(run.number)}, {day(lang, run.date)}{colon(lang)}<span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
+              {entryName(run, words)}, {day(lang, run.date)}{colon(lang)}<span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
             </span>
           </summary>
-          <p class="before"><a href={run.url} aria-label={`${proof.runs.open}${colon(lang)}${proof.runs.run(run.number)}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
+          <p class="before"><a href={run.url} aria-label={`${proof.runs.open}${colon(lang)}${entryName(run, words)}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
           <CheckList lang={lang} run={run} />
         </details>
       );

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CLAIMS, RULES } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
-import { FIRST, LATEST, RUNS, WORDS, recorderData, toMark, wrongIn, type Check } from "../src/text/recordings.ts";
+import { FIRST, LATEST, RUNS, WORDS, recorderData, runName, toMark, wrongIn, type Check } from "../src/text/recordings.ts";
 import { stageOf, stageOfAll, where, WORLD } from "../src/text/stages.ts";
 import { DOORS, LANGS, STAGES } from "../src/text/types.ts";
 
@@ -137,6 +137,12 @@ describe("recordings", () => {
       expect(said.size, lang).toBe(16);
     }
     for (const run of RUNS) for (const check of run.checks as Check[]) expect([check.got in WORDS.en.recorder.got, (check.wanted ?? "yes") in WORDS.en.recorder.wanted]).toEqual([true, true]);
+  });
+
+  it("tells the times of a repeated run apart", () => {
+    expect(LANGS.map((lang) => runName({ number: 8, attempt: 2 }, WORDS[lang]))).toEqual(["Run 8 (2)", "Ejecución 8 (2)", "Exécution 8 (2)"]);
+    expect(runName({ number: 8 }, WORDS.en)).toBe("Run 8");
+    expect(new Set(RUNS.map((run) => runName(run, WORDS.en))).size).toBe(RUNS.length);
   });
 
   it("never turns a check that was not as intended into a good mark", () => {

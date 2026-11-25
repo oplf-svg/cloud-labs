@@ -18,6 +18,9 @@ export const RUNS: Run[] = file.runs;
 export const FIRST = RUNS[0]!;
 export const LATEST = RUNS[RUNS.length - 1]!;
 
+/** A run that was repeated has one entry for each time, told apart by its number. */
+export const entryName = (run: { number: number; attempt?: number }, words: SiteWords): string => words.proof.runs.run(run.number) + (run.attempt ? ` (${run.attempt})` : "");
+
 export const wrongIn = (checks: Check[]) => checks.filter((check) => !check.ok).length;
 
 // The runs on file are named by their numbers and days, because newer ones may have come since.
