@@ -68,7 +68,7 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     if (seen.has(path)) continue;
     seen.add(path);
     expect((await request.get(path)).status(), path).toBe(200);
-    // The file for machines is no page.
+    // Files are no pages.
     if (!path.endsWith("/")) continue;
     await page.goto(path);
     await saysWhose(page, /^\/(?:es|fr)(?=\/)/.exec(path)?.[0] ?? "");
@@ -76,9 +76,9 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     if (path.startsWith("/fr/")) await isPrintedFrench(page);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  // Nine pages, in three languages, and the file for machines.
-  expect(seen.size).toBe(28);
-  expect([...seen].filter((path) => !path.endsWith("/"))).toEqual(["/status.json"]);
+  // Nine pages, in three languages, the file for machines and the licences of what others wrote.
+  expect(seen.size).toBe(29);
+  expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual(["/builds/third-party.txt", "/status.json"]);
 });
 
 test("serves the licences of what others wrote beside the builds", async ({ request }) => {
@@ -157,8 +157,8 @@ test("says what is the owner's and what is Claude's", async ({ page }) => {
   for (const prefix of Object.values(PREFIXES)) {
     await page.goto(`${prefix}/who/`);
     await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveCount(4);
-    await expect(page.locator("main").getByRole("listitem")).toHaveCount(12);
-    await expect(page.locator("main").getByRole("link")).toHaveCount(4);
+    await expect(page.locator("main").getByRole("listitem")).toHaveCount(13);
+    await expect(page.locator("main").getByRole("link")).toHaveCount(5);
     for (const item of await page.locator("main").getByRole("listitem").all()) await expect(item).toBeVisible();
   }
 });
