@@ -66,8 +66,9 @@ export const en: SiteWords = {
       position: "Position in the recording", reading: "{n} of {total}, {time}, {lane}: {what}: {result}", start: "Nothing has been recorded yet.", legend: "What the marks mean",
       kinds: { in: "let in, as intended", refused: "refused, as intended", empty: "nothing there to open yet", wrong: "not as intended", fault: "goes wrong", caught: "caught", action: "acted on" },
     },
-    results: { in: "Let in, as intended", refused: "Refused, as intended", confirmed: "Confirmed, as intended", empty: "Nothing there to open yet", wrong: (got, wanted) => `${got}, but it should be ${wanted}` },
-    got: { allowed: "Let in", denied: "refused", yes: "confirmed", "nothing there": "nothing there" },
+    results: { in: "Let in, as intended", refused: "Refused, as intended", confirmed: "Confirmed, as intended", empty: "Nothing there to open yet" },
+    got: { allowed: "Let in", denied: "Refused", yes: "Confirmed", "nothing there": "Nothing there to open", error: "An error" },
+    wanted: { allowed: ", but it should be let in", denied: ", but it should be refused", yes: ", but it should be confirmed", "nothing there": ", but there should be nothing to open" },
   },
   score: {
     title: (run) => `${run}, cloud by cloud`,

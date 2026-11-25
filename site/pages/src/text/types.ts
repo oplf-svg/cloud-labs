@@ -74,8 +74,10 @@ export interface SiteWords {
     first: string; firstAbout: string; latest: string; latestAbout: (verdict: string, clouds: number, run: string) => string;
     example: string; exampleAbout: string; attack: string; attackAbout: string;
     player: Words;
-    results: { in: string; refused: string; confirmed: string; empty: string; wrong: (got: string, wanted: string) => string };
-    got: { allowed: string; denied: string; yes: string; "nothing there": string };
+    results: { in: string; refused: string; confirmed: string; empty: string };
+    /** A wrong answer: what came, and how the sentence ends with what should have come. */
+    got: { allowed: string; denied: string; yes: string; "nothing there": string; error: string };
+    wanted: { allowed: string; denied: string; yes: string; "nothing there": string };
   };
   score: {
     title: (run: string) => string; lead: string; cloud: string; checks: string; in: string; refused: string; empty: string; wrong: string; answer: string; open: string; note: string;

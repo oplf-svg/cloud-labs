@@ -10,6 +10,7 @@ import { typeset } from "./typeset.ts";
 export const WORDS = typeset<Record<Lang, SiteWords>>({ en, es, fr });
 
 type Got = keyof SiteWords["recorder"]["got"];
+type Wanted = keyof SiteWords["recorder"]["wanted"];
 export type Run = (typeof file.runs)[number];
 export type Check = Run["checks"][number] & { wanted?: string };
 export const RUNS: Run[] = file.runs;
@@ -31,9 +32,9 @@ export const scoreTitle = (lang: Lang, run: Run = LATEST) => WORDS[lang].score.t
 export const ALL_RUNS = `https://github.com/${file.repo}/actions/workflows/${file.workflow}`;
 
 export function toMark(check: Check, words: SiteWords): Mark {
-  const { results, got } = words.recorder;
+  const { results, got, wanted } = words.recorder;
   const base = { at: check.at, lane: check.lane, what: check.what };
-  if (!check.ok) return { ...base, kind: "wrong", result: results.wrong(got[check.got as Got], got[check.wanted as Got]) };
+  if (!check.ok) return { ...base, kind: "wrong", result: got[check.got as Got] + wanted[check.wanted as Wanted] };
   if (check.got === "denied") return { ...base, kind: "refused", result: results.refused };
   if (check.got === "nothing there") return { ...base, kind: "empty", result: results.empty };
   return { ...base, kind: "in", result: check.got === "yes" ? results.confirmed : results.in };

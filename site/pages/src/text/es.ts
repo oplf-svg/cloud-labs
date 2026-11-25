@@ -66,8 +66,9 @@ export const es: SiteWords = {
       position: "Posición en la grabación", reading: "{n} de {total}, {time}, {lane}: {what}: {result}", start: "Todavía no se ha grabado nada.", legend: "Qué significan las marcas",
       kinds: { in: "dejado entrar, según lo previsto", refused: "negado, según lo previsto", empty: "aún no hay nada que abrir", wrong: "no según lo previsto", fault: "algo sale mal", caught: "atrapado", action: "se actúa" },
     },
-    results: { in: "Se le dejó entrar, según lo previsto", refused: "Se le negó, según lo previsto", confirmed: "Confirmado, según lo previsto", empty: "Aún no hay nada que abrir", wrong: (got, wanted) => `${got}, pero debía ser ${wanted}` },
-    got: { allowed: "Se le dejó entrar", denied: "negado", yes: "confirmado", "nothing there": "nada que abrir" },
+    results: { in: "Se le dejó entrar, según lo previsto", refused: "Se le negó, según lo previsto", confirmed: "Confirmado, según lo previsto", empty: "Aún no hay nada que abrir" },
+    got: { allowed: "Se le dejó entrar", denied: "Se le negó", yes: "Confirmado", "nothing there": "Nada que abrir", error: "Un error" },
+    wanted: { allowed: ", pero se le debía dejar entrar", denied: ", pero se le debía negar", yes: ", pero debía confirmarse", "nothing there": ", pero no debía haber nada que abrir" },
   },
   score: {
     title: (run) => `${run}, nube por nube`,

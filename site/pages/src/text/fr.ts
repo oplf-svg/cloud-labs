@@ -66,8 +66,9 @@ export const fr: SiteWords = {
       position: "Position dans l'enregistrement", reading: "{n} sur {total}, {time}, {lane} : {what} : {result}", start: "Rien n'a encore été enregistré.", legend: "Ce que signifient les marques",
       kinds: { in: "accès accordé, comme prévu", refused: "accès refusé, comme prévu", empty: "rien à ouvrir pour l'instant", wrong: "pas comme prévu", fault: "ça tourne mal", caught: "attrapé", action: "on agit" },
     },
-    results: { in: "Accès accordé, comme prévu", refused: "Accès refusé, comme prévu", confirmed: "Confirmé, comme prévu", empty: "Rien à ouvrir pour l'instant", wrong: (got, wanted) => `${got}, mais ce devait être ${wanted}` },
-    got: { allowed: "Accès accordé", denied: "refusé", yes: "confirmé", "nothing there": "rien à ouvrir" },
+    results: { in: "Accès accordé, comme prévu", refused: "Accès refusé, comme prévu", confirmed: "Confirmé, comme prévu", empty: "Rien à ouvrir pour l'instant" },
+    got: { allowed: "Accès accordé", denied: "Accès refusé", yes: "Confirmé", "nothing there": "Rien à ouvrir", error: "Une erreur" },
+    wanted: { allowed: ", mais l'accès devait être accordé", denied: ", mais l'accès devait être refusé", yes: ", mais cela devait être confirmé", "nothing there": ", mais il ne devait rien y avoir à ouvrir" },
   },
   score: {
     title: (run) => `${run}, cloud par cloud`,

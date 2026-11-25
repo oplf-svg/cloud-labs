@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CLAIMS } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
-import { FIRST, LATEST, RUNS, WORDS, recorderData, toMark, wrongIn } from "../src/text/recordings.ts";
+import { FIRST, LATEST, RUNS, WORDS, recorderData, toMark, wrongIn, type Check } from "../src/text/recordings.ts";
 import { DOORS, LANGS, STATUSES } from "../src/text/types.ts";
 
 /** Every piece of text, with where it is. */
@@ -85,6 +85,23 @@ describe("recordings", () => {
   it("shows the failed check of the first run as it was", () => {
     const wrong = FIRST.checks.filter((check) => !check.ok).map((check) => toMark(check, WORDS.en));
     expect(wrong).toEqual([expect.objectContaining({ kind: "wrong", what: "read the state of webhook-platform", result: "Let in, but it should be refused" })]);
+  });
+
+  it("says of every wrong answer what came and what should have come", () => {
+    for (const lang of LANGS) {
+      const { got, wanted } = WORDS[lang].recorder;
+      const said = new Set<string>();
+      for (const came of Object.keys(got)) {
+        for (const should of Object.keys(wanted).filter((answer) => answer !== came)) {
+          const { kind, result } = toMark({ at: 0, lane: "aws", what: "x", got: came, wanted: should, ok: false }, WORDS[lang]);
+          expect(kind).toBe("wrong");
+          expect(result, lang).toMatch(/^\p{Lu}[^,\p{Lu}]*[^,\p{Lu}\s], [^,\p{Lu}]+$/u);
+          said.add(result);
+        }
+      }
+      expect(said.size, lang).toBe(16);
+    }
+    for (const run of RUNS) for (const check of run.checks as Check[]) expect([check.got in WORDS.en.recorder.got, (check.wanted ?? "yes") in WORDS.en.recorder.wanted]).toEqual([true, true]);
   });
 
   it("never turns a check that was not as intended into a good mark", () => {
