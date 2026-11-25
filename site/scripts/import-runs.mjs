@@ -96,7 +96,7 @@ export function toRun(info, log) {
   };
 }
 
-const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 26 });
+export const gh = (...args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 26 });
 
 /** All attempts of all runs, the oldest first. `ask` is gh, or a stand-in for it. */
 export function collect(ask = gh) {

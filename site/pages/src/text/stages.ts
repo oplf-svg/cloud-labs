@@ -1,15 +1,20 @@
 import stacks from "../../../../stacks.json";
+import deploys from "../../../packages/core/data/deploys.json";
 import file from "../../../packages/core/data/runs.json";
 import { CLAIMS } from "./claims.ts";
 import { CLOUDS, named } from "./clouds.ts";
-import { passed, stage, wanted, weakest, STAGES, type Stage, type Standing, type World } from "./stage.ts";
+import { passed, stage, wanted, weakest, STAGES, type Recorded, type Stage, type Standing, type World } from "./stage.ts";
 import type { Claim, Lang } from "./types.ts";
 
 /** What the stages follow from: the clouds that count, those that serve this site, and the recorded runs. */
+type Seen = Pick<Recorded, "date" | "checks">;
+/** Both kinds of runs that are on file: the sign-in test, and what each deploy asked as a visitor. */
+export const recorded = (signIns: Seen[], deploys: Seen[]): Recorded[] => [...signIns.map(({ date, checks }) => ({ kind: "sign-in", date, checks })), ...deploys.map(({ date, checks }) => ({ kind: "deploy", date, checks }))];
+
 export const WORLD: World = {
   clouds: CLOUDS,
   site: stacks.stacks.find(({ name }) => name === "site")!.clouds,
-  runs: file.runs.map(({ date, checks }) => ({ kind: "sign-in", date, checks })),
+  runs: recorded(file.runs, deploys.runs),
 };
 
 export const standing = (claim: Claim): Standing => ({ ...claim, tests: claim.evidence.length });

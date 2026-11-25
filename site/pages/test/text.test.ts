@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import { CLAIMS, RULES } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
 import { FIRST, LATEST, RUNS, WORDS, recorderData, runName, toMark, wrongIn, type Check } from "../src/text/recordings.ts";
-import { stageOf, stageOfAll, where, WORLD } from "../src/text/stages.ts";
+import { stage } from "../src/text/stage.ts";
+import { claimOf, recorded, stageOf, stageOfAll, standing, where, WORLD } from "../src/text/stages.ts";
 import { DOORS, LANGS, STAGES } from "../src/text/types.ts";
+
+const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
 /** Every piece of text, with where it is. */
 function* texts(value: unknown, path = ""): Generator<[string, string]> {
@@ -64,7 +67,25 @@ describe("claims", () => {
     expect(words("pinned")).toEqual({ on: "", notYet: "" });
     expect(words("rollback")).toEqual({ on: "", notYet: "" });
     // A list without clouds would prove nothing.
-    expect([WORLD.clouds.length > 2, WORLD.site, WORLD.runs.length]).toEqual([true, ["aws", "azure"], RUNS.length]);
+    expect([WORLD.clouds.length > 2, WORLD.site, WORLD.runs.length]).toEqual([true, ["aws", "azure"], RUNS.length + JSON.parse(read("packages/core/data/deploys.json")).runs.length]);
+  });
+
+  it("takes both kinds of runs that are on file", () => {
+    const seen = { date: "2026-11-27T10:00:00Z", checks: [] };
+    expect(recorded([seen], [seen, seen]).map(({ kind }) => kind)).toEqual(["sign-in", "deploy", "deploy"]);
+    expect(read("pages/src/text/stages.ts")).toContain("runs: recorded(file.runs, deploys.runs),");
+  });
+
+  it("lets what is said about the site be shown by its deploys, and fall back", () => {
+    const said = (lane: string, wrong = "") => ["32 addresses with the bytes that were built", "headers that protect visitors", "cookies"].map((what) => ({ lane, what, got: what === wrong ? "error" : "yes", ok: what !== wrong }));
+    const at = (id: string, ...runs: ReturnType<typeof said>[]) => stage(standing(claimOf(id)), { ...WORLD, runs: runs.map((checks, i) => ({ kind: "deploy", date: `2026-11-2${i}T10:00:00Z`, checks })) });
+    for (const id of ["same-bytes", "same-for-machines"]) {
+      expect([at(id), at(id, said("azure")), at(id, said("azure"), said("aws")), at(id, [...said("azure"), ...said("aws")])], id).toEqual(["rehearsed", "shown", "proven", "proven"]);
+      expect(at(id, [...said("azure"), ...said("aws")], said("aws", "32 addresses with the bytes that were built")), id).toBe("shown");
+    }
+    expect([at("same-bytes", said("azure", "cookies")), at("same-bytes", said("azure", "headers that protect visitors")), at("same-for-machines", said("azure", "cookies"))]).toEqual(["rehearsed", "rehearsed", "shown"]);
+    // No deploy has said anything about the plan yet, so it shows nothing of it.
+    expect(at("no-runaway-bill", [...said("azure"), ...said("aws")])).toBe("rehearsed");
   });
 
   it("puts on the pages what the rule says, and nothing typed", () => {
