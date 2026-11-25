@@ -148,6 +148,15 @@ export const es: SiteWords = {
       text: ["El registrador de la página de inicio existe dos veces. Las dos versiones comparten un núcleo sin framework y deben pasar las mismas pruebas de navegador. Allí puedes cambiar de una a otra, y se mide la diferencia en tu dispositivo."],
       build: "Versión", size: "Descarga", tests: "Pruebas de navegador", same: "Las mismas para ambas",
     },
+    places: {
+      title: "Cada copia, los mismos archivos",
+      built: (clouds) => `Este sitio se construye una vez y lo sirven ${clouds}. Después de cada despliegue, una comprobación le pide a cada copia cada página y cada archivo, como un visitante, y falla si no recibe lo que se construyó.`,
+      compare: "También puedes compararlas: cada copia tiene la lista de sus archivos con su SHA-256.",
+      plan: "Cada una está en un plan gratuito sin cargos por exceso. Las nubes ven la dirección desde la que visitas el sitio, como cualquier servidor. Este sitio no añade cookies ni rastreo.",
+      copy: (cloud) => `La copia en ${cloud}`,
+      list: "La lista de archivos",
+      off: (cloud) => `La copia en ${cloud} está construida, y apagada hasta que tenga su plan gratuito.`,
+    },
     rules: {
       title: "Reglas de la casa",
       list: [
@@ -183,6 +192,6 @@ export const es: SiteWords = {
     code: { title: "El código", repositories: "Todos los repositorios", licence: "El código de este sitio está bajo la licencia Apache 2.0." },
     reach: "Cómo contactarme",
   },
-  footer: { part: (name) => `Parte del portafolio público de ${name}.`, text: "Lo real está marcado como real y los ejemplos como ejemplos. Sin cookies ni rastreo.", source: "Código en GitHub" },
+  footer: { part: (name) => `Parte del portafolio público de ${name}.`, text: "Lo real está marcado como real y los ejemplos como ejemplos. Sin cookies ni rastreo.", served: (clouds) => `Servido por ${clouds}`, source: "Código en GitHub" },
   missing: { title: "Esta página no está aquí", text: "Nada silencioso: la dirección no existe.", back: "Volver al inicio" },
 };

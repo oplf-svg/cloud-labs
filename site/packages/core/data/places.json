@@ -1,0 +1,4 @@
+{
+  "aws": "AWS_HOST",
+  "azure": "AZURE_HOST"
+}

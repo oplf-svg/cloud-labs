@@ -100,9 +100,10 @@ export interface SiteWords {
     agents: { title: string; text: string[]; rules: string[] };
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
+    places: { title: string; built: (clouds: string) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string };
     rules: { title: string; list: string[] };
   };
   who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
-  footer: { part: (name: string) => string; text: string; source: string };
+  footer: { part: (name: string) => string; text: string; served: (clouds: string) => string; source: string };
   missing: { title: string; text: string; back: string };
 }

@@ -2,8 +2,9 @@
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/atkinson-hyperlegible-mono";
 import "../styles/site.css";
-import { everyCloud } from "../text/clouds.ts";
+import { everyCloud, named } from "../text/clouds.ts";
 import { OWNER } from "../text/owner.ts";
+import { ON } from "../text/places.ts";
 import { WORDS } from "../text/recordings.ts";
 import { to } from "../text/paths.ts";
 import { LANGS, type Lang } from "../text/types.ts";
@@ -67,6 +68,7 @@ const pages = [
     <footer class="wide foot">
       <a href={to(lang, "/who/")}>{words.footer.part(OWNER.name)}</a>
       <span>{words.footer.text}</span>
+      <a href={`${to(lang, "/how/")}#places`}>{words.footer.served(named(ON, lang))}</a>
       <a href="https://github.com/oplf-svg/cloud-labs/tree/main/site">{words.footer.source}</a>
     </footer>
   </body>

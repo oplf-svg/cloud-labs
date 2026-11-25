@@ -148,6 +148,15 @@ export const fr: SiteWords = {
       text: ["L'enregistreur de la page d'accueil existe deux fois. Les deux versions partagent un noyau sans framework et doivent passer les mêmes tests de navigateur. Vous pouvez y passer de l'une à l'autre, et la différence est mesurée sur votre appareil."],
       build: "Version", size: "Téléchargement", tests: "Tests de navigateur", same: "Les mêmes pour les deux",
     },
+    places: {
+      title: "Chaque copie, les mêmes fichiers",
+      built: (clouds) => `Ce site est construit une seule fois et servi par ${clouds}. Après chaque déploiement, un contrôle demande à chaque copie chaque page et chaque fichier, comme le ferait un visiteur, et échoue s'il ne reçoit pas ce qui a été construit.`,
+      compare: "Vous pouvez aussi les comparer : chaque copie donne la liste de ses fichiers avec leur SHA-256.",
+      plan: "Chacune est sur une offre gratuite sans frais de dépassement. Les clouds voient l'adresse depuis laquelle vous visitez le site, comme tout hébergeur. Ce site n'ajoute ni cookie ni suivi.",
+      copy: (cloud) => `La copie sur ${cloud}`,
+      list: "La liste des fichiers",
+      off: (cloud) => `La copie sur ${cloud} est construite, et désactivée tant qu'elle n'est pas sur son offre gratuite.`,
+    },
     rules: {
       title: "Règles de la maison",
       list: [
@@ -183,6 +192,6 @@ export const fr: SiteWords = {
     code: { title: "Le code", repositories: "Tous les dépôts", licence: "Le code de ce site est sous licence Apache 2.0." },
     reach: "Comment me joindre",
   },
-  footer: { part: (name) => `Fait partie du portfolio public de ${name}.`, text: "Le vrai est signalé comme vrai, les exemples comme exemples. Ni cookies ni suivi.", source: "Code sur GitHub" },
+  footer: { part: (name) => `Fait partie du portfolio public de ${name}.`, text: "Le vrai est signalé comme vrai, les exemples comme exemples. Ni cookies ni suivi.", served: (clouds) => `Servi par ${clouds}`, source: "Code sur GitHub" },
   missing: { title: "Cette page n'est pas ici", text: "Rien de silencieux : cette adresse n'existe pas.", back: "Retour au début" },
 };

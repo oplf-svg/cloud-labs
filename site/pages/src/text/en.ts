@@ -148,6 +148,15 @@ export const en: SiteWords = {
       text: ["The recorder on the home page exists twice. Both builds share one core without a framework, and both must pass the same browser tests. You can switch between them there, and it measures the difference on your device."],
       build: "Build", size: "Download", tests: "Browser tests", same: "The same for both",
     },
+    places: {
+      title: "Every copy, the same files",
+      built: (clouds) => `This site is built once and served by ${clouds}. After each deploy, a check asks every copy for each page and file, as a visitor would, and fails unless it gets what was built.`,
+      compare: "You can compare them too: each copy lists its files with their SHA-256.",
+      plan: "Each is on a free plan without overage charges. The clouds see the address you come from, as any host does. This site adds no cookies and no tracking.",
+      copy: (cloud) => `The copy on ${cloud}`,
+      list: "The list of files",
+      off: (cloud) => `The copy on ${cloud} is built, and switched off until it is on its free plan.`,
+    },
     rules: {
       title: "House rules",
       list: [
@@ -183,6 +192,6 @@ export const en: SiteWords = {
     code: { title: "The code", repositories: "All repositories", licence: "The code of this site is under the Apache License 2.0." },
     reach: "How to reach me",
   },
-  footer: { part: (name) => `Part of the public portfolio of ${name}.`, text: "Real runs are marked as real, examples as examples. No cookies, no tracking.", source: "Source on GitHub" },
+  footer: { part: (name) => `Part of the public portfolio of ${name}.`, text: "Real runs are marked as real, examples as examples. No cookies, no tracking.", served: (clouds) => `Served by ${clouds}`, source: "Source on GitHub" },
   missing: { title: "This page isn't here", text: "Nothing silent about it: the address doesn't exist.", back: "Back to the start" },
 };

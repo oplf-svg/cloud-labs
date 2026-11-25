@@ -1,6 +1,6 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { readFileSync } from "node:fs";
 import { OWNER } from "../pages/src/text/owner.ts";
 import { TYPED } from "../pages/test/typed.ts";
 
@@ -126,6 +126,18 @@ test("keeps the failed run on the list", async ({ page }) => {
   await expect(first.locator("summary")).toContainText("21 checks, 1 wrong answer");
   await first.locator("summary").click();
   await expect(first.locator("tr", { hasText: "read the state of webhook-platform" })).toContainText("Let in, but it should be refused");
+});
+
+test("says where the copies of the site are, and where each lists its files", async ({ page }) => {
+  const places = Object.values(JSON.parse(readFileSync(new URL("../packages/core/data/places.json", import.meta.url), "utf8")) as Record<string, string>);
+  for (const prefix of Object.values(PREFIXES)) {
+    await page.goto(`${prefix}/how/`);
+    const part = page.locator("section[aria-labelledby=places]");
+    await expect(part.getByRole("listitem")).toHaveCount(places.length);
+    const links = await part.getByRole("link").evaluateAll((all) => all.map((one) => one.getAttribute("href")));
+    expect(links).toEqual(places.filter((host) => host !== "off").flatMap((host) => [`https://${host}${prefix}/`, `https://${host}/files.txt`]));
+    await expect(page.getByRole("contentinfo").locator(`a[href="${prefix}/how/#places"]`)).toBeVisible();
+  }
 });
 
 test("works without scripts", async ({ browser }) => {
