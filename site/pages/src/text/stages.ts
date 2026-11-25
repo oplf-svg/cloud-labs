@@ -12,7 +12,7 @@ export const WORLD: World = {
   runs: file.runs.map(({ date, checks }) => ({ kind: "sign-in", date, checks })),
 };
 
-const standing = (claim: Claim): Standing => ({ ...claim, tests: claim.evidence.length });
+export const standing = (claim: Claim): Standing => ({ ...claim, tests: claim.evidence.length });
 const known = new Map(CLAIMS.map((claim) => [claim.id, claim]));
 export const claimOf = (id: string): Claim => known.get(id) ?? raise(id);
 const raise = (id: string): never => {

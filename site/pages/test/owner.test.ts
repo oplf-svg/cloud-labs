@@ -39,7 +39,9 @@ describe("whose portfolio it is", () => {
     expect(footer).toMatch(/^\s*<a href=\{to\(lang, "\/who\/"\)\}>\{words\.footer\.part\(OWNER\.name\)\}<\/a>\s*<span>/);
     const pages = [...files("pages/src/pages/")];
     expect(pages.length).toBeGreaterThan(5);
-    for (const page of pages) expect(read(page), page).toMatch(/import Page from "(?:\.\.\/)+layouts\/Page\.astro";[\s\S]*\n<Page lang=/);
+    // The one address that is no page is the file for machines.
+    expect(pages.filter((path) => !path.endsWith(".astro"))).toEqual(["pages/src/pages/status.json.ts"]);
+    for (const page of pages.filter((path) => path.endsWith(".astro"))) expect(read(page), page).toMatch(/import Page from "(?:\.\.\/)+layouts\/Page\.astro";[\s\S]*\n<Page lang=/);
   });
 
   it("says in every language who, what is the owner's, what is Claude's and how to reach the owner", () => {

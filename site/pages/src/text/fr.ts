@@ -108,6 +108,7 @@ export const fr: SiteWords = {
     },
     on: (clouds) => `Réussi sur ${clouds}.`, notYet: (clouds) => `Pas encore sur ${clouds}.`,
     limit: "Limite", evidence: "Éléments de preuve", project: "Projet", none: "Pas encore de preuve",
+    machines: { before: "La même chose pour les machines :", after: "Il ne dit rien qui ne soit pas sur ces pages." },
     runs: { lead: "Les exécutions échouées restent dans la liste. Les mots sont ceux du test lui-même, en anglais.", newer: (last) => `Les exécutions après la ${last} ne sont peut-être pas encore ici.`, list: "La liste complète sur GitHub", run: (n) => `Exécution ${n}`, open: "Ouvrir sur GitHub" },
   },
   how: {

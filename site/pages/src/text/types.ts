@@ -92,6 +92,7 @@ export interface SiteWords {
     title: string; lead: string; filter: string; everyone: string; stages: Record<Stage, string>; about: Record<Exclude<Stage, "planned">, string>;
     on: (clouds: string) => string; notYet: (clouds: string) => string;
     limit: string; evidence: string; project: string; none: string;
+    machines: { before: string; after: string };
     runs: { lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
   };
   how: {
