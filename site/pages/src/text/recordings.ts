@@ -5,7 +5,7 @@ import { es } from "./es.ts";
 import { fr } from "./fr.ts";
 import { day as dayOf } from "./paths.ts";
 import file from "../../../packages/core/data/runs.json";
-import { DEPLOYS, FIRST, LATEST, RUNS, type Run } from "./runs.ts";
+import { ANSWERS, DEPLOYS, FIRST, LATEST, RUNS, UNSAID, type Run } from "./runs.ts";
 import type { Lang, SiteWords, Text } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
@@ -19,7 +19,7 @@ export type Check = Run["checks"][number] & { wanted?: string };
 export const DEPLOYED: Run[] = DEPLOYS.map((run) => ({ ...run, lanes: CLOUDS.filter(({ id }) => run.checks.some((check) => check.lane === id)).map(({ id, name }) => ({ id, name, url: run.url })) }));
 
 /** A run that was repeated has one entry for each time, told apart by its number. */
-export const entryName = (run: { number: number; attempt?: number }, words: SiteWords): string => words.proof.runs.run(run.number) + (run.attempt ? ` (${run.attempt})` : "");
+export const entryName = (run: { number: number; attempt?: number }, words: SiteWords): string => words.proof.runs.run(run.number) + ((run.attempt ?? 1) > 1 ? ` (${run.attempt})` : "");
 
 export const wrongIn = (checks: Check[]) => checks.filter((check) => !check.ok).length;
 
@@ -35,9 +35,18 @@ export const scoreTitle = (lang: Lang, run: Run = LATEST) => WORDS[lang].score.t
 /** Every run of the sign-in test, for as long as GitHub keeps them. */
 export const ALL_RUNS = `https://github.com/${file.repo}/actions/workflows/${file.workflow}`;
 
+/** What a check asked, as shown: the run's own words in English, of a deploy with the answer it wants, or, for a line that no run said, the site's own words. */
+export function asked(check: Check, words: SiteWords): { text: string; own: boolean } {
+  const { unsaid } = words.recorder;
+  if (check.what === UNSAID.ended) return { text: unsaid.ended, own: true };
+  if (check.what === UNSAID.none) return { text: check.ok ? unsaid.off : unsaid.none, own: true };
+  const answer = Object.entries(ANSWERS).find(([sentence]) => new RegExp(`^(?:${sentence})$`).test(check.what))?.[1];
+  return { text: answer ? `${check.what}: ${answer}` : check.what, own: false };
+}
+
 export function toMark(check: Check, words: SiteWords): Mark {
   const { results, got, wanted } = words.recorder;
-  const base = { at: check.at, lane: check.lane, what: check.what };
+  const base = { at: check.at, lane: check.lane, what: asked(check, words).text };
   if (!check.ok) return { ...base, kind: "wrong", result: got[check.got as Got] + wanted[check.wanted as Wanted] };
   if (check.got === "denied") return { ...base, kind: "refused", result: results.refused };
   if (check.got === "nothing there") return { ...base, kind: "empty", result: results.empty };

@@ -66,6 +66,7 @@ export const es: SiteWords = {
       position: "Posición en la grabación", reading: "{n} de {total}, {time}, {lane}: {what}: {result}", start: "Todavía no se ha grabado nada.", legend: "Qué significan las marcas",
       kinds: { in: "dejado entrar, según lo previsto", refused: "negado, según lo previsto", empty: "aún no hay nada que abrir", wrong: "no según lo previsto", fault: "algo sale mal", caught: "atrapado", action: "se actúa" },
     },
+    unsaid: { ended: "Terminó antes de decir nada.", off: "No preguntó ninguna dirección: esta copia estaba apagada.", none: "No preguntó ninguna dirección: el despliegue terminó antes de su comprobación." },
     results: { in: "Se le dejó entrar, según lo previsto", refused: "Se le negó, según lo previsto", confirmed: "Confirmado, según lo previsto", empty: "Aún no hay nada que abrir" },
     got: { allowed: "Se le dejó entrar", denied: "Se le negó", yes: "Confirmado", "nothing there": "Nada que abrir", error: "Un error" },
     wanted: { allowed: ", pero se le debía dejar entrar", denied: ", pero se le debía negar", yes: ", pero debía confirmarse", "nothing there": ", pero no debía haber nada que abrir" },
@@ -109,7 +110,7 @@ export const es: SiteWords = {
     on: (clouds) => `Pasó en ${clouds}.`, failed: (clouds) => `Falló en ${clouds}.`, notYet: (clouds) => `Todavía no en ${clouds}.`,
     limit: "Límite", evidence: "Evidencia", project: "Proyecto", none: "Aún sin evidencia",
     machines: { before: "Lo mismo para máquinas:", after: "No dice nada que no esté en estas páginas." },
-    runs: { title: (signIn) => `${signIn}, y los despliegues del sitio`, lead: "Las ejecuciones fallidas se quedan en la lista. Las palabras son las de la propia prueba, en inglés.", newer: (last) => `Puede que las ejecuciones del inicio de sesión posteriores a la ${last}, y los despliegues siguientes, todavía no estén aquí.`, list: "La lista completa en GitHub", run: (n) => `Ejecución ${n}`, open: "Abrir en GitHub" },
+    runs: { title: (signIn) => `${signIn}, y los despliegues del sitio`, lead: "Las ejecuciones fallidas se quedan en la lista. Las palabras son las de la prueba y las del despliegue, en inglés; donde uno terminó antes de decir nada, el sitio lo dice con sus propias palabras.", newer: (last) => `Puede que las ejecuciones del inicio de sesión posteriores a la ${last}, y los despliegues siguientes, todavía no estén aquí.`, list: "La lista completa en GitHub", run: (n) => `Ejecución ${n}`, open: "Abrir en GitHub" },
   },
   how: {
     title: "Cómo está hecho",

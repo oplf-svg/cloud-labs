@@ -1,5 +1,5 @@
 ---
-import { toMark, WORDS, type Run } from "../text/recordings.ts";
+import { asked, toMark, WORDS, type Run } from "../text/recordings.ts";
 import type { Lang } from "../text/types.ts";
 
 const { lang, run } = Astro.props as { lang: Lang; run: Run };
@@ -14,10 +14,11 @@ const names = Object.fromEntries(run.lanes.map((lane) => [lane.id, lane.name]));
   <tbody>
     {run.checks.map((check) => {
       const mark = toMark(check, words);
+      const said = asked(check, words);
       return (
         <tr>
           <td data-label={words.score.cloud}>{names[check.lane]}</td>
-          <td class="long"><code lang="en">{check.what}</code></td>
+          <td class="long">{said.own ? said.text : <code lang="en">{said.text}</code>}</td>
           <td class={`long k-${mark.kind}`}>{mark.result}</td>
         </tr>
       );

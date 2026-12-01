@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
-import { BEFORE, OFF, SAID, agree, collect, parseLog } from "./import-deploys.mjs";
+import { ANSWERS, UNSAID } from "../pages/src/text/runs.ts";
+import { BEFORE, NONE, OFF, SAID, agree, collect, hostsOf, parseLog } from "./import-deploys.mjs";
+import { BROKE_OFF } from "./import-runs.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const RIGHT = ["32 addresses with the bytes that were built: all", "each with its own type: all", "headers that protect visitors: all", "cookies: none", "sign-in pages: none", "an address that does not exist: 404 and its page", "a page without its last slash: moved there", "a visit without TLS: moved to TLS", "something sent to it: refused"];
@@ -16,6 +18,11 @@ test("takes the nine sentences, and whether each was right", () => {
   assert.deepEqual(checks[0], { at: 0, lane: "azure", what: "32 addresses with the bytes that were built", got: "yes", ok: true });
   assert.deepEqual(checks.map(({ at }) => at), [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000]);
   assert.deepEqual(parseLog(`${log("azure")}\n${log("aws")}`).map(({ lane }) => lane).toSorted(), [...Array(9).fill("aws"), ...Array(9).fill("azure")]);
+});
+
+test("the site shows the same sentences and answers, and knows the lines that no run said", () => {
+  assert.deepEqual(ANSWERS, SAID);
+  assert.deepEqual([UNSAID.ended, UNSAID.none], [BROKE_OFF, NONE]);
 });
 
 test("the sentences are those of deploy.py", () => {
@@ -104,15 +111,32 @@ test("keeps every attempt on main that did something, the oldest run first, and 
   const strange = (...args) => (args.includes("--json") && args[1] === "view" ? JSON.stringify({ ...JSON.parse(ask(...args)), jobs: [job("azure", "failure")] }) : args.includes("--log") ? log("azure") : ask(...args));
   assert.throws(() => collect(strange), /ended in another way/);
   // What is on file stays, also if GitHub has it no more.
-  const old = [{ number: 1, attempt: 1 }, { number: 9, attempt: 1 }];
+  const old = [{ number: 1, attempt: 1, hosts: {} }, { number: 9, attempt: 1, hosts: {} }];
   asked.length = 0;
   assert.deepEqual(collect(ask, old).runs.map(({ number, attempt }) => [number, attempt]), [[1, 1], [5, 1], [9, 1], [9, 2]]);
   assert.equal(asked.some((one) => one.includes("view 90") && one.includes("--attempt 1 ")), false);
+  // Each says where it put the site, as far as its log says so.
+  assert.deepEqual(collect(ask).runs.map(({ hosts }) => hosts), [{}, { azure: "example.com" }, { aws: "example.com", azure: "example.com" }]);
+  // One on file from before the addresses were kept is asked again and replaced, in its place; one that GitHub has no more stays.
+  asked.length = 0;
+  const again = collect(ask, [{ number: 1, attempt: 1 }, { number: 9, attempt: 2, checks: [] }]).runs;
+  assert.deepEqual(again.map(({ number, attempt, hosts, checks }) => [number, attempt, hosts, checks?.length]), [[1, 1, undefined, undefined], [5, 1, {}, 1], [9, 1, { azure: "example.com" }, 9], [9, 2, { aws: "example.com", azure: "example.com" }, 18]]);
+  assert.equal(asked.some((one) => one.includes("view 90") && one.includes("--attempt 2 ")), true);
+});
+
+test("takes the address that each deploy names, and nothing that only looks like one", () => {
+  const at = (lane, words) => line(`deploy-${lane}`, words);
+  assert.deepEqual(hostsOf([at("azure", "https://a-b.1.example.net/"), at("aws", "https://d1.cloudfront.net/"), at("aws", "https://d1.cloudfront.net/")].join("\n")), { aws: "d1.cloudfront.net", azure: "a-b.1.example.net" });
+  assert.deepEqual(hostsOf([at("aws", "see https://d1.cloudfront.net/"), at("aws", "https://d1.cloudfront.net/x"), at("aws", "https://D1.cloudfront.net/"), `look-aws\tx\t2026-11-27T10:00:00.5Z https://d1.cloudfront.net/`, "https://d1.cloudfront.net/"].join("\n")), {});
+  assert.throws(() => hostsOf([at("aws", "https://d1.cloudfront.net/"), at("aws", "https://d2.cloudfront.net/")].join("\n")), /two addresses/);
+  assert.throws(() => hostsOf(at("oci", "https://x.example/")), /unknown lane/);
+  assert.equal(NONE, UNSAID.none);
 });
 
 test("has only deploys on file that pass the same rules", () => {
   const { runs } = JSON.parse(read("packages/core/data/deploys.json"));
-  for (const { url, date, checks } of runs) {
+  for (const { url, date, hosts, checks } of runs) {
+    assert.deepEqual(Object.keys(hosts).filter((lane) => !checks.some((check) => check.lane === lane)), [], url);
     assert.match(url, /^https:\/\/github\.com\/oplf-svg\/cloud-labs\/actions\/runs\/\d+\/attempts\/\d+$/);
     assert.match(date, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
     assert.ok(Date.parse(date) < Date.now(), date);

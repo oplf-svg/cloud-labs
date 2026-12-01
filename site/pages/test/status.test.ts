@@ -27,24 +27,30 @@ const read = (file: string) => JSON.parse(file);
 
 test("says for each claim its stage and where", () => {
   const { claims, clouds, form, night, as_of } = read(statusFile(CLAIMS, world(), NIGHT));
-  assert.deepEqual(claims.map((one: Record<string, unknown>) => [one["id"], one["stage"], one["on"], one["not_yet"]]), [
-    ["no-borrowing", "shown", ["aws", "gcp"], ["azure"]],
-    ["early-yes", "rehearsed", [], ["aws", "azure", "gcp"]],
-    ["pinned", "proven", [], []],
-    ["once", "planned", [], []],
-    ["same-bytes", "rehearsed", [], ["aws", "azure"]],
-    ["rollback", "planned", [], []],
+  assert.deepEqual(claims.map((one: Record<string, unknown>) => [one["id"], one["stage"], one["on"], one["failed"], one["not_yet"]]), [
+    ["no-borrowing", "shown", ["aws", "gcp"], [], ["azure"]],
+    ["early-yes", "rehearsed", [], [], ["aws", "azure", "gcp"]],
+    ["pinned", "proven", [], [], []],
+    ["once", "planned", [], [], []],
+    ["same-bytes", "rehearsed", [], [], ["aws", "azure"]],
+    ["rollback", "planned", [], [], []],
   ]);
   assert.deepEqual([form, as_of, clouds], [1, "2026-11-24T11:20:14Z", [{ id: "aws", name: "AWS" }, { id: "azure", name: "Azure" }, { id: "gcp", name: "Google Cloud" }]]);
   assert.deepEqual(night, { jobs: ["aws", "azure", "gcp"], repo: "oplf-svg/cloud-labs", workflow: "nightly-destroy.yml" });
   assert.deepEqual(claims[0].title, { en: "no-borrowing en", es: "no-borrowing es ñ", fr: "no-borrowing fr é" });
 });
 
+test("says apart where a claim failed, and not as not yet", () => {
+  const no = { lane: "azure", what: "become a service account", got: "allowed", ok: false };
+  const { claims } = read(statusFile(CLAIMS, world({ runs: [...world().runs, { kind: "sign-in", date: "2026-11-25T11:20:14Z", checks: [no] }] }), NIGHT));
+  assert.deepEqual([claims[0].on, claims[0].failed, claims[0].not_yet], [["aws", "gcp"], ["azure"], []]);
+});
+
 test("has exactly the keys of form 1, in the order of the alphabet, at every level", () => {
   const file = statusFile(CLAIMS, world(), NIGHT);
   const keys = (value: unknown): string[][] => (Array.isArray(value) ? value.flatMap(keys) : value && typeof value === "object" ? [Object.keys(value), ...Object.values(value).flatMap(keys)] : []);
   const all = new Set(keys(read(file)).map((one) => one.join()));
-  assert.deepEqual(all, new Set(["as_of,claims,clouds,form,night", "id,not_yet,on,project,stage,title", "en,es,fr", "id,name", "jobs,repo,workflow"]));
+  assert.deepEqual(all, new Set(["as_of,claims,clouds,form,night", "failed,id,not_yet,on,project,stage,title", "en,es,fr", "id,name", "jobs,repo,workflow"]));
   assert.equal(file.endsWith("}\n"), true);
   assert.match(file, /es ñ/);
 });
@@ -73,8 +79,8 @@ test("the file of this site says what its pages say, and nothing else", () => {
   assert.deepEqual(file.claims.map((one: { id: string }) => one.id), REAL.map(({ id }) => id));
   const typed = (id: string) => file.claims.find((one: { id: string }) => one.id === id);
   // Two of them letter by letter, so that the lines below do not only compare one way with another.
-  assert.deepEqual(typed("no-borrowing"), { id: "no-borrowing", not_yet: ["azure"], on: ["aws", "gcp"], project: "cloud-labs", stage: "shown", title: { en: "The read-only identity cannot borrow the one that deploys.", es: "La identidad de solo lectura no puede tomar prestada la que despliega.", fr: "L’identité en lecture seule ne peut pas emprunter celle qui déploie." } });
-  assert.deepEqual([typed("rollback").stage, typed("rollback").on, typed("rollback").not_yet], ["planned", [], []]);
+  assert.deepEqual(typed("no-borrowing"), { failed: [], id: "no-borrowing", not_yet: ["azure"], on: ["aws", "gcp"], project: "cloud-labs", stage: "shown", title: { en: "The read-only identity cannot borrow the one that deploys.", es: "La identidad de solo lectura no puede tomar prestada la que despliega.", fr: "L’identité en lecture seule ne peut pas emprunter celle qui déploie." } });
+  assert.deepEqual([typed("rollback").stage, typed("rollback").on, typed("rollback").failed, typed("rollback").not_yet], ["planned", [], [], []]);
   for (const [i, claim] of REAL.entries()) {
     const said = file.claims[i];
     assert.deepEqual([said.title, said.project, said.stage], [claim.claim, claim.project, stageOf(claim)], claim.id);
@@ -82,7 +88,7 @@ test("the file of this site says what its pages say, and nothing else", () => {
     for (const lang of LANGS) {
       const { on, off, notYet } = where(claim, lang);
       const named = (ids: string[], text: string) => WORLD.clouds.filter(({ id, name }) => ids.includes(id) !== text.includes(name)).map(({ id }) => id);
-      assert.deepEqual([named(said.on, on), named(said.not_yet, `${off} ${notYet}`)], [[], []], `${claim.id} ${lang}`);
+      assert.deepEqual([named(said.on, on), named(said.failed, off), named(said.not_yet, notYet)], [[], [], []], `${claim.id} ${lang}`);
     }
   }
   assert.equal(AS_OF, WORLD.runs.map(({ date }) => date).toSorted().at(-1));

@@ -221,19 +221,19 @@ for (const prefix of Object.values(PREFIXES)) {
 test("says nothing in the file for machines that does not stand on a page", async ({ page, request }) => {
   const answer = await request.get("/status.json");
   expect(answer.headers()["content-type"]).toMatch(/^application\/json/);
-  const file = (await answer.json()) as { as_of: string; claims: { id: string; project: string; stage: string; on: string[]; not_yet: string[]; title: Record<string, string> }[]; clouds: { id: string; name: string }[]; night: { jobs: string[]; repo: string; workflow: string } };
+  const file = (await answer.json()) as { as_of: string; claims: { id: string; project: string; stage: string; on: string[]; failed: string[]; not_yet: string[]; title: Record<string, string> }[]; clouds: { id: string; name: string }[]; night: { jobs: string[]; repo: string; workflow: string } };
   expect(file.claims.length).toBeGreaterThan(20);
   for (const [lang, prefix] of Object.entries(PREFIXES)) {
     await page.goto(`${prefix}/proof/`);
     await expect(page.locator("main")).toContainText(file.as_of);
     for (const text of [file.night.repo, file.night.workflow, file.night.jobs.join(", ")]) await expect(page.locator("main code", { hasText: text }).first()).toBeVisible();
-    for (const { id, project, stage, on, not_yet, title } of file.claims) {
+    for (const { id, project, stage, on, failed, not_yet, title } of file.claims) {
       const row = page.locator(`li[id="${id}"]`);
       await expect(row.locator(".text")).toHaveText(title[lang]!);
       await expect(row.locator(".proof > code")).toHaveText(project);
       await expect(page.locator(`section:has(li[id="${id}"]) h2 .status`)).toHaveClass(`status ${stage}`);
       const where = (await row.locator(".where").allTextContents()).join(" ");
-      for (const { id: cloud, name } of file.clouds) expect(where.includes(name), `${id}: ${name}`).toBe(stage !== "planned" && [...on, ...not_yet].includes(cloud));
+      for (const { id: cloud, name } of file.clouds) expect(where.includes(name), `${id}: ${name}`).toBe(stage !== "planned" && [...on, ...failed, ...not_yet].includes(cloud));
     }
   }
 });

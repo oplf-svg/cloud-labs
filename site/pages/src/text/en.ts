@@ -66,6 +66,7 @@ export const en: SiteWords = {
       position: "Position in the recording", reading: "{n} of {total}, {time}, {lane}: {what}: {result}", start: "Nothing has been recorded yet.", legend: "What the marks mean",
       kinds: { in: "let in, as intended", refused: "refused, as intended", empty: "nothing there to open yet", wrong: "not as intended", fault: "goes wrong", caught: "caught", action: "acted on" },
     },
+    unsaid: { ended: "It ended before it said anything.", off: "It asked no address: this copy was off.", none: "It asked no address: the deploy ended before its check." },
     results: { in: "Let in, as intended", refused: "Refused, as intended", confirmed: "Confirmed, as intended", empty: "Nothing there to open yet" },
     got: { allowed: "Let in", denied: "Refused", yes: "Confirmed", "nothing there": "Nothing there to open", error: "An error" },
     wanted: { allowed: ", but it should be let in", denied: ", but it should be refused", yes: ", but it should be confirmed", "nothing there": ", but there should be nothing to open" },
@@ -109,7 +110,7 @@ export const en: SiteWords = {
     on: (clouds) => `Passed on ${clouds}.`, failed: (clouds) => `Failed on ${clouds}.`, notYet: (clouds) => `Not yet on ${clouds}.`,
     limit: "Limit", evidence: "Evidence", project: "Project", none: "No evidence yet",
     machines: { before: "The same for machines:", after: "It says nothing that does not stand on these pages." },
-    runs: { title: (signIn) => `${signIn}, and the site's deploys`, lead: "Failed runs stay on the list. The words are the test's own.", newer: (last) => `Sign-in runs after number ${last}, and later deploys, may not be here yet.`, list: "The full list on GitHub", run: (n) => `Run ${n}`, open: "Open on GitHub" },
+    runs: { title: (signIn) => `${signIn}, and the site's deploys`, lead: "Failed runs stay on the list. The words are those of the test and of the deploy, in English; where one ended before it said anything, the site says so in its own words.", newer: (last) => `Sign-in runs after number ${last}, and later deploys, may not be here yet.`, list: "The full list on GitHub", run: (n) => `Run ${n}`, open: "Open on GitHub" },
   },
   how: {
     title: "How it's built",

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import deploys from "../../packages/core/data/deploys.json";
 import places from "../../packages/core/data/places.json";
 import { COPIES, ON, copiesOf, onlyOn } from "../src/text/places.ts";
 import { WORDS } from "../src/text/recordings.ts";
@@ -15,6 +16,13 @@ describe("where the copies are", () => {
     expect(Object.keys(places)).toEqual(WORLD.site);
     for (const [id, host] of Object.entries(places)) expect(host, id).toMatch(new RegExp(`^(?:off|${FORMS[id]})$`));
     expect(ON.length).toBeGreaterThan(0);
+  });
+
+  it("are where the newest deploy on file says it put each copy that is on", () => {
+    const hosts: Record<string, string> = Object.assign({}, ...deploys.runs.map((run) => run.hosts));
+    for (const [id, host] of Object.entries(places)) expect(host, id).toBe(hosts[id] ?? "off");
+    // Taken one deploy after the other, so the newest one decides for each copy.
+    expect(deploys.runs.map(({ number, attempt }) => number * 100 + attempt)).toEqual(deploys.runs.map(({ number, attempt }) => number * 100 + attempt).toSorted((a, b) => a - b));
   });
 
   it("asks for the same form as a deploy does", () => {

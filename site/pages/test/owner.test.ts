@@ -12,8 +12,10 @@ const read = (path: string) => readFileSync(SITE + path, "utf8");
 function* files(folder = ""): Generator<string> {
   for (const entry of readdirSync(SITE + folder, { withFileTypes: true })) {
     const path = folder + entry.name;
-    if (entry.isDirectory() && !["node_modules", "dist", "out", "build", "builds", "test-results", ".angular", ".astro", ".terraform", "__pycache__"].includes(entry.name)) yield* files(`${path}/`);
-    else if (/\.(ts|tsx|mjs|js|astro|css|json|md|html|py|tf|hcl|txt|svg)$/.test(entry.name) && entry.name !== "package-lock.json") yield path;
+    // A folder is never read as a file, also one that is left out (such as .astro, which astro check leaves).
+    if (entry.isDirectory()) {
+      if (!["node_modules", "dist", "out", "build", "builds", "test-results", ".angular", ".astro", ".terraform", "__pycache__"].includes(entry.name)) yield* files(`${path}/`);
+    } else if (/\.(ts|tsx|mjs|js|astro|css|json|md|html|py|tf|hcl|txt|svg)$/.test(entry.name) && entry.name !== "package-lock.json") yield path;
   }
 }
 

@@ -41,7 +41,7 @@ const SENTENCES = [
   "use a model as a pipeline",
 ];
 // Not a sentence of the test: a job that ended red without saying what was wrong.
-const BROKE_OFF = "end with an answer";
+export const BROKE_OFF = "end with an answer";
 export const WHAT = new RegExp(`^(?:${[...SENTENCES, BROKE_OFF].join("|")})$`);
 const SAID = new RegExp(`^(?:${SENTENCES.join("|")})$`);
 const GOT = new Set(["allowed", "denied", "yes", "nothing there"]);

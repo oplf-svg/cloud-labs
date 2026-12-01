@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CLAIMS, RULES } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
-import { FIRST, LATEST, RUNS, WORDS, recorderData, entryName, toMark, type Check } from "../src/text/recordings.ts";
+import { DEPLOYED, FIRST, LATEST, RUNS, WORDS, asked, recorderData, entryName, toMark, type Check } from "../src/text/recordings.ts";
 import { stage } from "../src/text/stage.ts";
 import { claimOf, recorded, stageOf, stageOfAll, standing, where, WORLD } from "../src/text/stages.ts";
 import { DOORS, LANGS, STAGES } from "../src/text/types.ts";
@@ -189,8 +189,27 @@ describe("recordings", () => {
 
   it("tells the times of a repeated run apart", () => {
     expect(LANGS.map((lang) => entryName({ number: 8, attempt: 2 }, WORDS[lang]))).toEqual(["Run 8 (2)", "Ejecución 8 (2)", "Exécution 8 (2)"]);
-    expect(entryName({ number: 8 }, WORDS.en)).toBe("Run 8");
+    expect([entryName({ number: 8 }, WORDS.en), entryName({ number: 8, attempt: 1 }, WORDS.en)]).toEqual(["Run 8", "Run 8"]);
     expect(new Set(RUNS.map((run) => entryName(run, WORDS.en))).size).toBe(RUNS.length);
+  });
+
+  it("shows what a deploy asked with the answer that has to come, and a line that no run said in the site's own words", () => {
+    const check = (what: string, ok = true, got = "yes"): Check => ({ at: 0, lane: "aws", what, got, ok, ...(ok ? {} : { wanted: "yes" }) });
+    expect([asked(check("cookies"), WORDS.en), asked(check("18 addresses with the bytes that were built", false, "error"), WORDS.en), asked(check("read the state of webhook-platform"), WORDS.en)]).toEqual([{ text: "cookies: none", own: false }, { text: "18 addresses with the bytes that were built: all", own: false }, { text: "read the state of webhook-platform", own: false }]);
+    // Only the whole sentence: a sign-in check that ends like one of a deploy keeps its own words.
+    expect(asked(check("no cookies"), WORDS.en).text).toBe("no cookies");
+    for (const lang of LANGS) {
+      const { unsaid } = WORDS[lang].recorder;
+      expect([asked(check("end with an answer", false, "error"), WORDS[lang]), asked(check("0 addresses with the bytes that were built", true, "nothing there"), WORDS[lang]), asked(check("0 addresses with the bytes that were built", false, "error"), WORDS[lang])]).toEqual([{ text: unsaid.ended, own: true }, { text: unsaid.off, own: true }, { text: unsaid.none, own: true }]);
+      expect(new Set(Object.values(unsaid)).size, lang).toBe(3);
+      expect(toMark(check("end with an answer", false, "error"), WORDS[lang]).what).toBe(unsaid.ended);
+    }
+    // On file: each deploy's check, as shown, ends with its answer, but where none was asked.
+    const shown = DEPLOYED.flatMap((run) => run.checks).map((one) => asked(one, WORDS.en));
+    expect(shown.filter(({ own }) => own).map(({ text }) => text)).toEqual([WORDS.en.recorder.unsaid.off, WORDS.en.recorder.unsaid.none]);
+    expect(shown.filter(({ own, text }) => !own && !/: (?:all|none|404 and its page|moved there|moved to TLS|refused)$/.test(text))).toEqual([]);
+    const page = readFileSync(new URL("../src/components/CheckList.astro", import.meta.url), "utf8");
+    expect(page).toContain('{said.own ? said.text : <code lang="en">{said.text}</code>}');
   });
 
   it("never turns a check that was not as intended into a good mark", () => {

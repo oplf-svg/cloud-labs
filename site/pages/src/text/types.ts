@@ -78,6 +78,8 @@ export interface SiteWords {
     example: string; exampleAbout: string; attack: string; attackAbout: string;
     player: Words;
     results: { in: string; refused: string; confirmed: string; empty: string };
+    /** In the site's own words, for a line that no run said: the importers write one when a run ended before it said anything, and when a deploy asked no address. */
+    unsaid: { ended: string; off: string; none: string };
     /** A wrong answer: what came, and how the sentence ends with what should have come. */
     got: { allowed: string; denied: string; yes: string; "nothing there": string; error: string };
     wanted: { allowed: string; denied: string; yes: string; "nothing there": string };

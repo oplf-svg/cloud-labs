@@ -1,7 +1,7 @@
 // What /status.json says: the claims with their stage, and which night run to ask about. One more file of the normal build.
 // Nothing in it depends on when, or for which commit, it was built, so the same content gives the same bytes: the build of a
 // pull request and the one of main, and a look on any later day.
-import { passed, stage, wanted, type Standing, type World } from "./stage.ts";
+import { failed, passed, stage, wanted, type Standing, type World } from "./stage.ts";
 import type { Text } from "./types.ts";
 
 export interface Said {
@@ -39,10 +39,11 @@ export function statusFile(claims: Said[], world: World, night: Night): string {
     as_of: newest,
     clouds: world.clouds.filter(({ id }) => ids.includes(id)).map(({ id, name }) => ({ id, name })),
     claims: claims.map(({ id, project, text, standing }) => {
-      const on = passed(standing, world);
+      const [on, off] = [passed(standing, world), failed(standing, world)];
       const far = stage(standing, world);
-      // Nothing is said of a cloud for what is to come, as on the pages.
-      return { id, project, stage: far, title: { en: text.en, es: text.es, fr: text.fr }, on: far === "planned" ? [] : on, not_yet: far === "planned" ? [] : wanted(standing, world).filter((cloud) => !on.includes(cloud)) };
+      // Nothing is said of a cloud for what is to come, as on the pages. Where it failed is said apart, as on the pages.
+      if (far === "planned") return { id, project, stage: far, title: { en: text.en, es: text.es, fr: text.fr }, on: [], failed: [], not_yet: [] };
+      return { id, project, stage: far, title: { en: text.en, es: text.es, fr: text.fr }, on, failed: off, not_yet: wanted(standing, world).filter((cloud) => !on.includes(cloud) && !off.includes(cloud)) };
     }),
     night: { jobs: night.jobs, repo: night.repo, workflow: night.workflow },
   };

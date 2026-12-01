@@ -29,9 +29,11 @@ export const SAID = {
 export const BEFORE = ["Nobody has looked at this yet.", "Not deployed, because of the night run: ", "Not deployed, because of the rules on GitHub: ", "There is a newer version of the site on main. ", "This is not what was looked at. ", "This is not the repo that the site is deployed from.", "Not set: ", "GitHub's subject is not this repo's ", "Azure refused the sign-in: ", "Terraform could not be installed."];
 /** A copy that is off is not asked, and shows nothing. */
 export const OFF = "The distribution is off until it is on the free plan, so nothing is public yet.";
-// Stands for a deploy that was not asked about: none of its addresses was seen right.
-const NONE = "0 addresses with the bytes that were built";
+// Stands for a deploy that was not asked about: none of its addresses was seen right. The site says it in its own words.
+export const NONE = "0 addresses with the bytes that were built";
 const LINE = /^deploy-([a-z]+)\t[^\t]*\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z) (ok  |FAIL) (.+)$/;
+// The address that a deploy says it put the site at, before it asks it as a visitor would.
+const HOST = /^deploy-([a-z]+)\t[^\t]*\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z https:\/\/([a-z0-9.-]+)\/$/;
 const entry = (what) => Object.entries(SAID).find(([sentence]) => new RegExp(`^(?:${sentence})$`).test(what));
 
 /** Reads what one log says about what visitors get. */
@@ -56,6 +58,20 @@ export function parseLog(log) {
     if (said.length > 0 && said.toSorted().join() !== Object.keys(SAID).toSorted().join()) throw new Error(`the deploy to ${id} did not say each of its sentences once`);
   }
   return checks.map(({ time, ...check }) => ({ at: time - checks[0].time, ...check }));
+}
+
+/** Where each deploy says it put the site, for each cloud. Only where it said so; two addresses for one cloud stop the import. */
+export function hostsOf(log) {
+  const hosts = {};
+  for (const line of log.split("\n")) {
+    const hit = HOST.exec(line.trimEnd());
+    if (!hit) continue;
+    const [, lane, host] = hit;
+    if (!LANES.some((known) => known.id === lane)) throw new Error(`unknown lane ${lane}`);
+    if (hosts[lane] && hosts[lane] !== host) throw new Error(`the deploy to ${lane} named two addresses`);
+    hosts[lane] = host;
+  }
+  return Object.fromEntries(Object.entries(hosts).toSorted(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 /** Looks at how each deploy ended. One that stopped before it changed anything does not count. One that ended in the middle, or that nobody asked about, is wrong. */
@@ -88,13 +104,17 @@ export function collect(ask = gh, old = []) {
   // The clock and a pull request deploy nothing.
   for (const { databaseId, number, attempt: attempts } of list.filter(({ event, headBranch }) => headBranch === "main" && ["push", "workflow_dispatch"].includes(event))) {
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
-      if (old.some((run) => run.number === number && run.attempt === attempt)) continue;
+      // One on file from before the addresses were kept is asked again, and replaced.
+      const kept = runs.findIndex((run) => run.number === number && run.attempt === attempt);
+      if (kept >= 0 && runs[kept].hosts) continue;
       const one = ["run", "view", `${databaseId}`, "--repo", SOURCE, "--attempt", `${attempt}`];
       const info = JSON.parse(ask(...one, "--json", "headSha,startedAt,status,jobs"));
       if (info.status !== "completed") continue;
       const log = logs(ask, SOURCE, info.jobs.filter(({ name }) => name.startsWith("deploy-")));
       const checks = agree(info.jobs, parseLog(log), log);
-      if (checks.length > 0) runs.push({ number, attempt, url: `https://github.com/${SOURCE}/actions/runs/${databaseId}/attempts/${attempt}`, commit: info.headSha.slice(0, 7), date: info.startedAt, checks });
+      const run = { number, attempt, url: `https://github.com/${SOURCE}/actions/runs/${databaseId}/attempts/${attempt}`, commit: info.headSha.slice(0, 7), date: info.startedAt, hosts: hostsOf(log), checks };
+      if (kept >= 0) runs[kept] = run;
+      else if (checks.length > 0) runs.push(run);
     }
   }
   return { repo: SOURCE, workflow: WORKFLOW, runs: runs.toSorted((a, b) => a.number - b.number || a.attempt - b.attempt) };
