@@ -1,9 +1,10 @@
-# Against a stand-in for Azure. Nothing real is called. The passwords are made for real, and nobody sees them.
+# Against a stand-in for Azure. Nothing real is called. There is no password to make: the database takes Entra tokens only.
 mock_provider "azapi" {
   mock_resource "azapi_resource" {
     defaults = {
       output = {
         principal = "00000000-0000-0000-0000-00000000000c"
+        client    = "00000000-0000-0000-0000-0000000000cc"
         host      = "ca-live.example.uksouth.azurecontainerapps.io"
         domain    = "example.uksouth.azurecontainerapps.io"
       }
@@ -23,6 +24,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.OperationalInsights/workspaces/log-live"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -35,6 +37,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.App/managedEnvironments/cae-live"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -47,6 +50,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.KeyVault/vaults/kv-live-mock"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -59,6 +63,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-live-mock"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -71,6 +76,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-mock"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -83,6 +89,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.App/containerApps/ca-live"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -95,6 +102,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Logic/workflows/logic-live-stop"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -107,6 +115,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Insights/actionGroups/ag-live-stop"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
       host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
@@ -131,13 +140,13 @@ run "before_there_is_an_image" {
   }
 
   assert {
-    condition     = contains(keys(azapi_resource.reads), "app/feeds-json") && length(azapi_resource.reads) == 7
-    error_message = "Every right to read is made before there is any program, so that Azure has made it effective when they come."
+    condition     = keys(azapi_resource.reads) == ["app/feeds-json"]
+    error_message = "The one right to read is made before there is any program, so that Azure has made it effective when the app comes."
   }
 
   assert {
-    condition     = alltrue([for secret in concat([azapi_resource.server], values(azapi_resource.secret)) : secret.sensitive_body == null])
-    error_message = "No password or connection is kept in the state."
+    condition     = azapi_resource.feeds.sensitive_body == null && azapi_resource.server.sensitive_body == null
+    error_message = "The feeds file is never kept in the state, and the server is given nothing secret at all."
   }
 
   assert {
@@ -169,8 +178,22 @@ run "the_database_is_the_free_one_behind_its_firewall" {
   }
 
   assert {
-    condition     = !can(azapi_resource.server.body.properties.administratorLoginPassword)
-    error_message = "The password is never part of what is planned or kept."
+    condition = (
+      azapi_resource.server.body.properties.authConfig == { activeDirectoryAuth = "Enabled", passwordAuth = "Disabled", tenantId = "66666666-7777-8888-9999-000000000000" }
+      && !can(azapi_resource.server.body.properties.administratorLogin)
+      && !can(azapi_resource.server.body.properties.administratorLoginPassword)
+      && azapi_resource.server.sensitive_body == null
+    )
+    error_message = "Microsoft Entra ID only: no password is taken, and there is no administrator login with one."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.administrator.parent_id == azapi_resource.server.id
+      && azapi_resource.administrator.name == "00000000-0000-0000-0000-00000000000c"
+      && azapi_resource.administrator.body.properties == { principalType = "ServicePrincipal", principalName = "id-live-migrate", tenantId = "66666666-7777-8888-9999-000000000000" }
+    )
+    error_message = "The migration's identity is the server's Entra administrator, named by its object id."
   }
 }
 
@@ -183,18 +206,12 @@ run "nothing_holds_a_key" {
   }
 
   assert {
-    condition     = alltrue([for secret in azapi_resource.secret : secret.body == { properties = { contentType = "text/plain" } }])
-    error_message = "A secret's value is only ever written, never planned or kept."
-  }
-
-  assert {
-    condition     = toset(keys(azapi_resource.secret)) == toset(["api-database", "worker-database", "migrate-database", "owner-password", "api-password", "worker-password", "feeds-json"])
-    error_message = "One connection per program, the bare passwords for the job that makes the roles, and the feeds, empty until the owner writes them."
-  }
-
-  assert {
-    condition     = azapi_resource.secret["feeds-json"].sensitive_body_version["properties.value"] == "1" && azapi_resource.secret["api-database"].sensitive_body_version["properties.value"] == "1"
-    error_message = "The feeds are written once and never over the owner's; the passwords again when live.json says so."
+    condition = (
+      azapi_resource.feeds.name == "feeds-json"
+      && azapi_resource.feeds.body == { properties = { contentType = "application/json" } }
+      && azapi_resource.feeds.sensitive_body_version == tomap({ "properties.value" = "1" })
+    )
+    error_message = "The vault holds the feeds file and nothing else; it is written once, empty, and never over the owner's."
   }
 
   assert {
@@ -260,16 +277,30 @@ run "with_an_image" {
 
   assert {
     condition = (
-      [for setting in azapi_resource.app[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS"]
-      && azapi_resource.app[0].body.properties.template.containers[1].env == [
-        { name = "PLATFORM_DATABASE", secretRef = "worker-database" },
-        { name = "PLATFORM_LOOPS", value = "1" },
-        { name = "PLATFORM_PAUSE_MS", value = "5000" },
-      ]
-      && azapi_resource.app[0].body.properties.template.containers[0].env[0] == { name = "PLATFORM_DATABASE", secretRef = "api-database" }
+      [for setting in azapi_resource.app[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS"]
+      && [for setting in azapi_resource.app[0].body.properties.template.containers[1].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_LOOPS", "PLATFORM_PAUSE_MS"]
+      && azapi_resource.app[0].body.properties.template.containers[1].env[3] == { name = "PLATFORM_PAUSE_MS", value = "5000" }
       && !can(azapi_resource.app[0].body.properties.template.containers[1].volumeMounts)
     )
-    error_message = "Each program gets the settings that it reads, its own connection only as a secret, and the worker asks the database seldom enough to be billed as idle."
+    error_message = "Each program gets the settings that it reads, and the worker asks the database seldom enough to be billed as idle."
+  }
+
+  assert {
+    condition = alltrue([
+      for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) :
+      container.env[0].name == "PLATFORM_DATABASE" && !can(container.env[0].secretRef)
+      && strcontains(container.env[0].value, "SSL Mode=VerifyFull") && !strcontains(lower(container.env[0].value), "password")
+      && container.env[1] == { name = "PLATFORM_DATABASE_IDENTITY", value = "00000000-0000-0000-0000-0000000000cc" }
+    ])
+    error_message = "Each program reaches the database with TLS and without any password: its token comes from the identity that it names."
+  }
+
+  assert {
+    condition = (
+      strcontains(azapi_resource.app[0].body.properties.template.containers[0].env[0].value, "Username=id-live-app;")
+      && strcontains(azapi_resource.migrate[0].body.properties.template.containers[0].env[0].value, "Username=id-live-migrate;")
+    )
+    error_message = "The role is the identity's name: the app as id-live-app, the migration as the administrator id-live-migrate."
   }
 
   assert {
@@ -284,23 +315,31 @@ run "with_an_image" {
 
   assert {
     condition = (
-      [for secret in azapi_resource.app[0].body.properties.configuration.secrets : secret.keyVaultUrl] == ["https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/api-database", "https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/worker-database", "https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/feeds-json"]
+      [for secret in azapi_resource.app[0].body.properties.configuration.secrets : secret.keyVaultUrl] == ["https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/feeds-json"]
+      && !can(azapi_resource.migrate[0].body.properties.configuration.secrets)
+      && !can(azapi_resource.roles[0].body.properties.configuration.secrets)
     )
-    error_message = "The app reads the two connections and the feeds from the vault, and nothing else."
+    error_message = "The app reads the feeds from the vault, and nothing else; the jobs read nothing from it."
   }
 
   assert {
     condition = (
-      toset([for key, read in azapi_resource.reads : key if startswith(key, "app/")]) == toset(["app/api-database", "app/worker-database", "app/feeds-json"])
-      && toset([for key, read in azapi_resource.reads : key if startswith(key, "migrate/")]) == toset(["migrate/migrate-database", "migrate/owner-password", "migrate/api-password", "migrate/worker-password"])
+      keys(azapi_resource.reads) == ["app/feeds-json"]
       && alltrue([for read in azapi_resource.reads : endswith(read.body.properties.roleDefinitionId, "/4633458b-17de-408a-b874-0445c86b69e6")])
     )
     error_message = "Each identity may read its own secrets, each one by itself, and do nothing else."
   }
 
   assert {
-    condition     = azapi_resource.roles[0].body.properties.template.containers[0].env[10] == { name = "ROLES", value = file("../roles.sql") }
-    error_message = "The roles are what live/roles.sql says."
+    condition = (
+      azapi_resource.roles[0].body.properties.template.containers[0].env[10] == { name = "ROLES", value = file("../roles.sql") }
+      && azapi_resource.roles[0].body.properties.template.containers[0].command == ["bash", "-c", file("../roles.sh")]
+      && contains(azapi_resource.roles[0].body.properties.template.containers[0].env, { name = "PGUSER", value = "id-live-migrate" })
+      && contains(azapi_resource.roles[0].body.properties.template.containers[0].env, { name = "AUDIENCE", value = "https%3A%2F%2Fossrdbms-aad.database.windows.net" })
+      && contains(azapi_resource.roles[0].body.properties.template.containers[0].env, { name = "APP_OBJECT_ID", value = "00000000-0000-0000-0000-00000000000c" })
+      && !anytrue([for setting in azapi_resource.roles[0].body.properties.template.containers[0].env : can(setting.secretRef) || setting.name == "PGPASSWORD"])
+    )
+    error_message = "The roles are what live/roles.sql says, made by the server's Entra administrator with a token that live/roles.sh asks for, and no password."
   }
 
   assert {
@@ -407,22 +446,6 @@ run "the_rehearsal" {
   assert {
     condition     = azapi_resource.alert["five-minutes"].body.properties.criteria.allOf[0].threshold == 1
     error_message = "For the rehearsal one request is enough."
-  }
-}
-
-run "new_passwords" {
-  command = plan
-
-  variables {
-    settings_file = "samples/passwords-again.json"
-  }
-
-  assert {
-    condition = (
-      azapi_resource.server.sensitive_body_version["properties.administratorLoginPassword"] == "2"
-      && alltrue([for name, secret in azapi_resource.secret : secret.sensitive_body_version["properties.value"] == (name == "feeds-json" ? "1" : "2")])
-    )
-    error_message = "New passwords for the server and every connection, and the owner's feeds left as they are."
   }
 }
 

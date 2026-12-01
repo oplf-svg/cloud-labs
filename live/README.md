@@ -13,9 +13,9 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 |---|---|---|
 | `ca-live` | One app, one replica, two containers: webhook-platform's API (`POST /hooks/github-cloud-labs`, `GET /live.json`, the only port on the internet, HTTPS only) and its worker (one row per run). A container that breaks is started again alone | 0.125 vCPU and 0.25 GiB each, 0.25 and 0.5 together |
 | `job-live-migrate` | webhook-platform's migration, by hand | the same, while it runs |
-| `job-live-roles` | PostgreSQL's own image runs [roles.sql](roles.sql): what each program may do in the database. By hand | the same, while it runs |
-| `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Reached over the internet with TLS; its firewall lets in exactly the addresses that the app goes out from, kept so by `deploy.py`, never "all of Azure" | Azure's free year |
-| `kv-live-…` | Key Vault, roles only. The connections to the database, and `feeds-json`, made empty, which the owner writes over | |
+| `job-live-roles` | PostgreSQL's own image runs [roles.sql](roles.sql) as the server's Entra administrator: the app's role and what it may do in the database. By hand | the same, while it runs |
+| `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Microsoft Entra ID only, no password. Reached over the internet with TLS; its firewall lets in exactly the addresses that the app goes out from, kept so by `deploy.py`, never "all of Azure" | Azure's free year |
+| `kv-live-…` | Key Vault, roles only. Only `feeds-json`, made empty, which the owner writes over | |
 | `log-live` | Logs, at most 0.1 GB a day, kept 30 days | |
 | `alert-live-requests-five-minutes`, `alert-live-requests-day`, `ag-live-stop`, `logic-live-stop` | The automatic stop | |
 | `alert-live-errors`, `ag-live-mail` | A mail when the app answers with errors | |
@@ -60,9 +60,18 @@ the action group, which this repo's identities that look and deploy can read, an
 
 ## The database
 
-Each program signs in as its own role: the API may keep what arrives and read the runs, and cannot see orders or delete anything;
-the worker does the rest; the migration owns the tables. The API and the worker are two containers of one app and share its
-identity, so each is given only its own connection, but a broken API could fetch the worker's from the vault.
+**Microsoft Entra ID only.** The server takes no password at all (`passwordAuth` off) and has no administrator login with one.
+Every program signs in as the identity that it runs as, with an Entra token for `https://ossrdbms-aad.database.windows.net` as
+its password and the identity's name as its role; the token comes from Container Apps at run time (`IDENTITY_ENDPOINT`), and
+`PLATFORM_DATABASE_IDENTITY` names the identity. Nothing secret is in any setting, the plan, the state or the vault, which holds
+only the feeds file. `deploy.py` refuses any plan with a password, an administrator login or a connection string with a password
+in it, and a test reads every file of the stack for one.
+
+- `id-live-migrate` is the server's Entra administrator: it runs the migration and owns the tables, and the job `job-live-roles`
+  signs in as it (bash asks the identity endpoint for the token; PostgreSQL's image has no curl) to make the app's role.
+- `id-live-app` is the app's identity and its one role. The API and the worker are two containers of one app, and any container
+  of an app can act as any identity of it, so they share it, with what both need ([roles.sql](roles.sql)): keep and read the
+  inbox, conflicts, runs and totals, add orders; never delete, never touch the migration's own table.
 
 The database is reached over the internet, with TLS (`verify-full`). Its firewall starts closed, and `deploy.py` keeps it at exactly
 one rule per address that Azure names for the app and its two jobs: after each deploy (also one that broke off) and each `start`,
@@ -71,13 +80,9 @@ rule (also the one for "all of Azure", also one made by hand), and while Azure n
 
 **What that firewall is worth, plainly:** without a network of its own, the app goes out from the addresses of the part of Azure
 that it runs in, which other customers share. So the firewall keeps out the internet at large, but not that part of Azure; there,
-what protects the database is the password, 40 random characters per role, and TLS. Signing in with the app's own identity, without
-passwords, is webhook-platform's next change, and with this shape it is the more urgent one. If Azure gives the app other
-addresses, it cannot reach the database until the next deploy or `start`; `/health/ready` says so, the error alert mails when
-requests come, and the morning look is red at the latest the next morning. GitHub's deliveries in between are lost.
-
-The passwords are made by Terraform while a run lasts and written to Azure, never into a plan or the state. When `passwords` in live.json goes up, all of them are made again; then run
-`job-live-roles` once, then `stop` and `start`, so that both programs start again with the new connections.
+the server asks for an Entra token of one of our two identities, and takes nothing else. If Azure gives the app other addresses, it
+cannot reach the database until the next deploy or `start`; `/health/ready` says so, the error alert mails when requests come,
+and the morning look is red at the latest the next morning. GitHub's deliveries in between are lost.
 
 ## What it costs (Microsoft's price list for UK South, read on 1 December 2026, 20:46 to 20:48 UTC)
 
@@ -152,6 +157,8 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 - Whether refused requests are billed, and the price of the alerts.
 - Whether Azure takes PostgreSQL 18 with the interface of 2024-08-01; if not, the first deploy says so, and a newer one is needed.
 - Whether PostgreSQL's image has the roots for `verify-full` in the job `job-live-roles`, and whether Docker Hub lets it be fetched.
+- Whether Container Apps gives a job `IDENTITY_ENDPOINT` as it gives an app (Microsoft's page names apps; the first run of `job-live-roles` shows it).
+- Whether Azure takes the Entra administrator with the interface of 2024-08-01, and whether it needs anything of the directory for it (Microsoft's pages name none).
 - Whether the stop's identity needs more than its three rights to change an app; the rehearsal shows it.
 - GitHub's deliveries that fail while the API is off are lost until somebody sends them again; a morning check of lost deliveries
   needs a new right of the App and comes later.

@@ -2,15 +2,10 @@ terraform {
   required_version = ">= 1.17.0, < 2.0.0"
 
   required_providers {
-    # Not azurerm: it keeps passwords and keys in the state. Here they are written once and never read back.
+    # Not azurerm: it keeps keys in the state. Here the one secret, the feeds file, is written once and never read back.
     azapi = {
       source  = "Azure/azapi"
       version = "~> 2.14"
-    }
-    # Only for passwords that exist while a run lasts (ephemeral), and so never in a plan or the state.
-    random = {
-      source  = "hashicorp/random"
-      version = "~> 3.9"
     }
   }
 

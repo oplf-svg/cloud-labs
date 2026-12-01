@@ -116,29 +116,82 @@ class Settings(unittest.TestCase):
             return deploy.read_settings(path)
 
     def test_the_one_in_the_repo_is_read(self):
-        self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day", "passwords"})
+        self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
         self.assertIs(deploy.read_settings()["on"], False)
 
     def test_an_image_is_named_by_its_fingerprint_and_whole_commit(self):
-        good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000, "passwords": 1}
+        good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
         self.assertEqual(self.read(good), good)
         for image in ({"digest": "latest", "commit": COMMIT}, {"digest": DIGEST, "commit": COMMIT[:12]}, {"digest": DIGEST}, "ghcr.io/oplf-svg/webhook-platform:latest", {"digest": DIGEST.upper(), "commit": COMMIT}):
             with self.subTest(image=image), self.assertRaises(deploy.Stop):
                 self.read(good | {"image": image})
 
     def test_wrong_numbers_and_names_are_refused(self):
-        good = {"image": None, "on": False, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000, "passwords": 1}
+        good = {"image": None, "on": False, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
         self.assertEqual(self.read(good), good)
         for wrong in ({"stop_after_requests_in_5_minutes": 0}, {"stop_after_requests_in_5_minutes": 200_000}, {"stop_after_requests_in_5_minutes": True},
                       {"stop_after_requests_in_a_day": 0}, {"stop_after_requests_in_a_day": 2_000_000}, {"stop_after_requests_in_a_day": None},
                       {"on": True}, {"on": "false"}, {"on": 0},
-                      {"stop_after_requests_in_5_minutes": 1.5}, {"passwords": 0}, {"passwords": "1"}, {"other": 1}):
+                      {"stop_after_requests_in_5_minutes": 1.5}, {"passwords": 1}, {"other": 1}):
             with self.subTest(wrong=wrong), self.assertRaises(deploy.Stop):
                 self.read(good | wrong)
         with self.assertRaises(deploy.Stop):
             self.read("{not json")
         with self.assertRaises(deploy.Stop):
             self.read({"image": None, "passwords": 1})
+
+
+class NoPassword(unittest.TestCase):
+    """The database takes Entra tokens only: no password may be in a plan, the state it shows, or the configuration."""
+
+    def test_a_clean_plan_passes(self):
+        clean = plan(("azapi_resource.server", ["create"], None, {"body": {"properties": {"authConfig": {"activeDirectoryAuth": "Enabled", "passwordAuth": "Disabled"}}}}),
+                     planned_values={"root_module": {"resources": [{"values": {"body": {"properties": {"template": {"containers": [{"env": [{"name": "PLATFORM_DATABASE", "value": "Host=x;Username=id-live-app;SSL Mode=VerifyFull"}], "command": ["bash", "-c", 'PGPASSWORD="$token" psql']}]}}}}}]}})
+        self.assertEqual(deploy.changes(clean), ["create azapi_resource.server"])
+
+    def test_any_password_stops_it(self):
+        server = "azapi_resource.server"
+        for part, value in (
+            ("after", {"body": {"properties": {"administratorLoginPassword": "x"}}}),
+            ("after", {"body": {"properties": {"administratorLogin": "live_owner"}}}),
+            ("after", {"body": {"properties": {"authConfig": {"passwordAuth": "Enabled"}}}}),
+            ("after", {"body": {"properties": {"template": {"containers": [{"env": [{"name": "PLATFORM_DATABASE", "value": "Host=x;Password=abc"}]}]}}}}),
+            ("after", {"body": {"properties": {"template": {"containers": [{"env": [{"name": "X", "value": "host=x pwd = abc"}]}]}}}}),
+            ("before", {"body": {"properties": {"administratorLoginPassword": "x"}}}),
+        ):
+            change = plan((server, ["update"], value if part == "before" else {}, value if part == "after" else {}))
+            with self.subTest(value=value), self.assertRaises(deploy.Stop) as said:
+                deploy.changes(change)
+            self.assertNotIn("abc", str(said.exception))
+        for part in ("prior_state", "configuration", "planned_values", "variables"):
+            with self.subTest(part=part), self.assertRaises(deploy.Stop):
+                deploy.changes(plan(**{part: {"anything": {"value": "Server=x;Password=secret"}}}))
+
+    def test_no_file_of_the_stack_holds_one(self):
+        for path in [*(deploy.LIVE / "infra").glob("*.tf"), *(deploy.LIVE / "infra/samples").glob("*.json"), deploy.LIVE / "live.json", deploy.LIVE / "roles.sql", deploy.LIVE / "roles.sh"]:
+            text = re.sub(r"(?m)^\s*(#|--).*$", "", path.read_text())
+            with self.subTest(path=path.name):
+                self.assertIsNone(deploy.PASSWORD_VALUE.search(text))
+                self.assertNotRegex(text, r"(?i)administratorlogin|random_password|ephemeral|passwordAuth\s*=\s*\"Enabled\"")
+
+
+class Roles(unittest.TestCase):
+    def test_the_app_gets_what_it_needs_and_no_more(self):
+        sql = re.sub(r"(?m)--.*$", "", (deploy.LIVE / "roles.sql").read_text())
+        grants = re.findall(r"(?is)\bgrant\s+(.*?)\s+on\s+(.*?)\s+to\s+(\S+?);", sql)
+        self.assertEqual(grants, [
+            ("usage", "schema public", '"id-live-app"'),
+            ("select, insert, update", "inbox, conflicts, runs, totals", '"id-live-app"'),
+            ("select, insert", "orders", '"id-live-app"'),
+        ])
+        self.assertNotRegex(sql, r"(?i)\b(delete|truncate|all privileges|superuser|createrole|createdb|schema_files)\b(?!.*revoke)")
+        self.assertIn("pgaadauth_create_principal_with_oid('id-live-app', :'app_oid', 'service', false, false)", sql)
+
+    def test_the_script_never_prints_the_token(self):
+        script = (deploy.LIVE / "roles.sh").read_text()
+        self.assertIn("set -euo pipefail", script)
+        self.assertNotRegex(script, r"set -x|echo[^\n]*\$token|printf[^\n]*\$token[^\n]*>&2")
+        self.assertIn("HTTP/1.0", script)
 
 
 class Image(unittest.TestCase):

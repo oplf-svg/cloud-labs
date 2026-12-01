@@ -6,6 +6,12 @@ locals {
   postgres = "docker.io/library/postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35" # 18-bookworm, 1 Dec 2026
   vault_at = "https://${local.vault}.vault.azure.net/secrets"
 
+  # Where each program finds the identity whose token signs it in. The token itself comes from Container Apps at run time.
+  signs_in = { for name in keys(local.logins) : name => [
+    { name = "PLATFORM_DATABASE", value = local.connection[name] },
+    { name = "PLATFORM_DATABASE_IDENTITY", value = azapi_resource.identity[name].output.client },
+  ] }
+
   live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net,https://d1uid3ba1puocj.cloudfront.net"
 
   # Azure bills a replica, not a container: the two containers together are its smallest size, 0.25 vCPU and 0.5 GiB.
@@ -51,10 +57,7 @@ resource "azapi_resource" "app" {
           allowInsecure = false
           traffic       = [{ latestRevision = true, weight = 100 }]
         }
-        secrets = [
-          for name in ["api-database", "worker-database", "feeds-json"] :
-          { name = name, keyVaultUrl = "${local.vault_at}/${name}", identity = azapi_resource.identity["app"].id }
-        ]
+        secrets = [{ name = "feeds-json", keyVaultUrl = "${local.vault_at}/feeds-json", identity = azapi_resource.identity["app"].id }]
       }
       template = {
         containers = [
@@ -62,12 +65,11 @@ resource "azapi_resource" "app" {
             name      = "api"
             image     = local.apps.one
             resources = local.half
-            env = [
-              { name = "PLATFORM_DATABASE", secretRef = "api-database" },
+            env = concat(local.signs_in.app, [
               { name = "PLATFORM_FEEDS", value = "/feeds/feeds.json" },
               { name = "PLATFORM_LIVE_REPOSITORY", value = "oplf-svg/cloud-labs" },
               { name = "PLATFORM_LIVE_ORIGINS", value = local.live_origins },
-            ]
+            ])
             volumeMounts = [{ volumeName = "feeds", mountPath = "/feeds" }]
             probes = [
               { type = "Liveness", httpGet = { path = "/health/live", port = 8080 }, periodSeconds = 60, failureThreshold = 3 },
@@ -80,7 +82,7 @@ resource "azapi_resource" "app" {
             command   = ["/usr/bin/dotnet"]
             args      = ["/app/worker/Platform.Worker.dll"]
             resources = local.half
-            env       = concat([{ name = "PLATFORM_DATABASE", secretRef = "worker-database" }], local.worker_settings)
+            env       = concat(local.signs_in.app, local.worker_settings)
           },
         ]
         volumes = [{ name = "feeds", storageType = "Secret", secrets = [{ secretRef = "feeds-json", path = "feeds.json" }] }]
@@ -117,7 +119,6 @@ resource "azapi_resource" "migrate" {
         replicaTimeout      = 600
         replicaRetryLimit   = 0
         manualTriggerConfig = { parallelism = 1, replicaCompletionCount = 1 }
-        secrets             = [{ name = "database", keyVaultUrl = "${local.vault_at}/migrate-database", identity = azapi_resource.identity["migrate"].id }]
       }
       template = {
         containers = [{
@@ -126,17 +127,19 @@ resource "azapi_resource" "migrate" {
           command   = ["/usr/bin/dotnet"]
           args      = ["/app/worker/Platform.Worker.dll", "migrate"]
           resources = local.size
-          env       = [{ name = "PLATFORM_DATABASE", secretRef = "database" }]
+          env       = local.signs_in.migrate
         }]
       }
     }
   }
 
-  depends_on = [azapi_resource.reads]
+  # It signs in as the server's Entra administrator.
+  depends_on = [azapi_resource.administrator]
 }
 
-# Started by hand after each migrate: makes the roles of the API and the worker and gives each what live/roles.sql says.
-# webhook-platform's image has no psql, so this is PostgreSQL's own image, by its fingerprint.
+# Started by hand after each migrate: makes the app's role and gives it what live/roles.sql says, signed in as the server's Entra
+# administrator. webhook-platform's image has no psql, so this is PostgreSQL's own image, by its fingerprint; live/roles.sh asks
+# for the token.
 resource "azapi_resource" "roles" {
   count = length(local.apps)
 
@@ -159,28 +162,24 @@ resource "azapi_resource" "roles" {
         replicaTimeout      = 300
         replicaRetryLimit   = 0
         manualTriggerConfig = { parallelism = 1, replicaCompletionCount = 1 }
-        secrets = [
-          for name in ["owner-password", "api-password", "worker-password"] :
-          { name = name, keyVaultUrl = "${local.vault_at}/${name}", identity = azapi_resource.identity["migrate"].id }
-        ]
       }
       template = {
         containers = [{
           name      = "roles"
           image     = local.postgres
-          command   = ["sh", "-c", "printf '%s\\n' \"$ROLES\" | psql --no-psqlrc --set=ON_ERROR_STOP=1 --set=api=\"$API_PASSWORD\" --set=worker=\"$WORKER_PASSWORD\" --file=-"]
+          command   = ["bash", "-c", file("${path.module}/../roles.sh")]
           resources = local.size
           env = [
             { name = "PGHOST", value = local.host },
             { name = "PGPORT", value = "5432" },
             { name = "PGDATABASE", value = local.database },
-            { name = "PGUSER", value = local.logins.migrate.user },
-            { name = "PGPASSWORD", secretRef = "owner-password" },
+            { name = "PGUSER", value = "id-live-migrate" },
             { name = "PGSSLMODE", value = "verify-full" },
             { name = "PGSSLROOTCERT", value = "system" },
             { name = "PGCONNECT_TIMEOUT", value = "15" },
-            { name = "API_PASSWORD", secretRef = "api-password" },
-            { name = "WORKER_PASSWORD", secretRef = "worker-password" },
+            { name = "AUDIENCE", value = urlencode(local.audience) },
+            { name = "CLIENT_ID", value = azapi_resource.identity["migrate"].output.client },
+            { name = "APP_OBJECT_ID", value = azapi_resource.identity["app"].output.principal },
             { name = "ROLES", value = file("${path.module}/../roles.sql") },
           ]
         }]
@@ -188,5 +187,5 @@ resource "azapi_resource" "roles" {
     }
   }
 
-  depends_on = [azapi_resource.reads]
+  depends_on = [azapi_resource.administrator]
 }

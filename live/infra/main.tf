@@ -20,23 +20,36 @@ locals {
     stack      = "live"
   }
 
-  # Each program signs in as its own role. live/roles.sql says what each may do.
+  # Nobody signs in to the database with a password: the server takes only tokens of Microsoft Entra ID (authConfig below).
+  # Each program signs in as the identity that it runs as, with the identity's name as the database role. id-live-migrate is the
+  # server's Entra administrator and owns the tables; id-live-app is the role of the app, which live/roles.sql makes and gives
+  # what it may do. The API and the worker are two containers of one app, and any container of an app can act as any identity
+  # of it, so they share one identity and one role.
   logins = {
-    migrate = { user = "live_owner", pool = 2 }
-    api     = { user = "live_api", pool = 10 }
-    worker  = { user = "live_worker", pool = 10 }
+    app     = { pool = 10 }
+    migrate = { pool = 2 }
+  }
+  identities = toset(keys(local.logins))
+
+  # What Microsoft Entra ID gives tokens for, to sign in to Azure Database for PostgreSQL.
+  audience = "https://ossrdbms-aad.database.windows.net"
+
+  # How each program reaches the database: no password in it, the token comes from the identity at run time.
+  connection = {
+    for name, login in local.logins : name => join(";", [
+      "Host=${local.host}",
+      "Port=5432",
+      "Database=${local.database}",
+      "Username=id-live-${name}",
+      "SSL Mode=VerifyFull",
+      "Maximum Pool Size=${login.pool}",
+      "Timeout=15",
+    ])
   }
 
-  identities = toset(["app", "migrate"])
-
-  # Which secrets of the vault each identity may read, and nothing else. The API and the worker are two containers of one app,
-  # and any container of an app can act as any identity of it, so they share one: each container is given only its own
-  # connection, but cannot be kept from the other's. feeds-json is made empty here, so that the rights are there long before
-  # any program asks; the owner writes the real one over it.
-  reads = {
-    app     = ["api-database", "worker-database", "feeds-json"]
-    migrate = ["migrate-database", "owner-password", "api-password", "worker-password"]
-  }
+  # The vault holds the feeds file and nothing else. It is made empty here, so that the right to read it is there long before
+  # the app asks; the owner writes the real one over it.
+  reads = { app = ["feeds-json"] }
 
   secret_user = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/4633458b-17de-408a-b874-0445c86b69e6"
   stop_id     = "${local.group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
@@ -97,7 +110,7 @@ resource "azapi_resource" "environment_logs" {
   }
 }
 
-# Identities: one per program, with the right to read its own secrets and nothing else.
+# Identities: one per program. Their names are their database roles.
 
 resource "azapi_resource" "identity" {
   for_each = local.identities
@@ -108,7 +121,7 @@ resource "azapi_resource" "identity" {
   location  = local.region
   tags      = local.tags
 
-  response_export_values = { principal = "properties.principalId" }
+  response_export_values = { principal = "properties.principalId", client = "properties.clientId" }
 }
 
 # The vault: access by roles only, nobody holds a key to it.
@@ -130,56 +143,19 @@ resource "azapi_resource" "vault" {
   }
 }
 
-# Passwords for the database. They exist only while a run lasts: Azure gets them, the state and the plan never do. They are sent
-# when a secret is made, and again when "passwords" in live.json goes up; after that the job roles has to run once.
-ephemeral "random_password" "login" {
-  for_each = local.logins
-
-  length  = 40
-  special = false
-}
-
-locals {
-  connection = {
-    for name, login in local.logins : "${name}-database" => join(";", [
-      "Host=${local.host}",
-      "Port=5432",
-      "Database=${local.database}",
-      "Username=${login.user}",
-      "Password=${ephemeral.random_password.login[name].result}",
-      "SSL Mode=VerifyFull",
-      "Maximum Pool Size=${login.pool}",
-      "Timeout=15",
-    ])
-  }
-
-  # roles.sql takes the bare passwords of the two roles that it makes, and signs in as the owner.
-  bare = {
-    owner-password  = ephemeral.random_password.login["migrate"].result
-    api-password    = ephemeral.random_password.login["api"].result
-    worker-password = ephemeral.random_password.login["worker"].result
-  }
-
-  secrets = merge(local.connection, local.bare, { feeds-json = jsonencode({ feeds = [] }) })
-
-  # The same names, written out: what comes from an ephemeral value cannot decide how many resources there are.
-  secret_names = toset(concat([for name in keys(local.logins) : "${name}-database"], ["owner-password", "api-password", "worker-password", "feeds-json"]))
-}
-
-resource "azapi_resource" "secret" {
-  for_each = local.secret_names
-
+# The feeds file, with GitHub's secret in it, which the owner types in. Written once, empty, and never over the owner's.
+resource "azapi_resource" "feeds" {
   type      = "Microsoft.KeyVault/vaults/secrets@2023-07-01"
-  name      = each.key
+  name      = "feeds-json"
   parent_id = azapi_resource.vault.id
 
-  # Never change this body: Azure would want the value again, and it is gone. feeds-json is written once, and never over the owner's.
-  body                   = { properties = { contentType = "text/plain" } }
-  sensitive_body         = { properties = { value = local.secrets[each.key] } }
-  sensitive_body_version = { "properties.value" = each.key == "feeds-json" ? "1" : tostring(local.live.passwords) }
+  # Never change this body: Azure would want the value again.
+  body                   = { properties = { contentType = "application/json" } }
+  sensitive_body         = { properties = { value = jsonencode({ feeds = [] }) } }
+  sensitive_body_version = { "properties.value" = "1" }
 }
 
-# Made before there is any program, so that Azure has made them effective when the programs come.
+# Made before there is any program, so that Azure has made it effective when the app comes.
 resource "azapi_resource" "reads" {
   for_each = merge([for who, names in local.reads : { for name in names : "${who}/${name}" => { who = who, secret = name } }]...)
 
@@ -195,11 +171,12 @@ resource "azapi_resource" "reads" {
     }
   }
 
-  depends_on = [azapi_resource.secret]
+  depends_on = [azapi_resource.feeds]
 }
 
 # The database: PostgreSQL 18, because db/store.sql reads old and new rows in RETURNING. The size of Azure's free year:
-# B1ms and 32 GB. Its firewall starts closed: no address may reach it until deploy.py adds the app's own.
+# B1ms and 32 GB. Microsoft Entra ID only: no password is taken, and there is no administrator login with one. Its firewall
+# starts closed: no address may reach it until deploy.py adds the app's own.
 resource "azapi_resource" "server" {
   type      = "Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01"
   name      = local.server
@@ -213,18 +190,30 @@ resource "azapi_resource" "server" {
   body = {
     sku = { name = "Standard_B1ms", tier = "Burstable" }
     properties = {
-      version            = "18"
-      administratorLogin = local.logins.migrate.user
-      authConfig         = { activeDirectoryAuth = "Disabled", passwordAuth = "Enabled" }
-      storage            = { storageSizeGB = 32, autoGrow = "Disabled" }
-      backup             = { backupRetentionDays = 7, geoRedundantBackup = "Disabled" }
-      highAvailability   = { mode = "Disabled" }
-      network            = { publicNetworkAccess = "Enabled" }
+      version          = "18"
+      authConfig       = { activeDirectoryAuth = "Enabled", passwordAuth = "Disabled", tenantId = var.tenant_id }
+      storage          = { storageSizeGB = 32, autoGrow = "Disabled" }
+      backup           = { backupRetentionDays = 7, geoRedundantBackup = "Disabled" }
+      highAvailability = { mode = "Disabled" }
+      network          = { publicNetworkAccess = "Enabled" }
     }
   }
+}
 
-  sensitive_body         = { properties = { administratorLoginPassword = ephemeral.random_password.login["migrate"].result } }
-  sensitive_body_version = { "properties.administratorLoginPassword" = tostring(local.live.passwords) }
+# The server's Entra administrator: the identity of the migration, which makes the tables and, in the job roles, the app's role.
+# Azure names it by the identity's object id.
+resource "azapi_resource" "administrator" {
+  type      = "Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01"
+  name      = azapi_resource.identity["migrate"].output.principal
+  parent_id = azapi_resource.server.id
+
+  body = {
+    properties = {
+      principalType = "ServicePrincipal"
+      principalName = "id-live-migrate"
+      tenantId      = var.tenant_id
+    }
+  }
 }
 
 resource "azapi_resource" "database" {

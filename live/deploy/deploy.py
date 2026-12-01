@@ -35,6 +35,7 @@ from github_checks import check_environments, get
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live.json"
 ROLES = LIVE / "roles.sql"
+SCRIPT = LIVE / "roles.sh"
 LIVE_SUBJECTS = json.loads((LIVE.parent / "bootstrap" / "live.json").read_text())
 GROUP = "resourceGroups/rg-cloud-labs-live"
 STATE = "cloud-labs-live/live/terraform.tfstate"
@@ -51,12 +52,14 @@ SUBJECT = {
 # Everything the stack may consist of. Anything else in a plan stops the deploy.
 STACK = {
     "azapi_resource.action_group[0]",
+    "azapi_resource.administrator",
     'azapi_resource.alert["day"]',
     'azapi_resource.alert["five-minutes"]',
     "azapi_resource.app[0]",
     "azapi_resource.database",
     "azapi_resource.environment",
     "azapi_resource.environment_logs",
+    "azapi_resource.feeds",
     "azapi_resource.errors[0]",
     "azapi_resource.logs",
     "azapi_resource.mail[0]",
@@ -67,15 +70,7 @@ STACK = {
     "azapi_resource.vault",
     "azapi_resource_action.callback[0]",
     *(f'azapi_resource.identity["{name}"]' for name in ("app", "migrate")),
-    *(f'azapi_resource.secret["{name}"]' for name in ("api-database", "api-password", "feeds-json", "migrate-database", "owner-password", "worker-database", "worker-password")),
-    *(
-        f'azapi_resource.reads["{who}/{name}"]'
-        for who, names in {
-            "app": ["api-database", "worker-database", "feeds-json"],
-            "migrate": ["migrate-database", "owner-password", "api-password", "worker-password"],
-        }.items()
-        for name in names
-    ),
+    'azapi_resource.reads["app/feeds-json"]',
 }
 
 # What holds no data and no address that someone else knows, and so may be made again.
@@ -140,13 +135,13 @@ def read_settings(path=SETTINGS):
         settings = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         raise Stop("live.json is not JSON.") from None
-    names = {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day", "passwords"}
+    names = {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"}
     if not isinstance(settings, dict) or set(settings) != names:
-        raise Stop("live.json does not have exactly its five names.")
+        raise Stop("live.json does not have exactly its four names.")
     # The app is made switched off, so that its firewall, its tables and its roles can be made before it starts.
     if type(settings["on"]) is not bool or (settings["on"] and settings["image"] is None):
         raise Stop("on in live.json has to be true or false, and can be true only once there is an image.")
-    image, passwords = settings["image"], settings["passwords"]
+    image = settings["image"]
     if image is not None:
         if not isinstance(image, dict) or set(image) != {"digest", "commit"}:
             raise Stop("The image in live.json has to be null, or a digest and a commit.")
@@ -156,8 +151,6 @@ def read_settings(path=SETTINGS):
     for name, most in (("stop_after_requests_in_5_minutes", 100_000), ("stop_after_requests_in_a_day", 1_000_000)):
         if type(settings[name]) is not int or not 1 <= settings[name] <= most:
             raise Stop(f"{name} has to be a whole number from 1 to {most}.")
-    if type(passwords) is not int or passwords < 1:
-        raise Stop("passwords has to be a whole number from 1.")
     return settings
 
 
@@ -413,7 +406,7 @@ class Terraform:
         """Stands for exactly this step: from what is there now to this plan, in this attempt of this run."""
         run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
         wanted = [[address, change["actions"], change.get("before"), change.get("after"), change.get("after_unknown")] for address, change in moves(plan)]
-        text = json.dumps([run, wanted, settings, hashlib.sha256(ROLES.read_bytes()).hexdigest()], sort_keys=True)
+        text = json.dumps([run, wanted, settings, hashlib.sha256(ROLES.read_bytes() + SCRIPT.read_bytes()).hexdigest()], sort_keys=True)
         # It is public, so it depends on values that are not.
         return hmac.new(self.secret.encode(), text.encode(), "sha256").hexdigest()
 
@@ -460,12 +453,31 @@ def touched(change):
     return changed[:30] + ([f"and {len(changed) - 30} more"] if len(changed) > 30 else []), later
 
 
+# Where a password could be written: a setting of Azure's whose name says so (but "passwordAuth", whose value has to be
+# Disabled), an administrator login, or a connection string with a password in it. The server takes none.
+PASSWORD_NAME = re.compile(r"(?i)password(?!auth)|administratorlogin")
+PASSWORD_VALUE = re.compile(r"(?i)(?<![a-z])(?:password|pwd)\s*=|administratorloginpassword")
+
+
+def no_password(value, where):
+    """Stops if a password, an administrator login or a connection string with one is anywhere in it."""
+    for path, leaf in leaves(value):
+        if PASSWORD_NAME.search(path) or (isinstance(leaf, str) and PASSWORD_VALUE.search(leaf)):
+            raise Stop(f"There is a password in {where}, at {path.split('.')[0]}. The database takes none.")
+        if path.endswith("authConfig.passwordAuth") and leaf != "Disabled":
+            raise Stop(f"The database would take passwords ({where}).")
+
+
 def changes(plan):
     """What the plan would do, in words. Stops if that is more than adding to this stack or adjusting it."""
     if plan.get("errored") or plan.get("complete") is False:
         raise Stop("The plan is not complete.")
     if set(plan) - PARTS:
         raise Stop("The plan has a part that nobody would be shown.")
+    for part in ("planned_values", "prior_state", "configuration", "variables"):
+        no_password(plan.get(part) or {}, f"the plan's {part}")
+    for _, change in moves(plan):
+        no_password({"before": change.get("before") or {}, "after": change.get("after") or {}}, "a change")
     lines = []
     for address, change in moves(plan):
         if address not in STACK:

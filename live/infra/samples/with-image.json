@@ -5,6 +5,5 @@
   },
   "on": true,
   "stop_after_requests_in_5_minutes": 50000,
-  "stop_after_requests_in_a_day": 300000,
-  "passwords": 1
+  "stop_after_requests_in_a_day": 300000
 }
