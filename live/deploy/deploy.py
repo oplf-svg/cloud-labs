@@ -455,8 +455,8 @@ def touched(change):
 # Where a password could be written: a setting of Azure's whose name says so (but "passwordAuth", whose value has to be
 # Disabled), an administrator login, a setting or secret named like a password, or a connection string with one. Npgsql takes
 # Password, Pwd and Psw. The server takes none.
-PASSWORD_NAME = re.compile(r"(?i)password(?!auth)|passwd|pgpass|(?<![a-z])(?:pwd|psw)(?![a-z])|administratorlogin")
-PASSWORD_VALUE = re.compile(r"(?i)(?<![a-z])(?:password|pwd|psw)\s*=|administratorloginpassword")
+PASSWORD_NAME = re.compile(r"(?i)password(?!auth)|passwd|pgpass|(?<![a-z])(?:pwd|psw|pass)(?![a-z])|administratorlogin")
+PASSWORD_VALUE = re.compile(r"(?i)(?<![a-z])(?:password|pwd|psw)\s*[=:]|administratorloginpassword|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")
 
 
 def job_digest():
@@ -485,6 +485,12 @@ def changes(plan):
         no_password(plan.get(part) or {}, f"the plan's {part}")
     for _, change in moves(plan):
         no_password({"before": change.get("before") or {}, "after": change.get("after") or {}}, "a change")
+    # And the server has to say so itself: Azure takes passwords where nothing is said.
+    servers = [resource for resource in (plan.get("planned_values") or {}).get("root_module", {}).get("resources", []) if resource.get("address") == "azapi_resource.server"]
+    for server in servers:
+        auth = (((server.get("values") or {}).get("body") or {}).get("properties") or {}).get("authConfig") or {}
+        if auth.get("passwordAuth") != "Disabled" or auth.get("activeDirectoryAuth") != "Enabled":
+            raise Stop("The database would not be Microsoft Entra ID only.")
     lines = []
     for address, change in moves(plan):
         if address not in STACK:

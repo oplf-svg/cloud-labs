@@ -1,12 +1,8 @@
--- Second part of the job roles, as the migration's own identity id-live-migrate, which owns the database platform and its
--- tables. In the database postgres it makes platform if it is not there; then, in platform, it gives the app (webhook-platform's
--- API and worker, one identity, one role) what it may do on the tables that exist. Run the job before the first migrate and
--- after each migrate that brings a table. Each grant was read against webhook-platform's db/*.sql at w1c-feed 41fbd87: a new
--- table there needs a line here, or the app is refused.
+-- Second part of the job roles, as the migration's own identity id-live-migrate, in the database platform, whose tables it owns.
+-- It gives the app (webhook-platform's API and worker, one identity, one role) what it may do on the tables that exist. Run the
+-- job before the first migrate and after each migrate that brings a table. Each grant was read against webhook-platform's
+-- db/*.sql at w1c-feed 41fbd87 (tables without sequences): a new table there needs a line here, or the app is refused.
 \set ON_ERROR_STOP 1
-
-select 'create database platform' where not exists (select from pg_database where datname = 'platform') \gexec
-\connect platform
 
 begin;
 

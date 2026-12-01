@@ -200,8 +200,8 @@ resource "azapi_resource" "server" {
 }
 
 # The server's Entra administrator: an identity of its own, which only the job roles uses, to make the roles of the migration and
-# the app. Azure names it by the identity's object id. The database platform is made by the migration itself in that job, so
-# that it owns it and its schema (since PostgreSQL 15 only the owner may make tables in public).
+# the app. Azure names it by the identity's object id. The database platform is made in that job too, where the migration is
+# let make tables in it, so that they are its own.
 resource "azapi_resource" "administrator" {
   type      = "Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01"
   name      = azapi_resource.identity["admin"].output.principal

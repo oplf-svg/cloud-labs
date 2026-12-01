@@ -140,8 +140,8 @@ resource "azapi_resource" "migrate" {
 }
 
 # Started by hand: before the first migrate, and after each migrate that brings a table. First as the server's Entra
-# administrator, it makes the roles of the migration and the app (live/roles-admin.sql); then as the migration, it makes the
-# database if it is not there and gives the app what it may do (live/roles.sql). webhook-platform's image has no psql, so this is
+# administrator, it makes the roles of the migration and the app and the database, and lets the migration make tables
+# (live/roles-admin.sql); then as the migration, it gives the app what it may do on them (live/roles.sql). webhook-platform's image has no psql, so this is
 # PostgreSQL's own image, by its fingerprint; live/roles.sh asks for the tokens and brings the roots for verify-full.
 resource "azapi_resource" "roles" {
   count = length(local.apps)

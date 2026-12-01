@@ -173,6 +173,20 @@ class NoPassword(unittest.TestCase):
         ):
             with self.subTest(value=value), self.assertRaises(deploy.Stop):
                 deploy.changes(plan((server, ["update"], {}, value)))
+        for value in (
+            {"body": {"properties": {"template": {"containers": [{"env": [{"name": "DB_PASS", "value": "x"}]}]}}}},
+            {"body": {"properties": {"template": {"containers": [{"env": [{"name": "URL", "value": "postgresql://u:secret@host/db"}]}]}}}},
+            {"body": {"properties": {"template": {"containers": [{"env": [{"name": "X", "value": "Password: secret"}]}]}}}},
+        ):
+            with self.subTest(value=value), self.assertRaises(deploy.Stop):
+                deploy.changes(plan((server, ["update"], {}, value)))
+        # A server that does not say it is Entra only takes passwords.
+        for auth in ({}, {"activeDirectoryAuth": "Enabled"}, {"activeDirectoryAuth": "Disabled", "passwordAuth": "Disabled"}):
+            planned = {"root_module": {"resources": [{"address": server, "values": {"body": {"properties": {"authConfig": auth}}}}]}}
+            with self.subTest(auth=auth), self.assertRaises(deploy.Stop):
+                deploy.changes(plan(planned_values=planned))
+        good = {"root_module": {"resources": [{"address": server, "values": {"body": {"properties": {"authConfig": {"activeDirectoryAuth": "Enabled", "passwordAuth": "Disabled"}}}}}]}}
+        self.assertEqual(deploy.changes(plan(planned_values=good)), ["nothing to change"])
         for part in ("prior_state", "configuration", "planned_values", "variables", "resource_drift", "output_changes"):
             with self.subTest(part=part), self.assertRaises(deploy.Stop):
                 deploy.changes(plan(**{part: {"anything": {"value": "Server=x;Password=secret"}}}))
@@ -190,16 +204,16 @@ class Roles(unittest.TestCase):
         sql = re.sub(r"(?m)--.*$", "", (deploy.LIVE / "roles-admin.sql").read_text())
         self.assertEqual(re.findall(r"pgaadauth_create_principal_with_oid\('([a-z-]+)', :'([a-z_]+)', 'service', false, false\)", sql),
                          [("id-live-migrate", "migrate_oid"), ("id-live-app", "app_oid")])
-        self.assertEqual(re.findall(r"(?i)\balter role\s+(.*?);", sql), ['"id-live-migrate" createdb'])
-        self.assertNotRegex(sql, r"(?i)\b(grant|create database|superuser|createrole|true\))")
+        self.assertNotRegex(sql, r"(?i)\balter role\b|superuser|createrole|createdb|true\)")
+        self.assertIn("select 'create database platform' where not exists", sql)
+        self.assertEqual(re.findall(r"(?i)\bgrant\s+(.*?);", sql), ['usage, create on schema public to "id-live-migrate"'])
 
     def test_the_owner_gives_the_app_what_it_needs_and_no_more(self):
         sql = re.sub(r"(?m)--.*$", "", (deploy.LIVE / "roles.sql").read_text())
         grants = [(rights, tables) for rights, tables in re.findall(r"(?is)'grant ([a-z, ]+) on %I to %I', name, 'id-live-app'\)\s+from unnest\(array\[(.*?)\]\)", sql)]
         self.assertEqual(grants, [("select, insert, update", "'inbox', 'conflicts', 'runs', 'totals'"), ("select, insert", "'orders'")])
         self.assertIn('grant usage on schema public to "id-live-app";', sql)
-        self.assertNotRegex(sql, r"(?i)\b(delete|truncate|all privileges|schema_files|createrole)\b")
-        self.assertIn("select 'create database platform' where not exists", sql)
+        self.assertNotRegex(sql, r"(?i)\b(delete|truncate|all privileges|schema_files|createrole|create database)\b")
 
     def test_the_job_brings_azures_roots(self):
         roots = (deploy.LIVE / "postgres-roots.pem").read_text()
@@ -237,9 +251,11 @@ class RolesScript(unittest.TestCase):
             folder = pathlib.Path(folder)
             (folder / "psql").write_text('#!/bin/sh\n{ echo "user=$PGUSER db=$PGDATABASE password=$PGPASSWORD ssl=$PGSSLMODE"; echo "args=$*"; head -c 40 "$PGSSLROOTCERT"; echo; cat; } >> "$CALLS"\n')
             (folder / "psql").chmod(0o755)
+            (folder / "tmp").mkdir()
             env = {
                 "PATH": f"{folder}:/usr/bin:/bin",
                 "CALLS": str(folder / "calls"),
+                "TMPDIR": str(folder / "tmp"),
                 "IDENTITY_ENDPOINT": f"http://127.0.0.1:{server.server_port}/msi/token",
                 "IDENTITY_HEADER": "header-of-the-platform",
                 "AUDIENCE": urllib.parse.quote("https://ossrdbms-aad.database.windows.net", safe=""),
@@ -253,6 +269,7 @@ class RolesScript(unittest.TestCase):
             }
             done = subprocess.run(["bash", str(deploy.LIVE / "roles.sh")], env=env, capture_output=True, text=True, timeout=60)
             calls = (folder / "calls").read_text() if (folder / "calls").exists() else ""
+            self.left = sorted(path.name for path in (folder / "tmp").iterdir())
         server.shutdown()
         return done, asked, calls
 
@@ -266,11 +283,12 @@ class RolesScript(unittest.TestCase):
         self.assertEqual({header for _, header, _ in asked}, {"header-of-the-platform"})
         self.assertIn("user=id-live-admin db=postgres password=token-of-admin-client ssl=verify-full", calls)
         self.assertIn("args=--no-psqlrc --set=migrate_oid=migrate-oid --set=app_oid=app-oid --file=-", calls)
-        self.assertIn("user=id-live-migrate db=postgres password=token-of-migrate-client ssl=verify-full", calls)
+        self.assertIn("user=id-live-migrate db=platform password=token-of-migrate-client ssl=verify-full", calls)
         self.assertEqual(calls.count("-----BEGIN CERTIFICATE-----"), 2)
         self.assertIn("-- admin part", calls)
         self.assertIn("-- owner part", calls)
         self.assertNotIn("token-of", done.stdout + done.stderr)
+        self.assertEqual(self.left, [], "the job leaves nothing behind")
 
     def test_without_a_token_nothing_is_signed_in_and_nothing_secret_is_said(self):
         done, asked, calls = self.run_script(status=400)
@@ -292,11 +310,10 @@ class OneCloud(unittest.TestCase):
     def test_only_the_azure_site_may_read_live_json(self):
         apps = (deploy.LIVE / "infra/apps.tf").read_text()
         (origins,) = re.findall(r'(?m)^\s*live_origins\s*=\s*"([^"]*)"', apps)
-        hosts = [urllib.parse.urlsplit(origin).hostname or origin for origin in origins.split(",")]
-        self.assertTrue(hosts)
-        for host in hosts:
-            with self.subTest(host=host):
-                self.assertRegex(host, r"\A[a-z0-9-]+(\.[0-9]+)?\.azurestaticapps\.net\Z")
+        # The site's own list of its two copies: only the one on Azure.
+        places = json.loads((deploy.LIVE.parent / "site/packages/core/data/places.json").read_text())
+        self.assertEqual(origins.split(","), [f"https://{places['azure']}"])
+        self.assertNotIn(places["aws"], apps)
 
     def test_nothing_of_the_stack_names_another_cloud(self):
         files = [path for path in deploy.LIVE.rglob("*") if path.is_file() and ".terraform" not in path.parts and path.suffix in (".tf", ".hcl", ".json", ".py", ".sh", ".sql", ".yml", ".md")]
@@ -357,7 +374,7 @@ class Plans(unittest.TestCase):
         self.assertNotIn("signature", line)
 
     def test_nothing_that_holds_data_is_deleted_or_replaced(self):
-        for address in ("azapi_resource.server", "azapi_resource.database", "azapi_resource.vault", 'azapi_resource.secret["api-database"]', 'azapi_resource.identity["app"]', "azapi_resource.environment", "azapi_resource.app[0]"):
+        for address in ("azapi_resource.server", "azapi_resource.administrator", "azapi_resource.vault", "azapi_resource.feeds", 'azapi_resource.identity["admin"]', 'azapi_resource.identity["app"]', "azapi_resource.environment", "azapi_resource.app[0]"):
             for actions in (["delete"], ["delete", "create"], ["create", "delete"]):
                 if address == "azapi_resource.app[0]" and actions != ["delete"]:
                     continue
