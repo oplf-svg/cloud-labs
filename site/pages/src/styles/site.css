@@ -169,3 +169,15 @@ table.narrow { max-width: 40rem; }
 .group .status { font-size: 1rem; }
 .part > .body > h2 + .prose { margin-top: 0.9rem; }
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; padding-block: 2rem 3rem; margin-top: 2rem; border-top: 1px solid var(--hair); color: var(--ink-2); font-size: 0.9375rem; }
+
+/* /live/: a colour is never the only sign, the words say it too. */
+.live { display: grid; gap: 2.5rem; padding-bottom: 3rem; }
+.live .state { display: grid; gap: 0.5rem; }
+.live .when { font-weight: 600; }
+.live .trouble { color: var(--pen-red); }
+.live .off { margin: 0; padding-left: 1.2rem; color: var(--pen-red); }
+.live .day + .day { margin-top: 1.5rem; }
+.live .day h3 { margin-block: 1.25rem 0.5rem; }
+.live [data-kind="failure"] .result, .live [data-kind="startup_failure"] .result, .live [data-kind="not-started"] td:last-child { color: var(--pen-red); font-weight: 600; }
+.live [data-kind="success"] .result { color: var(--pen-green); }
+.live table { width: 100%; }

@@ -1,0 +1,90 @@
+---
+import Page from "../../layouts/Page.astro";
+import { EXPECTED } from "../../live/clock.ts";
+import COPY from "../../live/copy.json";
+import { stamp, view, type Answer } from "../../live/view.ts";
+import { everyLang } from "../../text/paths.ts";
+import { WORDS } from "../../text/recordings.ts";
+import type { Lang } from "../../text/types.ts";
+
+export const getStaticPaths = everyLang;
+const { lang } = Astro.props as { lang: Lang };
+const words = WORDS[lang];
+const { live } = words;
+const copy = COPY as Answer;
+const shown = view(copy, EXPECTED, lang, words);
+// What the script needs to ask GitHub again: the clock's times and the copy. "<" cannot end the script element early.
+const data = JSON.stringify({ expected: EXPECTED, copy }).replaceAll("<", "\\u003c");
+---
+
+<Page lang={lang} path="/live/" title={live.title} description={live.lead}>
+  <div class="wide page-head">
+    <h1>{live.title}</h1>
+    <p class="lead">{live.lead}</p>
+    <p class="after quiet-text">{live.privacy}</p>
+  </div>
+  <div class="wide live">
+    <div class="state">
+      <p class="when" id="live-when">{live.copy(stamp(lang, copy.asked, words))}</p>
+      <p class="trouble" id="live-trouble" role="status" hidden></p>
+      <noscript><p>{live.noscript}</p></noscript>
+      <p class="change" id="live-change" role="status" aria-live="polite"></p>
+      <ul class="off" id="live-off" hidden={shown.off.length === 0}>{shown.off.map((line) => <li>{line}</li>)}</ul>
+    </div>
+
+    <section aria-labelledby="expected-title">
+      <h2 id="expected-title">{live.expected.title}</h2>
+      <p class="lead after">{live.expected.lead}</p>
+      <p class="after quiet-text" id="live-full" hidden={!shown.full}>{shown.full ? live.full : ""}</p>
+      <div id="live-days">
+        {shown.days.map((one) => (
+          <div class="day">
+            <h3>{one.date}</h3>
+            <table class="stack">
+              <thead><tr><th scope="col">{live.expected.due}</th><th scope="col">{live.expected.workflow}</th><th scope="col">{live.expected.what}</th></tr></thead>
+              <tbody>
+                {one.slots.map((slot) => (
+                  <tr data-kind={slot.kind}>
+                    <td class="num" data-label={live.expected.due}>{slot.due} {live.utc}</td>
+                    <td data-label={live.expected.workflow}>{slot.workflow}</td>
+                    <td data-label={live.expected.what}>{slot.url ? <a href={slot.url}>{slot.what}</a> : slot.what}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <section aria-labelledby="feed-title">
+      <h2 id="feed-title">{live.feed.title}</h2>
+      <p class="lead after">{live.feed.lead}</p>
+      <table class="stack">
+        <thead>
+          <tr>
+            <th scope="col">{live.feed.workflow}</th><th scope="col">{live.feed.how}</th><th scope="col">{live.feed.result}</th>
+            <th scope="col">{live.feed.started}</th><th scope="col">{live.feed.took}</th><th scope="col">GitHub</th>
+          </tr>
+        </thead>
+        <tbody id="live-rows">
+          {shown.rows.map((row) => (
+            <tr data-kind={row.kind}>
+              <th scope="row">{row.workflow}</th>
+              <td data-label={live.feed.how}>{row.how}</td>
+              <td data-label={live.feed.result} class="result">{row.result}</td>
+              <td data-label={live.feed.started}>{row.started}</td>
+              <td class="num" data-label={live.feed.took}>{row.took}</td>
+              <td data-label="GitHub"><a href={row.url} aria-label={`${live.feed.open}: ${row.workflow}, ${row.started}`}>{live.feed.open}</a></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  </div>
+  <script type="application/json" id="live-data" set:html={data} is:inline />
+</Page>
+
+<script>
+  import "../../live/client.ts";
+</script>

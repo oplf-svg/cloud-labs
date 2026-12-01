@@ -1,4 +1,5 @@
 import type { Words } from "@recorder/core";
+import type { Event, Result, SlotState, State } from "../live/feed.ts";
 
 export const LANGS = ["en", "es", "fr"] as const;
 export type Lang = (typeof LANGS)[number];
@@ -47,7 +48,19 @@ export interface SiteWords {
   menu: string;
   languages: string;
   home: string;
-  nav: { proof: string; notes: string; how: string };
+  nav: { proof: string; notes: string; how: string; live: string };
+  live: {
+    title: string; lead: string; privacy: string; noscript: string; full: string; unknownWorkflow: string; utc: string;
+    /** A copy kept with the site, and GitHub's own answer, each with its time. */
+    copy: (time: string) => string; asked: (time: string) => string;
+    refused: (why: string, next: string) => string; why: { limit: string; network: string; answer: string };
+    feed: { title: string; lead: string; workflow: string; how: string; result: string; started: string; took: string; open: string };
+    events: Record<Event, string>; results: Record<Result, string>; states: Record<State, string>;
+    attempt: (n: number) => string; took: (minutes: number) => string; late: (minutes: number) => string;
+    expected: { title: string; lead: string; due: string; workflow: string; what: string };
+    slots: { started: (late: string) => string } & Record<Exclude<SlotState, "started">, string>;
+    off: (workflow: string, state: string) => string; change: (workflow: string, result: string) => string;
+  };
   hero: { flag: string; quiet: string; loud: string; lead: string; proof: string; how: string };
   recorder: {
     title: string; lead: string; builtWith: string;

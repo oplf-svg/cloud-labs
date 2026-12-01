@@ -1,7 +1,10 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
 
-const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/"];
+const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/"];
+// /live/ asks GitHub; here it gets a recorded answer instead.
+const ANSWER = readFileSync(new URL("../pages/fixtures/github/runs-2026-12-01.json", import.meta.url), "utf8");
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
 
 for (const [lang, prefix] of Object.entries(PREFIXES)) {
@@ -10,6 +13,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       const problems: string[] = [];
       page.on("console", (message) => ["error", "warning"].includes(message.type()) && problems.push(message.text()));
       page.on("pageerror", (error) => problems.push(error.message));
+      await page.route("https://api.github.com/**", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: route.request().url().includes("/workflows") ? '{"workflows":[]}' : ANSWER }));
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(prefix + path);
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
@@ -39,7 +43,7 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     await page.goto(path);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  expect(seen.size).toBe(21);
+  expect(seen.size).toBe(24);
 });
 
 test("serves the licences of what others wrote beside the builds", async ({ request }) => {
@@ -108,13 +112,15 @@ test("works without scripts", async ({ browser }) => {
 test("loads nothing from anywhere else, and sets no cookies", async ({ page, context }) => {
   const elsewhere: string[] = [];
   page.on("request", (request) => new URL(request.url()).host !== "localhost:4330" && !request.url().startsWith("data:") && elsewhere.push(request.url()));
-  for (const path of PATHS) await page.goto(path, { waitUntil: "networkidle" });
+  // /live/ asks GitHub, and live.spec.ts tests that.
+  for (const path of PATHS.filter((one) => one !== "/live/")) await page.goto(path, { waitUntil: "networkidle" });
   expect(elsewhere).toEqual([]);
   expect(await context.cookies()).toEqual([]);
 });
 
 for (const prefix of Object.values(PREFIXES)) {
   test(`says nothing to machines that a person cannot see, ${prefix}/`, async ({ page, request }) => {
+    await page.route("https://api.github.com/**", (route) => route.fulfill({ headers: { "access-control-allow-origin": "*", "content-type": "application/json" }, body: route.request().url().includes("/workflows") ? '{"workflows":[]}' : ANSWER }));
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 900 });
     for (const path of PATHS) {
