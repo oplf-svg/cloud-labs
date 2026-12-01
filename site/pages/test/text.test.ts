@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CLAIMS, RULES } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
-import { FIRST, LATEST, RUNS, WORDS, recorderData, runName, toMark, type Check } from "../src/text/recordings.ts";
+import { FIRST, LATEST, RUNS, WORDS, recorderData, entryName, toMark, type Check } from "../src/text/recordings.ts";
 import { stage } from "../src/text/stage.ts";
 import { claimOf, recorded, stageOf, stageOfAll, standing, where, WORLD } from "../src/text/stages.ts";
 import { DOORS, LANGS, STAGES } from "../src/text/types.ts";
@@ -56,14 +56,15 @@ describe("claims", () => {
 
   it("counts every claim in exactly one stage, worked out from what was recorded", () => {
     const at = (stage: string) => CLAIMS.filter((claim) => stageOf(claim) === stage).map(({ id }) => id);
-    expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "pinned"]);
+    // The deploys of 28 November (run 16 of site.yml) asked every address of both copies, and each was right.
+    expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "same-for-machines", "same-bytes", "pinned"]);
     expect(at("shown")).toEqual(["no-borrowing"]);
-    expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "same-for-machines", "same-bytes", "once", "no-runaway-bill"]);
+    expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "once", "no-runaway-bill"]);
     expect(at("planned").length).toBe(CLAIMS.length - 14);
     const words = (id: string) => where(CLAIMS.find((claim) => claim.id === id)!, "en");
     expect(words("no-keys")).toEqual({ on: "AWS, Azure and Google Cloud", off: "", notYet: "" });
     expect(words("no-borrowing")).toEqual({ on: "AWS and Google Cloud", off: "", notYet: "Azure" });
-    expect(words("same-for-machines")).toEqual({ on: "", off: "", notYet: "AWS and Azure" });
+    expect(words("same-for-machines")).toEqual({ on: "AWS and Azure", off: "", notYet: "" });
     expect(words("pinned")).toEqual({ on: "", off: "", notYet: "" });
     expect(words("rollback")).toEqual({ on: "", off: "", notYet: "" });
     // A list without clouds would prove nothing.
@@ -187,9 +188,9 @@ describe("recordings", () => {
   });
 
   it("tells the times of a repeated run apart", () => {
-    expect(LANGS.map((lang) => runName({ number: 8, attempt: 2 }, WORDS[lang]))).toEqual(["Run 8 (2)", "Ejecución 8 (2)", "Exécution 8 (2)"]);
-    expect(runName({ number: 8 }, WORDS.en)).toBe("Run 8");
-    expect(new Set(RUNS.map((run) => runName(run, WORDS.en))).size).toBe(RUNS.length);
+    expect(LANGS.map((lang) => entryName({ number: 8, attempt: 2 }, WORDS[lang]))).toEqual(["Run 8 (2)", "Ejecución 8 (2)", "Exécution 8 (2)"]);
+    expect(entryName({ number: 8 }, WORDS.en)).toBe("Run 8");
+    expect(new Set(RUNS.map((run) => entryName(run, WORDS.en))).size).toBe(RUNS.length);
   });
 
   it("never turns a check that was not as intended into a good mark", () => {
