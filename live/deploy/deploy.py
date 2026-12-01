@@ -34,8 +34,6 @@ from github_checks import check_environments, get
 
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live.json"
-# What the job roles runs, and what it brings: all of it is part of what the owner approves.
-JOB = [LIVE / name for name in ("roles.sh", "roles-admin.sql", "roles.sql", "postgres-roots.pem")]
 LIVE_SUBJECTS = json.loads((LIVE.parent / "bootstrap" / "live.json").read_text())
 GROUP = "resourceGroups/rg-cloud-labs-live"
 STATE = "cloud-labs-live/live/terraform.tfstate"
@@ -405,7 +403,7 @@ class Terraform:
         """Stands for exactly this step: from what is there now to this plan, in this attempt of this run."""
         run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
         wanted = [[address, change["actions"], change.get("before"), change.get("after"), change.get("after_unknown")] for address, change in moves(plan)]
-        text = json.dumps([run, wanted, settings, job_digest()], sort_keys=True)
+        text = json.dumps([run, wanted, settings], sort_keys=True)
         # It is public, so it depends on values that are not.
         return hmac.new(self.secret.encode(), text.encode(), "sha256").hexdigest()
 
@@ -457,10 +455,6 @@ def touched(change):
 # Password, Pwd and Psw. The server takes none.
 PASSWORD_NAME = re.compile(r"(?i)password(?!auth)|passwd|pgpass|(?<![a-z])(?:pwd|psw|pass)(?![a-z])|administratorlogin")
 PASSWORD_VALUE = re.compile(r"(?i)(?<![a-z])(?:password|pwd|psw)\s*[=:]|administratorloginpassword|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")
-
-
-def job_digest():
-    return hashlib.sha256(b"".join(path.read_bytes() for path in JOB)).hexdigest()
 
 
 def no_password(value, where):
@@ -530,7 +524,7 @@ def prepare(token, env, run, send, work, settings, lock):
         print(f"{name} now: {describe(state)}")
     state = firewall_state(azure)
     print("The database's firewall: " + {"none": "nothing to let in yet", "fits": "exactly the app's addresses", "differs": "not the app's addresses; the deploy fits it"}.get(state, state))
-    print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}, the job roles: {job_digest()}", flush=True)
+    print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
     return azure, terraform, plan, terraform.mark(plan, settings, env)
 
 

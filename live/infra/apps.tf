@@ -3,7 +3,6 @@
 
 locals {
   apps     = local.image == null ? {} : { one = "ghcr.io/oplf-svg/webhook-platform@${local.image.digest}" }
-  postgres = "docker.io/library/postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35" # 18-bookworm, 1 Dec 2026
   vault_at = "https://${local.vault}.vault.azure.net/secrets"
 
   # Where each program finds the identity whose token signs it in. The token itself comes from Container Apps at run time.
@@ -139,10 +138,10 @@ resource "azapi_resource" "migrate" {
   depends_on = [azapi_resource.administrator]
 }
 
-# Started by hand: before the first migrate, and after each migrate that brings a table. First as the server's Entra
-# administrator, it makes the roles of the migration and the app and the database, and lets the migration make tables
-# (live/roles-admin.sql); then as the migration, it gives the app what it may do on them (live/roles.sql). webhook-platform's image has no psql, so this is
-# PostgreSQL's own image, by its fingerprint; live/roles.sh asks for the tokens and brings the roots for verify-full.
+# Started by hand: before the first migrate, and after each migrate that brings a table. webhook-platform's own program roles,
+# from the same image: as the server's Entra administrator it makes the roles of the migration and the app and the database,
+# and lets the migration make tables and the app use the schema; then as the migration it gives the app its rights on the
+# tables. Each part signs in with a token of its own identity. This job alone may act as id-live-admin.
 resource "azapi_resource" "roles" {
   count = length(local.apps)
 
@@ -169,22 +168,17 @@ resource "azapi_resource" "roles" {
       template = {
         containers = [{
           name      = "roles"
-          image     = local.postgres
-          command   = ["bash", "-c", file("${path.module}/../roles.sh")]
+          image     = local.apps.one
+          command   = ["/usr/bin/dotnet"]
+          args      = ["/app/worker/Platform.Worker.dll", "roles"]
           resources = local.size
-          env = [
-            { name = "PGHOST", value = local.host },
-            { name = "PGPORT", value = "5432" },
-            { name = "PGCONNECT_TIMEOUT", value = "15" },
-            { name = "AUDIENCE", value = urlencode(local.audience) },
-            { name = "ADMIN_CLIENT_ID", value = azapi_resource.identity["admin"].output.client },
-            { name = "MIGRATE_CLIENT_ID", value = azapi_resource.identity["migrate"].output.client },
-            { name = "MIGRATE_OBJECT_ID", value = azapi_resource.identity["migrate"].output.principal },
-            { name = "APP_OBJECT_ID", value = azapi_resource.identity["app"].output.principal },
-            { name = "ADMIN_SQL", value = file("${path.module}/../roles-admin.sql") },
-            { name = "OWNER_SQL", value = file("${path.module}/../roles.sql") },
-            { name = "ROOTS", value = file("${path.module}/../postgres-roots.pem") },
-          ]
+          env = concat(local.signs_in.migrate, [
+            { name = "PLATFORM_ROLES_ADMIN", value = "id-live-admin" },
+            { name = "PLATFORM_ROLES_ADMIN_IDENTITY", value = azapi_resource.identity["admin"].output.client },
+            { name = "PLATFORM_ROLES_MIGRATION_OBJECT_ID", value = azapi_resource.identity["migrate"].output.principal },
+            { name = "PLATFORM_ROLES_APP", value = "id-live-app" },
+            { name = "PLATFORM_ROLES_APP_OBJECT_ID", value = azapi_resource.identity["app"].output.principal },
+          ])
         }]
       }
     }

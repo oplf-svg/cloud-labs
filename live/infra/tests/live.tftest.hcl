@@ -359,29 +359,30 @@ run "with_an_image" {
 
   assert {
     condition = (
-      jsonencode(azapi_resource.roles[0].body.properties.template.containers[0].command) == jsonencode(["bash", "-c", file("../roles.sh")])
+      azapi_resource.roles[0].body.properties.template.containers[0].image == "ghcr.io/oplf-svg/webhook-platform@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      && jsonencode(azapi_resource.roles[0].body.properties.template.containers[0].command) == jsonencode(["/usr/bin/dotnet"])
+      && jsonencode(azapi_resource.roles[0].body.properties.template.containers[0].args) == jsonencode(["/app/worker/Platform.Worker.dll", "roles"])
       && azapi_resource.roles[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin", "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-migrate"])
       && jsonencode({ for setting in azapi_resource.roles[0].body.properties.template.containers[0].env : setting.name => setting.value }) == jsonencode({
-        PGHOST            = "psql-live-${substr(sha256(var.subscription_id), 0, 8)}.postgres.database.azure.com"
-        PGPORT            = "5432"
-        PGCONNECT_TIMEOUT = "15"
-        AUDIENCE          = "https%3A%2F%2Fossrdbms-aad.database.windows.net"
-        ADMIN_CLIENT_ID   = "00000000-0000-0000-0000-00000000dddddd"
-        MIGRATE_CLIENT_ID = "00000000-0000-0000-0000-00000000bbbbbb"
-        MIGRATE_OBJECT_ID = "00000000-0000-0000-0000-0000000000bb"
-        APP_OBJECT_ID     = "00000000-0000-0000-0000-0000000000aa"
-        ADMIN_SQL         = file("../roles-admin.sql")
-        OWNER_SQL         = file("../roles.sql")
-        ROOTS             = file("../postgres-roots.pem")
+        PLATFORM_DATABASE                  = "Host=psql-live-${substr(sha256(var.subscription_id), 0, 8)}.postgres.database.azure.com;Port=5432;Database=platform;Username=id-live-migrate;SSL Mode=VerifyFull;Maximum Pool Size=2"
+        PLATFORM_DATABASE_IDENTITY         = "00000000-0000-0000-0000-00000000bbbbbb"
+        PLATFORM_ROLES_ADMIN               = "id-live-admin"
+        PLATFORM_ROLES_ADMIN_IDENTITY      = "00000000-0000-0000-0000-00000000dddddd"
+        PLATFORM_ROLES_MIGRATION_OBJECT_ID = "00000000-0000-0000-0000-0000000000bb"
+        PLATFORM_ROLES_APP                 = "id-live-app"
+        PLATFORM_ROLES_APP_OBJECT_ID       = "00000000-0000-0000-0000-0000000000aa"
       })
     )
-    error_message = "The job roles: as id-live-admin it makes the roles, as id-live-migrate the database and the grants, each with a token for its own identity, with the roots for verify-full, and no password."
+    error_message = "The job roles is webhook-platform's own program from the same image: as id-live-admin it makes the roles and the database, as id-live-migrate the grants, each with a token of its own identity, and no password."
   }
 
   assert {
-    condition     = startswith(azapi_resource.roles[0].body.properties.template.containers[0].image, "docker.io/library/postgres@sha256:")
-    error_message = "PostgreSQL's image, by its fingerprint."
+    condition = alltrue([
+      for one in [azapi_resource.app[0], azapi_resource.migrate[0]] : !contains(one.identity[0].identity_ids, "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin")
+    ])
+    error_message = "Only the job roles may act as the server's Entra administrator."
   }
+
 
   assert {
     condition     = output.address == "https://ca-live.example.uksouth.azurecontainerapps.io"

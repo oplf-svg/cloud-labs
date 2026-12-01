@@ -192,117 +192,11 @@ class NoPassword(unittest.TestCase):
                 deploy.changes(plan(**{part: {"anything": {"value": "Server=x;Password=secret"}}}))
 
     def test_no_file_of_the_stack_holds_one(self):
-        for path in [*(deploy.LIVE / "infra").glob("*.tf"), *(deploy.LIVE / "infra/samples").glob("*.json"), deploy.LIVE / "live.json", *deploy.JOB]:
+        for path in [*(deploy.LIVE / "infra").glob("*.tf"), *(deploy.LIVE / "infra/samples").glob("*.json"), deploy.LIVE / "live.json"]:
             text = re.sub(r"(?m)^\s*(#|--).*$", "", path.read_text())
             with self.subTest(path=path.name):
                 self.assertIsNone(deploy.PASSWORD_VALUE.search(text))
                 self.assertNotRegex(text, r"(?i)administratorlogin|random_password|ephemeral|passwordAuth\s*=\s*\"Enabled\"")
-
-
-class Roles(unittest.TestCase):
-    def test_the_administrator_only_makes_the_two_roles(self):
-        sql = re.sub(r"(?m)--.*$", "", (deploy.LIVE / "roles-admin.sql").read_text())
-        self.assertEqual(re.findall(r"pgaadauth_create_principal_with_oid\('([a-z-]+)', :'([a-z_]+)', 'service', false, false\)", sql),
-                         [("id-live-migrate", "migrate_oid"), ("id-live-app", "app_oid")])
-        self.assertNotRegex(sql, r"(?i)\balter role\b|superuser|createrole|createdb|true\)")
-        self.assertIn("select 'create database platform' where not exists", sql)
-        self.assertEqual(re.findall(r"(?i)\bgrant\s+(.*?);", sql), ['usage, create on schema public to "id-live-migrate"', 'usage on schema public to "id-live-app"'])
-
-    def test_the_owner_gives_the_app_what_it_needs_and_no_more(self):
-        sql = re.sub(r"(?m)--.*$", "", (deploy.LIVE / "roles.sql").read_text())
-        grants = [(rights, tables) for rights, tables in re.findall(r"(?is)'grant ([a-z, ]+) on public\.%I to %I', name, 'id-live-app'\)\s+from unnest\(array\[(.*?)\]\)", sql)]
-        self.assertEqual(grants, [("select, insert, update", "'inbox', 'conflicts', 'runs', 'totals'"), ("select, insert", "'orders'")])
-        # Only the schema's owner, the administrator, can let the app use it; given here it would do nothing.
-        self.assertNotRegex(sql, r"(?i)\bon schema\b")
-        self.assertNotRegex(sql, r"(?i)\b(delete|truncate|all privileges|schema_files|createrole|create database)\b")
-
-    def test_the_job_brings_azures_roots(self):
-        roots = (deploy.LIVE / "postgres-roots.pem").read_text()
-        self.assertEqual(roots.count("-----BEGIN CERTIFICATE-----"), 2)
-        for fingerprint in ("CB:3C:CB:B7:60:31:E5:E0:13:8F:8D:D3:9A:23:F9:DE:47:FF:C3:5E:43:C1:14:4C:EA:27:D4:6A:5A:B1:CB:5F",
-                            "C7:41:F7:0F:4B:2A:8D:88:BF:2E:71:C1:41:22:EF:53:EF:10:EB:A0:CF:A5:E6:4C:FA:20:F4:18:85:30:73:E0"):
-            self.assertIn(fingerprint, roots)
-        blocks = re.findall(r"-----BEGIN CERTIFICATE-----\n(.*?)-----END CERTIFICATE-----", roots, re.S)
-        found = {hashlib.sha256(base64.b64decode("".join(block.split()))).hexdigest().upper() for block in blocks}
-        self.assertEqual(found, {"CB3CCBB76031E5E0138F8DD39A23F9DE47FFC35E43C1144CEA27D46A5AB1CB5F", "C741F70F4B2A8D88BF2E71C14122EF53EF10EBA0CFA5E64CFA20F418853073E0"})
-
-
-class RolesScript(unittest.TestCase):
-    """live/roles.sh against a pretended identity endpoint and a pretended psql. Nothing real is called."""
-
-    def run_script(self, status=200):
-        asked = []
-
-        class Endpoint(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                asked.append((self.path, self.headers.get("X-IDENTITY-HEADER"), self.request_version))
-                client = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("client_id", [""])[0]
-                body = json.dumps({"access_token": f"token-of-{client}", "expires_in": "3600"}).encode() if status == 200 else b'{"error":"no"}'
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(body)
-
-            def log_message(self, *_):
-                pass
-
-        server = http.server.HTTPServer(("127.0.0.1", 0), Endpoint)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        with tempfile.TemporaryDirectory() as folder:
-            folder = pathlib.Path(folder)
-            (folder / "psql").write_text('#!/bin/sh\n{ echo "user=$PGUSER db=$PGDATABASE password=$PGPASSWORD ssl=$PGSSLMODE"; echo "args=$*"; head -c 40 "$PGSSLROOTCERT"; echo; cat; } >> "$CALLS"\n')
-            (folder / "psql").chmod(0o755)
-            (folder / "tmp").mkdir()
-            env = {
-                "PATH": f"{folder}:/usr/bin:/bin",
-                "CALLS": str(folder / "calls"),
-                "TMPDIR": str(folder / "tmp"),
-                "IDENTITY_ENDPOINT": f"http://127.0.0.1:{server.server_port}/msi/token",
-                "IDENTITY_HEADER": "header-of-the-platform",
-                "AUDIENCE": urllib.parse.quote("https://ossrdbms-aad.database.windows.net", safe=""),
-                "ADMIN_CLIENT_ID": "admin-client",
-                "MIGRATE_CLIENT_ID": "migrate-client",
-                "MIGRATE_OBJECT_ID": "migrate-oid",
-                "APP_OBJECT_ID": "app-oid",
-                "ADMIN_SQL": "-- admin part",
-                "OWNER_SQL": "-- owner part",
-                "ROOTS": "-----BEGIN CERTIFICATE-----\nroots\n",
-            }
-            done = subprocess.run(["bash", str(deploy.LIVE / "roles.sh")], env=env, capture_output=True, text=True, timeout=60)
-            calls = (folder / "calls").read_text() if (folder / "calls").exists() else ""
-            self.left = sorted(path.name for path in (folder / "tmp").iterdir())
-        server.shutdown()
-        return done, asked, calls
-
-    def test_each_part_signs_in_with_its_own_token(self):
-        done, asked, calls = self.run_script()
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([path for path, _, _ in asked], [
-            f"/msi/token?api-version=2019-08-01&resource=https%3A%2F%2Fossrdbms-aad.database.windows.net&client_id={client}"
-            for client in ("admin-client", "migrate-client")
-        ])
-        self.assertEqual({header for _, header, _ in asked}, {"header-of-the-platform"})
-        self.assertIn("user=id-live-admin db=postgres password=token-of-admin-client ssl=verify-full", calls)
-        self.assertIn("args=--no-psqlrc --set=migrate_oid=migrate-oid --set=app_oid=app-oid --file=-", calls)
-        self.assertIn("user=id-live-migrate db=platform password=token-of-migrate-client ssl=verify-full", calls)
-        self.assertEqual(calls.count("-----BEGIN CERTIFICATE-----"), 2)
-        self.assertIn("-- admin part", calls)
-        self.assertIn("-- owner part", calls)
-        self.assertNotIn("token-of", done.stdout + done.stderr)
-        self.assertEqual(self.left, [], "the job leaves nothing behind")
-
-    def test_without_a_token_nothing_is_signed_in_and_nothing_secret_is_said(self):
-        done, asked, calls = self.run_script(status=400)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual(calls, "")
-        self.assertIn("No token for the database: HTTP/1.0 400", done.stderr)
-        self.assertNotIn("header-of-the-platform", done.stdout + done.stderr)
-
-    def test_the_script_never_prints_a_token(self):
-        script = (deploy.LIVE / "roles.sh").read_text()
-        self.assertIn("set -euo pipefail", script)
-        self.assertNotRegex(script, r"set -x|echo[^\n]*\$(admin|owner)\b")
-        self.assertIn("HTTP/1.0", script)
 
 
 class OneCloud(unittest.TestCase):
@@ -402,18 +296,13 @@ class Plans(unittest.TestCase):
         listed = {re.sub(r"\[.*\]$", "", address) for address in deploy.STACK}
         self.assertEqual({f"{kind}.{name}" for kind, name in declared}, listed)
 
-    def test_the_mark_covers_the_settings_and_the_roles(self):
+    def test_the_mark_covers_the_settings(self):
         terraform = deploy.Terraform.__new__(deploy.Terraform)
         terraform.secret = "secret"
         one = terraform.mark(plan(), {"image": None}, ENV)
         self.assertNotEqual(one, terraform.mark(plan(), {"image": {"digest": DIGEST, "commit": COMMIT}}, ENV))
         self.assertNotEqual(one, terraform.mark(plan(), {"image": None}, ENV | {"GITHUB_RUN_ATTEMPT": "2"}))
-        # Each file of the job roles is part of it.
-        for number in range(len(deploy.JOB)):
-            other = list(deploy.JOB)
-            other[number] = pathlib.Path(__file__)
-            with self.subTest(file=deploy.JOB[number].name), mock.patch.object(deploy, "JOB", other):
-                self.assertNotEqual(one, terraform.mark(plan(), {"image": None}, ENV))
+
 
 
 class Switch(unittest.TestCase):
