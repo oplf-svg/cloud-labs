@@ -7,7 +7,11 @@ import { LANGS, type Lang, type Text } from "../src/text/types.ts";
 const ASKED: Record<string, unknown[][]> = {
   description: [["X"]],
   firstAbout: [["X"]],
-  latestAbout: [["X", "Y"]],
+  latestAbout: [["X", "Y", "Z"]],
+  runs: [[1, 5]],
+  runName: [[5, "X"]],
+  title: [["X"]],
+  newer: [[5]],
   verdict: [[5, 0], [5, 1], [5, 2]],
   built: [["X", true], ["X", false]],
   copy: [["X"]],

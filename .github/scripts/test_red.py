@@ -330,6 +330,10 @@ class Site(unittest.TestCase):
                 runs = folder == "site/e2e" and path.name.endswith(".spec.ts")
             else:
                 runs = path.parts[0] == "site" and any(pattern.fullmatch(str(path.relative_to("site"))) for pattern in vitest)
+                # A helper of the tests, beside them, counts when a test that runs imports it.
+                if not runs and path.suffix in (".ts", ".mjs") and ".test." not in path.name and ".spec." not in path.name:
+                    tests = sorted((ROOT / path.parent).glob("*.test.*"))
+                    runs = any(f'"./{path.name}"' in test.read_text() for test in tests)
             with self.subTest(file=str(path)):
                 self.assertTrue(runs, "no runner finds it")
             found.append(path)

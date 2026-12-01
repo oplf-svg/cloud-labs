@@ -39,7 +39,7 @@ it("takes the names from the list, and those of a run from that run", () => {
   for (const lang of LANGS) {
     const { description, hero, recorder } = WORDS[lang];
     for (const say of [description, hero.lead, recorder.firstAbout]) expect(say("Somewhere Else"), lang).toContain("Somewhere Else");
-    expect(recorder.latestAbout("five answers", "Somewhere Else"), lang).toMatch(/Somewhere Else.*five answers/);
+    expect(recorder.latestAbout("five answers", "Somewhere Else", "Run 9"), lang).toMatch(/^Run 9, .*Somewhere Else.*five answers/);
     const about = (id: string) => recorderData(lang).recordings.find((recording) => recording.id === id)!.about;
     for (const [id, run] of [["first", FIRST], ["latest", LATEST]] as const) {
       const on = run.lanes.map((lane) => lane.id);

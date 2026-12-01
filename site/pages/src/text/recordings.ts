@@ -4,7 +4,8 @@ import { en } from "./en.ts";
 import { es } from "./es.ts";
 import { fr } from "./fr.ts";
 import { day as dayOf } from "./paths.ts";
-import { DEPLOYS, FIRST, LATEST, type Run } from "./runs.ts";
+import file from "../../../packages/core/data/runs.json";
+import { DEPLOYS, FIRST, LATEST, RUNS, type Run } from "./runs.ts";
 import type { Lang, SiteWords, Text } from "./types.ts";
 import { typeset } from "./typeset.ts";
 

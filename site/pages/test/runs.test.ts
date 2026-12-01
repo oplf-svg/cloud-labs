@@ -4,17 +4,18 @@ import { CLAIMS } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
 import { day } from "../src/text/paths.ts";
 import { ALL_RUNS, LATEST, RUNS, WORDS, aboutLatest, newerRuns, recorderData, runName, runsName, scoreTitle, wrongIn } from "../src/text/recordings.ts";
-import { LANGS, STATUSES } from "../src/text/types.ts";
+import { LANGS, STAGES } from "../src/text/types.ts";
 
 // A run that is called the latest, or a list that is called every run, becomes wrong without a word as soon as a newer run
 // comes. So the site names the runs that it shows by their numbers and days.
 const NEWEST = /(?<!\p{L})(?:latest|newest|most[\s-]+recent|last|últim[oa]s?|más\s+recientes?|recientes?|derni(?:er|ère)s?|plus\s+récente?s?|récente?s?)(?!\p{L})/iu;
 const EVERY = /(?<!\p{L})(?:all|every|each)\s+(?:[\p{L}-]+\s+){0,3}runs?(?!\p{L})|(?<!\p{L})(?:tod[ao]s\s+(?:l[ao]s\s+)?|cada\s+)(?:[\p{L}-]+\s+){0,3}ejecuci(?:ón|ones)(?!\p{L})|(?<!\p{L})(?:tou(?:te)?s\s+(?:les\s+)?|chaque\s+)(?:[\p{L}-]+\s+){0,3}exécutions?(?!\p{L})/iu;
-// What may say "last": the last item in stock, which is no run.
-const ITEM = /last item|último artículo|dernier article/giu;
+// What may say "last": the last item in stock, which is no run. And the rule of the stages on /proof/ (text 26, approved by the
+// owner on 25 November), which says how a claim is judged and names no run as the newest.
+const ITEM = /last item|último artículo|dernier article|its newest run decides|decide su ejecución más reciente|sa dernière exécution décide/giu;
 
 // What a function is given, so that each of its branches says something: no, one and two of something, and counts of each stage.
-const counts = (n: number) => Object.fromEntries(STATUSES.map((status) => [status, n]));
+const counts = (n: number) => Object.fromEntries(STAGES.map((stage) => [stage, n]));
 const GIVEN: unknown[][] = [[0, 0, "x", "x"], [1, 1, "x", "x"], [2, 2, "x", "x"], ["x", "x", "x", "x"], [counts(0)], [counts(1)], [counts(2)]];
 
 /** Every piece of text in a value, also what each of its functions says with each of GIVEN. Ids are not shown. */
@@ -36,9 +37,9 @@ function said(value: unknown, called = { count: 0 }): string[] {
 }
 
 const SAID = {
-  en: ["Sign-in run 12, January 2, 2030, on 3 clouds: 2 checks, no wrong answer.", "Sign-in run 12, January 2, 2030, cloud by cloud", "Sign-in runs 3 to 12", "Runs after number 12 may not be here yet."],
-  es: ["Ejecución 12 del inicio de sesión, 2 de enero de 2030, en 3 nubes: 2 comprobaciones, ninguna respuesta equivocada.", "Ejecución 12 del inicio de sesión, 2 de enero de 2030, nube por nube", "Ejecuciones 3 a 12 del inicio de sesión", "Puede que las ejecuciones posteriores a la 12 todavía no estén aquí."],
-  fr: ["Exécution 12 de la connexion, 2 janvier 2030, sur 3 clouds : 2 contrôles, aucune mauvaise réponse.", "Exécution 12 de la connexion, 2 janvier 2030, cloud par cloud", "Exécutions 3 à 12 de la connexion", "Les exécutions après la 12 ne sont peut-être pas encore ici."],
+  en: ["Sign-in run 12, January 2, 2030, on AWS, Azure and Google Cloud: 2 checks, no wrong answer.", "Sign-in run 12, January 2, 2030, cloud by cloud", "Sign-in runs 3 to 12", "Sign-in runs after number 12, and later deploys, may not be here yet."],
+  es: ["Ejecución 12 del inicio de sesión, 2 de enero de 2030, en AWS, Azure y Google Cloud: 2 comprobaciones, ninguna respuesta equivocada.", "Ejecución 12 del inicio de sesión, 2 de enero de 2030, nube por nube", "Ejecuciones 3 a 12 del inicio de sesión", "Puede que las ejecuciones del inicio de sesión posteriores a la 12, y los despliegues siguientes, todavía no estén aquí."],
+  fr: ["Exécution 12 de la connexion, 2 janvier 2030, sur AWS, Azure et Google Cloud : 2 contrôles, aucune mauvaise réponse.", "Exécution 12 de la connexion, 2 janvier 2030, cloud par cloud", "Exécutions 3 à 12 de la connexion", "Les exécutions de la connexion après la 12, et les déploiements suivants, ne sont peut-être pas encore ici."],
 };
 
 const PAGES = new URL("../src/", import.meta.url);
@@ -106,7 +107,7 @@ describe("the runs that the site shows", () => {
     const proof = read("pages/[...lang]/proof.astro");
     expect(home).toContain('<Part id="score-title" title={scoreTitle(lang)} lead={score.lead}>');
     expect(home).toContain("#runs`}>{runsName(lang)}</a></p>");
-    expect(proof).toContain('<h2 id="runs-title">{runsName(lang)}</h2>');
+    expect(proof).toContain('<h2 id="runs-title">{proof.runs.title(runsName(lang))}</h2>');
     expect(proof).toContain('<p class="lead after">{proof.runs.lead} {newerRuns(lang)} <a href={ALL_RUNS}>{proof.runs.list}</a></p>');
   });
 });
