@@ -151,7 +151,12 @@ test("gives up on a question after 20 seconds, and never asks twice at once", as
   await expect(page.locator("#live-trouble")).toHaveText(/^GitHub did not answer: no connection\. .* 15:42 UTC\.$/);
   await new Promise((done) => setTimeout(done, 1000));
   expect(hanging).toBe(1);
-  await page.clock.runFor(2 * 60 * 1000);
+  // The next question is due at 15:42. A single jump past it would also pass that question's own 20 seconds, and the page
+  // would give it up before the stand-in sees it. So the clock stops just before, and then steps past it while it stands.
+  await page.clock.pauseAt(new Date("2026-12-01T15:41:59Z"));
+  await new Promise((done) => setTimeout(done, 1000));
+  expect(hanging).toBe(1);
+  await page.clock.runFor(2 * 1000);
   await expect.poll(() => hanging).toBe(2);
 });
 
