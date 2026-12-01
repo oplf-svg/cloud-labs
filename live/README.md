@@ -68,10 +68,10 @@ only the feeds file. `deploy.py` refuses any plan with a password, an administra
 in it, and a test reads every file of the stack for one.
 
 - `id-live-admin` is the server's Entra administrator, and only the job `job-live-roles` acts as it: in the database `postgres` it
-  makes the roles of the other two and lets the migration make a database ([roles-admin.sql](roles-admin.sql)). Nothing else
-  of ours can act as it.
-- `id-live-migrate` owns the database `platform` and its tables: the same job, as this identity, makes the database if it is not
-  there and gives the app its rights ([roles.sql](roles.sql)); the job `job-live-migrate` makes the tables.
+  makes the roles of the other two and the database `platform`, and in `platform` lets the migration make tables and the app
+  use the schema ([roles-admin.sql](roles-admin.sql)). Nothing else of ours can act as it.
+- `id-live-migrate` owns the tables: the job `job-live-migrate` makes them, and the same job roles, as this identity, gives the
+  app its rights on them ([roles.sql](roles.sql)).
 - `id-live-app` is the app's identity and its one role. The API and the worker are two containers of one app, and any container
   of an app can act as any identity of it, so they share it, with what both need: keep and read the inbox, conflicts, runs and
   totals, add orders; never delete, never touch the migration's own table. So the API may also do what only the worker did
