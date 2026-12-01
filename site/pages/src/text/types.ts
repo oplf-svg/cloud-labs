@@ -123,6 +123,15 @@ export interface SiteWords {
       stays: string; destroyed: string; unlisted: string; byHand: string; trust: (branch: string) => string; tier: (tier: string, environment: string, approved: boolean) => string;
       money: string; limits: string;
       table: { summary: (cloud: string) => string; resource: string; stack: string; kind: string; settings: string; part: string };
+      /** The blueprint of each cloud: actors, stages, layers, platform and numbered links. */
+      actor: { visitor: string; github: string; owner: string };
+      account: { aws: string; azure: string; gcp: string };
+      region: (where: string) => string; settingsIn: (where: string) => string;
+      layer: { delivery: string; compute: string; data: string };
+      platform: { identity: string; state: string; cost: string; monitoring: string; other: string };
+      platformTitle: string; approval: string; resources: (n: number) => string;
+      label: { tls: string; viewer: string; origin: string; oidc: string; approves: string; uploads: string; state: (algorithm: string) => string; entra: string };
+      steps: string; evidence: string; noLabel: string;
     };
     rules: { title: string; list: string[] };
   };

@@ -4,7 +4,8 @@ import { WORDS } from "../text/recordings.ts";
 import type { Lang } from "../text/types.ts";
 import { alone } from "./alone.ts";
 import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
-import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
+import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
+import { blueprint, linksOf, nodesOf, PLATFORM, stagesOf, type Blueprint, type Platform, type Region } from "./blueprint.ts";
 import { mapSheet, type Sheet } from "./map.ts";
 import { kindOf, type Resource } from "./resources.ts";
 import { depths, type Job } from "./workflows.ts";
@@ -103,5 +104,60 @@ export function maps(lang: Lang, resources = RESOURCES, declared = DECLARED): Cl
     placedOnce(sheet, own, cloudName);
     const rows = own.map((one) => [`${one.type}.${one.name}`, one.stack, words.kind[kindOf(one.type)!], [one.many, ...one.settings].filter(Boolean).join("; ") || "—", one.parent ?? "—"]);
     return { cloud: id, name: cloudName, sheet, rows };
+  });
+}
+
+/**
+ * Where a cloud's site is, where its stack writes it as a plain value: the provider's region, which is where its data lives
+ * (a CDN in front of it is everywhere), or else the one location of its resources, which is where their settings are kept.
+ */
+export function regionOf(cloud: string, files = STACK_FILES, resources = RESOURCES): Region | null {
+  const folder = `site/infra/${cloud}`;
+  const regions = Object.entries(files).filter(([path]) => path.startsWith(`${folder}/`)).map(([, text]) => /^ {2}region\s*=\s*"([a-z0-9-]{2,30})"$/m.exec(/^provider "[a-z0-9_]+" \{\n([\s\S]*?)\n\}/m.exec(text)?.[1] ?? "")?.[1]).filter((one) => one !== undefined);
+  if (regions.length === 1) return { where: regions[0]!, kind: "region", layer: "data" };
+  const located = resources.filter((one) => one.stack === folder).flatMap((one) => one.settings.map((setting) => /^location = "([a-z0-9-]{2,30})"$/.exec(setting)?.[1])).filter((one) => one !== undefined);
+  return located.length === 1 ? { where: located[0]!, kind: "settings", layer: "delivery" } : null;
+}
+
+export interface CloudBlueprint {
+  cloud: string;
+  name: string;
+  plan: Blueprint;
+  steps: { n: number; from: string; to: string; label: string | null; evidence: string[] }[];
+}
+
+/** A3, the blueprint of each cloud that has stacks. Every resource of the cloud is in exactly one node, or the build stops. */
+export function blueprints(lang: Lang, resources = RESOURCES): CloudBlueprint[] {
+  const { map: words } = WORDS[lang].how;
+  const jobs = WORKFLOWS.flatMap(({ jobs: own }) => own);
+  return CLOUDS.filter(({ id }) => TERRAFORM.some((stack) => stack.clouds[0] === id)).map(({ id, name: cloudName }) => {
+    const folders = TERRAFORM.filter((stack) => stack.clouds[0] === id).map((stack) => stack.folder);
+    const own = resources.filter((one) => folders.includes(one.stack));
+    const nodes = nodesOf(own);
+    const placed = nodes.flatMap((node) => node.resources).toSorted();
+    if (placed.join() !== own.map((one) => `${one.stack}/${one.type}.${one.name}`).toSorted().join()) throw new Error(`the blueprint of ${cloudName} has not exactly one place for each resource`);
+    const links = linksOf(id, own, jobs, (job) => approves(job));
+    const stages = stagesOf(id, SITE.jobs);
+    const plan = blueprint(id, nodes, links, stages, regionOf(id), {
+      actor: words.actor,
+      cloud: cloudName,
+      account: words.account[id as "aws" | "azure" | "gcp"],
+      region: words.region,
+      settingsIn: words.settingsIn,
+      layer: words.layer,
+      platform: words.platform,
+      platformTitle: words.platformTitle,
+      approval: words.approval,
+      count: words.resources,
+    });
+    const nameOf = (shape: string) => {
+      if (shape in words.actor) return words.actor[shape as "visitor" | "github" | "owner"];
+      if (shape === "deploy") return stages.find((job) => job.deploys)!.id;
+      const node = nodes.find((one) => one.id === shape)!;
+      return (PLATFORM as string[]).includes(node.place) ? `${words.platform[node.place as Platform]}${node.product ? ` (${node.product})` : ""}` : node.product;
+    };
+    const said = (link: (typeof links)[number]) => (link.label === null ? null : link.label === "state" ? words.label.state(link.value!) : words.label[link.label]);
+    const steps = links.map((link, i) => ({ n: i + 1, from: nameOf(link.from), to: nameOf(link.to), label: said(link), evidence: link.evidence }));
+    return { cloud: id, name: cloudName, plan, steps };
   });
 }
