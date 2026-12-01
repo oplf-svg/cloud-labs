@@ -181,6 +181,17 @@ export const es: SiteWords = {
       order: (later, earlier) => `${later} espera a que termine ${earlier}, se ejecuta sea cual sea su resultado, y no toma nada de él.`,
       table: { cloud: "Nube", state: "Estado", stacks: "Stacks", jobs: "Trabajos" },
     },
+    map: {
+      title: "Lo que vive en cada nube",
+      lead: "Un mapa por nube, de cada recurso que declara su código de Terraform, con algunos de los ajustes que el código escribe como valores sencillos: acceso público, versiones, cifrado, TLS y otros parecidos. Los valores que vienen de una variable o de un secreto nunca se muestran. Se dibuja al construir el sitio, y la construcción se detiene si un recurso no tiene caja, o una caja no tiene recurso.",
+      kind: { storage: "Almacenamiento y estado", site: "El sitio", access: "Identidades y acceso", other: "Todo lo demás" },
+      stays: "se queda por la noche (stacks.json)", destroyed: "se destruye por la noche (stacks.json)", unlisted: "no está en stacks.json", byHand: "se aplica a mano con bootstrap/scripts/run.sh, no desde un pipeline; no está en stacks.json",
+      trust: (branch) => `Quién puede iniciar sesión como estas identidades, según lo que github_checks.py exige a GitHub: solo desde ${branch}`,
+      tier: (tier, environment, approved) => `${tier}: desde el entorno ${environment} de GitHub${approved ? ", después de que lo apruebe una persona" : ""}`,
+      money: "Los presupuestos y sus alertas se fijan en la consola de cada nube, no en este código, así que no están en estos mapas.",
+      limits: "Lo que un mapa dibujado a partir del código no puede mostrar: lo que exista en una nube sin estar declarado aquí. La ejecución nocturna, cuando el reloj de GitHub la inicia, busca estado de Terraform que nadie haya declarado, y comprueba dónde terminan los derechos de la identidad que borra:",
+      table: { summary: (cloud) => `${cloud}, como tabla`, resource: "Recurso", stack: "Stack", kind: "Tipo", settings: "Ajustes", part: "Parte de" },
+    },
     rules: {
       title: "Reglas de la casa",
       list: [

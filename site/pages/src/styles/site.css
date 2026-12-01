@@ -212,3 +212,9 @@ svg.drawing .chip > rect { fill: var(--paper); stroke: var(--grid-strong); }
 svg.drawing .chip.state > rect { stroke: var(--ink-2); }
 ul.files { list-style: none; padding: 0; }
 p.files { margin-bottom: 0.25rem; color: var(--ink-2); }
+svg.drawing.map rect.stack { fill: var(--panel); stroke: var(--ink-2); }
+svg.drawing.map rect.band { fill: var(--paper); stroke: var(--hair); }
+svg.drawing.map rect.box { fill: var(--panel); stroke: var(--grid-strong); }
+svg.drawing.map rect.trust { fill: var(--panel); stroke: var(--pen-blue); stroke-dasharray: 5 3; }
+svg.drawing .code, svg.drawing .setting, svg.drawing .part { font-family: var(--mono); }
+svg.drawing .setting, svg.drawing .note { fill: var(--ink-2); }

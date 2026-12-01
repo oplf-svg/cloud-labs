@@ -117,6 +117,13 @@ export interface SiteWords {
       waiting: (stacks: string) => string;
       table: { cloud: string; state: string; stacks: string; jobs: string };
     };
+    /** A3: what lives on each cloud, drawn from the Terraform code. */
+    map: {
+      title: string; lead: string; kind: { storage: string; site: string; access: string; other: string };
+      stays: string; destroyed: string; unlisted: string; byHand: string; trust: (branch: string) => string; tier: (tier: string, environment: string, approved: boolean) => string;
+      money: string; limits: string;
+      table: { summary: (cloud: string) => string; resource: string; stack: string; kind: string; settings: string; part: string };
+    };
     rules: { title: string; list: string[] };
   };
   who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };

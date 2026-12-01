@@ -181,6 +181,17 @@ export const en: SiteWords = {
       order: (later, earlier) => `${later} waits until ${earlier} has ended, runs whatever its result, and takes nothing from it.`,
       table: { cloud: "Cloud", state: "State", stacks: "Stacks", jobs: "Jobs" },
     },
+    map: {
+      title: "What lives on each cloud",
+      lead: "One map for each cloud, of every resource that its Terraform code declares, with a chosen few of the settings that the code writes down as plain values: public access, versioning, encryption, TLS and the like. Values that come from a variable or a secret are never shown. It is drawn when the site is built, and the build stops if a resource has no box, or a box no resource.",
+      kind: { storage: "Storage and state", site: "The site", access: "Identities and access", other: "Everything else" },
+      stays: "stays at night (stacks.json)", destroyed: "destroyed at night (stacks.json)", unlisted: "not in stacks.json", byHand: "applied by hand with bootstrap/scripts/run.sh, not by a pipeline; not in stacks.json",
+      trust: (branch) => `Who may sign in as these identities, as github_checks.py holds GitHub to: only from ${branch}`,
+      tier: (tier, environment, approved) => `${tier}: from GitHub's environment ${environment}${approved ? ", after a person approves" : ""}`,
+      money: "Budgets and their alerts are set in each cloud's console, not in this code, so they are not on these maps.",
+      limits: "What a map drawn from code cannot show: whatever exists in a cloud without being declared here. The night run, when GitHub's clock starts it, looks for Terraform state that nobody declared, and checks where the rights of the identity that deletes end:",
+      table: { summary: (cloud) => `${cloud}, as a table`, resource: "Resource", stack: "Stack", kind: "Kind", settings: "Settings", part: "Part of" },
+    },
     rules: {
       title: "House rules",
       list: [

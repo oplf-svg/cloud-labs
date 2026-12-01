@@ -2,9 +2,10 @@
 import Bands from "../../components/Bands.astro";
 import Drawing from "../../components/Drawing.astro";
 import Part from "../../components/Part.astro";
+import Sheet from "../../components/Sheet.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
-import { run, stands } from "../../pictures/pictures.ts";
+import { mapFiles, maps, run, stands } from "../../pictures/pictures.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { RULES } from "../../text/claims.ts";
 import { named } from "../../text/clouds.ts";
@@ -23,6 +24,8 @@ const drawn = run(lang);
 const alone = stands(lang);
 const heads = [how.run.table.job, how.run.table.workflow, how.run.table.needs, how.run.table.environment, how.run.table.approval, how.run.table.cloud, how.run.table.gate];
 const bands = [how.alone.table.cloud, how.alone.table.state, how.alone.table.stacks, how.alone.table.jobs];
+const clouds = maps(lang);
+const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind, how.map.table.settings, how.map.table.part];
 ---
 
 <Page lang={lang} path="/how/" title={how.title} description={how.lead}>
@@ -119,6 +122,32 @@ const bands = [how.alone.table.cloud, how.alone.table.state, how.alone.table.sta
       <p class="files">{how.run.files}</p>
       <ul class="files">{alone.files.map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
       <p>{how.alone.limits}</p>
+    </div>
+  </Part>
+  <Part id="map" title={how.map.title}>
+    <div class="prose">
+      <p id="map-lead">{how.map.lead}</p>
+      {clouds.map(({ cloud, name, sheet, rows }) => (
+        <>
+          <h3 id={`map-${cloud}`}>{name}</h3>
+          <Sheet id={`map-${cloud}-picture`} sheet={sheet} labelledby={`map-${cloud}`} describedby="map-lead" />
+          <details>
+            <summary>{how.map.table.summary(name)}</summary>
+            <table class="stack">
+              <thead><tr>{columns.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+              <tbody>
+                {rows.map(([resource, ...rest]) => (
+                  <tr><th scope="row"><code>{resource}</code></th>{rest.map((cell, i) => <td data-label={columns[i + 1]}>{i === 1 ? cell : <code>{cell}</code>}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+        </>
+      ))}
+      <p>{how.map.money}</p>
+      <p>{how.map.limits} <a href="https://github.com/oplf-svg/cloud-labs/blob/main/.github/workflows/nightly-destroy.yml"><code>nightly-destroy.yml</code></a></p>
+      <p class="files">{how.run.files}</p>
+      <ul class="files">{mapFiles(lang).map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
     </div>
   </Part>
   <Part id="rules" title={how.rules.title}>

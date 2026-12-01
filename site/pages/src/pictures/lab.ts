@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import CHECKS from "../../../../bootstrap/scripts/github_checks.py?raw";
 import COST from "../../../../bootstrap/cost.json";
+import COST_FILE from "../../../../bootstrap/cost.json?raw";
 import STACKS_FILE from "../../../../stacks.json?raw";
 import CI from "../../../../.github/workflows/ci.yml?raw";
 import COSTS from "../../../../.github/workflows/cost.yml?raw";
@@ -11,6 +12,7 @@ import SITE from "../../../../.github/workflows/site.yml?raw";
 import DEPLOY from "../../../deploy/deploy.py?raw";
 import { cronTimes } from "../live/feed.ts";
 import { CLOUDS } from "../text/clouds.ts";
+import { loadResources, type Resource } from "./resources.ts";
 import { readStacks, type Stack } from "./stacks.ts";
 import { readJobs, type Job } from "./workflows.ts";
 
@@ -74,6 +76,27 @@ export function environments(checks = CHECKS, cost: Record<string, Record<string
 }
 export const ENVIRONMENTS = environments();
 
+/** The tiers of the bootstrap, each with the GitHub environment that its identities trust, and whether a person approves there. */
+export function tiers(checks = CHECKS, cost: Record<string, Record<string, string>> = COST): { tier: string; environment: string; approved: boolean }[] {
+  const line = checks.split("\n").find((one) => one.startsWith("ENVIRONMENTS = "))!;
+  const out = [...line.matchAll(/"([a-z]+)": \("([a-z-]+)", (True|False)\)/g)].map((hit) => ({ tier: hit[1]!, environment: hit[2]!, approved: hit[3] === "True" }));
+  for (const name of Object.keys(cost["cloud-labs"] ?? {})) out.push({ tier: name, environment: name, approved: false });
+  // Plain short names only: nothing else, such as an id or an address, can reach the page from here.
+  for (const one of out) if (![one.tier, one.environment].every((name) => /^[a-z][a-z0-9-]{0,30}$/.test(name))) throw new Error(`a tier or environment that the map cannot show: ${one.tier}`);
+  return out;
+}
+export const TIERS = tiers();
+/** The branch that every identity's subject has to name, as the checks hold GitHub to it. */
+export function branch(checks = CHECKS): string {
+  const hits = [...checks.matchAll(/^BRANCH = "ref:refs\/heads\/([a-z0-9._/-]+)"$/gm)];
+  if (hits.length !== 1) throw new Error("github_checks.py: no line BRANCH, or two");
+  return hits[0]![1]!;
+}
+export const BRANCH = branch();
+
+/** Every resource that the stacks declare. */
+export const RESOURCES: Resource[] = loadResources(STACK_FILES);
+
 /** How old the night may be at most, in hours, before a deploy stops. */
 export function gateHours(checks = CHECKS): number {
   const hits = [...checks.matchAll(/^MAX_HOURS_SINCE_DESTROY = (\d+)$/gm)];
@@ -104,6 +127,10 @@ export const PRINTS = {
   alone: [
     ...[...Object.entries(FILES), ["stacks.json", STACKS_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
     // The .tf files of every stack, one after the other in the order of their paths.
+    { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
+  ],
+  map: [
+    ...[["stacks.json", STACKS_FILE], ["github_checks.py", CHECKS], ["cost.json", COST_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
     { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
   ],
 };

@@ -64,3 +64,46 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     await expect(run.locator("ul.files li")).toHaveCount(4);
   });
 }
+
+for (const [lang, prefix] of Object.entries(PREFIXES)) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`${prefix}/how/: each cloud's map fits 320 pixels, every word inside its box, in ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 320, height: 800 });
+      await page.goto(`${prefix}/how/`);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      const maps = page.locator("svg.map");
+      await expect(maps).toHaveCount(3);
+      for (const svg of await maps.all()) {
+        for (const attribute of ["aria-labelledby", "aria-describedby"]) await expect(page.locator(`#${await svg.getAttribute(attribute)}`)).toBeVisible();
+        const wrong = await svg.evaluate((root) => {
+          const rects = [...root.querySelectorAll("rect")].map((one) => (one as SVGRectElement).getBBox());
+          const out: string[] = [];
+          for (const text of root.querySelectorAll("text")) {
+            const a = (text as SVGTextElement).getBBox();
+            const inside = rects.filter((b) => a.x > b.x && a.x < b.x + b.width && a.y + a.height / 2 > b.y && a.y + a.height / 2 < b.y + b.height).sort((p, q) => p.width * p.height - q.width * q.height)[0];
+            if (!inside || a.x + a.width > inside.x + inside.width - 2) out.push(`${text.textContent} (${Math.round(a.x + a.width)} > ${inside ? Math.round(inside.x + inside.width) : "none"})`);
+          }
+          const smallest = Math.min(...[...root.querySelectorAll("text")].map((text) => text.getBoundingClientRect().height));
+          if (smallest < 12) out.push(`a text of ${smallest} pixels`);
+          return out;
+        });
+        expect(wrong, await svg.getAttribute("id")).toEqual([]);
+        expect(await svg.locator("script, foreignObject, a, image").count()).toBe(0);
+      }
+    });
+  }
+
+  test(`${prefix}/how/: each map and its table name the same resources`, async ({ page }) => {
+    await page.goto(`${prefix}/how/`);
+    for (const cloud of ["aws", "azure", "gcp"]) {
+      const svg = page.locator(`#map-${cloud}-picture`);
+      const drawn = await svg.locator("rect[data-resource]").evaluateAll((all) => all.flatMap((one) => [one.getAttribute("data-resource")!, ...(one.getAttribute("data-parts") ?? "").split(" ").filter(Boolean)]).toSorted());
+      const table = page.locator(`h3#map-${cloud} ~ details`).first();
+      const rows = await table.locator("tbody tr").evaluateAll((all) => all.map((row) => `${row.children[1]!.textContent}/${row.children[0]!.textContent}`).toSorted());
+      expect(drawn, cloud).toEqual(rows);
+      expect(drawn.length, cloud).toBeGreaterThan(0);
+    }
+  });
+}

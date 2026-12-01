@@ -181,6 +181,17 @@ export const fr: SiteWords = {
       order: (later, earlier) => `${later} attend que ${earlier} soit terminée, tourne quel que soit son résultat, et ne lui prend rien.`,
       table: { cloud: "Cloud", state: "État", stacks: "Stacks", jobs: "Tâches" },
     },
+    map: {
+      title: "Ce qui vit sur chaque cloud",
+      lead: "Une carte par cloud, de chaque ressource que déclare son code Terraform, avec quelques-uns des réglages que le code écrit en valeurs simples : accès public, versions, chiffrement, TLS et d'autres du même genre. Les valeurs qui viennent d'une variable ou d'un secret ne sont jamais montrées. Elle est dessinée à la construction du site, et la construction s'arrête si une ressource n'a pas de boîte, ou une boîte pas de ressource.",
+      kind: { storage: "Stockage et état", site: "Le site", access: "Identités et accès", other: "Tout le reste" },
+      stays: "reste la nuit (stacks.json)", destroyed: "détruit la nuit (stacks.json)", unlisted: "absent de stacks.json", byHand: "appliqué à la main avec bootstrap/scripts/run.sh, pas par un pipeline ; absent de stacks.json",
+      trust: (branch) => `Qui peut se connecter sous ces identités, selon ce que github_checks.py impose à GitHub : seulement depuis ${branch}`,
+      tier: (tier, environment, approved) => `${tier} : depuis l'environnement ${environment} de GitHub${approved ? ", après l'approbation d'une personne" : ""}`,
+      money: "Les budgets et leurs alertes sont réglés dans la console de chaque cloud, pas dans ce code : ils ne figurent donc pas sur ces cartes.",
+      limits: "Ce qu'une carte tirée du code ne peut pas montrer : ce qui existe dans un cloud sans être déclaré ici. L'exécution de nuit, quand l'horloge de GitHub la lance, cherche un état Terraform que personne n'a déclaré, et contrôle où s'arrêtent les droits de l'identité qui supprime :",
+      table: { summary: (cloud) => `${cloud}, en tableau`, resource: "Ressource", stack: "Stack", kind: "Type", settings: "Réglages", part: "Partie de" },
+    },
     rules: {
       title: "Règles de la maison",
       list: [
