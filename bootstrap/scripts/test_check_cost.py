@@ -56,7 +56,8 @@ class World:
         line = f"{method} {urllib.parse.unquote(url)} {urllib.parse.unquote((body or b'').decode())}"
         for part, reply in self.changes.items():
             if part in line:
-                return reply
+                # A list is answered one after the other, and its last answer stays.
+                return (reply.pop(0) if len(reply) > 1 else reply[0]) if isinstance(reply, list) else reply
         host = urllib.parse.urlsplit(url).hostname
         if host == "token.example":
             return 200, {}, json.dumps({"value": self.token}).encode()
@@ -83,9 +84,10 @@ class World:
 class Cost(unittest.TestCase):
     def go(self, cloud, world=None, env=None):
         world, screen = world or World(), io.StringIO()
+        world.slept = []
         with tempfile.TemporaryDirectory() as folder:
             with contextlib.redirect_stdout(screen), contextlib.redirect_stderr(screen):
-                code = checks.main([cloud], env=COST_ENV | {"RUNNER_TEMP": folder} | (env or {}), run=world.run, send=world.send, today=TODAY)
+                code = checks.main([cloud], env=COST_ENV | {"RUNNER_TEMP": folder} | (env or {}), run=world.run, send=world.send, today=TODAY, sleep=world.slept.append)
             self.assertEqual(list(pathlib.Path(folder).iterdir()), [])
         for value in HIDDEN:
             self.assertNotIn(value, screen.getvalue())
@@ -185,6 +187,70 @@ class Cost(unittest.TestCase):
         for cloud, (changes, what) in cases.items():
             with self.subTest(cloud):
                 self.assertEqual(self.fails(cloud, changes), [f"FAIL {what}: denied, should be allowed"])
+
+    def test_a_busy_cost_management_is_asked_again(self):
+        query, fine = "/Microsoft.CostManagement/query?", (200, {}, json.dumps({"properties": {"rows": [[SUM, "USD"]]}}).encode())
+        busy = "x-ms-ratelimit-microsoft.costmanagement-qpu-retry-after"
+        for headers, waits in (({"Retry-After": "7"}, [7]), ({busy: "30"}, [30]), ({"retry-after": "2", busy: "45"}, [45]), ({"Retry-After": "9999"}, [120]), ({}, [10]), ({"Retry-After": "soon"}, [10]), ({"Retry-After": "0"}, [1])):
+            with self.subTest(headers=headers):
+                world = World({query: [(429, headers, b"{}"), fine]})
+                code, lines = self.go("azure", world)
+                self.assertEqual((code, world.slept), (0, waits), lines)
+                self.assertIn("ok   ask what the month has cost: allowed", lines)
+        # Twice as long each time without a word, until five minutes are used up.
+        world = World({query: [(429, {}, b"{}")] * 4 + [fine]})
+        self.assertEqual((self.go("azure", world)[0], world.slept), (0, [10, 10, 20, 40]))
+
+    def test_a_cost_management_that_stays_busy_is_red(self):
+        for headers in ({}, {"Retry-After": "120"}, {"Retry-After": "1"}):
+            world = World({"/Microsoft.CostManagement/query?": [(429, headers, b"{}")]})
+            code, lines = self.go("azure", world)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL ask what the month has cost: HTTP 429, should be allowed", lines)
+            self.assertLessEqual(sum(world.slept), checks.WAITS)
+            self.assertGreater(sum(world.slept), checks.WAITS - checks.LONGEST_WAIT, headers)
+        self.assertEqual((checks.WAITS, checks.LONGEST_WAIT), (300, 120))
+
+    def test_five_minutes_for_the_whole_check(self):
+        busy = (429, {"Retry-After": "120"}, json.dumps({"error": {"code": "ResourceRequestsThrottled"}}).encode())
+        world = World({"management.azure.com/subscriptions": [busy]})
+        code, lines = self.go("azure", world)
+        self.assertEqual((code, sum(world.slept)), (1, 240))
+        # Exactly five minutes is still within them.
+        world = World({"/Microsoft.CostManagement/query?": [(429, {"Retry-After": "100"}, b"{}")]})
+        self.go("azure", world)
+        self.assertEqual(world.slept, [100, 100, 100])
+        # Only Azure's own header of Cost Management and Retry-After count, in seconds.
+        for headers in ({"x-ms-other-retry-after": "60"}, {"x-ms-ratelimit-microsoft.other-qpu-retry-after": "60"}, {"Retry-After": "Wed, 02 Dec 2026 02:17:00 GMT"}):
+            world = World({"/Microsoft.CostManagement/query?": [(429, headers, b"{}"), (200, {}, b"{}")]})
+            self.go("azure", world)
+            self.assertEqual(world.slept, [10], headers)
+
+    def test_a_busy_answer_is_never_a_denial(self):
+        for code in ("TooManyRequests", "ResourceRequestsThrottled", ""):
+            body = json.dumps({"error": {"code": code}}).encode() if code else b"{}"
+            for part, what in (("/budgets?", "read the budgets"), ("/validate?", "prepare a deployment")):
+                lines = self.fails("azure", {part: [(429, {}, body)]})
+                self.assertEqual(lines, [f"FAIL {what}: {code or 'HTTP 429'}, should be denied"], (code, part))
+
+    def test_only_a_busy_answer_is_asked_again(self):
+        for reply in ((503, {"Retry-After": "5"}, b"{}"), (500, {}, b"{}")):
+            world = World({"/Microsoft.CostManagement/query?": [reply]})
+            self.go("azure", world)
+            self.assertEqual(world.slept, [])
+
+    def test_a_refusal_is_not_asked_again(self):
+        world = World({"/Microsoft.CostManagement/query?": no("AuthorizationFailed")})
+        code, lines = self.go("azure", world)
+        self.assertIn("FAIL ask what the month has cost: denied, should be allowed", lines)
+        self.assertEqual(world.slept, [])
+        self.assertEqual(len([url for _, url, _, _ in world.requests if "CostManagement/query" in url]), 1)
+
+    def test_the_consumption_apis_own_word_for_no(self):
+        self.assertEqual(self.go("azure", World({"/budgets?": no("RBACAccessDenied")}))[0], 0)
+        self.assertEqual(self.fails("azure", {"/Microsoft.CostManagement/query?": no("RBACAccessDenied")}), ["FAIL ask what the month has cost: denied, should be allowed"])
+        # A word that only looks like it is no denial.
+        self.assertEqual(self.fails("azure", {"/budgets?": no("RBACAccessDeniedSoon")}), ["FAIL read the budgets: RBACAccessDeniedSoon, should be denied"])
 
     def test_costs_that_are_not_there_yet_are_no_success(self):
         # Cost Explorer was never opened, the service is busy, or the API is off.
