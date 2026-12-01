@@ -9,10 +9,28 @@ on:
   pull_request:
     paths:
       - site/**
+      # What the pages are drawn from outside site/: the pictures and the night's line on /how/ and /proof/, and the clock's
+      # times on /live/. A change to any of them changes the site, so it is built, looked at and deployed like any other.
+      # site/pages/test/triggers.test.ts fails while a page reads a file that is not on both lists.
+      - .github/workflows/**
+      - bootstrap/cost.json
+      - bootstrap/scripts/github_checks.py
+      - stacks.json
+      - "**/*.tf"
+      - "**/*.tf.json"
   push:
     branches: [main]
     paths:
       - site/**
+      # What the pages are drawn from outside site/: the pictures and the night's line on /how/ and /proof/, and the clock's
+      # times on /live/. A change to any of them changes the site, so it is built, looked at and deployed like any other.
+      # site/pages/test/triggers.test.ts fails while a page reads a file that is not on both lists.
+      - .github/workflows/**
+      - bootstrap/cost.json
+      - bootstrap/scripts/github_checks.py
+      - stacks.json
+      - "**/*.tf"
+      - "**/*.tf.json"
   # When the clock starts it (set for 06:41 UTC, often much later) the looks, and nothing else. What they say then is decided in deploy.py.
   schedule:
     - cron: "41 6 * * *"
