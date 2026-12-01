@@ -6,16 +6,15 @@
 
 begin;
 
--- Nothing is left over from before.
+-- Nothing is left over from the migration's own earlier grants. Using the schema is given by the administrator (roles-admin.sql).
 revoke all on all tables in schema public from "id-live-app";
-grant usage on schema public to "id-live-app";
 
 -- The API keeps what arrives (store.sql), says whether the inbox is there and reads the runs (live.sql); the worker takes from
 -- the inbox (claim, finish, give_back, set_aside) and makes the effects (effect.sql, run.sql). Both are one role, so each may do
 -- what the other needs. Nothing may be deleted, and schema_files belongs to the migration alone.
-select format('grant select, insert, update on %I to %I', name, 'id-live-app')
+select format('grant select, insert, update on public.%I to %I', name, 'id-live-app')
   from unnest(array['inbox', 'conflicts', 'runs', 'totals']) as name where to_regclass('public.' || name) is not null \gexec
-select format('grant select, insert on %I to %I', name, 'id-live-app')
+select format('grant select, insert on public.%I to %I', name, 'id-live-app')
   from unnest(array['orders']) as name where to_regclass('public.' || name) is not null \gexec
 
 commit;

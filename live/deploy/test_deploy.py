@@ -206,13 +206,14 @@ class Roles(unittest.TestCase):
                          [("id-live-migrate", "migrate_oid"), ("id-live-app", "app_oid")])
         self.assertNotRegex(sql, r"(?i)\balter role\b|superuser|createrole|createdb|true\)")
         self.assertIn("select 'create database platform' where not exists", sql)
-        self.assertEqual(re.findall(r"(?i)\bgrant\s+(.*?);", sql), ['usage, create on schema public to "id-live-migrate"'])
+        self.assertEqual(re.findall(r"(?i)\bgrant\s+(.*?);", sql), ['usage, create on schema public to "id-live-migrate"', 'usage on schema public to "id-live-app"'])
 
     def test_the_owner_gives_the_app_what_it_needs_and_no_more(self):
         sql = re.sub(r"(?m)--.*$", "", (deploy.LIVE / "roles.sql").read_text())
-        grants = [(rights, tables) for rights, tables in re.findall(r"(?is)'grant ([a-z, ]+) on %I to %I', name, 'id-live-app'\)\s+from unnest\(array\[(.*?)\]\)", sql)]
+        grants = [(rights, tables) for rights, tables in re.findall(r"(?is)'grant ([a-z, ]+) on public\.%I to %I', name, 'id-live-app'\)\s+from unnest\(array\[(.*?)\]\)", sql)]
         self.assertEqual(grants, [("select, insert, update", "'inbox', 'conflicts', 'runs', 'totals'"), ("select, insert", "'orders'")])
-        self.assertIn('grant usage on schema public to "id-live-app";', sql)
+        # Only the schema's owner, the administrator, can let the app use it; given here it would do nothing.
+        self.assertNotRegex(sql, r"(?i)\bon schema\b")
         self.assertNotRegex(sql, r"(?i)\b(delete|truncate|all privileges|schema_files|createrole|create database)\b")
 
     def test_the_job_brings_azures_roots(self):

@@ -12,5 +12,7 @@ select * from pgaadauth_create_principal_with_oid('id-live-app', :'app_oid', 'se
 select 'create database platform' where not exists (select from pg_database where datname = 'platform') \gexec
 \connect platform
 
--- Since PostgreSQL 15 nobody but the database's owner may make tables in public. The migration may, so its tables are its own.
+-- Since PostgreSQL 15 nobody but the database's owner may make tables in public, and only the schema's owner, which is this
+-- administrator, may let others use it. The migration may make tables, so they are its own; the app may only use the schema.
 grant usage, create on schema public to "id-live-migrate";
+grant usage on schema public to "id-live-app";
