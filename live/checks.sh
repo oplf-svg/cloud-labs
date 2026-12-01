@@ -7,7 +7,7 @@ if [ -n "${CI:-}" ]; then
   tools=$(mktemp -d)
   ../bootstrap/scripts/install-terraform.sh "$tools"
   export PATH="$tools:$PATH"
-  shellcheck checks.sh
+  shellcheck checks.sh roles.sh
 fi
 
 python3 -m unittest discover --start-directory deploy

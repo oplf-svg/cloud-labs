@@ -21,15 +21,15 @@ locals {
   }
 
   # Nobody signs in to the database with a password: the server takes only tokens of Microsoft Entra ID (authConfig below).
-  # Each program signs in as the identity that it runs as, with the identity's name as the database role. id-live-migrate is the
-  # server's Entra administrator and owns the tables; id-live-app is the role of the app, which live/roles.sql makes and gives
-  # what it may do. The API and the worker are two containers of one app, and any container of an app can act as any identity
-  # of it, so they share one identity and one role.
+  # Each program signs in as the identity that it runs as, with the identity's name as the database role. id-live-admin is the
+  # server's Entra administrator and is used by the job roles alone, to make the other two roles. id-live-migrate owns the
+  # database platform and its tables. id-live-app is the app's role, which live/roles.sql gives what it may do. The API and the
+  # worker are two containers of one app, and any container of an app can act as any identity of it, so they share one.
   logins = {
     app     = { pool = 10 }
     migrate = { pool = 2 }
   }
-  identities = toset(keys(local.logins))
+  identities = toset(concat(keys(local.logins), ["admin"]))
 
   # What Microsoft Entra ID gives tokens for, to sign in to Azure Database for PostgreSQL.
   audience = "https://ossrdbms-aad.database.windows.net"
@@ -43,7 +43,6 @@ locals {
       "Username=id-live-${name}",
       "SSL Mode=VerifyFull",
       "Maximum Pool Size=${login.pool}",
-      "Timeout=15",
     ])
   }
 
@@ -200,29 +199,20 @@ resource "azapi_resource" "server" {
   }
 }
 
-# The server's Entra administrator: the identity of the migration, which makes the tables and, in the job roles, the app's role.
-# Azure names it by the identity's object id.
+# The server's Entra administrator: an identity of its own, which only the job roles uses, to make the roles of the migration and
+# the app. Azure names it by the identity's object id. The database platform is made by the migration itself in that job, so
+# that it owns it and its schema (since PostgreSQL 15 only the owner may make tables in public).
 resource "azapi_resource" "administrator" {
   type      = "Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01"
-  name      = azapi_resource.identity["migrate"].output.principal
+  name      = azapi_resource.identity["admin"].output.principal
   parent_id = azapi_resource.server.id
 
   body = {
     properties = {
       principalType = "ServicePrincipal"
-      principalName = "id-live-migrate"
+      principalName = "id-live-admin"
       tenantId      = var.tenant_id
     }
-  }
-}
-
-resource "azapi_resource" "database" {
-  type      = "Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01"
-  name      = local.database
-  parent_id = azapi_resource.server.id
-
-  body = {
-    properties = { charset = "UTF8", collation = "en_US.utf8" }
   }
 }
 

@@ -70,16 +70,28 @@ override_resource {
   }
 }
 
+# Each identity has ids of its own, so that a test notices when one is put in another's place.
 override_resource {
-  target = azapi_resource.identity
+  target = azapi_resource.identity["app"]
   values = {
-    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-mock"
-    output = {
-      principal = "00000000-0000-0000-0000-00000000000c"
-      client    = "00000000-0000-0000-0000-0000000000cc"
-      host      = "ca-live.example.uksouth.azurecontainerapps.io"
-      domain    = "example.uksouth.azurecontainerapps.io"
-    }
+    id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-app"
+    output = { principal = "00000000-0000-0000-0000-0000000000aa", client = "00000000-0000-0000-0000-00000000aaaaaa" }
+  }
+}
+
+override_resource {
+  target = azapi_resource.identity["migrate"]
+  values = {
+    id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-migrate"
+    output = { principal = "00000000-0000-0000-0000-0000000000bb", client = "00000000-0000-0000-0000-00000000bbbbbb" }
+  }
+}
+
+override_resource {
+  target = azapi_resource.identity["admin"]
+  values = {
+    id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin"
+    output = { principal = "00000000-0000-0000-0000-0000000000dd", client = "00000000-0000-0000-0000-00000000dddddd" }
   }
 }
 
@@ -190,10 +202,10 @@ run "the_database_is_the_free_one_behind_its_firewall" {
   assert {
     condition = (
       azapi_resource.administrator.parent_id == azapi_resource.server.id
-      && azapi_resource.administrator.name == "00000000-0000-0000-0000-00000000000c"
-      && azapi_resource.administrator.body.properties == { principalType = "ServicePrincipal", principalName = "id-live-migrate", tenantId = "66666666-7777-8888-9999-000000000000" }
+      && azapi_resource.administrator.name == "00000000-0000-0000-0000-0000000000dd"
+      && azapi_resource.administrator.body.properties == { principalType = "ServicePrincipal", principalName = "id-live-admin", tenantId = "66666666-7777-8888-9999-000000000000" }
     )
-    error_message = "The migration's identity is the server's Entra administrator, named by its object id."
+    error_message = "An identity of its own, id-live-admin, is the server's Entra administrator, named by its object id; the migration makes its own database."
   }
 }
 
@@ -290,8 +302,10 @@ run "with_an_image" {
       for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) :
       container.env[0].name == "PLATFORM_DATABASE" && !can(container.env[0].secretRef)
       && strcontains(container.env[0].value, "SSL Mode=VerifyFull") && !strcontains(lower(container.env[0].value), "password")
-      && container.env[1] == { name = "PLATFORM_DATABASE_IDENTITY", value = "00000000-0000-0000-0000-0000000000cc" }
-    ])
+      && container.env[1].name == "PLATFORM_DATABASE_IDENTITY"
+      ]) && [
+      for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) : container.env[1].value
+    ] == ["00000000-0000-0000-0000-00000000aaaaaa", "00000000-0000-0000-0000-00000000aaaaaa", "00000000-0000-0000-0000-00000000bbbbbb"]
     error_message = "Each program reaches the database with TLS and without any password: its token comes from the identity that it names."
   }
 
@@ -300,7 +314,15 @@ run "with_an_image" {
       strcontains(azapi_resource.app[0].body.properties.template.containers[0].env[0].value, "Username=id-live-app;")
       && strcontains(azapi_resource.migrate[0].body.properties.template.containers[0].env[0].value, "Username=id-live-migrate;")
     )
-    error_message = "The role is the identity's name: the app as id-live-app, the migration as the administrator id-live-migrate."
+    error_message = "The role is the identity's name: the app as id-live-app, the migration as id-live-migrate, the owner of its database."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.app[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-app"])
+      && azapi_resource.migrate[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-migrate"])
+    )
+    error_message = "The app acts as id-live-app and the migration as id-live-migrate; neither can act as the administrator."
   }
 
   assert {
@@ -332,14 +354,23 @@ run "with_an_image" {
 
   assert {
     condition = (
-      azapi_resource.roles[0].body.properties.template.containers[0].env[10] == { name = "ROLES", value = file("../roles.sql") }
-      && azapi_resource.roles[0].body.properties.template.containers[0].command == ["bash", "-c", file("../roles.sh")]
-      && contains(azapi_resource.roles[0].body.properties.template.containers[0].env, { name = "PGUSER", value = "id-live-migrate" })
-      && contains(azapi_resource.roles[0].body.properties.template.containers[0].env, { name = "AUDIENCE", value = "https%3A%2F%2Fossrdbms-aad.database.windows.net" })
-      && contains(azapi_resource.roles[0].body.properties.template.containers[0].env, { name = "APP_OBJECT_ID", value = "00000000-0000-0000-0000-00000000000c" })
-      && !anytrue([for setting in azapi_resource.roles[0].body.properties.template.containers[0].env : can(setting.secretRef) || setting.name == "PGPASSWORD"])
+      jsonencode(azapi_resource.roles[0].body.properties.template.containers[0].command) == jsonencode(["bash", "-c", file("../roles.sh")])
+      && azapi_resource.roles[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin", "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-migrate"])
+      && jsonencode({ for setting in azapi_resource.roles[0].body.properties.template.containers[0].env : setting.name => setting.value }) == jsonencode({
+        PGHOST            = "psql-live-${substr(sha256(var.subscription_id), 0, 8)}.postgres.database.azure.com"
+        PGPORT            = "5432"
+        PGCONNECT_TIMEOUT = "15"
+        AUDIENCE          = "https%3A%2F%2Fossrdbms-aad.database.windows.net"
+        ADMIN_CLIENT_ID   = "00000000-0000-0000-0000-00000000dddddd"
+        MIGRATE_CLIENT_ID = "00000000-0000-0000-0000-00000000bbbbbb"
+        MIGRATE_OBJECT_ID = "00000000-0000-0000-0000-0000000000bb"
+        APP_OBJECT_ID     = "00000000-0000-0000-0000-0000000000aa"
+        ADMIN_SQL         = file("../roles-admin.sql")
+        OWNER_SQL         = file("../roles.sql")
+        ROOTS             = file("../postgres-roots.pem")
+      })
     )
-    error_message = "The roles are what live/roles.sql says, made by the server's Entra administrator with a token that live/roles.sh asks for, and no password."
+    error_message = "The job roles: as id-live-admin it makes the roles, as id-live-migrate the database and the grants, each with a token for its own identity, with the roots for verify-full, and no password."
   }
 
   assert {

@@ -13,7 +13,7 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 |---|---|---|
 | `ca-live` | One app, one replica, two containers: webhook-platform's API (`POST /hooks/github-cloud-labs`, `GET /live.json`, the only port on the internet, HTTPS only) and its worker (one row per run). A container that breaks is started again alone | 0.125 vCPU and 0.25 GiB each, 0.25 and 0.5 together |
 | `job-live-migrate` | webhook-platform's migration, by hand | the same, while it runs |
-| `job-live-roles` | PostgreSQL's own image runs [roles.sql](roles.sql) as the server's Entra administrator: the app's role and what it may do in the database. By hand | the same, while it runs |
+| `job-live-roles` | PostgreSQL's own image: as the server's Entra administrator it makes the roles, as the migration the database and the app's rights ([roles-admin.sql](roles-admin.sql), [roles.sql](roles.sql)). By hand | the same, while it runs |
 | `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Microsoft Entra ID only, no password. Reached over the internet with TLS; its firewall lets in exactly the addresses that the app goes out from, kept so by `deploy.py`, never "all of Azure" | Azure's free year |
 | `kv-live-…` | Key Vault, roles only. Only `feeds-json`, made empty, which the owner writes over | |
 | `log-live` | Logs, at most 0.1 GB a day, kept 30 days | |
@@ -67,11 +67,18 @@ its password and the identity's name as its role; the token comes from Container
 only the feeds file. `deploy.py` refuses any plan with a password, an administrator login or a connection string with a password
 in it, and a test reads every file of the stack for one.
 
-- `id-live-migrate` is the server's Entra administrator: it runs the migration and owns the tables, and the job `job-live-roles`
-  signs in as it (bash asks the identity endpoint for the token; PostgreSQL's image has no curl) to make the app's role.
+- `id-live-admin` is the server's Entra administrator, and only the job `job-live-roles` acts as it: in the database `postgres` it
+  makes the roles of the other two and lets the migration make a database ([roles-admin.sql](roles-admin.sql)). Nothing else
+  of ours can act as it.
+- `id-live-migrate` owns the database `platform` and its tables: the same job, as this identity, makes the database if it is not
+  there and gives the app its rights ([roles.sql](roles.sql)); the job `job-live-migrate` makes the tables.
 - `id-live-app` is the app's identity and its one role. The API and the worker are two containers of one app, and any container
-  of an app can act as any identity of it, so they share it, with what both need ([roles.sql](roles.sql)): keep and read the
-  inbox, conflicts, runs and totals, add orders; never delete, never touch the migration's own table.
+  of an app can act as any identity of it, so they share it, with what both need: keep and read the inbox, conflicts, runs and
+  totals, add orders; never delete, never touch the migration's own table. So the API may also do what only the worker did
+  (add orders, change totals), and the worker what only the API did (keep deliveries): the price of one app.
+- The job brings the roots that Azure's certificates chain to ([postgres-roots.pem](postgres-roots.pem), DigiCert Global Root
+  G2 and Microsoft RSA Root Certificate Authority 2017), because PostgreSQL's image has none; bash asks the identity endpoint for
+  each token, because it has no curl either. No token is ever printed.
 
 The database is reached over the internet, with TLS (`verify-full`). Its firewall starts closed, and `deploy.py` keeps it at exactly
 one rule per address that Azure names for the app and its two jobs: after each deploy (also one that broke off) and each `start`,
@@ -134,8 +141,9 @@ itself. This stack uses none of those. The first bill shows whether that holds.
    `false`. Merge, look, approve: this makes the app switched off, the jobs and the stop, and lets the app's addresses through
    the database's firewall. If Azure says that an app may not read the vault yet, run the deploy again in ten minutes: new
    rights take a while.
-8. In the portal: `job-live-migrate` → Run now; when it has succeeded, `job-live-roles` → Run now. Then a pull request with `on`
-   `true`; merge, look, approve: the app starts.
+8. In the portal: `job-live-roles` → Run now (the roles and the database); when it has succeeded, `job-live-migrate` → Run now
+   (the tables); then `job-live-roles` once more (the app's rights on the tables). Then a pull request with `on` `true`; merge,
+   look, approve: the app starts. After an image that brings a new table: `job-live-migrate`, then `job-live-roles`.
 9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge and approve. Open `/live.json`
    a few times. Within minutes the API is off the internet and the mail is there. Then a pull request back to 50000; merge and
    approve, which also puts it back.
@@ -156,9 +164,12 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 - GitHub turns off a schedule after 60 days without activity in the repo; the night's own check watches that for cloud-labs.
 - Whether refused requests are billed, and the price of the alerts.
 - Whether Azure takes PostgreSQL 18 with the interface of 2024-08-01; if not, the first deploy says so, and a newer one is needed.
-- Whether PostgreSQL's image has the roots for `verify-full` in the job `job-live-roles`, and whether Docker Hub lets it be fetched.
+- Whether Docker Hub lets PostgreSQL's image be fetched for the job `job-live-roles` (it brings its own roots for `verify-full`).
 - Whether Container Apps gives a job `IDENTITY_ENDPOINT` as it gives an app (Microsoft's page names apps; the first run of `job-live-roles` shows it).
-- Whether Azure takes the Entra administrator with the interface of 2024-08-01, and whether it needs anything of the directory for it (Microsoft's pages name none).
+- Whether Azure takes the Entra administrator with the interface of 2024-08-01 right after the server is made (if it says the
+  server is busy or does not know the identity yet, run the deploy again), and whether it needs anything of the directory for it
+  (Microsoft's pages name none).
+- Whether Azure's Entra functions answer in the database `postgres` as the job expects; the first run shows it.
 - Whether the stop's identity needs more than its three rights to change an app; the rehearsal shows it.
 - GitHub's deliveries that fail while the API is off are lost until somebody sends them again; a morning check of lost deliveries
   needs a new right of the App and comes later.

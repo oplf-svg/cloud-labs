@@ -133,13 +133,14 @@ resource "azapi_resource" "migrate" {
     }
   }
 
-  # It signs in as the server's Entra administrator.
+  # It signs in as the owner of the database, which the job roles makes first.
   depends_on = [azapi_resource.administrator]
 }
 
-# Started by hand after each migrate: makes the app's role and gives it what live/roles.sql says, signed in as the server's Entra
-# administrator. webhook-platform's image has no psql, so this is PostgreSQL's own image, by its fingerprint; live/roles.sh asks
-# for the token.
+# Started by hand: before the first migrate, and after each migrate that brings a table. First as the server's Entra
+# administrator, it makes the roles of the migration and the app (live/roles-admin.sql); then as the migration, it makes the
+# database if it is not there and gives the app what it may do (live/roles.sql). webhook-platform's image has no psql, so this is
+# PostgreSQL's own image, by its fingerprint; live/roles.sh asks for the tokens and brings the roots for verify-full.
 resource "azapi_resource" "roles" {
   count = length(local.apps)
 
@@ -151,7 +152,7 @@ resource "azapi_resource" "roles" {
 
   identity {
     type         = "UserAssigned"
-    identity_ids = [azapi_resource.identity["migrate"].id]
+    identity_ids = [azapi_resource.identity["admin"].id, azapi_resource.identity["migrate"].id]
   }
 
   body = {
@@ -172,15 +173,15 @@ resource "azapi_resource" "roles" {
           env = [
             { name = "PGHOST", value = local.host },
             { name = "PGPORT", value = "5432" },
-            { name = "PGDATABASE", value = local.database },
-            { name = "PGUSER", value = "id-live-migrate" },
-            { name = "PGSSLMODE", value = "verify-full" },
-            { name = "PGSSLROOTCERT", value = "system" },
             { name = "PGCONNECT_TIMEOUT", value = "15" },
             { name = "AUDIENCE", value = urlencode(local.audience) },
-            { name = "CLIENT_ID", value = azapi_resource.identity["migrate"].output.client },
+            { name = "ADMIN_CLIENT_ID", value = azapi_resource.identity["admin"].output.client },
+            { name = "MIGRATE_CLIENT_ID", value = azapi_resource.identity["migrate"].output.client },
+            { name = "MIGRATE_OBJECT_ID", value = azapi_resource.identity["migrate"].output.principal },
             { name = "APP_OBJECT_ID", value = azapi_resource.identity["app"].output.principal },
-            { name = "ROLES", value = file("${path.module}/../roles.sql") },
+            { name = "ADMIN_SQL", value = file("${path.module}/../roles-admin.sql") },
+            { name = "OWNER_SQL", value = file("${path.module}/../roles.sql") },
+            { name = "ROOTS", value = file("${path.module}/../postgres-roots.pem") },
           ]
         }]
       }

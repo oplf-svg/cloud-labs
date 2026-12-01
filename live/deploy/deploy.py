@@ -34,8 +34,8 @@ from github_checks import check_environments, get
 
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live.json"
-ROLES = LIVE / "roles.sql"
-SCRIPT = LIVE / "roles.sh"
+# What the job roles runs, and what it brings: all of it is part of what the owner approves.
+JOB = [LIVE / name for name in ("roles.sh", "roles-admin.sql", "roles.sql", "postgres-roots.pem")]
 LIVE_SUBJECTS = json.loads((LIVE.parent / "bootstrap" / "live.json").read_text())
 GROUP = "resourceGroups/rg-cloud-labs-live"
 STATE = "cloud-labs-live/live/terraform.tfstate"
@@ -56,7 +56,6 @@ STACK = {
     'azapi_resource.alert["day"]',
     'azapi_resource.alert["five-minutes"]',
     "azapi_resource.app[0]",
-    "azapi_resource.database",
     "azapi_resource.environment",
     "azapi_resource.environment_logs",
     "azapi_resource.feeds",
@@ -69,7 +68,7 @@ STACK = {
     "azapi_resource.stop[0]",
     "azapi_resource.vault",
     "azapi_resource_action.callback[0]",
-    *(f'azapi_resource.identity["{name}"]' for name in ("app", "migrate")),
+    *(f'azapi_resource.identity["{name}"]' for name in ("admin", "app", "migrate")),
     'azapi_resource.reads["app/feeds-json"]',
 }
 
@@ -406,7 +405,7 @@ class Terraform:
         """Stands for exactly this step: from what is there now to this plan, in this attempt of this run."""
         run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
         wanted = [[address, change["actions"], change.get("before"), change.get("after"), change.get("after_unknown")] for address, change in moves(plan)]
-        text = json.dumps([run, wanted, settings, hashlib.sha256(ROLES.read_bytes() + SCRIPT.read_bytes()).hexdigest()], sort_keys=True)
+        text = json.dumps([run, wanted, settings, job_digest()], sort_keys=True)
         # It is public, so it depends on values that are not.
         return hmac.new(self.secret.encode(), text.encode(), "sha256").hexdigest()
 
@@ -454,15 +453,23 @@ def touched(change):
 
 
 # Where a password could be written: a setting of Azure's whose name says so (but "passwordAuth", whose value has to be
-# Disabled), an administrator login, or a connection string with a password in it. The server takes none.
-PASSWORD_NAME = re.compile(r"(?i)password(?!auth)|administratorlogin")
-PASSWORD_VALUE = re.compile(r"(?i)(?<![a-z])(?:password|pwd)\s*=|administratorloginpassword")
+# Disabled), an administrator login, a setting or secret named like a password, or a connection string with one. Npgsql takes
+# Password, Pwd and Psw. The server takes none.
+PASSWORD_NAME = re.compile(r"(?i)password(?!auth)|passwd|pgpass|(?<![a-z])(?:pwd|psw)(?![a-z])|administratorlogin")
+PASSWORD_VALUE = re.compile(r"(?i)(?<![a-z])(?:password|pwd|psw)\s*=|administratorloginpassword")
+
+
+def job_digest():
+    return hashlib.sha256(b"".join(path.read_bytes() for path in JOB)).hexdigest()
 
 
 def no_password(value, where):
     """Stops if a password, an administrator login or a connection string with one is anywhere in it."""
     for path, leaf in leaves(value):
         if PASSWORD_NAME.search(path) or (isinstance(leaf, str) and PASSWORD_VALUE.search(leaf)):
+            raise Stop(f"There is a password in {where}, at {path.split('.')[0]}. The database takes none.")
+        # A setting {"name": "PGPASSWORD", "value": "..."} or a secret named like a password.
+        if path.endswith(".name") and isinstance(leaf, str) and PASSWORD_NAME.search(leaf):
             raise Stop(f"There is a password in {where}, at {path.split('.')[0]}. The database takes none.")
         if path.endswith("authConfig.passwordAuth") and leaf != "Disabled":
             raise Stop(f"The database would take passwords ({where}).")
@@ -474,7 +481,7 @@ def changes(plan):
         raise Stop("The plan is not complete.")
     if set(plan) - PARTS:
         raise Stop("The plan has a part that nobody would be shown.")
-    for part in ("planned_values", "prior_state", "configuration", "variables"):
+    for part in ("planned_values", "prior_state", "configuration", "variables", "resource_drift", "output_changes"):
         no_password(plan.get(part) or {}, f"the plan's {part}")
     for _, change in moves(plan):
         no_password({"before": change.get("before") or {}, "after": change.get("after") or {}}, "a change")
@@ -517,7 +524,7 @@ def prepare(token, env, run, send, work, settings, lock):
         print(f"{name} now: {describe(state)}")
     state = firewall_state(azure)
     print("The database's firewall: " + {"none": "nothing to let in yet", "fits": "exactly the app's addresses", "differs": "not the app's addresses; the deploy fits it"}.get(state, state))
-    print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}, roles.sql: {hashlib.sha256(ROLES.read_bytes()).hexdigest()}", flush=True)
+    print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}, the job roles: {job_digest()}", flush=True)
     return azure, terraform, plan, terraform.mark(plan, settings, env)
 
 

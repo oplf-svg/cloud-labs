@@ -43,14 +43,14 @@ SCRIPTS = {
     ],
     "live/checks.sh": [
         "install-terraform.sh ~/made",
-        "shellcheck checks.sh",
+        "shellcheck checks.sh roles.sh",
         "python3 -m unittest discover --start-directory deploy",
         *TERRAFORM,
     ],
     "site/deploy/build.sh": ["node scripts/ask-osv.mjs package-lock.json scripts/looked-at.json", "npm ci --no-audit --no-fund", "npm run build", "cp -R pages/dist out", "node scripts/list-files.mjs out"],
 }
 # Started by a person, not by a workflow. Each has tests of its own.
-BY_HAND = {"bootstrap/mac/setup.sh", "bootstrap/scripts/run.sh"}
+BY_HAND = {"bootstrap/mac/setup.sh", "bootstrap/scripts/run.sh", "live/roles.sh"}
 
 # What each job of ci.yml runs. The step of the job ci runs for real, further down.
 CI = {
