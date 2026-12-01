@@ -298,6 +298,11 @@ run "with_an_image" {
   }
 
   assert {
+    condition     = contains(azapi_resource.app[0].body.properties.template.containers[0].env, { name = "PLATFORM_LIVE_ORIGINS", value = "https://ashy-bush-02adbbb10.8.azurestaticapps.net" })
+    error_message = "Only the site's copy on Azure may read /live.json: no process goes from one cloud to another."
+  }
+
+  assert {
     condition = alltrue([
       for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) :
       container.env[0].name == "PLATFORM_DATABASE" && !can(container.env[0].secretRef)

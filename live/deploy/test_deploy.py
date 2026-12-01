@@ -286,6 +286,30 @@ class RolesScript(unittest.TestCase):
         self.assertIn("HTTP/1.0", script)
 
 
+class OneCloud(unittest.TestCase):
+    """The owner's rule: no process goes from AWS to Azure or back. This stack is Azure's alone."""
+
+    def test_only_the_azure_site_may_read_live_json(self):
+        apps = (deploy.LIVE / "infra/apps.tf").read_text()
+        (origins,) = re.findall(r'(?m)^\s*live_origins\s*=\s*"([^"]*)"', apps)
+        hosts = [urllib.parse.urlsplit(origin).hostname or origin for origin in origins.split(",")]
+        self.assertTrue(hosts)
+        for host in hosts:
+            with self.subTest(host=host):
+                self.assertRegex(host, r"\A[a-z0-9-]+(\.[0-9]+)?\.azurestaticapps\.net\Z")
+
+    def test_nothing_of_the_stack_names_another_cloud(self):
+        files = [path for path in deploy.LIVE.rglob("*") if path.is_file() and ".terraform" not in path.parts and path.suffix in (".tf", ".hcl", ".json", ".py", ".sh", ".sql", ".yml", ".md")]
+        files += [deploy.LIVE.parent / "bootstrap/azure/live.tf", deploy.LIVE.parent / "bootstrap/live.json"]
+        other = re.compile(r"(?i)cloudfront|amazonaws|\baws\b|\bs3\b|dynamodb|googleapis|\bgcp\b|google cloud|\.run\.app")
+        for path in files:
+            text = path.read_text()
+            if path.name == "test_deploy.py":
+                text = text[: text.index("class OneCloud")] + text[text.index("class Image(unittest.TestCase):"):]
+            with self.subTest(path=str(path.relative_to(deploy.LIVE.parent))):
+                self.assertIsNone(other.search(text))
+
+
 class Image(unittest.TestCase):
     def test_the_signature_is_checked_with_every_condition(self):
         seen = []

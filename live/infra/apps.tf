@@ -12,7 +12,9 @@ locals {
     { name = "PLATFORM_DATABASE_IDENTITY", value = azapi_resource.identity[name].output.client },
   ] }
 
-  live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net,https://d1uid3ba1puocj.cloudfront.net"
+  # Only the site's copy on Azure may read /live.json. The owner's rule: no process goes from one cloud to another, so the
+  # site's other copy never asks this receiver.
+  live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net"
 
   # Azure bills a replica, not a container: the two containers together are its smallest size, 0.25 vCPU and 0.5 GiB.
   half = { cpu = 0.125, memory = "0.25Gi" }
