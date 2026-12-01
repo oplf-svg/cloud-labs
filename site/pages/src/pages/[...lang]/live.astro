@@ -6,6 +6,7 @@ import { stamp, view, type Answer } from "../../live/view.ts";
 import { everyLang } from "../../text/paths.ts";
 import { WORDS } from "../../text/recordings.ts";
 import type { Lang } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
@@ -75,7 +76,7 @@ const data = JSON.stringify({ expected: EXPECTED, copy }).replaceAll("<", "\\u00
               <td data-label={live.feed.result} class="result">{row.result}</td>
               <td data-label={live.feed.started}>{row.started}</td>
               <td class="num" data-label={live.feed.took}>{row.took}</td>
-              <td data-label="GitHub"><a href={row.url} aria-label={`${live.feed.open}: ${row.workflow}, ${row.started}`}>{live.feed.open}</a></td>
+              <td data-label="GitHub"><a href={row.url} aria-label={`${live.feed.open}${colon(lang)}${row.workflow}, ${row.started}`}>{live.feed.open}</a></td>
             </tr>
           ))}
         </tbody>

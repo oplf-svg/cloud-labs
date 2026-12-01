@@ -25,7 +25,7 @@ export const fr: SiteWords = {
     events: { schedule: "l'horloge", push: "un merge", workflow_dispatch: "une personne", pull_request: "une pull request", unknown: "quelque chose que la page ne connaît pas" },
     results: { success: "verte", failure: "rouge", cancelled: "annulée", skipped: "sautée", timed_out: "hors délai", action_required: "en attente d'une approbation", startup_failure: "rouge avant de commencer", neutral: "neutre", stale: "périmée", running: "en cours", waiting: "en attente", unknown: "quelque chose que la page ne connaît pas" },
     states: { active: "actif", disabled_manually: "désactivé à la main", disabled_inactivity: "désactivé par GitHub après 60 jours sans changement", unknown: "dans un état que la page ne connaît pas" },
-    attempt: (n) => `essai ${n}`,
+    attempt: (n) => `tentative ${n}`,
     took: (minutes) => (minutes < 1 ? "moins d'une minute" : `${minutes} min`),
     late: (minutes) => (minutes < 1 ? "à l'heure" : minutes < 60 ? `${minutes} min plus tard` : `${Math.floor(minutes / 60)} h ${minutes % 60} min plus tard`),
     expected: { title: "Ce que l'horloge aurait dû lancer", lead: "Les heures figurent dans les fichiers des workflows, en UTC. GitHub ne dit pas à quelle heure appartient une exécution : les exécutions programmées sont donc placées, dans l'ordre d'arrivée, à la première heure libre de leur propre jour, sinon à l'heure libre précédente la plus proche, au plus deux jours avant. Un lancement que GitHub a perdu reste libre.", due: "Heure", workflow: "Workflow", what: "Ce qui s'est passé" },

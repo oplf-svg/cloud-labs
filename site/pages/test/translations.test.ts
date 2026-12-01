@@ -49,11 +49,13 @@ describe("French as it is printed", () => {
 
   it("is passed by nothing: the words come from one place, and no page puts a sign of its own between two texts", () => {
     expect(files.length).toBeGreaterThan(15);
-    expect(files.filter((path) => /from "[^"]*\/fr\.ts"/.test(read(path)))).toEqual(["text/recordings.ts"]);
+    expect(files.filter((path) => /from "[^"]*\/fr\.ts"/.test(read(path)))).toEqual(["text/words.ts"]);
     // A sign that nobody can see in a text would be one that nobody has read.
     for (const path of files) expect(read(path), path).not.toMatch(/[\u00A0\u00AD\u2000-\u200F\u202F\u2060\uFEFF]/);
     const pages = files.filter((path) => path.endsWith(".astro"));
     for (const path of pages) expect(read(path).split("\n---\n")[1] ?? "", path).not.toMatch(/\}\s*[:;?!](?=[\s<$`]|$)/);
+    // Nor the script of /live/, which puts words on the page itself.
+    expect(read("live/client.ts")).not.toMatch(/\$\{[^}]*\}\s*[:;?!](?=[\s$`])/);
     expect([colon("en"), colon("es"), colon("fr")]).toEqual([": ", ": ", "\u00A0: "]);
   });
 });

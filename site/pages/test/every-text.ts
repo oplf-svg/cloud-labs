@@ -15,7 +15,8 @@ const ASKED: Record<string, unknown[][]> = {
   verdict: [[5, 0], [5, 1], [5, 2]],
   built: [["X", true], ["X", false]],
   copy: [["X"]],
-  off: [["X"]],
+  // One name for two functions: the copy that is off (one argument), and the workflow in a state on /live/ (two).
+  off: [["X", "Y"]],
   served: [["X"]],
   count: [[{ proven: 1, shown: 1, rehearsed: 1, planned: 0 }], [{ proven: 2, shown: 2, rehearsed: 3, planned: 4 }]],
   on: [["X"]],
@@ -25,6 +26,13 @@ const ASKED: Record<string, unknown[][]> = {
   lead: [["X"]],
   line: [["X"]],
   part: [["X"]],
+  asked: [["X"]],
+  refused: [["X", "Y"]],
+  attempt: [[2]],
+  took: [[0], [5]],
+  late: [[0], [5], [75]],
+  started: [["X"]],
+  change: [["X", "Y"]],
 };
 
 const inEvery = <T>(from: (lang: Lang) => T) => Object.fromEntries(LANGS.map((lang) => [lang, from(lang)])) as Record<Lang, T>;

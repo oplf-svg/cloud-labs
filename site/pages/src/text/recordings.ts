@@ -1,15 +1,13 @@
 import type { Data, Mark, Recording } from "@recorder/core";
 import { CLOUDS, named } from "./clouds.ts";
-import { en } from "./en.ts";
-import { es } from "./es.ts";
-import { fr } from "./fr.ts";
 import { day as dayOf } from "./paths.ts";
 import file from "../../../packages/core/data/runs.json";
 import { ANSWERS, DEPLOYS, FIRST, LATEST, RUNS, UNSAID, type Run } from "./runs.ts";
 import type { Lang, SiteWords, Text } from "./types.ts";
 import { typeset } from "./typeset.ts";
+import { WORDS } from "./words.ts";
 
-export const WORDS = typeset<Record<Lang, SiteWords>>({ en, es, fr });
+export { WORDS };
 
 type Got = keyof SiteWords["recorder"]["got"];
 type Wanted = keyof SiteWords["recorder"]["wanted"];
