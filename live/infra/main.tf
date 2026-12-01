@@ -31,9 +31,6 @@ locals {
   }
   identities = toset(concat(keys(local.logins), ["admin"]))
 
-  # What Microsoft Entra ID gives tokens for, to sign in to Azure Database for PostgreSQL.
-  audience = "https://ossrdbms-aad.database.windows.net"
-
   # How each program reaches the database: no password in it, the token comes from the identity at run time.
   connection = {
     for name, login in local.logins : name => join(";", [
