@@ -1,11 +1,11 @@
 name: nightly-destroy
 
-# Every night, as the identity that can only delete: looks for Terraform state that nobody declared, and checks where that
+# When GitHub's clock starts it (set for 02:17 and 04:17 UTC, often much later), as the identity that can only delete: looks for Terraform state that nobody declared, and checks where that
 # identity's rights end. And without any identity: looks whether the rules on GitHub are still there that all of this rests
 # on. What it does stands in night.py and not here, because agents may not change a workflow file.
 on:
   schedule:
-    # Twice, because GitHub may drop a start.
+    # Twice, because GitHub may drop a start or start it late.
     - cron: "17 2 * * *"
     - cron: "17 4 * * *"
   workflow_dispatch:
