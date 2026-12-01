@@ -159,6 +159,27 @@ export const fr: SiteWords = {
       list: "La liste des fichiers",
       off: (cloud) => `La copie sur ${cloud} est construite, et désactivée tant qu'elle n'est pas sur son offre gratuite.`,
     },
+    run: {
+      title: "L'exécution du site et la nuit",
+      lead: "Chaque boîte est une tâche d'un workflow, et chaque ligne va vers une tâche depuis une autre qu'elle attend. Le dessin est tiré des fichiers des workflows à la construction du site : il montre les tâches qui tournent, et aucune autre.",
+      night: (times) => `La nuit : ${times} UTC`,
+      site: "L'exécution du site",
+      approval: "approbation",
+      gate: (hours) => `Avant qu'un déploiement change un cloud, il demande à GitHub : la nuit de l'horloge s'est-elle terminée au vert, et a-t-elle commencé il y a au plus ${hours} heures ? Sinon, il s'arrête.`,
+      table: { job: "Tâche", workflow: "Workflow", needs: "Attend", environment: "Environnement", approval: "Une personne approuve", cloud: "Secrets de", gate: "Demande pour la nuit" },
+      yes: "oui", no: "non",
+      files: "Dessiné à partir de ces fichiers tels que cette version les a, chacun avec le début de son SHA-256 :",
+      joined: (count) => `les ${count} fichiers .tf, l'un après l'autre dans l'ordre de leurs chemins`,
+    },
+    alone: {
+      title: "Chaque cloud reste à part",
+      lead: "Ce que la construction contrôle, pour que dans ce que déclarent ces fichiers rien n'aille d'un cloud à un autre. Chaque tâche atteint un seul cloud au plus : par ses secrets, ses variables, ses actions de connexion ou une commande de connexion d'un cloud. Aucune tâche d'un cloud ne prend un résultat, une sortie, un artefact ou un cache d'une tâche d'un autre, pas même par des tâches intermédiaires, et aucune ne tourne seulement si la tâche d'un autre cloud a réussi. Chaque stack nomme les fournisseurs d'un seul cloud et y garde son état, et chaque copie du site a son propre déploiement. La construction s'arrête si l'une de ces choses n'est plus vraie.",
+      limits: "Ce que cela ne montre pas : ce que font les scripts et programmes une fois qu'une tâche tourne (le déploiement et la nuit sont du Python à part), un cloud atteint autrement que par les moyens ci-dessus, et ce que le jeton GitHub d'une tâche pourrait lire : avec le droit de lire Actions, les artefacts et les journaux de toute exécution de ce dépôt. L'état des stacks du bootstrap est lu dans le bloc backend que chacune écrit pour elle-même depuis ses sorties.",
+      none: "Aucun cloud",
+      state: (backend) => `état : ${backend}`,
+      order: (later, earlier) => `${later} attend que ${earlier} soit terminée, tourne quel que soit son résultat, et ne lui prend rien.`,
+      table: { cloud: "Cloud", state: "État", stacks: "Stacks", jobs: "Tâches" },
+    },
     rules: {
       title: "Règles de la maison",
       list: [

@@ -1,0 +1,41 @@
+---
+// A picture of jobs and the lines between them, from a plan of draw.ts. Static SVG: no script, and the site's colours, so it
+// follows light and dark. Colour is never the only sign: what a person approves also says so, and the gate is dashed and in words.
+import type { Plan } from "../pictures/draw.ts";
+
+interface Props {
+  id: string;
+  plan: Plan;
+  /** The visible heading and lead that name and describe it: nothing in it is hidden from a person. */
+  labelledby: string;
+  describedby: string;
+}
+const { id, plan, labelledby, describedby } = Astro.props;
+const path = (points: [number, number][]) => points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x} ${y}`).join(" ");
+---
+
+<svg class="drawing" id={id} viewBox={`0 0 ${plan.width} ${plan.height}`} role="img" aria-labelledby={labelledby} aria-describedby={describedby}>
+  <defs>
+    <marker id={`${id}-head`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="head" d="M0 0 L8 4 L0 8 z" />
+    </marker>
+  </defs>
+  {plan.frames.map((frame) => (
+    <g class={frame.lines ? "gate" : "frame"}>
+      <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} rx="6" />
+      {frame.title && <text class="title" x={frame.x + 8} y={frame.y + 18}>{frame.title}</text>}
+      {frame.file && <text class="file" x={frame.x + 8} y={frame.y + 33}>{frame.file}</text>}
+      {frame.lines?.map((line, i) => <text class="note" x={frame.x + 8} y={frame.y + 18 + i * 16}>{line}</text>)}
+    </g>
+  ))}
+  {plan.edges.map((edge) => (
+    <path class={edge.dashed ? "line dashed" : "line"} d={path(edge.points)} marker-end={`url(#${id}-head)`} data-from={edge.from} data-to={edge.to} />
+  ))}
+  {plan.boxes.map((box) => (
+    <g class={box.strong ? "job strong" : "job"} data-job={box.id}>
+      <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="4" />
+      <text class="name" x={box.x + box.w / 2} y={box.y + 20} text-anchor="middle">{box.name}</text>
+      {box.note && <text class="note" x={box.x + box.w / 2} y={box.y + 37} text-anchor="middle">{box.note}</text>}
+    </g>
+  ))}
+</svg>

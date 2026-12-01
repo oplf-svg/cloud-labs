@@ -104,6 +104,17 @@ export interface SiteWords {
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
     places: { title: string; built: (clouds: string, one: boolean) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string };
+    /** A2: the jobs of the night and of the site's run, drawn from the workflow files. */
+    run: {
+      title: string; lead: string; night: (times: string) => string; site: string; approval: string; gate: (hours: number) => string;
+      table: { job: string; workflow: string; needs: string; environment: string; approval: string; cloud: string; gate: string };
+      yes: string; no: string; files: string; joined: (count: number) => string;
+    };
+    /** A5: each cloud stands alone, drawn from the workflows, the stacks and stacks.json. */
+    alone: {
+      title: string; lead: string; limits: string; none: string; state: (backend: string) => string; order: (later: string, earlier: string) => string;
+      table: { cloud: string; state: string; stacks: string; jobs: string };
+    };
     rules: { title: string; list: string[] };
   };
   who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };

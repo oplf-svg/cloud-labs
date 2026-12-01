@@ -1,0 +1,101 @@
+// What the pictures are drawn from: the files of the repo, read when the site is built. Nothing here is typed by hand.
+import { createHash } from "node:crypto";
+import CHECKS from "../../../../bootstrap/scripts/github_checks.py?raw";
+import COST from "../../../../bootstrap/cost.json";
+import STACKS_FILE from "../../../../stacks.json?raw";
+import CI from "../../../../.github/workflows/ci.yml?raw";
+import COSTS from "../../../../.github/workflows/cost.yml?raw";
+import NIGHT from "../../../../.github/workflows/nightly-destroy.yml?raw";
+import SIGN_IN from "../../../../.github/workflows/sign-in.yml?raw";
+import SITE from "../../../../.github/workflows/site.yml?raw";
+import DEPLOY from "../../../deploy/deploy.py?raw";
+import { cronTimes } from "../live/feed.ts";
+import { CLOUDS } from "../text/clouds.ts";
+import { readStacks, type Stack } from "./stacks.ts";
+import { readJobs, type Job } from "./workflows.ts";
+
+const IDS = CLOUDS.map(({ id }) => id);
+
+export interface Workflow {
+  file: string;
+  jobs: Job[];
+}
+
+/** Every workflow of the repo, by its file's name. A new file has to be named here, which a test asks for. */
+export const FILES: Record<string, string> = { "site.yml": SITE, "nightly-destroy.yml": NIGHT, "sign-in.yml": SIGN_IN, "cost.yml": COSTS, "ci.yml": CI };
+export const WORKFLOWS: Workflow[] = Object.entries(FILES).map(([file, text]) => ({ file, jobs: readJobs(text, file, IDS) }));
+export const workflow = (file: string): Workflow => WORKFLOWS.find((one) => one.file === file)!;
+
+/** Every Terraform stack in the repo, wherever it is, from its .tf files, its overrides and its backend.tf too: Terraform reads
+ * them all. Not what installs or caches put there. */
+// Vite wants the patterns written out here, so the same list stands twice.
+const TF = import.meta.glob(["../../../../**/*.tf", "!**/node_modules/**", "!**/.terraform/**"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+// Terraform also reads the same in JSON, which this reader does not.
+const JSON_TF = Object.keys(import.meta.glob(["../../../../**/*.tf.json", "!**/node_modules/**", "!**/.terraform/**"]));
+if (JSON_TF.length > 0) throw new Error(`Terraform in JSON, which the pictures cannot read: ${JSON_TF.join(", ")}`);
+/** A path as Vite gives it, from this file's folder, as a path from the repo's root. */
+export function fromRoot(path: string, here = "site/pages/src/pictures"): string {
+  const parts = here.split("/");
+  for (const part of path.split("/")) {
+    if (part === "..") {
+      if (parts.length === 0) throw new Error(`${path} is outside the repo`);
+      parts.pop();
+    } else if (part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+}
+export const STACK_FILES: Record<string, string> = Object.fromEntries(Object.entries(TF).map(([path, text]) => [fromRoot(path), text]));
+export const TERRAFORM: Stack[] = readStacks(STACK_FILES, IDS);
+
+/** The stacks that the night knows of, and on which clouds each one lives. */
+export const DECLARED: { name: string; clouds: string[]; night: string }[] = JSON.parse(STACKS_FILE).stacks;
+
+/** The environments and whether a person has to approve each job in it, as the checks before every deploy hold GitHub to. */
+export function environments(checks = CHECKS, cost: Record<string, Record<string, string>> = COST): Map<string, boolean> {
+  const line = checks.split("\n").filter((one) => one.startsWith("ENVIRONMENTS = "));
+  if (line.length !== 1) throw new Error("github_checks.py: no line ENVIRONMENTS, or two");
+  const all = new Map<string, boolean>();
+  const body = /^ENVIRONMENTS = \{(.*)\}$/.exec(line[0]!)?.[1] ?? "";
+  for (const part of body.split(/\),\s*/)) {
+    const hit = /^"[a-z]+": \("([a-z-]+)", (True|False)\)?$/.exec(part.trim());
+    if (!hit) throw new Error(`github_checks.py: ENVIRONMENTS in a form that the pictures cannot read: ${part}`);
+    all.set(hit[1]!, hit[2] === "True");
+  }
+  for (const name of Object.keys(cost["cloud-labs"] ?? {})) all.set(name, false);
+  return all;
+}
+export const ENVIRONMENTS = environments();
+
+/** How old the night may be at most, in hours, before a deploy stops. */
+export function gateHours(checks = CHECKS): number {
+  const hits = [...checks.matchAll(/^MAX_HOURS_SINCE_DESTROY = (\d+)$/gm)];
+  if (hits.length !== 1) throw new Error("github_checks.py: no line MAX_HOURS_SINCE_DESTROY, or two");
+  return Number(hits[0]![1]);
+}
+export const HOURS = gateHours();
+
+/** Whether the deploy script asks about the night before it changes a cloud: in its step apply, before it signs in, and stops
+ * at what it hears. */
+export function gated(deploy = DEPLOY): boolean {
+  const apply = deploy.indexOf('if args.step == "apply":');
+  const asks = deploy.indexOf("problems = check_schedules(", apply);
+  const signs = deploy.indexOf("sign_in_with_github(", apply);
+  // The two lines right after the question: if there are problems, it stops.
+  const [, first, second] = deploy.slice(asks).split("\n");
+  return apply >= 0 && asks > apply && signs > asks && first?.trim() === "if problems:" && (second?.trim().startsWith("raise Stop(") ?? false);
+}
+export const GATED = gated();
+
+/** When GitHub's clock starts the night, in UTC. */
+export const NIGHT_TIMES = cronTimes(NIGHT);
+
+/** A fingerprint of each file that a picture is drawn from: anyone can check it against the file with sha256sum. */
+export const print = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
+export const PRINTS = {
+  run: [["site.yml", SITE], ["nightly-destroy.yml", NIGHT], ["github_checks.py", CHECKS], ["deploy.py", DEPLOY]].map(([file, text]) => ({ file: file!, print: print(text!) })),
+  alone: [
+    ...[...Object.entries(FILES), ["stacks.json", STACKS_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
+    // The .tf files of every stack, one after the other in the order of their paths.
+    { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
+  ],
+};

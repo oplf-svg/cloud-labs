@@ -159,6 +159,27 @@ export const es: SiteWords = {
       list: "La lista de archivos",
       off: (cloud) => `La copia en ${cloud} está construida, y apagada hasta que tenga su plan gratuito.`,
     },
+    run: {
+      title: "La ejecución del sitio y la noche",
+      lead: "Cada caja es un trabajo de un workflow, y cada línea va a un trabajo desde otro al que espera. Se dibuja a partir de los archivos de los workflows al construir el sitio, así que muestra los trabajos que se ejecutan, y ningún otro.",
+      night: (times) => `La noche: ${times} UTC`,
+      site: "La ejecución del sitio",
+      approval: "aprobación",
+      gate: (hours) => `Antes de que un despliegue cambie una nube, pregunta a GitHub: ¿terminó en verde la noche del reloj, y empezó hace como mucho ${hours} horas? Si no, se detiene.`,
+      table: { job: "Trabajo", workflow: "Workflow", needs: "Espera a", environment: "Entorno", approval: "Lo aprueba una persona", cloud: "Secretos de", gate: "Pregunta por la noche" },
+      yes: "sí", no: "no",
+      files: "Dibujado a partir de estos archivos tal como los tiene esta versión, cada uno con el inicio de su SHA-256:",
+      joined: (count) => `los ${count} archivos .tf, uno tras otro en el orden de sus rutas`,
+    },
+    alone: {
+      title: "Cada nube por su cuenta",
+      lead: "Lo que comprueba la construcción, para que en lo que declaran estos archivos nada vaya de una nube a otra. Cada trabajo llega a una sola nube como mucho: por sus secretos, sus variables, sus acciones de inicio de sesión o un comando de inicio de sesión de una nube. Ningún trabajo de una nube toma un resultado, una salida, un artefacto o una caché de un trabajo de otra, ni siquiera a través de otros trabajos, y ninguno se ejecuta solo si tuvo éxito un trabajo de otra nube. Cada stack nombra los proveedores de una sola nube y guarda allí su estado, y cada copia del sitio tiene su propio despliegue. La construcción se detiene si algo de esto deja de ser así.",
+      limits: "Lo que esto no muestra: lo que hacen los scripts y programas una vez que un trabajo se ejecuta (el despliegue y la noche son Python propio), una nube alcanzada de otra forma que las de arriba, y lo que podría leer el token de GitHub de un trabajo: con permiso para leer Actions, los artefactos y registros de cualquier ejecución de este repositorio. El estado de los stacks del bootstrap se lee del bloque backend que cada uno escribe para sí mismo desde sus salidas.",
+      none: "Ninguna nube",
+      state: (backend) => `estado: ${backend}`,
+      order: (later, earlier) => `${later} espera a que termine ${earlier}, se ejecuta sea cual sea su resultado, y no toma nada de él.`,
+      table: { cloud: "Nube", state: "Estado", stacks: "Stacks", jobs: "Trabajos" },
+    },
     rules: {
       title: "Reglas de la casa",
       list: [

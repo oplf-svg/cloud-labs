@@ -1,0 +1,28 @@
+---
+// A5: one band for each cloud and its parts, and one for what uses no cloud. No line joins two bands. Static SVG, no script.
+import type { AlonePlan } from "../pictures/draw.ts";
+
+interface Props {
+  id: string;
+  plan: AlonePlan;
+  /** The visible heading and lead that name and describe it: nothing in it is hidden from a person. */
+  labelledby: string;
+  describedby: string;
+}
+const { id, plan, labelledby, describedby } = Astro.props;
+---
+
+<svg class="drawing" id={id} viewBox={`0 0 ${plan.width} ${plan.height}`} role="img" aria-labelledby={labelledby} aria-describedby={describedby}>
+  {plan.bands.map((band) => (
+    <g class={band.id ? "band" : "band none"} data-band={band.id || "none"}>
+      <rect x="4" y={band.y} width={plan.width - 8} height={band.h} rx="6" />
+      <text class="title" x="12" y={band.y + 19}>{band.title}</text>
+      {band.chips.map((chip) => (
+        <g class={`chip ${chip.kind}`}>
+          <rect x={chip.x} y={chip.y} width={chip.w} height="22" rx="11" />
+          <text x={chip.x + chip.w / 2} y={chip.y + 15} text-anchor="middle">{chip.text}</text>
+        </g>
+      ))}
+    </g>
+  ))}
+</svg>
