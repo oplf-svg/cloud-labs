@@ -1,4 +1,5 @@
 [
+  { "id": "GHSA-25mm-r35j-6hgm", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "A sync extraction that hangs on a damaged archive. Only @angular/cli brings it, through node-gyp for npm's own installs, which the build never runs. Goes with Angular 22" },
   { "id": "GHSA-3g3m-2fjr-6pw4", "package": "glob", "version": "13.0.7", "until": "2026-12-31", "why": "Only ng update loads it, and this site never runs that. Goes with Angular 22" },
   { "id": "GHSA-c859-jr93-m5j4", "package": "minimatch", "version": "10.2.6", "until": "2026-12-31", "why": "About minimatch.escape, which nothing that the build runs calls. Only @angular/cli brings it. Goes with Angular 22" },
   { "id": "GHSA-g3hv-75wg-m249", "package": "minimatch", "version": "10.2.6", "until": "2026-12-31", "why": "The same" },
