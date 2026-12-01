@@ -159,6 +159,27 @@ export const en: SiteWords = {
       list: "The list of files",
       off: (cloud) => `The copy on ${cloud} is built, and switched off until it is on its free plan.`,
     },
+    run: {
+      title: "The site's run and the night",
+      lead: "Each box is a job of a workflow, and each line goes to a job from one that it waits for. It is drawn from the workflow files when the site is built, so it shows the jobs that run, and no others.",
+      night: (times) => `The night: ${times} UTC`,
+      site: "The site's run",
+      approval: "approval",
+      gate: (hours) => `Before a deploy changes a cloud, it asks GitHub: did the night by the clock end green, and did it start at most ${hours} hours ago? If not, it stops.`,
+      table: { job: "Job", workflow: "Workflow", needs: "Waits for", environment: "Environment", approval: "A person approves", cloud: "Secrets of", gate: "Asks about the night" },
+      yes: "yes", no: "no",
+      files: "Drawn from these files as this build has them, each with the start of its SHA-256:",
+      joined: (count) => `the ${count} .tf files, one after the other in the order of their paths`,
+    },
+    alone: {
+      title: "Each cloud stands alone",
+      lead: "What the build checks, so that in what these files declare nothing goes from one cloud to another. Each job reaches one cloud at most: by its secrets, its variables, its sign-in actions or a cloud's sign-in command. No job of one cloud takes a result, an output, an artifact or a cache from a job of another, not even through jobs in between, and none runs only if another cloud's job succeeded. Each stack names the providers of one cloud and keeps its state there, and each copy of the site has its own deploy. The build stops if one of these is no longer so.",
+      limits: "What this does not show: what scripts and programs do once a job runs (the deploy and the night are Python of their own), a cloud reached in another way than those above, and what a job's GitHub token could read: with the right to read Actions, the artifacts and logs of any run of this repository. The state of the bootstrap's stacks is read from the backend block that each one writes for itself from its outputs.",
+      none: "No cloud",
+      state: (backend) => `state: ${backend}`,
+      order: (later, earlier) => `${later} waits until ${earlier} has ended, runs whatever its result, and takes nothing from it.`,
+      table: { cloud: "Cloud", state: "State", stacks: "Stacks", jobs: "Jobs" },
+    },
     rules: {
       title: "House rules",
       list: [

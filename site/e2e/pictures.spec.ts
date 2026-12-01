@@ -1,0 +1,62 @@
+import { expect, test } from "@playwright/test";
+
+const PREFIXES = { en: "", es: "/es", fr: "/fr" };
+
+for (const [lang, prefix] of Object.entries(PREFIXES)) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`${prefix}/how/: the pictures fit 320 pixels, every word inside its box, in ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 320, height: 800 });
+      await page.goto(`${prefix}/how/`);
+      await page.evaluate(() => document.fonts.ready);
+      // Nothing wider than the screen.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      for (const id of ["run-picture", "alone-picture"]) {
+        const svg = page.locator(`svg#${id}`);
+        await expect(svg).toHaveAttribute("role", "img");
+        // Named and described by its heading and lead, which a person sees too: nothing in it is hidden.
+        for (const attribute of ["aria-labelledby", "aria-describedby"]) await expect(page.locator(`#${await svg.getAttribute(attribute)}`)).toBeVisible();
+        expect(await svg.locator("title, desc").count()).toBe(0);
+        // No text smaller than the page allows anywhere, as drawn on this narrowest screen.
+        const smallest = await svg.evaluate((root) => Math.min(...[...root.querySelectorAll("text")].map((text) => (text as SVGTextElement).getBoundingClientRect().height)));
+        expect(smallest, id).toBeGreaterThanOrEqual(12);
+        expect(await svg.locator("script, foreignObject, a, image").count()).toBe(0);
+        // Each text stands inside the shape that it belongs to, as the font of the page draws it.
+        const outside = await svg.evaluate((root) => {
+          const wrong: string[] = [];
+          for (const text of root.querySelectorAll("text")) {
+            const shape = text.parentElement!.querySelector(":scope > rect");
+            if (!shape) continue;
+            const a = (text as SVGTextElement).getBBox();
+            const b = (shape as SVGRectElement).getBBox();
+            if (a.x < b.x + 2 || a.x + a.width > b.x + b.width - 2 || a.y < b.y || a.y + a.height > b.y + b.height) wrong.push(`${text.textContent} (${Math.round(a.x + a.width)} > ${Math.round(b.x + b.width)})`);
+          }
+          return wrong;
+        });
+        expect(outside, id).toEqual([]);
+        // The colours are the page's own, for light and for dark.
+        const ink = await page.evaluate(() => getComputedStyle(document.body).color);
+        expect(await svg.locator("text.title").first().evaluate((text) => getComputedStyle(text).fill)).toBe(ink);
+      }
+    });
+  }
+
+  test(`${prefix}/how/: the picture of the run and its table name the same jobs, and the bands those of the table`, async ({ page }) => {
+    await page.goto(`${prefix}/how/`);
+    const run = page.locator("section:has(> .body > h2#run)");
+    const boxes = await run.locator("svg g.job").evaluateAll((all) => all.map((one) => one.getAttribute("data-job")).toSorted());
+    const rows = await run.locator("table tbody th code").allTextContents();
+    expect(boxes).toEqual(rows.toSorted());
+    expect(boxes).toHaveLength(10);
+    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(10);
+    await expect(run.locator("svg path.line.dashed")).toHaveCount(2);
+    await expect(run.locator("svg g.job.strong")).toHaveCount(2);
+    const alone = page.locator("section:has(> .body > h2#alone)");
+    const bands = await alone.locator("svg g.band > text.title").allTextContents();
+    expect(bands).toEqual(await alone.locator("table tbody th").allTextContents());
+    // Nothing joins two bands: the picture has no line at all.
+    await expect(alone.locator("svg path, svg line, svg polyline")).toHaveCount(0);
+    await expect(alone.locator("ul.files li")).toHaveCount(7);
+    await expect(run.locator("ul.files li")).toHaveCount(4);
+  });
+}

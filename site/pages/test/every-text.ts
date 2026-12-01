@@ -6,6 +6,11 @@ import { LANGS, type Lang, type Text } from "../src/text/types.ts";
 /** What the functions among the words are asked here. A new one needs a line. */
 const ASKED: Record<string, unknown[][]> = {
   description: [["X"]],
+  night: [["02:17 and 04:17"]],
+  gate: [[36]],
+  state: [["s3"]],
+  order: [["X", "Y"]],
+  joined: [[31]],
   firstAbout: [["X"]],
   latestAbout: [["X", "Y", "Z"]],
   runs: [[1, 5]],

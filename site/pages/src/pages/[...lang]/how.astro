@@ -1,7 +1,10 @@
 ---
+import Bands from "../../components/Bands.astro";
+import Drawing from "../../components/Drawing.astro";
 import Part from "../../components/Part.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
+import { run, stands } from "../../pictures/pictures.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { RULES } from "../../text/claims.ts";
 import { named } from "../../text/clouds.ts";
@@ -16,6 +19,10 @@ const { lang } = Astro.props as { lang: Lang };
 const { how, nav, proof } = WORDS[lang];
 const kilobytes = (bytes: number) => `${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(bytes / 1024)} ${lang === "fr" ? "Ko" : "KB"}`;
 const builds = [["React", sizes.react], ["Angular", sizes.angular]] as const;
+const drawn = run(lang);
+const alone = stands(lang);
+const heads = [how.run.table.job, how.run.table.workflow, how.run.table.needs, how.run.table.environment, how.run.table.approval, how.run.table.cloud, how.run.table.gate];
+const bands = [how.alone.table.cloud, how.alone.table.state, how.alone.table.stacks, how.alone.table.jobs];
 ---
 
 <Page lang={lang} path="/how/" title={how.title} description={how.lead}>
@@ -77,6 +84,40 @@ const builds = [["React", sizes.react], ["Angular", sizes.angular]] as const;
           </li>
         ))}
       </ul>
+    </div>
+  </Part>
+  <Part id="run" title={how.run.title}>
+    <div class="prose">
+      <p id="run-lead">{how.run.lead}</p>
+      <Drawing id="run-picture" plan={drawn.plan} labelledby="run" describedby="run-lead" />
+      <table class="stack">
+        <thead><tr>{heads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+        <tbody>
+          {drawn.rows.map(([job, ...rest]) => (
+            <tr><th scope="row"><code>{job}</code></th>{rest.map((cell, i) => <td data-label={heads[i + 1]}>{cell}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="files">{how.run.files}</p>
+      <ul class="files">{drawn.files.map(({ file, print }) => <li><code>{file}</code> <code>{print}</code></li>)}</ul>
+    </div>
+  </Part>
+  <Part id="alone" title={how.alone.title}>
+    <div class="prose">
+      <p id="alone-lead">{how.alone.lead}</p>
+      <Bands id="alone-picture" plan={alone.plan} labelledby="alone" describedby="alone-lead" />
+      {alone.orders.map((order) => <p>{order}</p>)}
+      <table class="stack">
+        <thead><tr>{bands.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+        <tbody>
+          {alone.rows.map(([cloud, ...rest]) => (
+            <tr><th scope="row">{cloud}</th>{rest.map((cell, i) => <td data-label={bands[i + 1]}>{cell}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="files">{how.run.files}</p>
+      <ul class="files">{alone.files.map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
+      <p>{how.alone.limits}</p>
     </div>
   </Part>
   <Part id="rules" title={how.rules.title}>

@@ -1,0 +1,78 @@
+// A5, each cloud stands alone (the owner's rule of 1 December: nothing goes from one cloud to another). Checked on the files
+// when the site is built: if one of these rules breaks, the build stops, and no picture says something that is not so.
+import type { Stack } from "./stacks.ts";
+import type { Job } from "./workflows.ts";
+
+export interface Flow {
+  file: string;
+  jobs: Job[];
+}
+export interface Declared {
+  name: string;
+  clouds: string[];
+}
+export interface Order {
+  file: string;
+  later: string;
+  earlier: string;
+}
+export interface Alone {
+  /** For each cloud, and "" for none: the places of its state, its stacks and its jobs (file / job). */
+  bands: { id: string; state: string[]; stacks: string[]; jobs: string[] }[];
+  /** Where a job of one cloud waits for a job of another, only for the order: it reads nothing of it. */
+  orders: Order[];
+}
+
+const label = (file: string, job: string) => `${file.replace(/\.yml$/, "")} / ${job}`;
+
+export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clouds: string[]): Alone {
+  const orders: Order[] = [];
+  for (const { file, jobs } of flows) {
+    for (const job of jobs) {
+      if (job.clouds.length > 1) throw new Error(`${file}: ${job.id} reaches ${job.clouds.join(" and ")}`);
+      for (const need of job.needs) {
+        const other = jobs.find((one) => one.id === need)!;
+        if (job.clouds.length === 0 || other.clouds.length === 0 || job.clouds[0] === other.clouds[0]) continue;
+        // A job of another cloud may only go before it: nothing of it, no result, output or artifact, may reach this one.
+        if (job.reads.includes(need)) throw new Error(`${file}: ${job.id} (${job.clouds[0]}) takes something from ${need} (${other.clouds[0]})`);
+        // Without always() or !cancelled(), GitHub runs it only if that job succeeded: it would depend on the other cloud.
+        const condition = job.condition ?? "";
+        if (!/\balways\(\)|!\s*cancelled\(\)/i.test(condition) || /\b(?:success|failure)\(\)/i.test(condition)) throw new Error(`${file}: ${job.id} (${job.clouds[0]}) runs only if ${need} (${other.clouds[0]}) succeeded`);
+        orders.push({ file, later: job.id, earlier: need });
+      }
+      // What it takes from, and what those took from, all the way back: a job of no cloud may not carry one cloud's to another.
+      // A job that reaches no cloud may gather from all of them, as tell does for its issue on GitHub.
+      const from = new Set<string>(job.clouds);
+      const walk = (id: string, seen: string[]) => {
+        for (const taken of jobs.find((one) => one.id === id)!.reads) {
+          if (seen.includes(taken)) continue;
+          for (const cloud of jobs.find((one) => one.id === taken)!.clouds) from.add(cloud);
+          walk(taken, [...seen, taken]);
+        }
+      };
+      walk(job.id, [job.id]);
+      if (job.clouds.length > 0 && from.size > 1) throw new Error(`${file}: ${job.id} takes, through other jobs, from ${[...from].join(" and ")}`);
+    }
+  }
+  for (const stack of stacks) {
+    if (stack.clouds.length !== 1) throw new Error(`${stack.folder} names ${stack.clouds.length === 0 ? "no cloud" : `the providers of ${stack.clouds.join(" and ")}`}`);
+    if (!stack.state) throw new Error(`${stack.folder} says nowhere where its state is`);
+  }
+  // Every stack that the night knows of has one folder for each of its clouds, of that cloud alone, and a deploy of its own.
+  for (const { name, clouds: on } of declared) {
+    const folders = stacks.filter((stack) => stack.folder.startsWith(`${name}/infra/`));
+    const wanted = on.map((cloud) => `${name}/infra/${cloud}`).toSorted();
+    if (folders.map((stack) => stack.folder).toSorted().join() !== wanted.join()) throw new Error(`${name}: the folders are not one for each of its clouds`);
+    for (const stack of folders) if (stack.clouds[0] !== stack.folder.split("/").at(-1)) throw new Error(`${stack.folder} names another cloud than its own`);
+    const deploys = flows.flatMap(({ jobs }) => jobs.filter((job) => job.deploys));
+    for (const cloud of on) if (deploys.filter((job) => job.clouds[0] === cloud).length !== 1) throw new Error(`${name}: not one deploy of its own on ${cloud}`);
+    if (deploys.length !== on.length) throw new Error(`${name}: a deploy of no cloud`);
+  }
+  const bands = [...clouds, ""].map((id) => ({
+    id,
+    state: [...new Set(stacks.filter((stack) => stack.clouds[0] === id).map((stack) => stack.state!))].toSorted(),
+    stacks: stacks.filter((stack) => stack.clouds[0] === id).map((stack) => stack.folder),
+    jobs: flows.flatMap(({ file, jobs }) => jobs.filter((job) => (job.clouds[0] ?? "") === id).map((job) => label(file, job.id))),
+  }));
+  return { bands: bands.filter((band) => band.id === "" || band.jobs.length + band.stacks.length > 0), orders };
+}
