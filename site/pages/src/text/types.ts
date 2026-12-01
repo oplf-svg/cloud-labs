@@ -1,5 +1,8 @@
 import type { Words } from "@recorder/core";
 import type { Event, Result, SlotState, State } from "../live/feed.ts";
+import type { Holds, Stage } from "./stage.ts";
+
+export { STAGES, type Stage } from "./stage.ts";
 
 export const LANGS = ["en", "es", "fr"] as const;
 export type Lang = (typeof LANGS)[number];
@@ -8,10 +11,6 @@ export type Text = Record<Lang, string>;
 
 export const DOORS = ["backend", "frontend", "cloud", "data", "ai", "security", "agents", "leadership"] as const;
 export type Door = (typeof DOORS)[number];
-
-/** proven: a public run or test. planned: not built. */
-export const STATUSES = ["proven", "planned"] as const;
-export type Status = (typeof STATUSES)[number];
 
 export interface Link {
   href: string;
@@ -22,7 +21,11 @@ export interface Claim {
   id: string;
   doors: Door[];
   project: string;
-  status: Status;
+  /** Where it has to hold. How far it is follows from that, from its evidence and from what was recorded, see stage.ts. */
+  holds: Holds;
+  signed?: true;
+  often?: { kind: string; times: number; checks: string[] };
+  seen?: { kind: string; checks: string[]; got: string };
   claim: Text;
   /** What the proof does not cover. */
   limit?: Text;
@@ -43,7 +46,7 @@ export interface Note {
 export interface SiteWords {
   language: string;
   title: string;
-  description: string;
+  description: (clouds: string) => string;
   skip: string;
   menu: string;
   languages: string;
@@ -61,7 +64,9 @@ export interface SiteWords {
     slots: { started: (late: string) => string } & Record<Exclude<SlotState, "started">, string>;
     off: (workflow: string, state: string) => string; change: (workflow: string, result: string) => string;
   };
-  hero: { flag: string; quiet: string; loud: string; lead: string; proof: string; how: string };
+  /** Before the owner's name, on every page. */
+  by: string;
+  hero: { flag: string; quiet: string; loud: string; lead: (clouds: string) => string; proof: string; how: string };
   recorder: {
     title: string; lead: string; builtWith: string;
     /** With {kb} and {ms}. */
@@ -69,30 +74,39 @@ export interface SiteWords {
     needsScript: string; failed: string; list: string;
     /** The runs on file are named by their numbers and days: newer ones may have come since. */
     runs: (first: number, last: number) => string; runName: (n: number, date: string) => string;
-    first: string; firstAbout: string; latest: string; latestAbout: (verdict: string, clouds: number, run: string) => string;
+    first: string; firstAbout: (clouds: string) => string; latest: string; latestAbout: (verdict: string, clouds: string, run: string) => string;
     example: string; exampleAbout: string; attack: string; attackAbout: string;
     player: Words;
-    results: { in: string; refused: string; confirmed: string; empty: string; wrong: (got: string, wanted: string) => string };
-    got: { allowed: string; denied: string; yes: string; "nothing there": string };
+    results: { in: string; refused: string; confirmed: string; empty: string };
+    /** In the site's own words, for a line that no run said: the importers write one when a run ended before it said anything, and when a deploy asked no address. */
+    unsaid: { ended: string; off: string; none: string };
+    /** A wrong answer: what came, and how the sentence ends with what should have come. */
+    got: { allowed: string; denied: string; yes: string; "nothing there": string; error: string };
+    wanted: { allowed: string; denied: string; yes: string; "nothing there": string };
   };
   score: {
     title: (run: string) => string; lead: string; cloud: string; checks: string; in: string; refused: string; empty: string; wrong: string; answer: string; open: string; note: string;
     verdict: (checks: number, wrong: number) => string;
   };
-  doors: { title: string; lead: string; names: Record<Door, string>; lines: Record<Door, string>; count: (counts: Record<Status, number>) => string };
+  doors: { title: string; lead: string; names: Record<Door, string>; lines: Record<Door, string>; count: (counts: Record<Stage, number>) => string };
   notes: { title: string; lead: string; happened: string; silent: string; now: string; evidence: string; all: string };
   proof: {
-    title: string; lead: string; filter: string; everyone: string; statuses: Record<Status, string>; limit: string; evidence: string; project: string; none: string;
-    runs: { lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
+    title: string; lead: string; filter: string; everyone: string; stages: Record<Stage, string>; about: Record<Exclude<Stage, "planned">, string>;
+    on: (clouds: string) => string; failed: (clouds: string) => string; notYet: (clouds: string) => string;
+    limit: string; evidence: string; project: string; none: string;
+    machines: { before: string; after: string };
+    runs: { title: (signIn: string) => string; lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
   };
   how: {
     title: string; lead: string;
     keys: { title: string; text: string[]; tiers: { name: string; who: string; can: string; state: "tested" | "used" }[]; tested: string; used: string };
-    agents: { title: string; text: string[]; rules: { rule: string; state: Status }[] };
+    agents: { title: string; text: string[]; rules: string[] };
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
+    places: { title: string; built: (clouds: string, one: boolean) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string };
     rules: { title: string; list: string[] };
   };
-  footer: { text: string; source: string };
+  who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
+  footer: { part: (name: string) => string; text: string; served: (clouds: string) => string; source: string };
   missing: { title: string; text: string; back: string };
 }

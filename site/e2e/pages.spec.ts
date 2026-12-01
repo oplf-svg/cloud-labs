@@ -1,11 +1,38 @@
-import { expect, test } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { OWNER } from "../pages/src/text/owner.ts";
+import { TYPED } from "../pages/test/typed.ts";
 
-const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/"];
+const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/"];
 // /live/ asks GitHub; here it gets a recorded answer instead.
 const ANSWER = readFileSync(new URL("../pages/fixtures/github/runs-2026-12-01.json", import.meta.url), "utf8");
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
+
+/** Every page says whose it is, where a person sees it, and leads to the page about that in its own language. */
+async function saysWhose(page: Page, prefix: string): Promise<void> {
+  const author = page.getByRole("banner").locator("a[rel=author]");
+  await expect(author).toHaveCount(1);
+  await expect(author).toBeVisible();
+  await expect(author).toHaveText(OWNER.name);
+  await expect(author).toHaveAttribute("href", `${prefix}/who/`);
+  await expect(page.locator("meta[name=author]")).toHaveAttribute("content", OWNER.name);
+  await expect(page).toHaveTitle(new RegExp(` · ${OWNER.name}$`));
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: OWNER.name })).toHaveAttribute("href", `${prefix}/who/`);
+}
+
+/** French stands on the page as it is printed, also where a page puts two texts together. What the test itself said is in English. */
+async function isPrintedFrench(page: Page): Promise<void> {
+  const texts = await page.evaluate(() => {
+    const found = [document.title, document.querySelector("meta[name=description]")!.getAttribute("content")!];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement!.closest("script, style, code, .said, :not(html)[lang]")) found.push(node.textContent!);
+    for (const element of document.querySelectorAll("[aria-label]")) if (!element.closest(":not(html)[lang]")) found.push(element.getAttribute("aria-label")!);
+    return found;
+  });
+  expect(texts).toContain("Comment c’est fait");
+  expect(texts.filter((text) => TYPED.test(text))).toEqual([]);
+}
 
 for (const [lang, prefix] of Object.entries(PREFIXES)) {
   for (const path of PATHS) {
@@ -19,6 +46,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await expect(page.locator(`link[rel=alternate]`)).toHaveCount(3);
+      await saysWhose(page, prefix);
       for (const scheme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: scheme });
         const { violations } = await new AxeBuilder({ page }).analyze();
@@ -40,10 +68,17 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     if (seen.has(path)) continue;
     seen.add(path);
     expect((await request.get(path)).status(), path).toBe(200);
+    // Files are no pages.
+    if (!path.endsWith("/")) continue;
     await page.goto(path);
+    await saysWhose(page, /^\/(?:es|fr)(?=\/)/.exec(path)?.[0] ?? "");
+    if (path === "/fr/") await expect(page.locator(".rec")).toBeVisible();
+    if (path.startsWith("/fr/")) await isPrintedFrench(page);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  expect(seen.size).toBe(24);
+  // Nine pages, in three languages, the file for machines and the licences of what others wrote.
+  expect(seen.size).toBe(29);
+  expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual(["/builds/third-party.txt", "/status.json"]);
 });
 
 test("serves the licences of what others wrote beside the builds", async ({ request }) => {
@@ -60,12 +95,12 @@ test("shows the claims behind one door", async ({ page }) => {
   await page.getByRole("link", { name: /^Security/ }).click();
   await expect(page).toHaveURL(/\/proof\/\?for=security$/);
   await expect(page.getByRole("button", { name: "Security" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(10);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(12);
   for (const claim of await page.locator("[data-doors]:visible").all()) expect(await claim.getAttribute("data-doors")).toContain("security");
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Proven", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Everyone" }).click();
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(26);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(28);
   await expect(page).toHaveURL(/\/proof\/$/);
 });
 
@@ -89,18 +124,50 @@ test("opens with the first real run, and says what its red mark was", async ({ p
 
 test("keeps the failed run on the list", async ({ page }) => {
   await page.goto("/proof/");
-  await expect(page.locator("#runs summary")).toHaveCount(5);
+  const on = (file: string): unknown[] => JSON.parse(readFileSync(new URL(`../packages/core/data/${file}.json`, import.meta.url), "utf8")).runs;
+  await expect(page.locator("#runs summary")).toHaveCount(on("runs").length + on("deploys").length);
   const first = page.locator("#runs details").first();
   await expect(first.locator("summary")).toContainText("21 checks, 1 wrong answer");
   await first.locator("summary").click();
   await expect(first.locator("tr", { hasText: "read the state of webhook-platform" })).toContainText("Let in, but it should be refused");
 });
 
+test("says where the copies of the site are, and where each lists its files", async ({ page }) => {
+  const places = Object.values(JSON.parse(readFileSync(new URL("../packages/core/data/places.json", import.meta.url), "utf8")) as Record<string, string>);
+  for (const prefix of Object.values(PREFIXES)) {
+    await page.goto(`${prefix}/how/`);
+    const part = page.locator("section[aria-labelledby=places]");
+    await expect(part.getByRole("listitem")).toHaveCount(places.length);
+    const links = await part.getByRole("link").evaluateAll((all) => all.map((one) => one.getAttribute("href")));
+    expect(links).toEqual(places.filter((host) => host !== "off").flatMap((host) => [`https://${host}${prefix}/`, `https://${host}/files.txt`]));
+    await expect(page.getByRole("contentinfo").locator(`a[href="${prefix}/how/#places"]`)).toBeVisible();
+  }
+});
+
+test("says what each claim does not cover, and where its evidence is", async ({ page }) => {
+  await page.goto("/proof/");
+  await expect(page.locator("#no-borrowing .limit")).toHaveText("Limit: On Azure it does not know the other identities, so it cannot even try.");
+  await expect(page.locator("#no-borrowing .where")).toHaveText("Passed on AWS and Google Cloud. Not yet on Azure.");
+  await expect(page.locator("#no-borrowing .proof a").first()).toHaveAttribute("href", /^https:\/\/github\.com\/oplf-svg\/cloud-labs\/actions\/runs\/\d+(?:\/attempts\/\d+)?$/);
+  expect(await page.locator(".claims .limit").count()).toBeGreaterThan(8);
+  expect(await page.locator(".claims .proof a").count()).toBeGreaterThan(30);
+});
+
+test("says what is the owner's and what is Claude's", async ({ page }) => {
+  for (const prefix of Object.values(PREFIXES)) {
+    await page.goto(`${prefix}/who/`);
+    await expect(page.locator("main").getByRole("heading", { level: 2 })).toHaveCount(4);
+    await expect(page.locator("main").getByRole("listitem")).toHaveCount(13);
+    await expect(page.locator("main").getByRole("link")).toHaveCount(5);
+    for (const item of await page.locator("main").getByRole("listitem").all()) await expect(item).toBeVisible();
+  }
+});
+
 test("works without scripts", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto("http://localhost:4330/proof/");
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(26);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(28);
   await expect(page.locator("#doors")).toBeHidden();
   await page.goto("http://localhost:4330/");
   await expect(page.locator("noscript p")).toHaveText(/^The recorder needs JavaScript/);
@@ -151,6 +218,26 @@ for (const prefix of Object.values(PREFIXES)) {
   });
 }
 
+test("says nothing in the file for machines that does not stand on a page", async ({ page, request }) => {
+  const answer = await request.get("/status.json");
+  expect(answer.headers()["content-type"]).toMatch(/^application\/json/);
+  const file = (await answer.json()) as { as_of: string; claims: { id: string; project: string; stage: string; on: string[]; failed: string[]; not_yet: string[]; title: Record<string, string> }[]; clouds: { id: string; name: string }[]; night: { jobs: string[]; repo: string; workflow: string } };
+  expect(file.claims.length).toBeGreaterThan(20);
+  for (const [lang, prefix] of Object.entries(PREFIXES)) {
+    await page.goto(`${prefix}/proof/`);
+    await expect(page.locator("main")).toContainText(file.as_of);
+    for (const text of [file.night.repo, file.night.workflow, file.night.jobs.join(", ")]) await expect(page.locator("main code", { hasText: text }).first()).toBeVisible();
+    for (const { id, project, stage, on, failed, not_yet, title } of file.claims) {
+      const row = page.locator(`li[id="${id}"]`);
+      await expect(row.locator(".text")).toHaveText(title[lang]!);
+      await expect(row.locator(".proof > code")).toHaveText(project);
+      await expect(page.locator(`section:has(li[id="${id}"]) h2 .status`)).toHaveClass(`status ${stage}`);
+      const where = (await row.locator(".where").allTextContents()).join(" ");
+      for (const { id: cloud, name } of file.clouds) expect(where.includes(name), `${id}: ${name}`).toBe(stage !== "planned" && [...on, ...failed, ...not_yet].includes(cloud));
+    }
+  }
+});
+
 test("refuses scripts that are not the site's own", async ({ page }) => {
   await page.goto("/");
   const blocked = page.waitForEvent("console", (message) => message.text().includes("Content Security Policy"));
@@ -166,5 +253,8 @@ test("refuses scripts that are not the site's own", async ({ page }) => {
 test("says so when a page does not exist", async ({ page }) => {
   const response = await page.goto("/nowhere/");
   expect(response?.status()).toBe(404);
+  await saysWhose(page, "");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
+  await expect(page.locator("main p[lang=fr]")).toContainText("Cette page n’est pas ici");
+  expect(await page.locator("main p[lang=fr]").textContent()).not.toMatch(TYPED);
 });

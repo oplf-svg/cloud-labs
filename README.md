@@ -1,5 +1,7 @@
 # cloud-labs
 
+Part of the public portfolio of Luis Orozco.
+
 Silent failures, made visible. The worst failures make no noise: a message handled twice, a total that drifts, a check
 that passes for the wrong reason. The projects of this lab are built to catch them, on AWS, Azure and Google Cloud.
 Nothing here counts as proven until a test that could have failed didn't.

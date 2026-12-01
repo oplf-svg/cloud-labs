@@ -3,14 +3,18 @@ import "@recorder/core/recorder.css";
 import CheckList from "../../components/CheckList.astro";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
+import { AS_OF, NIGHT } from "../../text/machines.ts";
 import { day, everyLang } from "../../text/paths.ts";
-import { ALL_RUNS, RUNS, WORDS, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
-import { DOORS, STATUSES, type Lang } from "../../text/types.ts";
+import { ALL_RUNS, DEPLOYED, RUNS, WORDS, entryName, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
+import { stageOf, where } from "../../text/stages.ts";
+import { DOORS, STAGES, type Lang } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
 const words = WORDS[lang];
 const { proof, doors, score } = words;
+const all = [...RUNS.map((run) => ({ run, workflow: "sign-in.yml" })), ...DEPLOYED.map((run) => ({ run, workflow: "site.yml" }))].toSorted((a, b) => a.run.date.localeCompare(b.run.date));
 ---
 
 <Page lang={lang} path="/proof/" title={proof.title} description={proof.lead}>
@@ -24,37 +28,41 @@ const { proof, doors, score } = words;
       <button type="button" value="" aria-pressed="true">{proof.everyone}</button>
       {DOORS.map((door) => <button type="button" value={door} aria-pressed="false">{doors.names[door]}</button>)}
     </div>
-    {STATUSES.map((status) => (
-      <section data-group aria-labelledby={`status-${status}`}>
-        <h2 class="group" id={`status-${status}`}><span class={`status ${status}`}>{proof.statuses[status]}</span></h2>
+    {STAGES.map((stage) => (
+      <section data-group aria-labelledby={`status-${stage}`}>
+        <h2 class="group" id={`status-${stage}`}><span class={`status ${stage}`}>{proof.stages[stage]}</span></h2>
+        {stage !== "planned" && <p class="quiet-text about">{proof.about[stage]}</p>}
         <ul class="claims">
-          {CLAIMS.filter((claim) => claim.status === status).map((claim) => (
-            <li data-doors={claim.doors.join(" ")}>
+          {CLAIMS.filter((claim) => stageOf(claim) === stage).map((claim) => ({ claim, ...where(claim, lang) })).map(({ claim, on, off, notYet }) => (
+            <li id={claim.id} data-doors={claim.doors.join(" ")}>
               <p class="text">{claim.claim[lang]}</p>
+              {(on || off || notYet) && <p class="where">{[on && proof.on(on), off && proof.failed(off), notYet && proof.notYet(notYet)].filter(Boolean).join(" ")}</p>}
               <div class="proof">
                 <code>{claim.project}</code>
                 {claim.evidence.length > 0 && <ul aria-label={proof.evidence}>{claim.evidence.map((link) => <li><a href={link.href}>{link.text[lang]}</a></li>)}</ul>}
               </div>
-              {claim.limit && <p class="limit">{proof.limit}: {claim.limit[lang]}</p>}
+              {claim.limit && <p class="limit">{proof.limit}{colon(lang)}{claim.limit[lang]}</p>}
             </li>
           ))}
         </ul>
       </section>
     ))}
+    <p class="quiet-text">{proof.machines.before} <a href="/status.json">status.json</a>. {proof.machines.after}</p>
+    <p class="quiet-text machines"><code>{AS_OF}</code> <a href={`https://github.com/${NIGHT.repo}/actions/workflows/${NIGHT.workflow}`}><code>{NIGHT.repo}</code> <code>{NIGHT.workflow}</code></a> <code>{NIGHT.jobs.join(", ")}</code></p>
   </div>
   <section class="wide" id="runs" aria-labelledby="runs-title">
-    <h2 id="runs-title">{runsName(lang)}</h2>
+    <h2 id="runs-title">{proof.runs.title(runsName(lang))}</h2>
     <p class="lead after">{proof.runs.lead} {newerRuns(lang)} <a href={ALL_RUNS}>{proof.runs.list}</a></p>
-    {RUNS.map((run) => {
+    {all.map(({ run, workflow }) => {
       const wrong = wrongIn(run.checks);
       return (
         <details>
           <summary>
             <span>
-              {proof.runs.run(run.number)}, {day(lang, run.date)}: <span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
+              {entryName(run, words)} <code>{workflow}</code>, {day(lang, run.date)}{colon(lang)}<span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
             </span>
           </summary>
-          <p class="before"><a href={run.url} aria-label={`${proof.runs.open}: ${proof.runs.run(run.number)}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
+          <p class="before"><a href={run.url} aria-label={`${proof.runs.open}${colon(lang)}${entryName(run, words)}, ${workflow}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
           <CheckList lang={lang} run={run} />
         </details>
       );

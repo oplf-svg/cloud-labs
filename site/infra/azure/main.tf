@@ -1,4 +1,4 @@
-# Free: 100 GB a month, and no way to pay for more. When that is used up, the site stops until the next month.
+# Free: 100 GB a month, and no way to pay for more. What visitors get when that is used up, Microsoft's page does not say.
 resource "azapi_resource" "site" {
   type      = "Microsoft.Web/staticSites@2024-11-01"
   name      = "cloud-labs-site"

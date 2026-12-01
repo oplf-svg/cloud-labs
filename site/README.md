@@ -9,7 +9,7 @@ the same browser tests.
 | `pages` | The pages (Astro), and their words in `src/text`. `src/live` is `/live/`: what the browser takes from GitHub's API, the clock's times from the workflow files, and a copy of GitHub's answer kept with the site (`copy.json`); `fixtures/github` holds GitHub's recorded answers for its tests |
 | `packages/core` | The recorder's data, drawing and player, its look, and the real runs in `data/runs.json` |
 | `packages/recorder-react`, `packages/recorder-angular` | The two builds, each a custom element |
-| `scripts` | `import-runs.mjs` fetches the public logs of the sign-in test, `import-live.mjs` renews the copy that `/live/` shows first, `collect-builds.mjs` measures the builds and puts the licences of what others wrote beside them (`third-party.mjs`) |
+| `scripts` | `import-runs.mjs` and `import-deploys.mjs` fetch the public logs of the sign-in test and of the deploys, `import-live.mjs` renews the copy that `/live/` shows first, `collect-builds.mjs` measures the builds and puts the licences of what others wrote beside them (`third-party.mjs`), `ask-osv.mjs` asks what is known about each package |
 | `e2e` | The browser tests |
 | `infra/aws`, `infra/azure` | One small Terraform stack per cloud |
 | `deploy` | How it is built, deployed and checked |
@@ -21,7 +21,9 @@ npm run dev        # both recorders, then the pages, at http://localhost:4321
 ```
 
 Rules: real recordings link to their run, examples are marked as examples, nothing counts as proven without a public
-test, and no text may hold a name, an account or an address. `npm test` checks what it can of that.
+test, and no text may hold a name but the owner's, an account or a private address. French is typed with the signs of a
+keyboard and set as it is printed (`pages/src/text/typeset.ts`), and a term has one translation
+(`pages/test/translations.test.ts`). `npm test` checks what it can of that.
 
 ## Where it runs
 
@@ -29,7 +31,7 @@ test, and no text may hold a name, an account or an address. `npm test` checks w
 |---|---|---|
 | Served by | CloudFront, from a private S3 bucket in London | Static Web Apps, settings in Central US |
 | Plan | Free flat-rate plan: no overage charges | Free plan: overage cannot be bought |
-| When the allowance is used up | AWS may slow it down | It stops until the next month |
+| When the allowance is used up | AWS may slow it down | More cannot be bought. What visitors get then, [Microsoft's page](https://learn.microsoft.com/en-us/azure/static-web-apps/quotas) does not say |
 | A flood of made-up addresses | [edge.js](infra/aws/edge.js) turns them all into one, which CloudFront keeps, so the storage is asked about it once a day per place | Counts towards the allowance |
 | Headers and file types | AWS's own security headers policy | [staticwebapp.config.json](deploy/staticwebapp.config.json) |
 

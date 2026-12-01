@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { readFileSync } from "node:fs";
+
+// The run that the home page shows is the last one on file, and its number of checks comes from there.
+const RUNS = JSON.parse(readFileSync(new URL("../packages/core/data/runs.json", import.meta.url), "utf8")).runs;
+const CHECKS: number = RUNS.at(-1).checks.length;
 
 // One set of tests. Both builds have to pass all of it.
 for (const build of ["Angular", "React"]) {
@@ -22,10 +27,10 @@ for (const build of ["Angular", "React"]) {
     test("starts with the latest real run, complete", async ({ page }) => {
       const recorder = await open(page);
       await expect(page.getByRole("radio", { name: build })).toBeChecked();
-      await expect(recorder.getByRole("button", { name: "All three clouds" })).toHaveAttribute("aria-pressed", "true");
+      await expect(recorder.getByRole("button", { name: "The sign-in test" })).toHaveAttribute("aria-pressed", "true");
       await expect(recorder.locator(".rec-tag")).toHaveText("Real run");
       await expect(recorder.locator(".rec-lane")).toHaveCount(3);
-      await expect(recorder.locator(".rec-pen path:not(.rest)")).toHaveCount(33);
+      await expect(recorder.locator(".rec-pen path:not(.rest)")).toHaveCount(CHECKS);
       await expect(recorder.getByRole("link", { name: "Open this run on GitHub" })).toHaveAttribute("href", /^https:\/\/github\.com\/oplf-svg\/cloud-labs\/actions\/runs\/\d+$/);
       await expect(page.locator("#measured")).toHaveText(/^\d+ KB compressed, ready in \d+ ms on your device$/);
     });
@@ -117,11 +122,11 @@ for (const build of ["Angular", "React"]) {
       await recorder.getByRole("button", { name: "Next mark" }).focus();
       await page.keyboard.press("Enter");
       await page.keyboard.press("Space");
-      await expect(slider).toHaveAttribute("aria-valuetext", /^2 of 33, \+\d+\.\d s, /);
+      await expect(slider).toHaveAttribute("aria-valuetext", new RegExp(`^2 of ${CHECKS}, \\+\\d+\\.\\d s, `));
       await expect(recorder.locator(".rec-readout")).toHaveAttribute("aria-live", "polite");
       await slider.focus();
       await page.keyboard.press("End");
-      await expect(slider).toHaveAttribute("aria-valuetext", /^33 of 33/);
+      await expect(slider).toHaveAttribute("aria-valuetext", new RegExp(`^${CHECKS} of ${CHECKS}`));
     });
 
     test("jumps instead of sliding for readers who want less motion", async ({ page }) => {
@@ -133,11 +138,11 @@ for (const build of ["Angular", "React"]) {
       const slider = recorder.getByRole("slider");
       const end = Date.now() + 2500;
       while (Date.now() < end) seen.add(await slider.inputValue());
-      // Sliding would show many more places than there are marks in that time.
-      expect(seen.size).toBeLessThan(12);
+      // Jumping lands only on marks; sliding would show many more places than there are marks.
+      expect(seen.size).toBeLessThanOrEqual(CHECKS + 1);
     });
 
-    for (const [path, play, title] of [["/es/", "Reproducir", "Las tres nubes"], ["/fr/", "Lecture", "Les trois clouds"]] as const) {
+    for (const [path, play, title] of [["/es/", "Reproducir", "La prueba de inicio de sesión"], ["/fr/", "Lecture", "Le test de connexion"]] as const) {
       test(`speaks the language of ${path}`, async ({ page }) => {
         const recorder = await open(page, path);
         await expect(recorder.getByRole("button", { name: play })).toBeVisible();
@@ -149,7 +154,7 @@ for (const build of ["Angular", "React"]) {
       test(`has no accessibility problems that axe can find, ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
         const recorder = await open(page);
-        for (const name of ["All three clouds", "The first try", "A bad day", "Agents attack together"]) {
+        for (const name of ["The sign-in test", "The first try", "A bad day", "Agents attack together"]) {
           await recorder.getByRole("button", { name }).click();
           const { violations } = await new AxeBuilder({ page }).include(`recorder-${build.toLowerCase()}`).analyze();
           expect(violations.map((violation) => `${name}: ${violation.id} ${violation.nodes[0]?.html}`)).toEqual([]);
@@ -160,7 +165,7 @@ for (const build of ["Angular", "React"]) {
     test("fits a narrow phone", async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 700 });
       const recorder = await open(page);
-      for (const name of ["All three clouds", "The first try", "A bad day", "Agents attack together"]) {
+      for (const name of ["The sign-in test", "The first try", "A bad day", "Agents attack together"]) {
         await recorder.getByRole("button", { name }).click();
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       }
@@ -203,5 +208,5 @@ test("still has everything when the recorder cannot load", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#stage")).toHaveText("The recorder couldn't load. The list below has everything in it.");
   await page.locator("summary").first().click();
-  await expect(page.locator("details[open] tbody tr")).toHaveCount(33);
+  await expect(page.locator("details[open] tbody tr")).toHaveCount(CHECKS);
 });

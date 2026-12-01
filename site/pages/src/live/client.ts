@@ -1,14 +1,12 @@
 // Asks GitHub while /live/ is open and visible: once at once, then every two minutes, never while the tab is hidden. GitHub
 // allows 60 questions an hour to an address without a sign-in, and caches its answer for a minute. What it sends goes
 // through the same filter as the copy, and is set as text, never as HTML.
-import { en } from "../text/en.ts";
-import { es } from "../text/es.ts";
-import { fr } from "../text/fr.ts";
 import type { Lang, SiteWords } from "../text/types.ts";
 import { RUNS_URL, WORKFLOWS_URL, filterRuns, filterWorkflows, isFull, type Expected } from "./feed.ts";
+import { colon } from "../text/typeset.ts";
+import { WORDS } from "../text/words.ts";
 import { change, stamp, view, type Answer, type DayRows, type Row } from "./view.ts";
 
-const WORDS: Record<Lang, SiteWords> = { en, es, fr };
 const lang = (document.documentElement.lang in WORDS ? document.documentElement.lang : "en") as Lang;
 const words = WORDS[lang];
 const live = words.live;
@@ -79,7 +77,7 @@ function rowsTo(body: HTMLElement, rows: Row[]): void {
       const took = cell("td", row.took, live.feed.took);
       took.className = "num";
       const open = cell("td", live.feed.open, "GitHub", row.url);
-      open.querySelector("a")!.setAttribute("aria-label", `${live.feed.open}: ${row.workflow}, ${row.started}`);
+      open.querySelector("a")!.setAttribute("aria-label", `${live.feed.open}${colon(lang)}${row.workflow}, ${row.started}`);
       tr.append(cell("th", row.workflow), cell("td", row.how, live.feed.how), result, cell("td", row.started, live.feed.started), took, open);
       return tr;
     }),

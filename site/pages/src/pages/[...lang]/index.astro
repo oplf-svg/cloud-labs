@@ -7,9 +7,12 @@ import Part from "../../components/Part.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
+import { everyCloud } from "../../text/clouds.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { LATEST, WORDS, recorderData, runsName, scoreTitle, wrongIn } from "../../text/recordings.ts";
-import { DOORS, STATUSES, type Door, type Lang, type Status } from "../../text/types.ts";
+import { countOf } from "../../text/stages.ts";
+import { DOORS, type Door, type Lang } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
@@ -17,8 +20,7 @@ const words = WORDS[lang];
 const { recorder, score, doors } = words;
 const builds = [["angular", "Angular"], ["react", "React"]] as const;
 const kilobytes = (bytes: number) => new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(bytes / 1024);
-const count = (door: Door) =>
-  doors.count(Object.fromEntries(STATUSES.map((status) => [status, CLAIMS.filter((claim) => claim.status === status && claim.doors.includes(door)).length])) as Record<Status, number>);
+const count = (door: Door) => doors.count(countOf(CLAIMS.filter((claim) => claim.doors.includes(door))));
 // The line under the headline is the first real run, drawn with one pen.
 const all = recorderData(lang);
 const first = all.recordings.find((recording) => recording.id === "first")!;
@@ -31,7 +33,7 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
   <div class="hero">
     <div class="wide">
       <h1><span class="quiet">{words.hero.quiet}</span> <span class="loud">{words.hero.loud}</span></h1>
-      <p class="lead">{words.hero.lead}</p>
+      <p class="lead">{words.hero.lead(everyCloud(lang))}</p>
       <div class="actions">
         <a class="button first" href={to(lang, "/proof/")}>{words.hero.proof}</a>
         <a class="button" href={to(lang, "/how/")}>{words.hero.how}</a>
@@ -62,7 +64,7 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
       </div>
       <script type="application/json" id="recorder-data" set:html={data} is:inline />
       <details>
-        <summary>{recorder.list}: {recorder.latest}</summary>
+        <summary>{recorder.list}{colon(lang)}{recorder.latest}</summary>
         <CheckList lang={lang} run={LATEST} />
         <p class="after"><a href={`${to(lang, "/proof/")}#runs`}>{runsName(lang)}</a></p>
       </details>
@@ -90,7 +92,7 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
                 <td class="num" data-label={score.refused}>{got("denied")}</td>
                 <td class="num" data-label={score.empty}>{got("nothing there")}</td>
                 <td class={`num big ${wrongIn(checks) ? "k-wrong" : "k-refused"}`} data-label={score.wrong}>{wrongIn(checks)}</td>
-                <td data-label="GitHub"><a href={lane.url} aria-label={`${score.open}: ${lane.name}`}>{score.open}</a></td>
+                <td data-label="GitHub"><a href={lane.url} aria-label={`${score.open}${colon(lang)}${lane.name}`}>{score.open}</a></td>
               </tr>
             );
           })}

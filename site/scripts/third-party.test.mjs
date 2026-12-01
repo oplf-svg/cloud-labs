@@ -44,6 +44,10 @@ describe("the licences of what others wrote", () => {
     expect(() => licences(["no-such-package"])).toThrow(/no licence of no-such-package was found/);
   });
 
+  it("are linked on the page that says who made this", () => {
+    expect(read("pages/src/pages/[...lang]/who.astro")).toContain('<li><a href="/builds/third-party.txt">third-party.txt</a></li>');
+  });
+
   it("are served beside the builds, and each build says where", () => {
     const folder = mkdtempSync(join(tmpdir(), "builds-"));
     const put = (path, text) => {

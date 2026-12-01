@@ -1,0 +1,38 @@
+---
+import Part from "../../components/Part.astro";
+import Page from "../../layouts/Page.astro";
+import { OWNER } from "../../text/owner.ts";
+import { everyLang } from "../../text/paths.ts";
+import { WORDS } from "../../text/recordings.ts";
+import type { Lang } from "../../text/types.ts";
+
+export const getStaticPaths = everyLang;
+const { lang } = Astro.props as { lang: Lang };
+const { who } = WORDS[lang];
+---
+
+<Page lang={lang} path="/who/" title={who.title} description={who.lead(OWNER.name)}>
+  <div class="wide page-head">
+    <h1>{who.title}</h1>
+    <p class="lead">{who.lead(OWNER.name)}</p>
+    <p class="after">{who.line(OWNER.name)}</p>
+  </div>
+  <Part id="mine" title={who.mine.title}>
+    <div class="prose"><ul>{who.mine.list.map((one) => <li>{one}</li>)}</ul></div>
+  </Part>
+  <Part id="claude" title={who.claude.title}>
+    <div class="prose"><ul>{who.claude.list.map((one) => <li>{one}</li>)}</ul></div>
+  </Part>
+  <Part id="code" title={who.code.title}>
+    <div class="prose">
+      <ul>
+        <li><a href={OWNER.repositories}>{who.code.repositories}</a></li>
+        <li><a href={OWNER.licence}>{who.code.licence}</a></li>
+        <li><a href="/builds/third-party.txt">third-party.txt</a></li>
+      </ul>
+    </div>
+  </Part>
+  <Part id="reach" title={who.reach}>
+    <div class="prose"><ul>{OWNER.reach.map(({ href, text }) => <li><a href={href}>{text}</a></li>)}</ul></div>
+  </Part>
+</Page>

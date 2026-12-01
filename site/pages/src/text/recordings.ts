@@ -1,19 +1,23 @@
 import type { Data, Mark, Recording } from "@recorder/core";
-import file from "../../../packages/core/data/runs.json";
-import { en } from "./en.ts";
-import { es } from "./es.ts";
-import { fr } from "./fr.ts";
+import { CLOUDS, named } from "./clouds.ts";
 import { day as dayOf } from "./paths.ts";
+import file from "../../../packages/core/data/runs.json";
+import { ANSWERS, DEPLOYS, FIRST, LATEST, RUNS, UNSAID, type Run } from "./runs.ts";
 import type { Lang, SiteWords, Text } from "./types.ts";
+import { typeset } from "./typeset.ts";
+import { WORDS } from "./words.ts";
 
-export const WORDS: Record<Lang, SiteWords> = { en, es, fr };
+export { WORDS };
 
 type Got = keyof SiteWords["recorder"]["got"];
-export type Run = (typeof file.runs)[number];
+type Wanted = keyof SiteWords["recorder"]["wanted"];
+export { FIRST, LATEST, RUNS, type Run } from "./runs.ts";
 export type Check = Run["checks"][number] & { wanted?: string };
-export const RUNS: Run[] = file.runs;
-export const FIRST = RUNS[0]!;
-export const LATEST = RUNS[RUNS.length - 1]!;
+/** The deploys in the form of the other runs: with the clouds that were asked. */
+export const DEPLOYED: Run[] = DEPLOYS.map((run) => ({ ...run, lanes: CLOUDS.filter(({ id }) => run.checks.some((check) => check.lane === id)).map(({ id, name }) => ({ id, name, url: run.url })) }));
+
+/** A run that was repeated has one entry for each time, told apart by its number. */
+export const entryName = (run: { number: number; attempt?: number }, words: SiteWords): string => words.proof.runs.run(run.number) + ((run.attempt ?? 1) > 1 ? ` (${run.attempt})` : "");
 
 export const wrongIn = (checks: Check[]) => checks.filter((check) => !check.ok).length;
 
@@ -23,16 +27,25 @@ export const runsName = (lang: Lang, runs: Run[] = RUNS) => WORDS[lang].recorder
 export const newerRuns = (lang: Lang, runs: Run[] = RUNS) => WORDS[lang].proof.runs.newer(runs[runs.length - 1]!.number);
 export const aboutLatest = (lang: Lang, run: Run = LATEST) => {
   const words = WORDS[lang];
-  return words.recorder.latestAbout(words.score.verdict(run.checks.length, wrongIn(run.checks)), run.lanes.length, runName(lang, run));
+  return words.recorder.latestAbout(words.score.verdict(run.checks.length, wrongIn(run.checks)), named(run.lanes.map((lane) => lane.id), lang), runName(lang, run));
 };
 export const scoreTitle = (lang: Lang, run: Run = LATEST) => WORDS[lang].score.title(runName(lang, run));
 /** Every run of the sign-in test, for as long as GitHub keeps them. */
 export const ALL_RUNS = `https://github.com/${file.repo}/actions/workflows/${file.workflow}`;
 
+/** What a check asked, as shown: the run's own words in English, of a deploy with the answer it wants, or, for a line that no run said, the site's own words. */
+export function asked(check: Check, words: SiteWords): { text: string; own: boolean } {
+  const { unsaid } = words.recorder;
+  if (check.what === UNSAID.ended) return { text: unsaid.ended, own: true };
+  if (check.what === UNSAID.none) return { text: check.ok ? unsaid.off : unsaid.none, own: true };
+  const answer = Object.entries(ANSWERS).find(([sentence]) => new RegExp(`^(?:${sentence})$`).test(check.what))?.[1];
+  return { text: answer ? `${check.what}: ${answer}` : check.what, own: false };
+}
+
 export function toMark(check: Check, words: SiteWords): Mark {
-  const { results, got } = words.recorder;
-  const base = { at: check.at, lane: check.lane, what: check.what };
-  if (!check.ok) return { ...base, kind: "wrong", result: results.wrong(got[check.got as Got], got[check.wanted as Got]) };
+  const { results, got, wanted } = words.recorder;
+  const base = { at: check.at, lane: check.lane, what: asked(check, words).text };
+  if (!check.ok) return { ...base, kind: "wrong", result: got[check.got as Got] + wanted[check.wanted as Wanted] };
   if (check.got === "denied") return { ...base, kind: "refused", result: results.refused };
   if (check.got === "nothing there") return { ...base, kind: "empty", result: results.empty };
   return { ...base, kind: "in", result: check.got === "yes" ? results.confirmed : results.in };
@@ -106,22 +119,24 @@ const UNNOTICED: Moment[] = [
 ];
 
 function example(id: string, title: string, about: string, hour: number, lanes: Record<string, Text>, seen: Moment[], unseen: Moment[], lang: Lang): Recording {
-  const marks = (moments: Moment[]): Mark[] => moments.map((m) => ({ at: m.minute * 60000, lane: m.lane, kind: m.kind, what: m.what[lang], result: m.result[lang] }));
+  const say = (text: Text) => typeset(text)[lang];
+  const marks = (moments: Moment[]): Mark[] => moments.map((m) => ({ at: m.minute * 60000, lane: m.lane, kind: m.kind, what: say(m.what), result: say(m.result) }));
   return {
     id, real: false, title, about, length: 20 * 60000, clock: hour * 60,
-    lanes: Object.entries(lanes).map(([lane, name]) => ({ id: lane, name: name[lang] })),
+    lanes: Object.entries(lanes).map(([lane, name]) => ({ id: lane, name: say(name) })),
     marks: marks(seen), unseen: marks(unseen),
   };
 }
 
 export function recorderData(lang: Lang): Data {
   const words = WORDS[lang];
+  const on = (run: Run) => named(run.lanes.map((lane) => lane.id), lang);
   const { latest, first, firstAbout, player, example: day, exampleAbout, attack, attackAbout } = words.recorder;
   return {
     words: player,
     recordings: [
       fromRun(LATEST, "latest", latest, aboutLatest(lang), words),
-      fromRun(FIRST, "first", first, firstAbout, words),
+      fromRun(FIRST, "first", first, firstAbout(on(FIRST)), words),
       example("day", day, exampleAbout, 9, LANES, DAY, UNSEEN, lang),
       example("attack", attack, attackAbout, 2, ATTACKERS, NIGHT, UNNOTICED, lang),
     ],

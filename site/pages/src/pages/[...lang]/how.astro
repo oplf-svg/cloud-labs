@@ -3,8 +3,13 @@ import Part from "../../components/Part.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
 import { everyLang, to } from "../../text/paths.ts";
+import { RULES } from "../../text/claims.ts";
+import { named } from "../../text/clouds.ts";
+import { COPIES, ON } from "../../text/places.ts";
 import { WORDS } from "../../text/recordings.ts";
+import { stageOfAll } from "../../text/stages.ts";
 import type { Lang } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
@@ -37,9 +42,9 @@ const builds = [["React", sizes.react], ["Angular", sizes.angular]] as const;
     <div class="prose">
       {how.agents.text.map((text) => <p>{text}</p>)}
       <ul class="rows tiers">
-        {how.agents.rules.map(({ rule, state }) => (
+        {how.agents.rules.map((rule, i) => ({ rule, stage: stageOfAll(RULES[i]!) })).map(({ rule, stage }) => (
           <li>
-            <div class="tier two"><span>{rule}</span><span><span class={`status ${state}`}>{proof.statuses[state]}</span></span></div>
+            <div class="tier two"><span>{rule}</span><span><span class={`status ${stage}`}>{proof.stages[stage]}</span></span></div>
           </li>
         ))}
       </ul>
@@ -56,6 +61,22 @@ const builds = [["React", sizes.react], ["Angular", sizes.angular]] as const;
         <thead><tr><th scope="col">{how.builds.build}</th><th scope="col">{how.builds.size}</th><th scope="col">{how.builds.tests}</th></tr></thead>
         <tbody>{builds.map(([name, size]) => <tr><th scope="row">{name}</th><td class="num" data-label={how.builds.size}>{kilobytes(size)}</td><td data-label={how.builds.tests}>{how.builds.same}</td></tr>)}</tbody>
       </table>
+    </div>
+  </Part>
+  <Part id="places" title={how.places.title}>
+    <div class="prose">
+      <p>{how.places.built(named(ON, lang), ON.length === 1)}</p>
+      <p>{how.places.compare}</p>
+      {ON.length === COPIES.length && <p>{how.places.plan}</p>}
+      <ul>
+        {COPIES.map(({ id, host }) => (
+          <li>
+            {host ? (
+              <><a href={`https://${host}${to(lang)}`}>{how.places.copy(named([id], lang))}</a> · <a href={`https://${host}/files.txt`} aria-label={`${how.places.list}${colon(lang)}${named([id], lang)}`}>{how.places.list}</a></>
+            ) : how.places.off(named([id], lang))}
+          </li>
+        ))}
+      </ul>
     </div>
   </Part>
   <Part id="rules" title={how.rules.title}>
