@@ -27,13 +27,14 @@ locals {
     worker  = { user = "live_worker", pool = 10 }
   }
 
-  identities = toset(["api", "worker", "migrate"])
+  identities = toset(["app", "migrate"])
 
-  # Which secrets of the vault each identity may read, and nothing else. feeds-json is made empty here, so that the rights are
-  # there long before any program asks; the owner writes the real one over it.
+  # Which secrets of the vault each identity may read, and nothing else. The API and the worker are two containers of one app,
+  # and any container of an app can act as any identity of it, so they share one: each container is given only its own
+  # connection, but cannot be kept from the other's. feeds-json is made empty here, so that the rights are there long before
+  # any program asks; the owner writes the real one over it.
   reads = {
-    api     = ["api-database", "feeds-json"]
-    worker  = ["worker-database"]
+    app     = ["api-database", "worker-database", "feeds-json"]
     migrate = ["migrate-database", "owner-password", "api-password", "worker-password"]
   }
 
@@ -41,59 +42,12 @@ locals {
   stop_id     = "${local.group}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
 }
 
-# Network: the database has no address on the internet. The apps reach it inside this network.
+# No network of our own: in one, Azure bills a load balancer and an address for the environment, about 22 USD a month
+# (Microsoft's price list, UK South, 1 December 2026). The database is reached over the internet instead, with TLS, and its
+# firewall lets in only the addresses that the app goes out from (deploy.py keeps that list exact), never "all of Azure".
 
-resource "azapi_resource" "network" {
-  type      = "Microsoft.Network/virtualNetworks@2024-05-01"
-  name      = "vnet-live"
-  parent_id = local.group
-  location  = local.region
-  tags      = local.tags
-
-  body = {
-    properties = {
-      addressSpace = { addressPrefixes = ["10.42.0.0/22"] }
-      subnets = [
-        # Container Apps without workload profiles want /23, not delegated.
-        { name = "apps", properties = { addressPrefix = "10.42.0.0/23" } },
-        {
-          name = "database"
-          properties = {
-            addressPrefix = "10.42.2.0/28"
-            delegations   = [{ name = "postgres", properties = { serviceName = "Microsoft.DBforPostgreSQL/flexibleServers" } }]
-          }
-        },
-      ]
-    }
-  }
-}
-
-# The only part that costs on its own while nothing happens: 0.50 USD a month.
-resource "azapi_resource" "zone" {
-  type      = "Microsoft.Network/privateDnsZones@2024-06-01"
-  name      = "live.private.postgres.database.azure.com"
-  parent_id = local.group
-  location  = "global"
-  tags      = local.tags
-  body      = {}
-}
-
-resource "azapi_resource" "zone_link" {
-  type      = "Microsoft.Network/privateDnsZones/virtualNetworkLinks@2024-06-01"
-  name      = "vnet-live"
-  parent_id = azapi_resource.zone.id
-  location  = "global"
-  tags      = local.tags
-
-  body = {
-    properties = {
-      registrationEnabled = false
-      virtualNetwork      = { id = azapi_resource.network.id }
-    }
-  }
-}
-
-# Logs: inside the 5 GB a month that are free, and kept 30 days.
+# Logs: at most about 1 GB a month, kept 30 days. The 5 GB a month that are free are for the whole billing account, so even if
+# others use them up, these cost at most about 2.60 a month.
 
 resource "azapi_resource" "logs" {
   type      = "Microsoft.OperationalInsights/workspaces@2023-09-01"
@@ -106,13 +60,13 @@ resource "azapi_resource" "logs" {
     properties = {
       sku              = { name = "PerGB2018" }
       retentionInDays  = 30
-      workspaceCapping = { dailyQuotaGb = 0.1 }
+      workspaceCapping = { dailyQuotaGb = 0.03 }
     }
   }
 }
 
-# Container Apps without workload profiles, so no fee for the environment. Its logs go to the workspace through a diagnostic
-# setting, so that the workspace's key is never asked for.
+# Container Apps without workload profiles and without a network of its own, so no fee for the environment. Its logs go to
+# the workspace through a diagnostic setting, so that the workspace's key is never asked for.
 resource "azapi_resource" "environment" {
   type      = "Microsoft.App/managedEnvironments@2024-03-01"
   name      = "cae-live"
@@ -123,11 +77,7 @@ resource "azapi_resource" "environment" {
   body = {
     properties = {
       appLogsConfiguration = { destination = "azure-monitor" }
-      vnetConfiguration = {
-        infrastructureSubnetId = "${azapi_resource.network.id}/subnets/apps"
-        internal               = false
-      }
-      zoneRedundant = false
+      zoneRedundant        = false
     }
   }
 
@@ -249,7 +199,7 @@ resource "azapi_resource" "reads" {
 }
 
 # The database: PostgreSQL 18, because db/store.sql reads old and new rows in RETURNING. The size of Azure's free year:
-# B1ms and 32 GB. Reachable only inside the network.
+# B1ms and 32 GB. Its firewall starts closed: no address may reach it until deploy.py adds the app's own.
 resource "azapi_resource" "server" {
   type      = "Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01"
   name      = local.server
@@ -269,18 +219,12 @@ resource "azapi_resource" "server" {
       storage            = { storageSizeGB = 32, autoGrow = "Disabled" }
       backup             = { backupRetentionDays = 7, geoRedundantBackup = "Disabled" }
       highAvailability   = { mode = "Disabled" }
-      network = {
-        delegatedSubnetResourceId   = "${azapi_resource.network.id}/subnets/database"
-        privateDnsZoneArmResourceId = azapi_resource.zone.id
-        publicNetworkAccess         = "Disabled"
-      }
+      network            = { publicNetworkAccess = "Enabled" }
     }
   }
 
   sensitive_body         = { properties = { administratorLoginPassword = ephemeral.random_password.login["migrate"].result } }
   sensitive_body_version = { "properties.administratorLoginPassword" = tostring(local.live.passwords) }
-
-  depends_on = [azapi_resource.zone_link]
 }
 
 resource "azapi_resource" "database" {
@@ -295,5 +239,5 @@ resource "azapi_resource" "database" {
 
 output "address" {
   description = "Where GitHub sends its news, and where the site asks."
-  value       = local.image == null ? null : "https://${azapi_resource.api[0].output.host}"
+  value       = local.image == null ? null : "https://${azapi_resource.app[0].output.host}"
 }

@@ -6,23 +6,35 @@ locals {
   postgres = "docker.io/library/postgres@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35" # 18-bookworm, 1 Dec 2026
   vault_at = "https://${local.vault}.vault.azure.net/secrets"
 
-  # Only what the image reads. The worker gets no feeds file: it knows a run by the name of its feed.
   live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net,https://d1uid3ba1puocj.cloudfront.net"
-  size         = { cpu = 0.25, memory = "0.5Gi" }
+
+  # Azure bills a replica, not a container: the two containers together are its smallest size, 0.25 vCPU and 0.5 GiB.
+  half = { cpu = 0.125, memory = "0.25Gi" }
+  size = { cpu = 0.25, memory = "0.5Gi" }
+
+  # A replica costs the idle rate only while it receives less than 1,000 bytes a second and uses less than 0.01 vCPU (Microsoft's
+  # billing page). The worker's defaults ask the database about 16 times a second; one loop that rests 5 seconds asks once in 5.
+  # The page asks every 10 seconds, so a run is shown at most 5 seconds later.
+  worker_settings = [
+    { name = "PLATFORM_LOOPS", value = "1" },
+    { name = "PLATFORM_PAUSE_MS", value = "5000" },
+  ]
 }
 
-resource "azapi_resource" "api" {
+# One app, one replica, two containers: the API and the worker. A container that breaks is started again alone, so a worker that
+# dies does not take the API with it.
+resource "azapi_resource" "app" {
   count = length(local.apps)
 
   type      = "Microsoft.App/containerApps@2024-03-01"
-  name      = "ca-live-api"
+  name      = "ca-live"
   parent_id = local.group
   location  = local.region
   tags      = local.tags
 
   identity {
     type         = "UserAssigned"
-    identity_ids = [azapi_resource.identity["api"].id]
+    identity_ids = [azapi_resource.identity["app"].id]
   }
 
   body = {
@@ -30,81 +42,54 @@ resource "azapi_resource" "api" {
       managedEnvironmentId = azapi_resource.environment.id
       configuration = {
         activeRevisionsMode = "Single"
-        # The automatic stop and the switch change only these two, and scale below.
+        # The automatic stop and the switch change only these two, and scale below. It is made switched off ("on" in
+        # live.json), so that its firewall, its tables and its roles can be made before it starts.
         ingress = {
-          external      = true
+          external      = local.live.on
           targetPort    = 8080
           transport     = "http"
           allowInsecure = false
           traffic       = [{ latestRevision = true, weight = 100 }]
         }
         secrets = [
-          { name = "database", keyVaultUrl = "${local.vault_at}/api-database", identity = azapi_resource.identity["api"].id },
-          { name = "feeds", keyVaultUrl = "${local.vault_at}/feeds-json", identity = azapi_resource.identity["api"].id },
+          for name in ["api-database", "worker-database", "feeds-json"] :
+          { name = name, keyVaultUrl = "${local.vault_at}/${name}", identity = azapi_resource.identity["app"].id }
         ]
       }
       template = {
-        containers = [{
-          name      = "api"
-          image     = local.apps.one
-          resources = local.size
-          env = [
-            { name = "PLATFORM_DATABASE", secretRef = "database" },
-            { name = "PLATFORM_FEEDS", value = "/feeds/feeds.json" },
-            { name = "PLATFORM_LIVE_REPOSITORY", value = "oplf-svg/cloud-labs" },
-            { name = "PLATFORM_LIVE_ORIGINS", value = local.live_origins },
-          ]
-          volumeMounts = [{ volumeName = "feeds", mountPath = "/feeds" }]
-          probes = [
-            { type = "Liveness", httpGet = { path = "/health/live", port = 8080 }, periodSeconds = 10, failureThreshold = 3 },
-            { type = "Readiness", httpGet = { path = "/health/ready", port = 8080 }, periodSeconds = 10, failureThreshold = 3 },
-          ]
-        }]
-        volumes = [{ name = "feeds", storageType = "Secret", secrets = [{ secretRef = "feeds", path = "feeds.json" }] }]
-        scale   = { minReplicas = 1, maxReplicas = 1 }
+        containers = [
+          {
+            name      = "api"
+            image     = local.apps.one
+            resources = local.half
+            env = [
+              { name = "PLATFORM_DATABASE", secretRef = "api-database" },
+              { name = "PLATFORM_FEEDS", value = "/feeds/feeds.json" },
+              { name = "PLATFORM_LIVE_REPOSITORY", value = "oplf-svg/cloud-labs" },
+              { name = "PLATFORM_LIVE_ORIGINS", value = local.live_origins },
+            ]
+            volumeMounts = [{ volumeName = "feeds", mountPath = "/feeds" }]
+            probes = [
+              { type = "Liveness", httpGet = { path = "/health/live", port = 8080 }, periodSeconds = 60, failureThreshold = 3 },
+              { type = "Readiness", httpGet = { path = "/health/ready", port = 8080 }, periodSeconds = 60, failureThreshold = 3 },
+            ]
+          },
+          {
+            name      = "worker"
+            image     = local.apps.one
+            command   = ["/usr/bin/dotnet"]
+            args      = ["/app/worker/Platform.Worker.dll"]
+            resources = local.half
+            env       = concat([{ name = "PLATFORM_DATABASE", secretRef = "worker-database" }], local.worker_settings)
+          },
+        ]
+        volumes = [{ name = "feeds", storageType = "Secret", secrets = [{ secretRef = "feeds-json", path = "feeds.json" }] }]
+        scale   = { minReplicas = local.live.on ? 1 : 0, maxReplicas = 1 }
       }
     }
   }
 
   response_export_values = { host = "properties.configuration.ingress.fqdn" }
-
-  depends_on = [azapi_resource.reads]
-}
-
-resource "azapi_resource" "worker" {
-  count = length(local.apps)
-
-  type      = "Microsoft.App/containerApps@2024-03-01"
-  name      = "ca-live-worker"
-  parent_id = local.group
-  location  = local.region
-  tags      = local.tags
-
-  identity {
-    type         = "UserAssigned"
-    identity_ids = [azapi_resource.identity["worker"].id]
-  }
-
-  body = {
-    properties = {
-      managedEnvironmentId = azapi_resource.environment.id
-      configuration = {
-        activeRevisionsMode = "Single"
-        secrets             = [{ name = "database", keyVaultUrl = "${local.vault_at}/worker-database", identity = azapi_resource.identity["worker"].id }]
-      }
-      template = {
-        containers = [{
-          name      = "worker"
-          image     = local.apps.one
-          command   = ["/usr/bin/dotnet"]
-          args      = ["/app/worker/Platform.Worker.dll"]
-          resources = local.size
-          env       = [{ name = "PLATFORM_DATABASE", secretRef = "database" }]
-        }]
-        scale = { minReplicas = 1, maxReplicas = 1 }
-      }
-    }
-  }
 
   depends_on = [azapi_resource.reads]
 }

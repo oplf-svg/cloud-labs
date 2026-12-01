@@ -11,19 +11,20 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 
 | Part | What | Size |
 |---|---|---|
-| `ca-live-api` | webhook-platform's API: `POST /hooks/github-cloud-labs`, `GET /live.json`. The only part on the internet, HTTPS only | 0.25 vCPU, 0.5 GiB, 1 replica |
-| `ca-live-worker` | webhook-platform's worker: one row per run | 0.25 vCPU, 0.5 GiB, 1 replica |
+| `ca-live` | One app, one replica, two containers: webhook-platform's API (`POST /hooks/github-cloud-labs`, `GET /live.json`, the only port on the internet, HTTPS only) and its worker (one row per run). A container that breaks is started again alone | 0.125 vCPU and 0.25 GiB each, 0.25 and 0.5 together |
 | `job-live-migrate` | webhook-platform's migration, by hand | the same, while it runs |
 | `job-live-roles` | PostgreSQL's own image runs [roles.sql](roles.sql): what each program may do in the database. By hand | the same, while it runs |
-| `psql-live-…` | PostgreSQL 18, B1ms, 32 GB, no address on the internet | Azure's free year |
+| `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Reached over the internet with TLS; its firewall lets in exactly the addresses that the app goes out from, kept so by `deploy.py`, never "all of Azure" | Azure's free year |
 | `kv-live-…` | Key Vault, roles only. The connections to the database, and `feeds-json`, made empty, which the owner writes over | |
-| `vnet-live`, a private DNS zone | The network in which the programs reach the database | |
 | `log-live` | Logs, at most 0.1 GB a day, kept 30 days | |
 | `alert-live-requests-five-minutes`, `alert-live-requests-day`, `ag-live-stop`, `logic-live-stop` | The automatic stop | |
+| `alert-live-errors`, `ag-live-mail` | A mail when the app answers with errors | |
 
 Every program runs `ghcr.io/oplf-svg/webhook-platform` by its fingerprint, named with its commit in [live.json](live.json). Before
 each look and deploy, `gh attestation verify` has to show that webhook-platform's `image.yml` built and signed it from `main` at
-that commit. Until webhook-platform has such an image, `image` is `null` and only the network, the vault and the database exist.
+that commit. Until webhook-platform has such an image, `image` is `null` and only the environment, the logs, the vault and the
+database exist. With an image, `on` in live.json decides whether the app is on the internet: it is made switched off, so that its
+firewall, its tables and its roles exist before it starts.
 
 ## Apart from the night
 
@@ -44,10 +45,15 @@ Azure bills each request that reaches a container app, also with one replica, an
    `logic-live-stop`, which acts as `id-live-stop` (made by the bootstrap: it may read and change the container apps of this
    group, nothing else). It makes the API's ingress internal and
    lets the API scale to 0. The owners of the subscription get a mail. The Logic App does nothing when the alert says it is over.
-2. **By hand:** the workflow `live`, step `stop`, after the owner's approval: the same for the API, and the worker to 0 too.
+2. **By hand:** the workflow `live`, step `stop`, after the owner's approval: the same.
 3. **On again:** the workflow `live`, step `start`, or any deploy, after the owner's approval. The look names what a deploy
    changes, path by path: `body.properties.configuration.ingress.external` means that it turns the API on again.
-4. **The budget,** 5 USD a month on the group, mails the owners at 80 % spent and at 100 % expected. It stops nothing.
+4. **The budget,** 10 a month on the group, mails the owners at 80 % spent and at 100 % expected. It stops nothing.
+
+Two watches that stop nothing: more than two answers with an error (5xx) in 15 minutes mail the owners (`alert-live-errors`), and
+each morning the workflow `live` looks once by itself and turns red if what is live is not what `main` says (also when it is
+switched off) or if the database's firewall no longer fits the app's addresses. Either way: run `live`, step `start`, which
+fits the firewall again. GitHub does not send again what failed in the meantime.
 
 The address that starts the Logic App carries a signature. Whoever has it can only switch the API off. It is in the state and in
 the action group, which this repo's identities that look and deploy can read, and nobody else's.
@@ -55,26 +61,54 @@ the action group, which this repo's identities that look and deploy can read, an
 ## The database
 
 Each program signs in as its own role: the API may keep what arrives and read the runs, and cannot see orders or delete anything;
-the worker does the rest; the migration owns the tables. The passwords are made by Terraform while a run lasts and written to
-Azure, never into a plan or the state. When `passwords` in live.json goes up, all of them are made again; then run
-`job-live-roles` once, then `stop` and `start`, so that both programs start again with the new connections. Signing in with the
-programs' own identities, without passwords, is the next change of webhook-platform.
+the worker does the rest; the migration owns the tables. The API and the worker are two containers of one app and share its
+identity, so each is given only its own connection, but a broken API could fetch the worker's from the vault.
 
-## What it costs (Microsoft's price list for UK South, read on 1 December 2026)
+The database is reached over the internet, with TLS (`verify-full`). Its firewall starts closed, and `deploy.py` keeps it at exactly
+one rule per address that Azure names for the app and its two jobs: after each deploy (also one that broke off) and each `start`,
+one change at a time, waiting while Azure is busy; the look says whether it fits. It never adds a range, it removes any other
+rule (also the one for "all of Azure", also one made by hand), and while Azure names no address it changes nothing.
 
-| | A month |
-|---|---|
-| Two container apps, both idle, after the free grant | 13.61 |
-| The worker counted as active, which it likely is: it asks the database several times a second | about 11 more |
-| The private DNS zone | 0.50 |
-| The two metric alerts | about 0.20 (from memory, not read) |
-| PostgreSQL B1ms, 32 GB, backups | 0 in the free year (offered to this subscription), then 18.13 |
-| Key Vault, Logic App, logs, traffic | about 0 at this volume |
-| **Total** | **about 14 to 25, then about 32 to 43** |
+**What that firewall is worth, plainly:** without a network of its own, the app goes out from the addresses of the part of Azure
+that it runs in, which other customers share. So the firewall keeps out the internet at large, but not that part of Azure; there,
+what protects the database is the password, 40 random characters per role, and TLS. Signing in with the app's own identity, without
+passwords, is webhook-platform's next change, and with this shape it is the more urgent one. If Azure gives the app other
+addresses, it cannot reach the database until the next deploy or `start`; `/health/ready` says so, the error alert mails when
+requests come, and the morning look is red at the latest the next morning. GitHub's deliveries in between are lost.
 
-A flood that stays under both limits all month brings at most about 9 million requests, about 3 USD, and the API counted as
-active, about 11 more. Not counted here: what Azure itself puts into its own group for an environment with a network (a load
-balancer and an address), which the budget on this group does not see either. The budget is in the subscription's currency.
+The passwords are made by Terraform while a run lasts and written to Azure, never into a plan or the state. When `passwords` in live.json goes up, all of them are made again; then run
+`job-live-roles` once, then `stop` and `start`, so that both programs start again with the new connections.
+
+## What it costs (Microsoft's price list for UK South, read on 1 December 2026, 20:46 to 20:48 UTC)
+
+| | Price read | A month |
+|---|---|---|
+| The app, 0.25 vCPU and 0.5 GiB, one replica, idle | 0.000004 per vCPU-second and per GiB-second idle; 180,000 vCPU-s and 360,000 GiB-s free a month | 5.72 (7.88 if the free amount does not count against idle time) |
+| Each `/live/` page kept open all month | active vCPU 0.000034 per second while it is asked | up to about 2 |
+| Three metric alerts | 0.10 per time series a month | at most 0.30 |
+| Key Vault, about 5,000 reads a month | 0.03 per 10,000 | about 0.02 |
+| Logs, at most 0.03 GB a day | 2.88 per GB beyond 5 GB a month free for the whole billing account | 0, at most 2.60 if others use the free 5 GB |
+| Logic App, a few runs | about 0.0002 per action | about 0 |
+| PostgreSQL B1ms | 0.019 an hour | 0 in the free year (offered to this subscription), then 13.87 |
+| Its 32 GB | 0.133 per GB-month | 0 in the free year, then 4.26 |
+| **Total** | | **about 6 to 8 in the free year, then about 24 to 26** |
+
+The worker asks the database once in 5 seconds (`PLATFORM_LOOPS=1`, `PLATFORM_PAUSE_MS=5000`), so that the replica stays below
+Azure's idle limits (under 0.01 vCPU and under 1,000 bytes a second received). That is expected, not measured: the first week's
+costs in Cost Management show it. The free amounts are per subscription; no other container app uses them today. Each page kept
+open adds up to 2, and there is no limit to visitors. A flood that stays under both stop limits all month
+brings at most about 9 million requests, about 3 USD, and counts the replica as active, about 14 more.
+
+**What a network of our own would cost:** a Consumption environment in our own network is billed a standard load balancer
+(0.025 an hour, 18.25 a month) and a static public address (0.005 an hour, 3.65 a month), and the database's private DNS zone
+0.50: about 22.40 more each month. That is why there is none.
+
+The budget is 12 a month in the subscription's currency while the database is free (6 to 8 expected, plus a page or two kept
+open); it should go to 30 when the free year ends. A flood under both stop limits could reach about 23 in its month: the budget
+mails, the stop limits it.
+Microsoft's price list also has a meter "Environment Management Hour" (0.10 an hour, from 1 November 2026); Microsoft's pages say
+it is for dedicated plans, private endpoints and planned maintenance, and that a Consumption-only environment costs nothing by
+itself. This stack uses none of those. The first bill shows whether that holds.
 
 ## Steps of the owner, in this order
 
@@ -86,15 +120,17 @@ balancer and an address), which the budget on this group does not see either. Th
    `test_workflows.py` holds both to the same rules and fails if they differ.
 4. Run the Azure bootstrap with `run.sh` as before, and `load_secrets.py` on the Mac. New: the group, the identity of the live feed,
    `id-live-stop`, the budget, the container, and Microsoft.KeyVault and Microsoft.Logic among what pipelines may turn on.
-5. Actions → live → Run workflow → `deploy`. Read the look; approve. This makes the network, the vault and the database.
+5. Actions → live → Run workflow → `deploy`. Read the look; approve. This makes the vault and the database.
 6. The secret for GitHub, on the Mac: `openssl rand -hex 32`, kept only in the clipboard. In the portal, the vault `kv-live-…` →
    Access control → give yourself "Key Vault Secrets Officer" → Secrets → `feeds-json` → New version, value
    `{"feeds":[{"name":"github-cloud-labs","shop":"github","scheme":"github","secrets":["<the secret>"]}]}`. Then take the role away
    again. A deploy never writes over it.
-7. Once webhook-platform's image for the feed is merged and signed, a pull request here names it in live.json. Merge, look,
-   approve: this makes the programs and the stop. If Azure says that an app may not read the vault yet, run the deploy again
-   in ten minutes: new rights take a while.
-8. In the portal: `job-live-migrate` → Run now; when it has succeeded, `job-live-roles` → Run now.
+7. Once webhook-platform's image for the feed is merged and signed, a pull request here names it in live.json, with `on` still
+   `false`. Merge, look, approve: this makes the app switched off, the jobs and the stop, and lets the app's addresses through
+   the database's firewall. If Azure says that an app may not read the vault yet, run the deploy again in ten minutes: new
+   rights take a while.
+8. In the portal: `job-live-migrate` → Run now; when it has succeeded, `job-live-roles` → Run now. Then a pull request with `on`
+   `true`; merge, look, approve: the app starts.
 9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge and approve. Open `/live.json`
    a few times. Within minutes the API is off the internet and the mail is there. Then a pull request back to 50000; merge and
    approve, which also puts it back.
@@ -106,8 +142,13 @@ balancer and an address), which the budget on this group does not see either. Th
 ## What is not known yet
 
 - Whether Azure takes everything as it is written here: it is tested against a stand-in only. The first look shows it.
-- Whether an environment with a network of its own costs anything more on Azure's side.
 - Whether the programs trust the database's certificate (`SSL Mode=VerifyFull`) with the roots in webhook-platform's image.
+- Whether Azure takes 0.125 vCPU per container; Microsoft's page names only what the containers add up to. If not, webhook-platform
+  runs both programs in one process instead.
+- Whether the app's outbound addresses stay the same for long, and how many Azure names.
+- Whether the morning look stays green on an unchanged stack: Azure may give some values back in another form (letter case, empty
+  parts of the Logic App). The first mornings show it, and the code is changed to match.
+- GitHub turns off a schedule after 60 days without activity in the repo; the night's own check watches that for cloud-labs.
 - Whether refused requests are billed, and the price of the alerts.
 - Whether Azure takes PostgreSQL 18 with the interface of 2024-08-01; if not, the first deploy says so, and a newer one is needed.
 - Whether PostgreSQL's image has the roots for `verify-full` in the job `job-live-roles`, and whether Docker Hub lets it be fetched.

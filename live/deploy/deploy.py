@@ -53,40 +53,55 @@ STACK = {
     "azapi_resource.action_group[0]",
     'azapi_resource.alert["day"]',
     'azapi_resource.alert["five-minutes"]',
-    "azapi_resource.api[0]",
+    "azapi_resource.app[0]",
     "azapi_resource.database",
     "azapi_resource.environment",
     "azapi_resource.environment_logs",
+    "azapi_resource.errors[0]",
     "azapi_resource.logs",
+    "azapi_resource.mail[0]",
     "azapi_resource.migrate[0]",
-    "azapi_resource.network",
     "azapi_resource.roles[0]",
     "azapi_resource.server",
     "azapi_resource.stop[0]",
     "azapi_resource.vault",
-    "azapi_resource.worker[0]",
-    "azapi_resource.zone",
-    "azapi_resource.zone_link",
     "azapi_resource_action.callback[0]",
-    *(f'azapi_resource.identity["{name}"]' for name in ("api", "migrate", "worker")),
+    *(f'azapi_resource.identity["{name}"]' for name in ("app", "migrate")),
     *(f'azapi_resource.secret["{name}"]' for name in ("api-database", "api-password", "feeds-json", "migrate-database", "owner-password", "worker-database", "worker-password")),
     *(
         f'azapi_resource.reads["{who}/{name}"]'
         for who, names in {
-            "api": ["api-database", "feeds-json"],
-            "worker": ["worker-database"],
+            "app": ["api-database", "worker-database", "feeds-json"],
             "migrate": ["migrate-database", "owner-password", "api-password", "worker-password"],
         }.items()
         for name in names
     ),
 }
 
-# What Azure has to have turned on for it. Registering is free, and only these may be.
-PROVIDERS = ["Microsoft.App", "Microsoft.DBforPostgreSQL", "Microsoft.Insights", "Microsoft.KeyVault", "Microsoft.Logic", "Microsoft.ManagedIdentity", "Microsoft.Network", "Microsoft.OperationalInsights"]
+# What holds no data and no address that someone else knows, and so may be made again.
+REMADE = {
+    "azapi_resource.action_group", "azapi_resource.alert", "azapi_resource.app", "azapi_resource.environment_logs", "azapi_resource.errors",
+    "azapi_resource.mail", "azapi_resource.migrate", "azapi_resource.roles", "azapi_resource.stop", "azapi_resource_action.callback",
+}
 
-# How each program stands when it is on, and when it is off. `stop` and the Logic App in stop.tf make the same change.
-ON = {"ca-live-api": (True, 1), "ca-live-worker": (None, 1)}
-OFF = {"ca-live-api": (False, 0), "ca-live-worker": (None, 0)}
+# What Azure has to have turned on for it. Registering is free, and only these may be.
+PROVIDERS = ["Microsoft.App", "Microsoft.DBforPostgreSQL", "Microsoft.Insights", "Microsoft.KeyVault", "Microsoft.Logic", "Microsoft.ManagedIdentity", "Microsoft.OperationalInsights"]
+
+# How the app (the API and the worker) stands when it is on, and when it is off. `stop` and the Logic App in stop.tf make the
+# same change.
+ON = {"ca-live": (True, 1)}
+OFF = {"ca-live": (False, 0)}
+
+# The database's firewall lets in exactly the addresses that the app goes out from, one rule each, and nothing else.
+SERVER = "providers/Microsoft.DBforPostgreSQL/flexibleServers"
+DATABASES = "2024-08-01"
+RULE = "app-"
+# Without a network of its own, the environment goes out from the addresses of the part of Azure that it runs in, which can be
+# many. A Flexible server takes at most 128 rules.
+MOST_ADDRESSES = 100
+JOBS = ("job-live-migrate", "job-live-roles")
+# Azure changes a server's firewall one rule at a time, and says "busy" (409) to the next one meanwhile.
+TRIES, PAUSE = 40, 15
 
 # webhook-platform's image, and who may have signed how it was built.
 IMAGE = "ghcr.io/oplf-svg/webhook-platform"
@@ -98,7 +113,9 @@ class Stop(Exception):
 
 
 class Refused(Stop):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 def harmless(text):
@@ -123,9 +140,12 @@ def read_settings(path=SETTINGS):
         settings = json.loads(path.read_text(encoding="utf-8"))
     except ValueError:
         raise Stop("live.json is not JSON.") from None
-    names = {"image", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day", "passwords"}
+    names = {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day", "passwords"}
     if not isinstance(settings, dict) or set(settings) != names:
-        raise Stop("live.json does not have exactly its four names.")
+        raise Stop("live.json does not have exactly its five names.")
+    # The app is made switched off, so that its firewall, its tables and its roles can be made before it starts.
+    if type(settings["on"]) is not bool or (settings["on"] and settings["image"] is None):
+        raise Stop("on in live.json has to be true or false, and can be true only once there is an image.")
     image, passwords = settings["image"], settings["passwords"]
     if image is not None:
         if not isinstance(image, dict) or set(image) != {"digest", "commit"}:
@@ -144,7 +164,7 @@ def read_settings(path=SETTINGS):
 def check_image(image, env, run, work):
     """GitHub's signature of how the image was built: by image.yml of webhook-platform, from main, at that commit."""
     if image is None:
-        print("No image yet: the network, the vault and the database only.")
+        print("No image yet: the environment, the vault and the database only.")
         return
     command = [
         "gh", "attestation", "verify", f"oci://{IMAGE}@{image['digest']}",
@@ -188,11 +208,34 @@ class Azure:
         if missing and status == 404:
             return None
         if not 200 <= status < 300:
-            raise Refused(f"Azure refused to {what}: HTTP {status}.")
+            raise Refused(f"Azure refused to {what}: HTTP {status}.", status)
         return json.loads(answered or b"{}")
 
     def unregistered(self):
         return [name for name in PROVIDERS if self("GET", f"providers/{name}", "2021-04-01", what=f"say whether {name} is turned on")["registrationState"] != "Registered"]
+
+    def addresses(self):
+        """The addresses that the app and its two jobs go out from, as Azure says. None while there is no app."""
+        app = self("GET", f"{GROUP}/providers/Microsoft.App/containerApps/{next(iter(ON))}", APPS, what="read the app", missing=True)
+        if app is None:
+            return None
+        found = []
+        for one in [app, *(self("GET", f"{GROUP}/providers/Microsoft.App/jobs/{job}", APPS, what="read the jobs", missing=True) for job in JOBS)]:
+            listed = ((one or {}).get("properties") or {}).get("outboundIpAddresses") or []
+            found += listed if isinstance(listed, list) else [None]
+        return sorted(set(found), key=str)
+
+    def server(self):
+        servers = self("GET", f"{GROUP}/{SERVER}", DATABASES, what="list the database servers").get("value") or []
+        names = [server.get("name") for server in servers if re.fullmatch("psql-live-[0-9a-f]{8}", str(server.get("name")))]
+        if len(names) > 1:
+            raise Stop("There is more than one database of the live feed.")
+        return names[0] if names else None
+
+    def rules(self, server):
+        """The firewall's rules, by name: (first, last) address."""
+        listed = self("GET", f"{GROUP}/{SERVER}/{server}/firewallRules", DATABASES, what="read the database's firewall").get("value") or []
+        return {rule.get("name"): ((rule.get("properties") or {}).get("startIpAddress"), (rule.get("properties") or {}).get("endIpAddress")) for rule in listed}
 
     def standing(self):
         """Whether each program is on the internet and how many replicas it may have, by name. None where it does not exist."""
@@ -219,6 +262,82 @@ def has_state(token, env, send):
     if status != 200:
         raise Refused(f"Azure refused to say whether there is a state: HTTP {status}.")
     return headers.get("Content-Length") != "0"
+
+
+def public_ipv4(text):
+    """One public IPv4 address: none of the ranges that are private, shared, local or the address of all of them."""
+    found = re.fullmatch(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})", str(text))
+    if not found or any(int(part) > 255 or (len(part) > 1 and part[0] == "0") for part in found.groups()):
+        return False
+    a, b = int(found.group(1)), int(found.group(2))
+    return not (a in (0, 10, 127) or a >= 224 or (a, b) == (169, 254) or (a == 172 and 16 <= b <= 31) or (a, b) == (192, 168) or (a == 100 and 64 <= b <= 127))
+
+
+def rule_name(address):
+    return RULE + address.replace(".", "-")
+
+
+def firewall_wanted(addresses):
+    return {rule_name(address): (address, address) for address in addresses or []}
+
+
+def unusable(addresses):
+    """Why these addresses cannot be let in, or None. A list that Azure gives while nothing runs may be empty."""
+    if len(addresses) > MOST_ADDRESSES:
+        return f"Azure names {len(addresses)} addresses for the app, more than the firewall should hold"
+    if not all(public_ipv4(address) for address in addresses):
+        return "Azure names addresses for the app that are not single public addresses"
+    return None
+
+
+def firewall_state(azure):
+    """"none" while there is no app, no database or no address yet; else "fits", "differs", or why it cannot."""
+    server, addresses = azure.server(), azure.addresses()
+    if server is None or not addresses:
+        return "none"
+    return unusable(addresses) or ("fits" if azure.rules(server) == firewall_wanted(addresses) else "differs")
+
+
+def settle(azure, sleep, method, path, body, what, done):
+    """One change of the firewall: again while Azure is busy with the last one, and then until Azure shows it."""
+    for _ in range(TRIES):
+        try:
+            azure(method, path, DATABASES, body, what=what)
+            break
+        except Refused as refused:
+            if refused.status != 409:
+                raise
+            sleep(PAUSE)
+    else:
+        raise Stop(f"Azure stayed busy and did not {what}. Run this again later.")
+    for _ in range(TRIES):
+        if done():
+            return
+        sleep(PAUSE)
+    raise Stop(f"Azure has not finished to {what} yet. Run this again later.")
+
+
+def fit_firewall(azure, sleep):
+    """Makes the database's firewall hold exactly one rule per address of the app and its jobs, and no other. Never a range,
+    never all of Azure. While Azure names no address, nothing is changed."""
+    server, addresses = azure.server(), azure.addresses()
+    if server is None or not addresses:
+        print("The database's firewall: nothing to let in yet, nothing changed.")
+        return
+    problem = unusable(addresses)
+    if problem:
+        raise Stop(problem + ". Nothing was changed.")
+    wanted, there = firewall_wanted(addresses), azure.rules(server)
+    base = f"{GROUP}/{SERVER}/{server}/firewallRules"
+    for name, (first, last) in wanted.items():
+        if there.get(name) != (first, last):
+            settle(azure, sleep, "PUT", f"{base}/{name}", {"properties": {"startIpAddress": first, "endIpAddress": last}}, "let the app's address in",
+                   lambda name=name: azure.rules(server).get(name) == wanted[name])
+    for name in sorted(set(there) - set(wanted), key=str):
+        # Whatever its name, also one that a person gave it by hand.
+        settle(azure, sleep, "DELETE", f"{base}/{urllib.parse.quote(str(name), safe='')}", None, "take an old address out",
+               lambda name=name: name not in azure.rules(server))
+    print(f"The database's firewall: the app's {len(wanted)} addresses, {len(set(there) - set(wanted))} taken out.")
 
 
 def switch(azure, wanted, sleep, tries=40):
@@ -351,12 +470,14 @@ def changes(plan):
     for address, change in moves(plan):
         if address not in STACK:
             raise Stop("The plan has something in it that is not part of the live feed.")
-        # The database is in here, and a deploy that deletes or replaces could take it with it.
-        if change["actions"] not in (["create"], ["update"]):
+        # The database, the vault, the identities and the environment hold data or an address that others know; they are never
+        # deleted or replaced. What holds nothing may be made again, for example an app that Azure did not finish making.
+        replace = change["actions"] in (["delete", "create"], ["create", "delete"]) and re.sub(r"\[.*\]$", "", address) in REMADE
+        if change["actions"] not in (["create"], ["update"]) and not replace:
             raise Stop(f"{address} would be deleted or replaced. A deploy never does that; a person does it by hand, if at all.")
         names, later = touched(change)
         detail = ": " + ", ".join(names) + (f" (not known yet: {', '.join(later)})" if later else "") if change["actions"] == ["update"] else ""
-        lines.append(f"{change['actions'][0]} {address}{detail}")
+        lines.append(f"{'replace' if replace else change['actions'][0]} {address}{detail}")
     return lines or ["nothing to change"]
 
 
@@ -382,6 +503,8 @@ def prepare(token, env, run, send, work, settings, lock):
     plan = terraform.plan(lock, subscription_id=env["AZURE_SUBSCRIPTION_ID"], tenant_id=env["AZURE_TENANT_ID"])
     for name, state in azure.standing().items():
         print(f"{name} now: {describe(state)}")
+    state = firewall_state(azure)
+    print("The database's firewall: " + {"none": "nothing to let in yet", "fits": "exactly the app's addresses", "differs": "not the app's addresses; the deploy fits it"}.get(state, state))
     print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}, roles.sql: {hashlib.sha256(ROLES.read_bytes()).hexdigest()}", flush=True)
     return azure, terraform, plan, terraform.mark(plan, settings, env)
 
@@ -435,10 +558,23 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
         with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
             work = pathlib.Path(work)
             if args.step in ("stop", "start"):
-                switch(Azure(token, env, send), OFF if args.step == "stop" else ON, sleep)
+                azure = Azure(token, env, send)
+                switch(azure, OFF if args.step == "stop" else ON, sleep)
+                if args.step == "start":
+                    # The app's addresses may have changed while it was off.
+                    fit_firewall(azure, sleep)
                 return 0
             check_image(settings["image"], env, run, work)
-            azure, terraform, _, mark = prepare(token, env, run, send, work, settings, lock=args.step == "apply")
+            azure, terraform, plan, mark = prepare(token, env, run, send, work, settings, lock=args.step == "apply")
+            if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
+                # Each morning: red if what is live is not what main says (also when it was switched off), or if the database
+                # no longer lets the app in, because Azure gave it other addresses. Nobody deploys what the clock started.
+                if any(moves(plan)):
+                    raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+                if firewall_state(azure) not in ("none", "fits"):
+                    raise Stop("The database does not let the app in: run the workflow live, step start.")
+                print("What is live is what main says, and the database lets the app in.")
+                return 0
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"fingerprint={mark}\n")
@@ -446,7 +582,16 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if not hmac.compare_digest(mark, env["FINGERPRINT"]):
                 raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
             register(azure, sleep)
-            terraform.apply()
+            try:
+                terraform.apply()
+            except Stop:
+                # Also when the apply broke off: the next attempt finds the database open to the app.
+                try:
+                    fit_firewall(azure, sleep)
+                except Stop as problem:
+                    print(f"The firewall was not fitted either: {problem}")
+                raise
+            fit_firewall(azure, sleep)
             for name, state in azure.standing().items():
                 print(f"{name}: {describe(state)}")
     except (Stop, Unusable) as problem:

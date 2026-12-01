@@ -67,6 +67,10 @@ class Workflows(unittest.TestCase):
             # Only that workflow may name the step of the switch, and only from the list of its input.
             self.assertNotIn("deploy.py stop", "\n".join(job.values()))
         self.assertIn("type: choice\n        options: [deploy, stop, start]", self.texts["live.yml"])
+        # What the clock starts only looks; nothing that waits for an approval may follow it.
+        jobs = {name: block(text) for name, text in block(self.workflows["live.yml"]["jobs"]).items()}
+        self.assertIn("github.event_name != 'schedule'", jobs["deploy"]["if"])
+        self.assertIn("github.event_name == 'workflow_dispatch'", jobs["switch"]["if"])
 
     def test_only_the_jobs_about_costs_are_in_the_environment_for_them(self):
         found = {(file, name) for file, name, job, _ in self.each_job() if environment(job) in COSTS}
@@ -87,7 +91,8 @@ class Workflows(unittest.TestCase):
         """The night is set for two times, because GitHub may drop a start or start it late. The site's looks are set for one."""
         starts = {file: block(workflow["on"]).get("schedule", "").split("\n") for file, workflow in self.workflows.items()}
         night, morning, never = ['- cron: "17 2 * * *"', '- cron: "17 4 * * *"'], ['- cron: "41 6 * * *"'], [""]
-        self.assertEqual(starts, dict.fromkeys(self.workflows, never) | {"nightly-destroy.yml": night, "site.yml": morning})
+        live = ['- cron: "23 7 * * *"']
+        self.assertEqual(starts, dict.fromkeys(self.workflows, never) | {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live})
 
     def test_the_rules_are_looked_at_without_an_identity(self):
         (job,) = [job for file, name, job, _ in self.each_job() if (file, name) == ("nightly-destroy.yml", "github")]

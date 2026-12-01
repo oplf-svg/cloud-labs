@@ -493,11 +493,11 @@ run "live" {
 
   assert {
     condition = (
-      azurerm_consumption_budget_resource_group.live.amount == 5
+      azurerm_consumption_budget_resource_group.live.amount == 12
       && azurerm_consumption_budget_resource_group.live.resource_group_id == azurerm_resource_group.live.id
       && alltrue([for n in azurerm_consumption_budget_resource_group.live.notification : n.contact_roles == tolist(["Owner"]) && try(length(n.contact_emails), 0) == 0])
     )
-    error_message = "5 USD a month on the live feed's group, a mail to the owners, and no address in the repo."
+    error_message = "12 a month on the live feed's group, a mail to the owners, and no address in the repo."
   }
 }
 

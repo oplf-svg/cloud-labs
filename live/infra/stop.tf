@@ -2,7 +2,7 @@
 # stop_after_requests_in_5_minutes or stop_after_requests_in_a_day (live.json) takes the API off the internet within minutes
 # or within the hour, without a person: an alert calls
 # a Logic App, which acts as id-live-stop (made by the bootstrap, it may only read and change the container apps of this group)
-# and makes the API's ingress internal and lets it scale to 0. The owners of the subscription get a mail. On again only by the
+# and makes the app's ingress internal and lets it scale to 0, the worker with it. The owners of the subscription get a mail. On again only by the
 # workflow live, with the owner's approval: "start", or any deploy.
 
 locals {
@@ -51,7 +51,7 @@ resource "azapi_resource" "stop" {
                 runAfter = {}
                 inputs = {
                   method         = "PATCH"
-                  uri            = "https://management.azure.com${azapi_resource.api[0].id}?api-version=2024-03-01"
+                  uri            = "https://management.azure.com${azapi_resource.app[0].id}?api-version=2024-03-01"
                   headers        = { "Content-Type" = "application/json" }
                   body           = local.off
                   authentication = { type = "ManagedServiceIdentity", identity = local.stop_id, audience = "https://management.azure.com/" }
@@ -122,7 +122,7 @@ resource "azapi_resource" "alert" {
       description          = "Too many requests: the API is taken off the internet."
       severity             = 1
       enabled              = true
-      scopes               = [azapi_resource.api[0].id]
+      scopes               = [azapi_resource.app[0].id]
       targetResourceType   = "Microsoft.App/containerApps"
       targetResourceRegion = local.region
       evaluationFrequency  = each.value.every
@@ -142,6 +142,65 @@ resource "azapi_resource" "alert" {
         }]
       }
       actions = [{ actionGroupId = azapi_resource.action_group[0].id }]
+    }
+  }
+}
+
+# Not a stop, a mail: the app answers with errors. That is how it shows that it cannot reach the database, for example when
+# Azure has given it other outbound addresses than the firewall knows. GitHub does not send again what it could not deliver,
+# so a person has to know within the hour: run the workflow live, step start, which fits the firewall again.
+resource "azapi_resource" "mail" {
+  count = length(local.apps)
+
+  type      = "Microsoft.Insights/actionGroups@2023-01-01"
+  name      = "ag-live-mail"
+  parent_id = local.group
+  location  = "global"
+  tags      = local.tags
+
+  body = {
+    properties = {
+      groupShortName   = "live-mail"
+      enabled          = true
+      armRoleReceivers = [{ name = "owners", roleId = local.owner_role, useCommonAlertSchema = true }]
+    }
+  }
+}
+
+resource "azapi_resource" "errors" {
+  count = length(local.apps)
+
+  type      = "Microsoft.Insights/metricAlerts@2018-03-01"
+  name      = "alert-live-errors"
+  parent_id = local.group
+  location  = "global"
+  tags      = local.tags
+
+  body = {
+    properties = {
+      description          = "The app answers with errors: it may not reach its database."
+      severity             = 2
+      enabled              = true
+      scopes               = [azapi_resource.app[0].id]
+      targetResourceType   = "Microsoft.App/containerApps"
+      targetResourceRegion = local.region
+      evaluationFrequency  = "PT5M"
+      windowSize           = "PT15M"
+      autoMitigate         = true
+      criteria = {
+        "odata.type" = "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria"
+        allOf = [{
+          criterionType   = "StaticThresholdCriterion"
+          name            = "errors"
+          metricNamespace = "Microsoft.App/containerApps"
+          metricName      = "Requests"
+          operator        = "GreaterThan"
+          threshold       = 2
+          timeAggregation = "Total"
+          dimensions      = [{ name = "statusCodeCategory", operator = "Include", values = ["5xx"] }]
+        }]
+      }
+      actions = [{ actionGroupId = azapi_resource.mail[0].id }]
     }
   }
 }

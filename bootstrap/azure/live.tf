@@ -119,11 +119,13 @@ resource "azurerm_role_assignment" "live_stop" {
   principal_type     = "ServicePrincipal"
 }
 
-# The second net: costs reach Azure hours late, so this mails the owners of the subscription, and stops nothing.
+# The second net: costs reach Azure hours late, so this mails the owners of the subscription, and stops nothing. 6 to 8 a month
+# are expected while the database is free, and up to 2 more for each page kept open (live/README.md), so 12. When the free
+# year ends, about 26: then 30.
 resource "azurerm_consumption_budget_resource_group" "live" {
-  name              = "live-5-usd"
+  name              = "live-monthly"
   resource_group_id = azurerm_resource_group.live.id
-  amount            = 5
+  amount            = 12
   time_grain        = "Monthly"
 
   # Azure takes the first day of a month, and the date cannot change after that.

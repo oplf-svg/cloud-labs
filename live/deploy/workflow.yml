@@ -10,6 +10,10 @@ on:
     paths:
       - live/**
       - bootstrap/live.json
+  # When the clock starts it (set for 07:23 UTC, often later) the look, and nothing else: red if what is live is not what main
+  # says, or if the database no longer lets the app in. GitHub mails whoever last changed this file when a run is red.
+  schedule:
+    - cron: "23 7 * * *"
   workflow_dispatch:
     inputs:
       step:
@@ -24,9 +28,10 @@ jobs:
   # Deploys one at a time, and none cut off: a cut-off apply leaves a lock on the state. The switch is not in their line, so that
   # a deploy that waits for its approval never holds it up, and a newer push never takes its place.
   look:
-    if: ${{ github.event_name == 'push' || inputs.step == 'deploy' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.step == 'deploy' }}
+    # The morning's look has a line of its own, so that it never takes the place of a deploy that waits.
     concurrency:
-      group: live-deploy
+      group: live-${{ github.event_name == 'schedule' && 'morning' || 'deploy' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -52,7 +57,7 @@ jobs:
 
   # The environment live holds the identity of the live feed, and a person approves every job in it.
   deploy:
-    if: ${{ !cancelled() && needs.look.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look.result == 'success' }}
     concurrency:
       group: live-deploy
       cancel-in-progress: false

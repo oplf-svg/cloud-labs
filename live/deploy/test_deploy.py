@@ -7,6 +7,7 @@ import pathlib
 import re
 import subprocess
 import tempfile
+import urllib.parse
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -44,11 +45,14 @@ def plan(*changes, **extra):
 
 
 class World:
-    """GitHub's token, Azure's answers, and what was sent."""
+    """GitHub's token, Azure's answers, and what was sent. Azure says "busy" (409) to a change of the firewall right after another."""
 
-    def __init__(self, subject, apps=None):
+    def __init__(self, subject, apps=None, addresses=("20.0.0.1", "20.0.0.2"), rules=None, servers=("psql-live-0a1b2c3d",), jobs=None, busy=0):
         self.subject, self.sent = subject, []
-        self.apps = apps if apps is not None else {"ca-live-api": {"external": True, "min": 1}, "ca-live-worker": {"external": None, "min": 1}}
+        self.apps = apps if apps is not None else {"ca-live": {"external": True, "min": 1}}
+        self.addresses, self.servers = list(addresses), list(servers)
+        self.jobs = jobs if jobs is not None else {"job-live-migrate": list(addresses), "job-live-roles": list(addresses)}
+        self.rules, self.busy = dict(rules or {}), busy
 
     def send(self, method, url, headers=None, body=None):
         self.sent.append((method, url, body))
@@ -56,6 +60,28 @@ class World:
             return 200, {}, json.dumps({"value": jwt(self.subject)}).encode()
         if "login.microsoftonline.com" in url:
             return 200, {}, json.dumps({"access_token": "key"}).encode()
+        found = re.search(r"/firewallRules(?:/([^?]+))?\?", url)
+        if found:
+            name = urllib.parse.unquote(found.group(1) or "")
+            if method == "GET":
+                return 200, {}, json.dumps({"value": [{"name": n, "properties": {"startIpAddress": a, "endIpAddress": b}} for n, (a, b) in self.rules.items()]}).encode()
+            if self.busy:
+                self.busy -= 1
+                return 409, {}, b'{"error": {"code": "ServerBusy"}}'
+            if method == "PUT":
+                rule = json.loads(body)["properties"]
+                self.rules[name] = (rule["startIpAddress"], rule["endIpAddress"])
+                return 202, {}, b""
+            if method == "DELETE":
+                self.rules.pop(name, None)
+                return 202, {}, b""
+        if re.search(r"/flexibleServers\?", url):
+            return 200, {}, json.dumps({"value": [{"name": name} for name in self.servers]}).encode()
+        found = re.search(r"/jobs/([a-z-]+)\?", url)
+        if found:
+            if found.group(1) not in self.jobs:
+                return 404, {}, b"{}"
+            return 200, {}, json.dumps({"properties": {"outboundIpAddresses": self.jobs[found.group(1)]}}).encode()
         found = re.search(r"/containerApps/([a-z-]+)\?", url)
         if found:
             name = found.group(1)
@@ -69,7 +95,7 @@ class World:
                     app["external"] = change["configuration"]["ingress"]["external"]
                 return 202, {}, b""
             ingress = None if app["external"] is None else {"external": app["external"]}
-            return 200, {}, json.dumps({"properties": {"configuration": {"ingress": ingress}, "template": {"scale": {"minReplicas": app["min"]}}}}).encode()
+            return 200, {}, json.dumps({"properties": {"configuration": {"ingress": ingress}, "template": {"scale": {"minReplicas": app["min"]}}, "outboundIpAddresses": self.addresses}}).encode()
         if "/providers/Microsoft." in url and method == "GET":
             return 200, {}, json.dumps({"registrationState": "Registered"}).encode()
         return 500, {}, b""
@@ -90,20 +116,22 @@ class Settings(unittest.TestCase):
             return deploy.read_settings(path)
 
     def test_the_one_in_the_repo_is_read(self):
-        self.assertEqual(set(deploy.read_settings()), {"image", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day", "passwords"})
+        self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day", "passwords"})
+        self.assertIs(deploy.read_settings()["on"], False)
 
     def test_an_image_is_named_by_its_fingerprint_and_whole_commit(self):
-        good = {"image": {"digest": DIGEST, "commit": COMMIT}, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000, "passwords": 1}
+        good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000, "passwords": 1}
         self.assertEqual(self.read(good), good)
         for image in ({"digest": "latest", "commit": COMMIT}, {"digest": DIGEST, "commit": COMMIT[:12]}, {"digest": DIGEST}, "ghcr.io/oplf-svg/webhook-platform:latest", {"digest": DIGEST.upper(), "commit": COMMIT}):
             with self.subTest(image=image), self.assertRaises(deploy.Stop):
                 self.read(good | {"image": image})
 
     def test_wrong_numbers_and_names_are_refused(self):
-        good = {"image": None, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000, "passwords": 1}
+        good = {"image": None, "on": False, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000, "passwords": 1}
         self.assertEqual(self.read(good), good)
         for wrong in ({"stop_after_requests_in_5_minutes": 0}, {"stop_after_requests_in_5_minutes": 200_000}, {"stop_after_requests_in_5_minutes": True},
                       {"stop_after_requests_in_a_day": 0}, {"stop_after_requests_in_a_day": 2_000_000}, {"stop_after_requests_in_a_day": None},
+                      {"on": True}, {"on": "false"}, {"on": 0},
                       {"stop_after_requests_in_5_minutes": 1.5}, {"passwords": 0}, {"passwords": "1"}, {"other": 1}):
             with self.subTest(wrong=wrong), self.assertRaises(deploy.Stop):
                 self.read(good | wrong)
@@ -145,27 +173,34 @@ class Plans(unittest.TestCase):
     def test_creating_and_adjusting_the_stack_is_shown_by_name(self):
         lines = deploy.changes(plan(
             ("azapi_resource.server", ["create"], None, {"body": {}}),
-            ("azapi_resource.api[0]", ["update"], {"body": {"a": 1}, "tags": {}}, {"body": {"a": 2}, "tags": {}}),
+            ("azapi_resource.app[0]", ["update"], {"body": {"a": 1}, "tags": {}}, {"body": {"a": 2}, "tags": {}}),
         ))
-        self.assertEqual(lines, ["update azapi_resource.api[0]: body.a", "create azapi_resource.server"])
+        self.assertEqual(lines, ["update azapi_resource.app[0]: body.a", "create azapi_resource.server"])
 
     def test_whoever_approves_sees_that_a_deploy_turns_it_on_again(self):
         off = {"body": {"properties": {"configuration": {"ingress": {"external": False}}, "template": {"containers": [{"image": "x@sha256:1"}]}}}}
         on = {"body": {"properties": {"configuration": {"ingress": {"external": True}}, "template": {"containers": [{"image": "x@sha256:2"}]}}}}
-        line, = deploy.changes(plan(("azapi_resource.api[0]", ["update"], off, on)))
-        self.assertEqual(line, "update azapi_resource.api[0]: body.properties.configuration.ingress.external, body.properties.template.containers[0].image")
+        line, = deploy.changes(plan(("azapi_resource.app[0]", ["update"], off, on)))
+        self.assertEqual(line, "update azapi_resource.app[0]: body.properties.configuration.ingress.external, body.properties.template.containers[0].image")
 
     def test_values_are_never_printed(self):
         line, = deploy.changes(plan(("azapi_resource.action_group[0]", ["update"], {"body": {"url": "old-signature"}}, {"body": {"url": "new-signature"}})))
         self.assertNotIn("signature", line)
 
-    def test_nothing_is_deleted_or_replaced(self):
-        for actions in (["delete"], ["delete", "create"], ["create", "delete"]):
-            with self.subTest(actions=actions), self.assertRaises(deploy.Stop):
-                deploy.changes(plan(("azapi_resource.server", actions, {}, None)))
+    def test_nothing_that_holds_data_is_deleted_or_replaced(self):
+        for address in ("azapi_resource.server", "azapi_resource.database", "azapi_resource.vault", 'azapi_resource.secret["api-database"]', 'azapi_resource.identity["app"]', "azapi_resource.environment", "azapi_resource.app[0]"):
+            for actions in (["delete"], ["delete", "create"], ["create", "delete"]):
+                if address == "azapi_resource.app[0]" and actions != ["delete"]:
+                    continue
+                with self.subTest(address=address, actions=actions), self.assertRaises(deploy.Stop):
+                    deploy.changes(plan((address, actions, {}, None)))
+
+    def test_what_holds_nothing_may_be_made_again(self):
+        # For example an app that Azure did not finish making, which Terraform then makes anew.
+        self.assertEqual(deploy.changes(plan(("azapi_resource.app[0]", ["delete", "create"], {"body": {}}, {"body": {}}))), ["replace azapi_resource.app[0]"])
 
     def test_nothing_outside_the_stack(self):
-        for address in ("azapi_resource.other", "azapi_resource.api[1]", "azapi_resource.secret[\"other\"]", "azapi_resource.reads[\"worker/feeds-json\"]", "azurerm_resource_group.live"):
+        for address in ("azapi_resource.other", "azapi_resource.app[1]", "azapi_resource.secret[\"other\"]", "azapi_resource.reads[\"migrate/feeds-json\"]", "azurerm_resource_group.live"):
             with self.subTest(address=address), self.assertRaises(deploy.Stop):
                 deploy.changes(plan((address, ["create"], None, {})))
 
@@ -201,25 +236,25 @@ class Switch(unittest.TestCase):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
         code, out = self.go("stop", world)
         self.assertEqual(code, 0, out)
-        self.assertEqual(world.apps, {"ca-live-api": {"external": False, "min": 0}, "ca-live-worker": {"external": None, "min": 0}})
+        self.assertEqual(world.apps, {"ca-live": {"external": False, "min": 0}})
         patches = [json.loads(body) for method, _, body in world.sent if method == "PATCH"]
         self.assertEqual(patches[0], {"properties": {"template": {"scale": {"minReplicas": 0, "maxReplicas": 1}}, "configuration": {"ingress": {"external": False}}}})
-        self.assertIn("ca-live-api: off the internet, at least 0 replicas", out)
+        self.assertIn("ca-live: off the internet, at least 0 replicas", out)
 
     def test_stop_makes_the_same_change_as_the_automatic_stop(self):
         stop = (deploy.LIVE / "infra/stop.tf").read_text()
         self.assertRegex(stop, r"configuration = \{ ingress = \{ external = false \} \}")
         self.assertRegex(stop, r"template      = \{ scale = \{ minReplicas = 0, maxReplicas = 1 \} \}")
-        self.assertEqual(deploy.OFF["ca-live-api"], (False, 0))
+        self.assertEqual(deploy.OFF, {"ca-live": (False, 0)})
 
     def test_start_puts_back_what_infra_declares(self):
-        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live-api": {"external": False, "min": 0}, "ca-live-worker": {"external": None, "min": 0}})
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live": {"external": False, "min": 0}})
         code, out = self.go("start", world)
         self.assertEqual(code, 0, out)
-        self.assertEqual(world.apps, {"ca-live-api": {"external": True, "min": 1}, "ca-live-worker": {"external": None, "min": 1}})
+        self.assertEqual(world.apps, {"ca-live": {"external": True, "min": 1}})
         apps = (deploy.LIVE / "infra/apps.tf").read_text()
-        self.assertEqual(apps.count("scale   = { minReplicas = 1, maxReplicas = 1 }") + apps.count("scale = { minReplicas = 1, maxReplicas = 1 }"), 2)
-        self.assertIn("external      = true", apps)
+        self.assertIn("scale   = { minReplicas = local.live.on ? 1 : 0, maxReplicas = 1 }", apps)
+        self.assertIn("external      = local.live.on", apps)
 
     def test_nothing_there_is_nothing_to_switch(self):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {})
@@ -253,7 +288,131 @@ class Switch(unittest.TestCase):
         self.assertEqual(world.sent, [])
 
 
+class Firewall(unittest.TestCase):
+    def azure(self, world):
+        azure = deploy.Azure.__new__(deploy.Azure)
+        azure.key, azure.env, azure.send = "key", ENV, world.send
+        return azure
+
+    def fit(self, world):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            deploy.fit_firewall(self.azure(world), lambda _: None)
+        return out.getvalue()
+
+    def test_it_lets_in_exactly_the_app_and_takes_out_the_rest(self):
+        world = World("x", rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1"), "app-9-9-9-9": ("9.9.9.9", "9.9.9.9"), "AllowAllAzureServicesAndResourcesWithinAzureIps": ("0.0.0.0", "0.0.0.0"), "a name, by hand": ("1.1.1.1", "1.1.1.1")})
+        out = self.fit(world)
+        self.assertEqual(world.rules, {"app-20-0-0-1": ("20.0.0.1", "20.0.0.1"), "app-20-0-0-2": ("20.0.0.2", "20.0.0.2")})
+        self.assertEqual(deploy.firewall_state(self.azure(world)), "fits")
+        # Counts only: the log is public.
+        self.assertNotRegex(out, r"\d+\.\d+\.\d+\.\d+")
+
+    def test_the_jobs_addresses_are_let_in_too(self):
+        world = World("x", jobs={"job-live-migrate": ["20.0.0.1", "20.0.0.3"], "job-live-roles": None})
+        self.fit(world)
+        self.assertEqual(set(world.rules), {"app-20-0-0-1", "app-20-0-0-2", "app-20-0-0-3"})
+
+    def test_it_waits_while_azure_is_busy(self):
+        world = World("x", busy=3)
+        self.fit(world)
+        self.assertEqual(len(world.rules), 2)
+        world = World("x", busy=1000)
+        with self.assertRaises(deploy.Stop):
+            self.fit(world)
+
+    def test_the_look_says_when_it_does_not_fit(self):
+        self.assertEqual(deploy.firewall_state(self.azure(World("x", rules={"wide": ("0.0.0.0", "255.255.255.255")}))), "differs")
+        self.assertEqual(deploy.firewall_state(self.azure(World("x", apps={}))), "none")
+        self.assertEqual(deploy.firewall_state(self.azure(World("x", servers=()))), "none")
+        self.assertEqual(deploy.firewall_state(self.azure(World("x", addresses=(), jobs={}))), "none")
+        self.assertIn("more than", deploy.firewall_state(self.azure(World("x", addresses=[f"20.0.{n // 250}.{n % 250 + 1}" for n in range(101)]))))
+
+    def test_no_address_yet_changes_nothing(self):
+        world = World("x", addresses=(), jobs={}, rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
+        self.fit(world)
+        self.assertEqual(world.rules, {"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
+        self.assertNotIn("DELETE", [method for method, _, _ in world.sent])
+
+    def test_only_single_public_addresses(self):
+        for addresses in (["0.0.0.0"], ["10.1.2.3"], ["172.16.0.1"], ["192.168.1.1"], ["127.0.0.1"], ["169.254.1.1"], ["100.64.0.1"], ["255.255.255.255"],
+                          ["20.0.0.0/24"], ["20.0.0.256"], ["020.0.0.1"], ["2001:db8::1"], [None], [f"20.0.{n // 250}.{n % 250 + 1}" for n in range(101)]):
+            world = World("x", addresses=addresses, jobs={})
+            with self.subTest(addresses=addresses[:2]), self.assertRaises(deploy.Stop):
+                self.fit(world)
+            self.assertNotIn("PUT", [method for method, _, _ in world.sent])
+
+    def test_more_than_one_database_stops_it(self):
+        with self.assertRaises(deploy.Stop):
+            self.fit(World("x", servers=("psql-live-0a1b2c3d", "psql-live-11111111")))
+
+    def test_start_fits_it_again(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live": {"external": False, "min": 0}}, addresses=("20.0.0.9",), jobs={}, rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+            self.assertEqual(deploy.main(["start"], env=ENV, send=world.send, fetch=fine_rules, sleep=lambda _: None), 0, out.getvalue())
+        self.assertEqual(world.rules, {"app-20-0-0-9": ("20.0.0.9", "20.0.0.9")})
+
+
+class Morning(unittest.TestCase):
+    """The look that the clock starts: no fingerprint, red if what is live is not what main says or the firewall does not fit."""
+
+    def look(self, the_plan, fits):
+        world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
+        out = io.StringIO()
+        with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (None, None, the_plan, "f" * 64)), \
+                mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
+                mock.patch.object(deploy, "check_image", lambda *a: None):
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": "schedule", "GITHUB_OUTPUT": output.name}, send=world.send, fetch=fine_rules)
+            written = pathlib.Path(output.name).read_text()
+        return code, out.getvalue(), written
+
+    def test_all_well_is_green_and_gives_no_fingerprint(self):
+        code, out, written = self.look(plan(), "fits")
+        self.assertEqual((code, written), (0, ""), out)
+        self.assertIn("What is live is what main says", out)
+
+    def test_switched_off_or_changed_is_red(self):
+        code, out, _ = self.look(plan(("azapi_resource.app[0]", ["update"], {"body": {"a": 1}}, {"body": {"a": 2}})), "fits")
+        self.assertEqual(code, 1)
+        self.assertIn("not what main says", out)
+
+    def test_a_firewall_that_does_not_fit_is_red(self):
+        code, out, _ = self.look(plan(), "differs")
+        self.assertEqual(code, 1)
+        self.assertIn("step start", out)
+
+    def test_before_there_is_an_app_it_is_green(self):
+        self.assertEqual(self.look(plan(), "none")[0], 0)
+
+    def test_addresses_that_cannot_be_let_in_are_red(self):
+        self.assertEqual(self.look(plan(), "Azure names 101 addresses for the app, more than the firewall should hold")[0], 1)
+
+
 class Apply(unittest.TestCase):
+    def apply(self, fails):
+        fitted, terraform = [], mock.Mock()
+        if fails:
+            terraform.apply.side_effect = deploy.Stop("Terraform apply failed.")
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (deploy.Azure.__new__(deploy.Azure), terraform, plan(), "f" * 64)), \
+                mock.patch.object(deploy, "check_image", lambda *a: None), mock.patch.object(deploy, "register", lambda *a: None), \
+                mock.patch.object(deploy, "fit_firewall", lambda azure, sleep: fitted.append(True)), \
+                mock.patch.object(deploy.Azure, "standing", lambda self: {}):
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64}, send=world.send, fetch=lambda path: [{"sha": "c" * 40}])
+        return code, fitted, out.getvalue()
+
+    def test_the_firewall_is_fitted_after_an_apply(self):
+        self.assertEqual(self.apply(fails=False)[:2], (0, [True]))
+
+    def test_and_also_when_the_apply_broke_off(self):
+        code, fitted, out = self.apply(fails=True)
+        self.assertEqual((code, fitted), (1, [True]))
+        self.assertIn("Terraform apply failed", out)
+
     def test_nobody_has_looked(self):
         out = io.StringIO()
         with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):

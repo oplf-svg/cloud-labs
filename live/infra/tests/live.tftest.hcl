@@ -4,7 +4,7 @@ mock_provider "azapi" {
     defaults = {
       output = {
         principal = "00000000-0000-0000-0000-00000000000c"
-        host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+        host      = "ca-live.example.uksouth.azurecontainerapps.io"
         domain    = "example.uksouth.azurecontainerapps.io"
       }
     }
@@ -18,36 +18,12 @@ mock_provider "azapi" {
 
 # Azure's ids are paths, and the stand-in would make up others.
 override_resource {
-  target = azapi_resource.network
-  values = {
-    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Network/virtualNetworks/vnet-live"
-    output = {
-      principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
-      domain    = "example.uksouth.azurecontainerapps.io"
-    }
-  }
-}
-
-override_resource {
-  target = azapi_resource.zone
-  values = {
-    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Network/privateDnsZones/live.private.postgres.database.azure.com"
-    output = {
-      principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
-      domain    = "example.uksouth.azurecontainerapps.io"
-    }
-  }
-}
-
-override_resource {
   target = azapi_resource.logs
   values = {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.OperationalInsights/workspaces/log-live"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
@@ -59,7 +35,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.App/managedEnvironments/cae-live"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
@@ -71,7 +47,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.KeyVault/vaults/kv-live-mock"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
@@ -83,7 +59,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-live-mock"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
@@ -95,19 +71,19 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-mock"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
 }
 
 override_resource {
-  target = azapi_resource.api
+  target = azapi_resource.app
   values = {
-    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.App/containerApps/ca-live-api"
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.App/containerApps/ca-live"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
@@ -119,7 +95,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Logic/workflows/logic-live-stop"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
@@ -131,7 +107,7 @@ override_resource {
     id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Insights/actionGroups/ag-live-stop"
     output = {
       principal = "00000000-0000-0000-0000-00000000000c"
-      host      = "ca-live-api.example.uksouth.azurecontainerapps.io"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
       domain    = "example.uksouth.azurecontainerapps.io"
     }
   }
@@ -147,14 +123,15 @@ run "before_there_is_an_image" {
 
   assert {
     condition = (
-      length(azapi_resource.api) + length(azapi_resource.worker) + length(azapi_resource.migrate) + length(azapi_resource.roles)
+      length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles)
       + length(azapi_resource.stop) + length(azapi_resource_action.callback) + length(azapi_resource.action_group) + length(azapi_resource.alert)
+      + length(azapi_resource.mail) + length(azapi_resource.errors)
     ) == 0
     error_message = "Without an image there are no programs, and nothing to stop."
   }
 
   assert {
-    condition     = contains(keys(azapi_resource.reads), "api/feeds-json") && length(azapi_resource.reads) == 7
+    condition     = contains(keys(azapi_resource.reads), "app/feeds-json") && length(azapi_resource.reads) == 7
     error_message = "Every right to read is made before there is any program, so that Azure has made it effective when they come."
   }
 
@@ -169,7 +146,7 @@ run "before_there_is_an_image" {
   }
 }
 
-run "the_database_is_the_free_one_and_private" {
+run "the_database_is_the_free_one_behind_its_firewall" {
   command = plan
 
   assert {
@@ -185,11 +162,10 @@ run "the_database_is_the_free_one_and_private" {
 
   assert {
     condition = (
-      azapi_resource.server.body.properties.network.publicNetworkAccess == "Disabled"
-      && endswith(azapi_resource.server.body.properties.network.delegatedSubnetResourceId, "/subnets/database")
-      && endswith(azapi_resource.zone.name, ".postgres.database.azure.com")
+      azapi_resource.server.body.properties.network == { publicNetworkAccess = "Enabled" }
+      && !can(azapi_resource.environment.body.properties.vnetConfiguration)
     )
-    error_message = "The database has no address on the internet."
+    error_message = "No network of our own, which would cost a load balancer and an address; the firewall, kept by deploy.py, lets in only the app."
   }
 
   assert {
@@ -232,7 +208,7 @@ run "nothing_holds_a_key" {
   }
 
   assert {
-    condition     = azapi_resource.logs.body.properties.workspaceCapping.dailyQuotaGb <= 0.1 && azapi_resource.logs.body.properties.retentionInDays == 30
+    condition     = azapi_resource.logs.body.properties.workspaceCapping.dailyQuotaGb <= 0.03 && azapi_resource.logs.body.properties.retentionInDays == 30
     error_message = "The logs stay inside what is free."
   }
 }
@@ -242,7 +218,7 @@ run "stays_in_its_own_group" {
 
   assert {
     condition = alltrue([
-      for resource in [azapi_resource.network, azapi_resource.zone, azapi_resource.logs, azapi_resource.environment, azapi_resource.vault, azapi_resource.server] :
+      for resource in [azapi_resource.logs, azapi_resource.environment, azapi_resource.vault, azapi_resource.server] :
       resource.parent_id == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live"
     ])
     error_message = "The live feed's identity has rights in its own group only."
@@ -258,43 +234,47 @@ run "with_an_image" {
 
   assert {
     condition = alltrue([
-      for app in [azapi_resource.api[0], azapi_resource.worker[0], azapi_resource.migrate[0]] :
-      app.body.properties.template.containers[0].image == "ghcr.io/oplf-svg/webhook-platform@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) :
+      container.image == "ghcr.io/oplf-svg/webhook-platform@sha256:1111111111111111111111111111111111111111111111111111111111111111"
     ])
     error_message = "Each program runs webhook-platform's image, by its fingerprint."
   }
 
   assert {
     condition = (
-      azapi_resource.api[0].body.properties.template.scale == { minReplicas = 1, maxReplicas = 1 }
-      && azapi_resource.worker[0].body.properties.template.scale == { minReplicas = 1, maxReplicas = 1 }
-      && azapi_resource.api[0].body.properties.template.containers[0].resources == { cpu = 0.25, memory = "0.5Gi" }
+      azapi_resource.app[0].body.properties.template.scale == { minReplicas = 1, maxReplicas = 1 }
+      && [for container in azapi_resource.app[0].body.properties.template.containers : container.name] == ["api", "worker"]
+      && alltrue([for container in azapi_resource.app[0].body.properties.template.containers : container.resources == { cpu = 0.125, memory = "0.25Gi" }])
     )
-    error_message = "One replica each, the smallest size."
+    error_message = "One app, one replica, the smallest size Azure bills: the API and the worker share 0.25 vCPU and 0.5 GiB."
   }
 
   assert {
     condition = (
-      azapi_resource.api[0].body.properties.configuration.ingress.external == true
-      && azapi_resource.api[0].body.properties.configuration.ingress.allowInsecure == false
-      && azapi_resource.api[0].body.properties.configuration.ingress.targetPort == 8080
-      && !can(azapi_resource.worker[0].body.properties.configuration.ingress)
+      azapi_resource.app[0].body.properties.configuration.ingress.external == true
+      && azapi_resource.app[0].body.properties.configuration.ingress.allowInsecure == false
+      && azapi_resource.app[0].body.properties.configuration.ingress.targetPort == 8080
     )
-    error_message = "Only the API can be reached, and only over TLS."
+    error_message = "Only the API's port can be reached, and only over TLS."
   }
 
   assert {
     condition = (
-      [for setting in azapi_resource.api[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS"]
-      && [for setting in azapi_resource.worker[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE"]
-      && azapi_resource.api[0].body.properties.template.containers[0].env[0] == { name = "PLATFORM_DATABASE", secretRef = "database" }
+      [for setting in azapi_resource.app[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS"]
+      && azapi_resource.app[0].body.properties.template.containers[1].env == [
+        { name = "PLATFORM_DATABASE", secretRef = "worker-database" },
+        { name = "PLATFORM_LOOPS", value = "1" },
+        { name = "PLATFORM_PAUSE_MS", value = "5000" },
+      ]
+      && azapi_resource.app[0].body.properties.template.containers[0].env[0] == { name = "PLATFORM_DATABASE", secretRef = "api-database" }
+      && !can(azapi_resource.app[0].body.properties.template.containers[1].volumeMounts)
     )
-    error_message = "Each program gets the settings that it reads, and the database only as a secret."
+    error_message = "Each program gets the settings that it reads, its own connection only as a secret, and the worker asks the database seldom enough to be billed as idle."
   }
 
   assert {
     condition = (
-      azapi_resource.worker[0].body.properties.template.containers[0].args == ["/app/worker/Platform.Worker.dll"]
+      azapi_resource.app[0].body.properties.template.containers[1].args == ["/app/worker/Platform.Worker.dll"]
       && azapi_resource.migrate[0].body.properties.template.containers[0].args == ["/app/worker/Platform.Worker.dll", "migrate"]
       && azapi_resource.migrate[0].body.properties.configuration.triggerType == "Manual"
       && azapi_resource.roles[0].body.properties.configuration.triggerType == "Manual"
@@ -304,19 +284,18 @@ run "with_an_image" {
 
   assert {
     condition = (
-      [for secret in azapi_resource.api[0].body.properties.configuration.secrets : secret.keyVaultUrl] == ["https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/api-database", "https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/feeds-json"]
-      && [for secret in azapi_resource.worker[0].body.properties.configuration.secrets : secret.keyVaultUrl] == ["https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/worker-database"]
+      [for secret in azapi_resource.app[0].body.properties.configuration.secrets : secret.keyVaultUrl] == ["https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/api-database", "https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/worker-database", "https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/feeds-json"]
     )
-    error_message = "Each program reads its own secrets from the vault."
+    error_message = "The app reads the two connections and the feeds from the vault, and nothing else."
   }
 
   assert {
     condition = (
-      toset([for key, read in azapi_resource.reads : key if startswith(key, "api/")]) == toset(["api/api-database", "api/feeds-json"])
-      && toset([for key, read in azapi_resource.reads : key if startswith(key, "worker/")]) == toset(["worker/worker-database"])
+      toset([for key, read in azapi_resource.reads : key if startswith(key, "app/")]) == toset(["app/api-database", "app/worker-database", "app/feeds-json"])
+      && toset([for key, read in azapi_resource.reads : key if startswith(key, "migrate/")]) == toset(["migrate/migrate-database", "migrate/owner-password", "migrate/api-password", "migrate/worker-password"])
       && alltrue([for read in azapi_resource.reads : endswith(read.body.properties.roleDefinitionId, "/4633458b-17de-408a-b874-0445c86b69e6")])
     )
-    error_message = "An identity may read its own secrets, each one by itself, and do nothing else."
+    error_message = "Each identity may read its own secrets, each one by itself, and do nothing else."
   }
 
   assert {
@@ -330,8 +309,24 @@ run "with_an_image" {
   }
 
   assert {
-    condition     = output.address == "https://ca-live-api.example.uksouth.azurecontainerapps.io"
+    condition     = output.address == "https://ca-live.example.uksouth.azurecontainerapps.io"
     error_message = "The address is the API's."
+  }
+}
+
+run "made_switched_off" {
+  command = plan
+
+  variables {
+    settings_file = "samples/first-start.json"
+  }
+
+  assert {
+    condition = (
+      azapi_resource.app[0].body.properties.configuration.ingress.external == false
+      && azapi_resource.app[0].body.properties.template.scale == { minReplicas = 0, maxReplicas = 1 }
+    )
+    error_message = "The app is made switched off, so that its firewall, tables and roles exist before it starts."
   }
 }
 
@@ -347,7 +342,7 @@ run "the_automatic_stop" {
       keys(azapi_resource.alert) == ["day", "five-minutes"]
       && alltrue([
         for alert in azapi_resource.alert :
-        alert.body.properties.scopes == [azapi_resource.api[0].id]
+        alert.body.properties.scopes == [azapi_resource.app[0].id]
         && alert.body.properties.criteria.allOf[0].metricName == "Requests"
         && alert.body.properties.criteria.allOf[0].timeAggregation == "Total"
         && alert.body.properties.actions == [{ actionGroupId = azapi_resource.action_group[0].id }]
@@ -369,7 +364,7 @@ run "the_automatic_stop" {
   assert {
     condition = (
       azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.method == "PATCH"
-      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.uri == "https://management.azure.com${azapi_resource.api[0].id}?api-version=2024-03-01"
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.uri == "https://management.azure.com${azapi_resource.app[0].id}?api-version=2024-03-01"
       && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.body == {
         properties = {
           configuration = { ingress = { external = false } }
@@ -379,6 +374,26 @@ run "the_automatic_stop" {
       && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.authentication.identity == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
     )
     error_message = "The Logic App takes the API off the internet and lets it scale to 0, as id-live-stop, and does nothing else."
+  }
+}
+
+run "a_mail_when_the_app_answers_with_errors" {
+  command = apply
+
+  variables {
+    settings_file = "samples/with-image.json"
+  }
+
+  assert {
+    condition = (
+      azapi_resource.errors[0].body.properties.scopes == [azapi_resource.app[0].id]
+      && azapi_resource.errors[0].body.properties.criteria.allOf[0].dimensions == [{ name = "statusCodeCategory", operator = "Include", values = ["5xx"] }]
+      && azapi_resource.errors[0].body.properties.windowSize == "PT15M"
+      && azapi_resource.errors[0].body.properties.actions == [{ actionGroupId = azapi_resource.mail[0].id }]
+      && azapi_resource.mail[0].body.properties.armRoleReceivers == [{ name = "owners", roleId = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635", useCommonAlertSchema = true }]
+      && !can(azapi_resource.mail[0].body.properties.logicAppReceivers)
+    )
+    error_message = "Errors of the app mail the owners within the hour, and never switch it off."
   }
 }
 
