@@ -24,9 +24,9 @@ def environment(name, reviewer):
 
 
 PREFIX = "repo:oplf-svg@228823995/cloud-labs@1469385611"
-NAMES = ("production", "nightly-destroy", "plan", "cost", "live")
+NAMES = ("production", "nightly-destroy", "plan", "cost", "live", "live-aws")
 # Where a person approves every job.
-REVIEWED = ("production", "live")
+REVIEWED = ("production", "live", "live-aws")
 TEMPLATE = f"{BASE}/actions/oidc/customization/sub"
 
 GOOD = {
@@ -69,14 +69,14 @@ class Environments(unittest.TestCase):
         for tiers in checks.SUBJECTS.values():
             self.assertEqual({tier: subject.partition(":environment:")[2] for tier, subject in tiers.items()}, {"plan": f"plan{branch}", "apply": f"production{branch}", "destroy": f"nightly-destroy{branch}"})
         self.assertEqual(checks.COST, {REPO: {"cost": f"{PREFIX}:environment:cost{branch}"}})
-        self.assertEqual(checks.LIVE, {REPO: {"live": f"{PREFIX}:environment:live{branch}"}})
+        self.assertEqual(checks.LIVE, {REPO: {"live": f"{PREFIX}:environment:live{branch}", "live-aws": f"{PREFIX}:environment:live-aws{branch}"}})
 
     def test_another_repo_needs_no_environment_for_costs_or_the_live_feed(self):
         repo, subjects = "webhook-platform", checks.SUBJECTS
         data = json.loads(json.dumps(GOOD).replace("cloud-labs", repo).replace("1469385611", "1469384538"))
         listed = data[f"/repos/oplf-svg/{repo}/environments"]
-        listed["environments"] = [environment for environment in listed["environments"] if environment["name"] not in ("cost", "live")]
-        for name in ("cost", "live"):
+        listed["environments"] = [environment for environment in listed["environments"] if environment["name"] not in ("cost", "live", "live-aws")]
+        for name in ("cost", "live", "live-aws"):
             del data[f"/repos/oplf-svg/{repo}/environments/{name}/deployment-branch-policies"]
         self.assertIn(repo, subjects)
         self.assertEqual(checks.check_environments(repo, data.get), [])
@@ -133,8 +133,8 @@ class Environments(unittest.TestCase):
 
     def test_a_live_subject_that_no_environment_guards(self):
         for ending in ("pull_request", "environment:live", "environment:production:ref:refs/heads/main", "environment:live:ref:refs/heads/another"):
-            with self.subTest(ending), unittest.mock.patch.object(checks, "LIVE", {REPO: {"live": f"{PREFIX}:{ending}"}}):
-                self.assertEqual(self.problems(), ["live.json does not match the repo's ids"])
+            with self.subTest(ending), unittest.mock.patch.object(checks, "LIVE", {REPO: {"live": f"{PREFIX}:{ending}", "live-aws": f"{PREFIX}:environment:live-aws:ref:refs/heads/main"}}):
+                self.assertEqual(self.problems(), ["live.json or live-aws.json does not match the repo's ids"])
 
     def test_a_cost_subject_that_no_environment_guards(self):
         for ending in ("pull_request", "environment:cost", "environment:plan:ref:refs/heads/main", "environment:cost:ref:refs/heads/another"):
@@ -144,7 +144,7 @@ class Environments(unittest.TestCase):
     def test_recreated_repo_has_a_new_id(self):
         self.assertEqual(
             self.problems(lambda d: (d[BASE].update(id=1), d[TEMPLATE].update(sub_claim_prefix=PREFIX.replace("1469385611", "1")))),
-            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids", "live.json does not match the repo's ids"],
+            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids", "live.json or live-aws.json does not match the repo's ids"],
         )
 
     def test_a_repo_that_is_not_public(self):
@@ -256,8 +256,8 @@ class Main(unittest.TestCase):
     def test_few_requests(self):
         asked = []
         checks.check_environments(REPO, lambda path: asked.append(path) or GOOD.get(path))
-        # The repo, its subject, main, the list of environments, and the branches of each of the five.
-        self.assertEqual(len(asked), 9)
+        # The repo, its subject, main, the list of environments, and the branches of each of the six.
+        self.assertEqual(len(asked), 10)
 
     def test_limit_reached_is_a_failure(self):
         def refuse(path):

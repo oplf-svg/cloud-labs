@@ -20,8 +20,13 @@ OWNER = "oplf-svg"
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
 SUBJECTS = json.loads((BOOTSTRAP / "subjects.json").read_text())
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
-# The live feed's identity: an environment of its own, in which a person approves every job.
-LIVE = json.loads((BOOTSTRAP / "live.json").read_text())
+# The live feed's identities, one per cloud, each in a file of its own: an environment of its own, in which a person approves
+# every job.
+LIVE_FILES = ("live.json", "live-aws.json")
+LIVE = {}
+for _file in LIVE_FILES:
+    for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
+        LIVE.setdefault(_repo, {}).update(_names)
 DESTROY_WORKFLOW = ".github/workflows/nightly-destroy.yml"
 
 # What each tier trusts: the environment that its subject names, and whether a person has to approve every job in it.
@@ -96,7 +101,7 @@ def subject_problems(repo, prefix, fetch):
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in COST.get(repo, {}).items()):
         problems.append("cost.json does not match the repo's ids")
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in LIVE.get(repo, {}).items()):
-        problems.append("live.json does not match the repo's ids")
+        problems.append("live.json or live-aws.json does not match the repo's ids")
     template = fetch(f"/repos/{OWNER}/{repo}/actions/oidc/customization/sub") or {}
     if template.get("use_default") is not False or template.get("include_claim_keys") != TEMPLATE:
         problems.append("GitHub's subject does not end with the branch")

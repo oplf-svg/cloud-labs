@@ -20,7 +20,12 @@ OWNER = "oplf-svg"
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
 REPOS = list(json.loads((BOOTSTRAP / "subjects.json").read_text()))
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
-LIVE = json.loads((BOOTSTRAP / "live.json").read_text())
+LIVE = {}
+for _file in ("live.json", "live-aws.json"):
+    for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
+        LIVE.setdefault(_repo, {}).update(_names)
+# Each environment of the live feed belongs to one cloud, and is given only there.
+LIVE_CLOUD = {"live": "azure", "live-aws": "aws"}
 
 # Where a secret goes, and whose identity a job gets there. The environment plan has no secrets of its own,
 # so its jobs get those of the repo.
@@ -29,7 +34,7 @@ TIERS = {"repository": "plan", "production": "apply", "nightly-destroy": "destro
 
 def scopes_of(repo, cloud):
     """Every place in this repo. One repo has an environment for its identity that reads costs, and on Azure one for the live feed."""
-    return TIERS | {name: name for name in COST.get(repo, {})} | ({name: name for name in LIVE.get(repo, {})} if cloud == "azure" else {})
+    return TIERS | {name: name for name in COST.get(repo, {})} | {name: name for name in LIVE.get(repo, {}) if LIVE_CLOUD[name] == cloud}
 
 
 GUID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
@@ -161,7 +166,7 @@ def main(argv=None, stdin=sys.stdin, run=gh, ask=confirm):
         names = sorted(names_in(cloud, scope))
         if names:
             print(f"  {scope:16} {tier:8} {', '.join(names)}")
-    for repo, others in [*COST.items(), *(LIVE.items() if cloud == "azure" else [])]:
+    for repo, others in [*COST.items(), *((repo, [name for name in names if LIVE_CLOUD[name] == cloud]) for repo, names in LIVE.items())]:
         for scope in others:
             print(f"  {scope:16} {scope:8} {', '.join(sorted(names_in(cloud, scope)))} (only in {repo})")
     if args.check:

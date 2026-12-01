@@ -1,0 +1,104 @@
+name: live-aws
+
+# Deploys the live feed's receiver on AWS (live-aws/), and switches it off and on. First a look, which shows what would change,
+# as the identity that can only look. Then the deploy, which waits for a person's approval in the environment live-aws and does
+# exactly that. stop and start wait for that approval too. What the steps do stands in live-aws/deploy/deploy.py, because agents
+# may not change a workflow file. This is live-aws/deploy/workflow.yml, which the owner copies to .github/workflows/live-aws.yml
+# unchanged.
+on:
+  push:
+    branches: [main]
+    paths:
+      - live-aws/**
+      - bootstrap/live-aws.json
+  # When the clock starts it (set for 07:41 UTC, often later) the look, and nothing else: red if what is live is not what main
+  # says, the automatic stop included. GitHub mails whoever last changed this file when a run is red.
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+    inputs:
+      step:
+        description: Deploy what main says, or take the feed off the internet, or put it back
+        type: choice
+        options: [deploy, stop, start]
+        default: deploy
+
+permissions: {}
+
+jobs:
+  # Deploys one at a time, and none cut off: a cut-off apply leaves a lock on the state. The switch is not in their line, so that
+  # a deploy that waits for its approval never holds it up, and a newer push never takes its place.
+  look:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.step == 'deploy' }}
+    # The morning's look has a line of its own, so that it never takes the place of a deploy that waits.
+    concurrency:
+      group: live-aws-${{ github.event_name == 'schedule' && 'morning' || 'deploy' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: plan
+    permissions:
+      attestations: read
+      contents: read
+      id-token: write
+    outputs:
+      fingerprint: ${{ steps.look.outputs.fingerprint }}
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        run: python3 live-aws/deploy/deploy.py look
+
+  # The environment live-aws holds the identity of the receiver on AWS, and a person approves every job in it.
+  deploy:
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look.result == 'success' }}
+    concurrency:
+      group: live-aws-deploy
+      cancel-in-progress: false
+    needs: look
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: live-aws
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      FINGERPRINT: ${{ needs.look.outputs.fingerprint }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 live-aws/deploy/deploy.py apply
+
+  switch:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.step != 'deploy' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: live-aws
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      GITHUB_TOKEN: ${{ github.token }}
+      STEP: ${{ inputs.step }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 live-aws/deploy/deploy.py "$STEP"

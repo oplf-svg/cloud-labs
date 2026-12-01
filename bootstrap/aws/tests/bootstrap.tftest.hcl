@@ -28,6 +28,21 @@ override_resource {
   values = { arn = "arn:aws:iam::111122223333:policy/github-actions/delete" }
 }
 
+override_resource {
+  target = aws_iam_policy.live_aws_apart
+  values = { arn = "arn:aws:iam::111122223333:policy/github-actions/live-aws-apart" }
+}
+
+override_resource {
+  target = aws_sns_topic.live_aws_mail
+  values = { arn = "arn:aws:sns:eu-west-2:111122223333:live-aws-mail" }
+}
+
+override_resource {
+  target = aws_iam_role.live_aws
+  values = { arn = "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-live-aws", name = "gha-cloud-labs-live-aws" }
+}
+
 mock_provider "random" {
   mock_resource "random_id" {
     defaults = { hex = "0a1b2c3d" }
@@ -374,8 +389,8 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 16
-    error_message = "cost.json holds one subject, and the account trusts that one and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 17
+    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's and the 15."
   }
 }
 
@@ -425,7 +440,7 @@ run "state" {
   assert {
     condition = (
       alltrue([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Effect == "Deny"])
-      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 5
+      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 6
     )
     error_message = "The bucket policy may only deny, and must isolate each repo."
   }
@@ -447,15 +462,78 @@ run "github_secrets" {
           }
           production      = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/apply"].arn }
           nightly-destroy = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/destroy"].arn }
-        }, { for name in ["cost"] : name => { AWS_ROLE_ARN = aws_iam_role.cost.arn } if repo == "cloud-labs" })
+        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn } } : {})
       }
     }
-    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost role."
+    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost and live-aws roles."
   }
 
   assert {
-    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn]))) == 16
-    error_message = "The comparison above needs 16 different roles."
+    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn]))) == 17
+    error_message = "The comparison above needs 17 different roles."
+  }
+}
+
+run "live_aws" {
+  command = apply
+
+  variables {
+    live_aws_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live-aws:ref:refs/heads/main"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.live_aws.assume_role_policy).Statement[0].Condition.StringEquals == {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = var.live_aws_subject
+        "token.actions.githubusercontent.com:ref" = "refs/heads/main"
+      }
+      && aws_iam_role.live_aws.path == "/github-actions/"
+      && contains(output.trusted_subjects, var.live_aws_subject)
+    )
+    error_message = "The live feed's role trusts one literal subject, of cloud-labs, in the environment live-aws, on main."
+  }
+
+  assert {
+    condition = (
+      alltrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s.Effect == "Allow" && !contains(flatten([s.Resource]), "*") if s.Sid != "FindLogGroups"])
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "FindLogGroups"]).Action == ["logs:DescribeLogGroups"]
+      && alltrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : alltrue([for r in flatten([s.Resource]) : strcontains(r, "live") || r == "*" || r == "arn:aws:s3:::tfstate-0a1b2c3d"])])
+      # A role it makes always carries the workload boundary, which it can neither take off nor make without.
+      && length([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if length(setintersection(flatten([s.Action]), ["iam:CreateRole", "iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary", "iam:*"])) > 0]) == 1
+      && endswith(one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if contains(flatten([s.Action]), "iam:CreateRole")]).Condition.StringEquals["iam:PermissionsBoundary"], ":policy/github-actions/workload-boundary")
+    )
+    error_message = "The live feed's role may act on its own resources by name, and nowhere else."
+  }
+
+  assert {
+    condition = (
+      toset([for a in aws_iam_role_policy_attachment.live_aws_apart : a.role]) == toset([for r in aws_iam_role.ci : r.name])
+      && length(aws_iam_role_policy_attachment.live_aws_apart) == 15
+      && one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).Effect == "Deny"
+      && contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).Resource, "arn:aws:dynamodb:eu-west-2:111122223333:table/live")
+      && !contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).NotAction, "dynamodb:DeleteTable")
+      && !contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).NotAction, "ssm:GetParameter")
+      && !contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).NotAction, "lambda:InvokeFunction")
+    )
+    error_message = "Every other role of the pipelines, the night's too, may only look at the receiver: never delete it, call it or read its secret."
+  }
+
+  assert {
+    condition = (
+      length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "LiveAwsStateNotForTheNightOrApply"]) == 1
+      && one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "OnlyOwnStateLiveAws"]).NotResource == ["arn:aws:s3:::tfstate-0a1b2c3d", "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-live/*"]
+    )
+    error_message = "The live feed's state is its own; the night and the apply of cloud-labs cannot touch it, its plan can only read it."
+  }
+
+  assert {
+    condition = (
+      aws_budgets_budget.live_aws.limit_amount == "2"
+      && one(aws_budgets_budget.live_aws.cost_filter).values == tolist(["user:stack$live-aws"])
+      && alltrue([for n in aws_budgets_budget.live_aws.notification : try(length(n.subscriber_email_addresses), 0) == 0 && n.subscriber_sns_topic_arns == toset([aws_sns_topic.live_aws_mail.arn])])
+    )
+    error_message = "2 USD a month for what carries the tag of the live feed, told through a topic: no address in the repo."
   }
 }
 

@@ -174,13 +174,42 @@ resource "aws_s3_bucket_policy" "state" {
       ],
       [
         for repo, arns in local.repo_role_arns : {
-          Sid         = "OnlyOwnState${replace(title(replace(repo, "-", " ")), " ", "")}"
+          Sid       = "OnlyOwnState${replace(title(replace(repo, "-", " ")), " ", "")}"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = "s3:*"
+          # cloud-labs' plan role also reads the live feed's state, for the look before its deploys; nothing else of it.
+          NotResource = concat([local.bucket_arn, "${local.bucket_arn}/${repo}/*"], repo == "cloud-labs" ? ["${local.bucket_arn}/cloud-labs-live/*"] : [])
+          Condition   = { ArnEquals = { "aws:PrincipalArn" = arns } }
+        }
+      ],
+      [
+        {
+          # The live feed's role reaches its own state alone. The night's roles reach cloud-labs/ only, never this.
+          Sid         = "OnlyOwnStateLiveAws"
           Effect      = "Deny"
           Principal   = "*"
           Action      = "s3:*"
-          NotResource = [local.bucket_arn, "${local.bucket_arn}/${repo}/*"]
-          Condition   = { ArnEquals = { "aws:PrincipalArn" = arns } }
-        }
+          NotResource = [local.bucket_arn, "${local.bucket_arn}/cloud-labs-live/*"]
+          Condition   = { ArnEquals = { "aws:PrincipalArn" = "${local.iam}:role${local.ci_path}gha-cloud-labs-live-aws" } }
+        },
+        {
+          # Only looking, for the other roles of cloud-labs.
+          Sid       = "LiveAwsStateOnlyReadByTheLook"
+          Effect    = "Deny"
+          Principal = "*"
+          NotAction = ["s3:GetObject", "s3:ListBucket"]
+          Resource  = "${local.bucket_arn}/cloud-labs-live/*"
+          Condition = { ArnEquals = { "aws:PrincipalArn" = local.repo_role_arns["cloud-labs"] } }
+        },
+        {
+          Sid       = "LiveAwsStateNotForTheNightOrApply"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = "s3:*"
+          Resource  = "${local.bucket_arn}/cloud-labs-live/*"
+          Condition = { ArnEquals = { "aws:PrincipalArn" = [local.role_arns["cloud-labs/apply"], local.role_arns["cloud-labs/destroy"]] } }
+        },
       ],
     )
   })
