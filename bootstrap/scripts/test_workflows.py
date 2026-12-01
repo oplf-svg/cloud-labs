@@ -63,7 +63,7 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(job["environment"], "production")
 
     def test_what_the_clock_starts(self):
-        """The night twice: GitHub may drop a start, and then nobody would look that night. The site's looks each morning."""
+        """The night is set for two times, because GitHub may drop a start or start it late. The site's looks are set for one."""
         starts = {file: block(workflow["on"]).get("schedule", "").split("\n") for file, workflow in self.workflows.items()}
         night, morning, never = ['- cron: "17 2 * * *"', '- cron: "17 4 * * *"'], ['- cron: "41 6 * * *"'], [""]
         self.assertEqual(starts, dict.fromkeys(self.workflows, never) | {"nightly-destroy.yml": night, "site.yml": morning})

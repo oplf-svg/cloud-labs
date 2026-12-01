@@ -195,14 +195,16 @@ token to a job outside of the four environments.
 
 ## If the nightly destroy stops
 
-GitHub turns off scheduled workflows in a public repo after 60 days without activity, and its documentation does not
-say what counts as activity. The schedule can also be dropped on a busy night. Three things catch that:
+GitHub's clock is set for 02:17 and 04:17 UTC for the night, and 06:41 UTC for the site's look. From 26 to 30 November
+it started the night between 10:16 and 15:35 UTC, and the look between 15:47 and 19:41 UTC; it may also drop a start. It
+also turns off scheduled workflows in a public repo after 60 days without activity, and its documentation does not say
+what counts as activity. Three things catch that, and the second only when somebody runs it:
 
 1. **Before an apply.** The apply job runs `github_checks.py schedules <repo>` before it asks for cloud access, and
    stops if the nightly destroy is off, has never run, failed, or last ran over 36 hours ago, or if `main` has had no
    commit for 50 days. A stack can only be created when its destroy is known to work and has at least ten nights left.
    Other repos get the script by checking out this one at a pinned commit.
-2. **Weekly.** The same command without a repo name covers all five.
+2. **By hand.** The same command without a repo name covers all five. No workflow runs it.
 3. **Budget alerts** on each cloud are the last line. They send email and do not stop spending.
 
 ```bash
@@ -211,12 +213,14 @@ python3 scripts/github_checks.py schedules
 
 ## The night run of this repo
 
-[nightly-destroy.yml](../.github/workflows/nightly-destroy.yml) runs every night as `destroy`. It starts twice, because
-GitHub may drop a start. [night.py](scripts/night.py) signs in, checks that this identity cannot create anything or
-become `apply`, and compares the states it finds with [stacks.json](../stacks.json), which names every stack, the clouds
-it is on, and what the night does to it: `destroyed`, or `stays` with the reason why. A state that is not in the list
-means that something was deployed which nobody declared, and the run fails, so no other stack can be deployed until that
-is settled. It looks at the names of the states only: what was made without one, or by hand, is for the budget alerts.
+[nightly-destroy.yml](../.github/workflows/nightly-destroy.yml) runs as `destroy`, when GitHub's clock starts it. The
+clock is set for 02:17 and 04:17 UTC for the night, and 06:41 UTC for the site's look. From 26 to 30 November it started
+the night between 10:16 and 15:35 UTC, and the look between 15:47 and 19:41 UTC; it may also drop a start.
+[night.py](scripts/night.py) signs in, checks that this identity cannot create anything or become `apply`, and compares
+the states it finds with [stacks.json](../stacks.json), which names every stack, the clouds it is on, and what the night
+does to it: `destroyed`, or `stays` with the reason why. A state that is not in the list means that something was
+deployed which nobody declared, and the run fails, so no other stack can be deployed until that is settled. It looks at
+the names of the states only: what was made without one, or by hand, is for the budget alerts.
 
 It also looks at GitHub, without any identity ([night_github.py](scripts/night_github.py)): whether the environments
 of all five repos, their subject templates and the protection of `main` are still as they should be. That notices a

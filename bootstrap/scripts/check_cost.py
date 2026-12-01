@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -38,8 +39,15 @@ DATASET = "billing_export"
 # Nothing on Google has this version, so nothing with it is ever changed.
 NEVER = '"never"'
 
+# Cost Management throttles: it answers 429 and says how many seconds to wait. The job has ten minutes, so the whole check
+# waits five at most, two at a time, and then a 429 is red like any other answer that is no answer.
+WAITS, LONGEST_WAIT, FIRST_WAIT = 300, 120, 10
 
-def check_aws(token, env, run, send, today):
+# How Azure's Consumption API says no to an identity without the right, besides the two words that everything else uses.
+AZURE_COST_DENIED = {"RBACAccessDenied"}
+
+
+def check_aws(token, env, run, send, today, sleep=time.sleep):
     """Yields what the identity tried, what should come of it, and what did."""
     account, bucket = env["AWS_ACCOUNT_ID"], env["AWS_STATE_BUCKET"]
     path, _, role = env["AWS_ROLE_ARN"].rpartition("/")
@@ -92,7 +100,7 @@ def check_aws(token, env, run, send, today):
     yield "list the states", DENIED, call("s3api", "list-objects-v2", "--bucket", bucket, "--max-items", "1")
 
 
-def check_azure(token, env, run, send, today):
+def check_azure(token, env, run, send, today, sleep=time.sleep):
     """Yields what the identity tried, what should come of it, and what did."""
     subscription = f"https://management.azure.com/subscriptions/{env['AZURE_SUBSCRIPTION_ID']}"
 
@@ -114,12 +122,24 @@ def check_azure(token, env, run, send, today):
     def manage(method, path, version, body=None):
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         data = None if body is None else json.dumps(body).encode()
-        return azure(*send(method, f"{subscription}/{path}?api-version={version}", headers, data))
+        own = 0
+        while True:
+            status, said, answer = send(method, f"{subscription}/{path}?api-version={version}", headers, data)
+            wait = retry_after(said, own)
+            if status != 429 or waited[0] + wait > WAITS:
+                break
+            sleep(wait)
+            waited[0] += wait
+            own += wait
+        got = azure(status, said, answer)
+        return DENIED if got in AZURE_COST_DENIED else got
 
     def listing(container):
         url = f"https://{env['AZURE_STATE_ACCOUNT']}.blob.core.windows.net/{container}?restype=container&comp=list&maxresults=1"
         return azure(*send("GET", url, {"Authorization": f"Bearer {key}", "x-ms-version": "2023-11-03"}))
 
+    # Seconds waited for a busy Azure, by all questions together.
+    waited = [0]
     key, got = sign_in("https://management.azure.com")
     yield f"sign in as id-gha-{REPO}-cost", ALLOWED, got
     if got != ALLOWED:
@@ -144,7 +164,7 @@ def check_azure(token, env, run, send, today):
     yield "list the state of the bootstrap", DENIED, listing("bootstrap")
 
 
-def check_gcp(token, env, run, send, today):
+def check_gcp(token, env, run, send, today, sleep=time.sleep):
     """Yields what the identity tried, what should come of it, and what did."""
     project, costs, bucket = env["GCP_PROJECT_ID"], env["GCP_COST_PROJECT_ID"], env["GCP_STATE_BUCKET"]
     provider = env["GCP_WORKLOAD_IDENTITY_PROVIDER"]
@@ -186,6 +206,14 @@ def check_gcp(token, env, run, send, today):
     yield "read the state of the bootstrap", DENIED, call("GET", f"{storage}/bootstrap%2Fdefault.tfstate")
 
 
+def retry_after(headers, waited):
+    """How many seconds Azure wants a throttled caller to wait, in whole seconds: the longest of what it says, or twice the
+    last wait. A date in Retry-After is not read, so it waits as if nothing were said."""
+    said = [int(value) for name, value in (headers or {}).items() if re.fullmatch(r"retry-after|x-ms-ratelimit-microsoft\.costmanagement-[a-z]+-retry-after", str(name).lower()) and re.fullmatch("[0-9]{1,4}", str(value).strip())]
+    wait = max(said) if said else max(FIRST_WAIT, waited)
+    return min(max(wait, 1), LONGEST_WAIT)
+
+
 # The checks of each cloud, and what its secrets have that the other identities do not need.
 CHECKS = {"aws": (check_aws, []), "azure": (check_azure, []), "gcp": (check_gcp, ["GCP_COST_PROJECT_ID"])}
 
@@ -206,7 +234,7 @@ def prepare(cloud, env, send):
     return token
 
 
-def main(argv=None, env=os.environ, run=subprocess.run, send=answer, today=None):
+def main(argv=None, env=os.environ, run=subprocess.run, send=answer, today=None, sleep=time.sleep):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("cloud", choices=CHECKS)
     cloud = parser.parse_args(argv).cloud
@@ -216,7 +244,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, today=None)
     try:
         token = prepare(cloud, env, send)
         print(f"ok   GitHub's subject is {COST[REPO][ENVIRONMENT]}", flush=True)
-        for what, wanted, got in CHECKS[cloud][0](token, env, run, send, today):
+        for what, wanted, got in CHECKS[cloud][0](token, env, run, send, today, sleep):
             failed = failed or got != wanted
             print(f"ok   {what}: {got}" if got == wanted else f"FAIL {what}: {got}, should be {wanted}", flush=True)
     except Unusable as problem:
