@@ -25,7 +25,7 @@ token() {
   }
 }
 
-roots=$(mktemp)
+roots=$(mktemp "${TMPDIR:-/tmp}/roots.XXXXXX")
 trap 'rm -f "$roots"' EXIT
 printf '%s\n' "$ROOTS" > "$roots"
 export PGSSLMODE=verify-full PGSSLROOTCERT="$roots"
