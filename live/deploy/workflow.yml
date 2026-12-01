@@ -1,0 +1,101 @@
+name: live
+
+# Deploys the live feed (live/) to Azure, and switches it off and on. First a look, which shows what would change, as the
+# identity that can only look. Then the deploy, which waits for a person's approval in the environment live and does exactly
+# that. stop and start wait for that approval too. What the steps do stands in live/deploy/deploy.py, because agents may not
+# change a workflow file. This is live/deploy/workflow.yml, which the owner copies to .github/workflows/live.yml unchanged.
+on:
+  push:
+    branches: [main]
+    paths:
+      - live/**
+      - bootstrap/live.json
+  workflow_dispatch:
+    inputs:
+      step:
+        description: Deploy what main says, or take the feed off the internet, or put it back
+        type: choice
+        options: [deploy, stop, start]
+        default: deploy
+
+permissions: {}
+
+jobs:
+  # Deploys one at a time, and none cut off: a cut-off apply leaves a lock on the state. The switch is not in their line, so that
+  # a deploy that waits for its approval never holds it up, and a newer push never takes its place.
+  look:
+    if: ${{ github.event_name == 'push' || inputs.step == 'deploy' }}
+    concurrency:
+      group: live-deploy
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: plan
+    permissions:
+      attestations: read
+      contents: read
+      id-token: write
+    outputs:
+      fingerprint: ${{ steps.look.outputs.fingerprint }}
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_STATE_ACCOUNT: ${{ secrets.AZURE_STATE_ACCOUNT }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        run: python3 live/deploy/deploy.py look
+
+  # The environment live holds the identity of the live feed, and a person approves every job in it.
+  deploy:
+    if: ${{ !cancelled() && needs.look.result == 'success' }}
+    concurrency:
+      group: live-deploy
+      cancel-in-progress: false
+    needs: look
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: live
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_STATE_ACCOUNT: ${{ secrets.AZURE_STATE_ACCOUNT }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      FINGERPRINT: ${{ needs.look.outputs.fingerprint }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 live/deploy/deploy.py apply
+
+  switch:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.step != 'deploy' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: live
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_STATE_ACCOUNT: ${{ secrets.AZURE_STATE_ACCOUNT }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      GITHUB_TOKEN: ${{ github.token }}
+      STEP: ${{ inputs.step }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 live/deploy/deploy.py "$STEP"

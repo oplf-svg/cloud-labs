@@ -20,6 +20,8 @@ OWNER = "oplf-svg"
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
 SUBJECTS = json.loads((BOOTSTRAP / "subjects.json").read_text())
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
+# The live feed's identity: an environment of its own, in which a person approves every job.
+LIVE = json.loads((BOOTSTRAP / "live.json").read_text())
 DESTROY_WORKFLOW = ".github/workflows/nightly-destroy.yml"
 
 # What each tier trusts: the environment that its subject names, and whether a person has to approve every job in it.
@@ -93,6 +95,8 @@ def subject_problems(repo, prefix, fetch):
         problems.append("subjects.json does not match the repo's ids")
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in COST.get(repo, {}).items()):
         problems.append("cost.json does not match the repo's ids")
+    if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in LIVE.get(repo, {}).items()):
+        problems.append("live.json does not match the repo's ids")
     template = fetch(f"/repos/{OWNER}/{repo}/actions/oidc/customization/sub") or {}
     if template.get("use_default") is not False or template.get("include_claim_keys") != TEMPLATE:
         problems.append("GitHub's subject does not end with the branch")
@@ -125,7 +129,8 @@ def check_environments(repo, fetch):
     problems += subject_problems(repo, f"repo:{OWNER}@{info['owner']['id']}/{repo}@{info['id']}", fetch)
     problems += main_problems(repo, fetch)
     listing = fetch(f"/repos/{OWNER}/{repo}/environments") or {}
-    for name, reviewer_wanted in [*ENVIRONMENTS.values(), *((name, False) for name in COST.get(repo, {}))]:
+    extra = [*((name, False) for name in COST.get(repo, {})), *((name, True) for name in LIVE.get(repo, {}))]
+    for name, reviewer_wanted in [*ENVIRONMENTS.values(), *extra]:
         problems += environment_problems(repo, name, listing, fetch, reviewer_wanted)
     return problems
 

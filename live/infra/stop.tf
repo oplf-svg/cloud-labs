@@ -1,0 +1,147 @@
+# The automatic stop. Azure bills every request, also with one replica, and its costs arrive hours late. So more than
+# stop_after_requests_in_5_minutes or stop_after_requests_in_a_day (live.json) takes the API off the internet within minutes
+# or within the hour, without a person: an alert calls
+# a Logic App, which acts as id-live-stop (made by the bootstrap, it may only read and change the container apps of this group)
+# and makes the API's ingress internal and lets it scale to 0. The owners of the subscription get a mail. On again only by the
+# workflow live, with the owner's approval: "start", or any deploy.
+
+locals {
+  # The same change as `deploy.py stop` makes. A request merges it into what is there.
+  off = {
+    properties = {
+      configuration = { ingress = { external = false } }
+      template      = { scale = { minReplicas = 0, maxReplicas = 1 } }
+    }
+  }
+  owner_role = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"
+}
+
+resource "azapi_resource" "stop" {
+  count = length(local.apps)
+
+  type      = "Microsoft.Logic/workflows@2019-05-01"
+  name      = "logic-live-stop"
+  parent_id = local.group
+  location  = local.region
+  tags      = local.tags
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [local.stop_id]
+  }
+
+  body = {
+    properties = {
+      state = "Enabled"
+      definition = {
+        "$schema"      = "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#"
+        contentVersion = "1.0.0.0"
+        triggers = {
+          alert = { type = "Request", kind = "Http", inputs = { schema = {} } }
+        }
+        # Anything but the news that the alert is over switches the API off, also a call that is not an alert at all.
+        actions = {
+          fired = {
+            type       = "If"
+            runAfter   = {}
+            expression = { and = [{ not = { equals = ["@triggerBody()?['data']?['essentials']?['monitorCondition']", "Resolved"] } }] }
+            actions = {
+              off = {
+                type     = "Http"
+                runAfter = {}
+                inputs = {
+                  method         = "PATCH"
+                  uri            = "https://management.azure.com${azapi_resource.api[0].id}?api-version=2024-03-01"
+                  headers        = { "Content-Type" = "application/json" }
+                  body           = local.off
+                  authentication = { type = "ManagedServiceIdentity", identity = local.stop_id, audience = "https://management.azure.com/" }
+                }
+              }
+            }
+            else = { actions = {} }
+          }
+        }
+        outputs = {}
+      }
+    }
+  }
+}
+
+# The address that starts the Logic App holds a signature. Whoever has it can only switch the API off. It is asked for once, when
+# the Logic App is made, and is in the state and in the action group, which only the pipelines of cloud-labs can read.
+resource "azapi_resource_action" "callback" {
+  count = length(local.apps)
+
+  type                             = "Microsoft.Logic/workflows/triggers@2019-05-01"
+  resource_id                      = "${azapi_resource.stop[0].id}/triggers/alert"
+  action                           = "listCallbackUrl"
+  method                           = "POST"
+  sensitive_response_export_values = { url = "value" }
+}
+
+resource "azapi_resource" "action_group" {
+  count = length(local.apps)
+
+  type      = "Microsoft.Insights/actionGroups@2023-01-01"
+  name      = "ag-live-stop"
+  parent_id = local.group
+  location  = "global"
+  tags      = local.tags
+
+  body = {
+    properties = {
+      groupShortName    = "live-stop"
+      enabled           = true
+      logicAppReceivers = [{ name = "stop", resourceId = azapi_resource.stop[0].id, callbackUrl = azapi_resource_action.callback[0].sensitive_output.url, useCommonAlertSchema = true }]
+      # A mail to whoever owns the subscription, without an address in this repo.
+      armRoleReceivers = [{ name = "owners", roleId = local.owner_role, useCommonAlertSchema = true }]
+    }
+  }
+}
+
+# Two limits: a burst within minutes, and a steady flood that keeps under the first all day long. Under both, a month of
+# requests costs a few dollars at most.
+locals {
+  limits = local.image == null ? {} : {
+    five-minutes = { window = "PT5M", every = "PT1M", most = local.live.stop_after_requests_in_5_minutes }
+    day          = { window = "PT24H", every = "PT1H", most = local.live.stop_after_requests_in_a_day }
+  }
+}
+
+resource "azapi_resource" "alert" {
+  for_each = local.limits
+
+  type      = "Microsoft.Insights/metricAlerts@2018-03-01"
+  name      = "alert-live-requests-${each.key}"
+  parent_id = local.group
+  location  = "global"
+  tags      = local.tags
+
+  body = {
+    properties = {
+      description          = "Too many requests: the API is taken off the internet."
+      severity             = 1
+      enabled              = true
+      scopes               = [azapi_resource.api[0].id]
+      targetResourceType   = "Microsoft.App/containerApps"
+      targetResourceRegion = local.region
+      evaluationFrequency  = each.value.every
+      windowSize           = each.value.window
+      # Fires once, and says so again when it is over, which the Logic App passes over.
+      autoMitigate = true
+      criteria = {
+        "odata.type" = "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria"
+        allOf = [{
+          criterionType   = "StaticThresholdCriterion"
+          name            = "requests"
+          metricNamespace = "Microsoft.App/containerApps"
+          metricName      = "Requests"
+          operator        = "GreaterThan"
+          threshold       = each.value.most
+          timeAggregation = "Total"
+        }]
+      }
+      actions = [{ actionGroupId = azapi_resource.action_group[0].id }]
+    }
+  }
+}

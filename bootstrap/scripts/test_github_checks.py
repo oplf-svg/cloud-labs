@@ -24,7 +24,9 @@ def environment(name, reviewer):
 
 
 PREFIX = "repo:oplf-svg@228823995/cloud-labs@1469385611"
-NAMES = ("production", "nightly-destroy", "plan", "cost")
+NAMES = ("production", "nightly-destroy", "plan", "cost", "live")
+# Where a person approves every job.
+REVIEWED = ("production", "live")
 TEMPLATE = f"{BASE}/actions/oidc/customization/sub"
 
 GOOD = {
@@ -34,7 +36,7 @@ GOOD = {
         "protected": True,
         "protection": {"enabled": True, "required_status_checks": {"enforcement_level": "everyone", "contexts": ["ci"], "checks": [{"context": "ci", "app_id": 15368}]}},
     },
-    f"{BASE}/environments": {"environments": [environment(name, name == "production") for name in NAMES]},
+    f"{BASE}/environments": {"environments": [environment(name, name in REVIEWED) for name in NAMES]},
     **{f"{BASE}/environments/{name}/deployment-branch-policies": {"branch_policies": [{"name": "main", "type": "branch"}]} for name in NAMES},
     f"{BASE}/actions/workflows?per_page=100": {"workflows": [{"id": 7, "path": checks.DESTROY_WORKFLOW, "state": "active"}]},
     f"{BASE}/commits?sha=main&per_page=1": [{"commit": {"committer": {"date": "2026-11-28T12:00:00Z"}}}],
@@ -67,12 +69,15 @@ class Environments(unittest.TestCase):
         for tiers in checks.SUBJECTS.values():
             self.assertEqual({tier: subject.partition(":environment:")[2] for tier, subject in tiers.items()}, {"plan": f"plan{branch}", "apply": f"production{branch}", "destroy": f"nightly-destroy{branch}"})
         self.assertEqual(checks.COST, {REPO: {"cost": f"{PREFIX}:environment:cost{branch}"}})
+        self.assertEqual(checks.LIVE, {REPO: {"live": f"{PREFIX}:environment:live{branch}"}})
 
-    def test_another_repo_needs_no_environment_for_costs(self):
+    def test_another_repo_needs_no_environment_for_costs_or_the_live_feed(self):
         repo, subjects = "webhook-platform", checks.SUBJECTS
         data = json.loads(json.dumps(GOOD).replace("cloud-labs", repo).replace("1469385611", "1469384538"))
-        data[f"/repos/oplf-svg/{repo}/environments"]["environments"].pop()
-        del data[f"/repos/oplf-svg/{repo}/environments/cost/deployment-branch-policies"]
+        listed = data[f"/repos/oplf-svg/{repo}/environments"]
+        listed["environments"] = [environment for environment in listed["environments"] if environment["name"] not in ("cost", "live")]
+        for name in ("cost", "live"):
+            del data[f"/repos/oplf-svg/{repo}/environments/{name}/deployment-branch-policies"]
         self.assertIn(repo, subjects)
         self.assertEqual(checks.check_environments(repo, data.get), [])
 
@@ -84,7 +89,7 @@ class Environments(unittest.TestCase):
         # What GitHub creates by itself when a workflow names an environment that does not exist.
         for name, problems in self.each(lambda environment: environment.update(protection_rules=[], can_admins_bypass=True, deployment_branch_policy=None)):
             expected = [f"environment {name} lets admins bypass its rules", f"environment {name} does not restrict branches"]
-            self.assertEqual(problems, (["environment production must have a required reviewer"] if name == "production" else []) + expected)
+            self.assertEqual(problems, ([f"environment {name} must have a required reviewer"] if name in REVIEWED else []) + expected)
 
     def test_admin_bypass(self):
         for name, problems in self.each(lambda environment: environment.update(can_admins_bypass=True)):
@@ -112,9 +117,9 @@ class Environments(unittest.TestCase):
 
     def test_reviewers(self):
         for name, problems in self.each(lambda environment: environment.update(protection_rules=[{"type": "branch_policy"}])):
-            self.assertEqual(problems, ["environment production must have a required reviewer"] if name == "production" else [])
+            self.assertEqual(problems, [f"environment {name} must have a required reviewer"] if name in REVIEWED else [])
         for name, problems in self.each(lambda environment: environment.update(protection_rules=[{"type": "branch_policy"}, {"type": "required_reviewers"}])):
-            self.assertEqual(problems, [] if name == "production" else [f"environment {name} must not have a required reviewer"])
+            self.assertEqual(problems, [] if name in REVIEWED else [f"environment {name} must not have a required reviewer"])
 
     def test_a_subject_that_no_environment_guards(self):
         for tier in ("plan", "apply", "destroy"):
@@ -126,6 +131,11 @@ class Environments(unittest.TestCase):
                     with unittest.mock.patch.object(checks, "SUBJECTS", subjects):
                         self.assertEqual(self.problems(), ["subjects.json does not match the repo's ids"])
 
+    def test_a_live_subject_that_no_environment_guards(self):
+        for ending in ("pull_request", "environment:live", "environment:production:ref:refs/heads/main", "environment:live:ref:refs/heads/another"):
+            with self.subTest(ending), unittest.mock.patch.object(checks, "LIVE", {REPO: {"live": f"{PREFIX}:{ending}"}}):
+                self.assertEqual(self.problems(), ["live.json does not match the repo's ids"])
+
     def test_a_cost_subject_that_no_environment_guards(self):
         for ending in ("pull_request", "environment:cost", "environment:plan:ref:refs/heads/main", "environment:cost:ref:refs/heads/another"):
             with self.subTest(ending), unittest.mock.patch.object(checks, "COST", {REPO: {"cost": f"{PREFIX}:{ending}"}}):
@@ -134,7 +144,7 @@ class Environments(unittest.TestCase):
     def test_recreated_repo_has_a_new_id(self):
         self.assertEqual(
             self.problems(lambda d: (d[BASE].update(id=1), d[TEMPLATE].update(sub_claim_prefix=PREFIX.replace("1469385611", "1")))),
-            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids"],
+            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids", "live.json does not match the repo's ids"],
         )
 
     def test_a_repo_that_is_not_public(self):
@@ -246,7 +256,8 @@ class Main(unittest.TestCase):
     def test_few_requests(self):
         asked = []
         checks.check_environments(REPO, lambda path: asked.append(path) or GOOD.get(path))
-        self.assertEqual(len(asked), 8)
+        # The repo, its subject, main, the list of environments, and the branches of each of the five.
+        self.assertEqual(len(asked), 9)
 
     def test_limit_reached_is_a_failure(self):
         def refuse(path):

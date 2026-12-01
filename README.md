@@ -28,6 +28,7 @@ cloud-labs did, and what they should have done and did not.
 |---|---|
 | [bootstrap](bootstrap) | How GitHub Actions gets short-lived access to AWS, Azure and Google Cloud, which identities there are and what each may do, where Terraform state lives, and the night run |
 | [site](site) | The site, with its two deploys and their tests |
+| [live](live) | The receiver of GitHub's news of each run, for the page `/live/`: webhook-platform on Azure, the one stack that stays through the night, with its automatic stop. Not deployed yet |
 | [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, and the site's deploy |
 | [stacks.json](stacks.json) | Every stack, the clouds it is on, and whether it stays or is destroyed |
 
