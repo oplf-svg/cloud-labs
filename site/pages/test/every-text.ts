@@ -46,7 +46,6 @@ const ASKED: Record<string, unknown[][]> = {
   change: [["X", "Y"]],
   waiting: [["X"]],
   repos: [[5]],
-  waiting: [["X"]],
   privacy: [["X"]],
   heard: [["X"]],
   receiver: [["X"]],
