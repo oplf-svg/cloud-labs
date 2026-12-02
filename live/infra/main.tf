@@ -101,7 +101,12 @@ resource "azapi_resource" "environment_logs" {
   body = {
     properties = {
       workspaceId = azapi_resource.logs.id
-      logs        = [{ categoryGroup = "allLogs", enabled = true }]
+      # Written as Azure gives it back (read on 2 December 2026), so that every look shows no change: all logs, audit off (a part of
+      # all logs anyway), and Azure's own "no retention" (the workspace keeps them 30 days).
+      logs = [
+        { categoryGroup = "allLogs", enabled = true, retentionPolicy = { days = 0, enabled = false } },
+        { categoryGroup = "audit", enabled = false, retentionPolicy = { days = 0, enabled = false } },
+      ]
     }
   }
 }

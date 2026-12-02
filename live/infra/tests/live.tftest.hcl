@@ -263,6 +263,18 @@ run "with_an_image" {
     settings_file = "samples/with-image.json"
   }
 
+  # Azure gives these back in its own form; anything else shows as a change in every look, and the morning look turns red.
+  assert {
+    condition = (
+      azapi_resource.app[0].body.properties.configuration.ingress.transport == "Http"
+      && azapi_resource.environment_logs.body.properties.logs == [
+        { categoryGroup = "allLogs", enabled = true, retentionPolicy = { days = 0, enabled = false } },
+        { categoryGroup = "audit", enabled = false, retentionPolicy = { days = 0, enabled = false } },
+      ]
+    )
+    error_message = "The ingress transport and the log setting are not written as Azure gives them back."
+  }
+
   assert {
     condition = alltrue([
       for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) :
