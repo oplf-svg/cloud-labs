@@ -124,6 +124,17 @@ export const fr: SiteWords = {
         { name: "Destroy", who: "L'exécution de nuit, sans approbation", can: "Supprime, et ne peut rien créer", state: "tested" },
       ],
       tested: "Testée en public", used: "Utilisée en public",
+      picture: {
+        lead: "Qui peut se connecter, et sous quelle identité, d'après les sujets auxquels les clouds font confiance et le code qui crée chaque identité. Un sujet est ce que GitHub écrit dans son jeton de courte durée, à savoir le dépôt, l'environnement de la tâche et la branche, qui doit être main. Le tableau donne chaque sujet, sans les numéros que GitHub ajoute aux noms.",
+        github: "GitHub · oplf-svg",
+        repos: (n: number) => `${n} dépôts`,
+        cloud: { aws: "AWS", azure: "Azure", gcp: "Google Cloud" },
+        product: { aws: "AWS IAM", azure: "Microsoft Entra ID", gcp: "Workload Identity Federation" },
+        identities: (cloud: "aws" | "azure" | "gcp", n: number) => ({ aws: `${n} rôles, chacun se fie à un seul sujet`, azure: `${n} identités managées, une information d'identification fédérée chacune`, gcp: `un pool qui accepte exactement ${n} sujets` })[cloud],
+        label: { aws: "chaque rôle se fie à un seul sujet, depuis main uniquement", azure: "chaque identité se fie à un seul sujet", gcp: "seulement ces sujets, depuis main, chacun avec son niveau" },
+        table: { repo: "Dépôt", environment: "Environnement", aws: "Rôle AWS", azure: "Identité Azure", gcp: "Niveau chez Google" },
+        limits: "Il ne montre ni ce que chaque identité peut faire une fois connectée, ni l'état qui se trouve derrière. La carte plus bas les montre. Les workflows des autres dépôts ne sont pas lus ici, si bien que leurs environnements viennent des seuls sujets.",
+      },
     },
     agents: {
       title: "Conçu pour des agents qui attaquent ensemble",

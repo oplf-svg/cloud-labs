@@ -6,7 +6,7 @@ import Blueprint from "../../components/Blueprint.astro";
 import Sheet from "../../components/Sheet.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
-import { blueprints, mapFiles, maps, run, stands } from "../../pictures/pictures.ts";
+import { blueprints, keys, mapFiles, maps, run, stands } from "../../pictures/pictures.ts";
 import { OFFICIAL } from "../../pictures/icons.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { RULES } from "../../text/claims.ts";
@@ -28,6 +28,8 @@ const heads = [how.run.table.job, how.run.table.workflow, how.run.table.needs, h
 const bands = [how.alone.table.cloud, how.alone.table.state, how.alone.table.stacks, how.alone.table.jobs];
 const clouds = maps(lang);
 const plans = blueprints(lang);
+const keyless = keys(lang);
+const keyHeads = [how.keys.picture.table.repo, how.keys.picture.table.environment, how.keys.picture.table.aws, how.keys.picture.table.azure, how.keys.picture.table.gcp];
 const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind, how.map.table.settings, how.map.table.part];
 ---
 
@@ -49,6 +51,30 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
           </li>
         ))}
       </ul>
+      <p id="keys-lead">{how.keys.picture.lead}</p>
+      <div class="keyless">
+        <Blueprint id="keys-picture" plan={keyless.plan} labelledby="keys" describedby="keys-lead" />
+        <p class="files">{how.map.steps}</p>
+        <ol class="steps">
+          {keyless.steps.map((step) => (
+            <li>
+              {step.from} → {step.to}{colon(lang)}<strong>{step.label}</strong>
+              <br /><span class="files">{how.map.evidence}</span> {step.evidence.map((said, i) => <>{i > 0 && " · "}<code>{said}</code></>)}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <table class="stack">
+        <thead><tr>{keyHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+        <tbody>
+          {keyless.rows.map(([repo, ...rest]) => (
+            <tr><th scope="row"><code>{repo}</code></th>{rest.map((cell, i) => <td data-label={keyHeads[i + 1]}><code>{cell}</code></td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="files">{how.run.files}</p>
+      <ul class="files">{keyless.files.map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
+      <p>{how.keys.picture.limits}</p>
     </div>
   </Part>
   <Part id="agents" title={how.agents.title}>

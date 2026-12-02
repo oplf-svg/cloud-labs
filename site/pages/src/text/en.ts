@@ -124,6 +124,17 @@ export const en: SiteWords = {
         { name: "Destroy", who: "The night run, without an approval", can: "Deletes, and cannot create anything", state: "tested" },
       ],
       tested: "Tested in public", used: "Used in public",
+      picture: {
+        lead: "Who may sign in, and as whom, drawn from the subjects that the clouds trust and from the code that makes each identity. A subject is what GitHub writes into its short-lived token: the repo, the job's environment, and the branch, which has to be main. The table lists every subject, without the numbers that GitHub adds to the names.",
+        github: "GitHub · oplf-svg",
+        repos: (n: number) => `${n} repos`,
+        cloud: { aws: "AWS", azure: "Azure", gcp: "Google Cloud" },
+        product: { aws: "AWS IAM", azure: "Microsoft Entra ID", gcp: "Workload Identity Federation" },
+        identities: (cloud: "aws" | "azure" | "gcp", n: number) => ({ aws: `${n} roles, each trusting one subject`, azure: `${n} managed identities, one federated credential each`, gcp: `one pool that accepts exactly ${n} subjects` })[cloud],
+        label: { aws: "each role trusts exactly one subject, from main only", azure: "each identity trusts exactly one subject", gcp: "only these subjects, from main, each with its tier" },
+        table: { repo: "Repo", environment: "Environment", aws: "AWS role", azure: "Azure identity", gcp: "Google tier" },
+        limits: "It does not show what each identity may do once signed in, nor the state behind it: the map further down does. The workflows of the other repos are not read here, so their environments come from the subjects alone.",
+      },
     },
     agents: {
       title: "Built for agents that attack together",

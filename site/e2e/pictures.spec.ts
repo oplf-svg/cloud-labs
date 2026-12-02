@@ -112,14 +112,16 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
 
 for (const [lang, prefix] of Object.entries(PREFIXES)) {
   for (const scheme of ["light", "dark"] as const) {
-    test(`${prefix}/how/: each cloud's blueprint fits 320 pixels, every word inside its box, in ${scheme}`, async ({ page }) => {
+    test(`${prefix}/how/: A1 and each cloud's blueprint fit 320 pixels, every word inside its box, in ${scheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 320, height: 800 });
       await page.goto(`${prefix}/how/`);
       await page.evaluate(() => document.fonts.ready);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      // A1, how GitHub reaches each cloud without a key, and the blueprint of each of the three clouds.
       const plans = page.locator("svg.blueprint");
-      await expect(plans).toHaveCount(3);
+      await expect(plans).toHaveCount(4);
+      await expect(page.locator("#keys svg.blueprint, #keys ~ * svg.blueprint").first()).toHaveAttribute("id", "keys-picture");
       for (const svg of await plans.all()) {
         for (const attribute of ["aria-labelledby", "aria-describedby"]) await expect(page.locator(`#${await svg.getAttribute(attribute)}`)).toBeVisible();
         const wrong = await svg.evaluate((root) => {
@@ -147,7 +149,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
         // One marker for each link, and one step below for each.
         const links = await svg.locator("path.line").count();
         await expect(svg.locator("g.step")).toHaveCount(links);
-        await expect(page.locator(`section.blueprint:has(#${await svg.getAttribute("id")}) ol.steps > li`)).toHaveCount(links);
+        await expect(page.locator(`:is(section.blueprint, div.keyless):has(#${await svg.getAttribute("id")}) ol.steps > li`)).toHaveCount(links);
       }
     });
   }

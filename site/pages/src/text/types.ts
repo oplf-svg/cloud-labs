@@ -1,3 +1,4 @@
+import type { Cloud, KeylessWords } from "../pictures/keyless.ts";
 import type { Words } from "@recorder/core";
 import type { Event, Result, SlotState, State } from "../live/feed.ts";
 import type { Holds, Stage } from "./stage.ts";
@@ -99,7 +100,13 @@ export interface SiteWords {
   };
   how: {
     title: string; lead: string;
-    keys: { title: string; text: string[]; tiers: { name: string; who: string; can: string; state: "tested" | "used" }[]; tested: string; used: string };
+    keys: {
+      title: string; text: string[]; tiers: { name: string; who: string; can: string; state: "tested" | "used" }[]; tested: string; used: string;
+      /** A1: how GitHub reaches each cloud without a key, drawn from the subjects and the bootstrap's code. */
+      picture: KeylessWords & {
+        lead: string; label: Record<Cloud, string>; table: { repo: string; environment: string } & Record<Cloud, string>; limits: string;
+      };
+    };
     agents: { title: string; text: string[]; rules: string[] };
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };

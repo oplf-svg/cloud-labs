@@ -124,6 +124,17 @@ export const es: SiteWords = {
         { name: "Destroy", who: "La ejecución nocturna, sin aprobación", can: "Borra, y no puede crear nada", state: "tested" },
       ],
       tested: "Probada en público", used: "Usada en público",
+      picture: {
+        lead: "Quién puede entrar, y como quién, a partir de los sujetos en los que confían las nubes y del código que crea cada identidad. Un sujeto es lo que GitHub escribe en su token de corta vida: el repositorio, el entorno del trabajo y la rama, que tiene que ser main. La tabla da cada sujeto, sin los números que GitHub añade a los nombres.",
+        github: "GitHub · oplf-svg",
+        repos: (n: number) => `${n} repositorios`,
+        cloud: { aws: "AWS", azure: "Azure", gcp: "Google Cloud" },
+        product: { aws: "AWS IAM", azure: "Microsoft Entra ID", gcp: "Workload Identity Federation" },
+        identities: (cloud: "aws" | "azure" | "gcp", n: number) => ({ aws: `${n} roles, cada uno confía en un sujeto`, azure: `${n} identidades administradas, una credencial federada cada una`, gcp: `un grupo que acepta exactamente ${n} sujetos` })[cloud],
+        label: { aws: "cada rol confía en exactamente un sujeto, solo desde main", azure: "cada identidad confía en exactamente un sujeto", gcp: "solo estos sujetos, desde main, cada uno con su nivel" },
+        table: { repo: "Repositorio", environment: "Entorno", aws: "Rol de AWS", azure: "Identidad de Azure", gcp: "Nivel en Google" },
+        limits: "No muestra qué puede hacer cada identidad una vez dentro, ni el estado que hay detrás: eso lo muestra el mapa más abajo. Los flujos de trabajo de los otros repositorios no se leen aquí, así que sus entornos salen solo de los sujetos.",
+      },
     },
     agents: {
       title: "Hecho para agentes que atacan juntos",

@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import CHECKS from "../../../../bootstrap/scripts/github_checks.py?raw";
 import COST from "../../../../bootstrap/cost.json";
 import COST_FILE from "../../../../bootstrap/cost.json?raw";
+import SUBJECTS from "../../../../bootstrap/subjects.json";
+import SUBJECTS_FILE from "../../../../bootstrap/subjects.json?raw";
 import STACKS_FILE from "../../../../stacks.json?raw";
 import CI from "../../../../.github/workflows/ci.yml?raw";
 import COSTS from "../../../../.github/workflows/cost.yml?raw";
@@ -97,6 +99,9 @@ export const BRANCH = branch();
 /** Every resource that the stacks declare. */
 export const RESOURCES: Resource[] = loadResources(STACK_FILES);
 
+/** Who may sign in to the clouds: one subject for each repo and kind of work, and the cost identity's. */
+export { SUBJECTS, COST };
+
 /** How old the night may be at most, in hours, before a deploy stops. */
 export function gateHours(checks = CHECKS): number {
   const hits = [...checks.matchAll(/^MAX_HOURS_SINCE_DESTROY = (\d+)$/gm)];
@@ -127,6 +132,10 @@ export const PRINTS = {
   alone: [
     ...[...Object.entries(FILES), ["stacks.json", STACKS_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
     // The .tf files of every stack, one after the other in the order of their paths.
+    { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
+  ],
+  keys: [
+    ...[["subjects.json", SUBJECTS_FILE], ["cost.json", COST_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
     { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
   ],
   map: [

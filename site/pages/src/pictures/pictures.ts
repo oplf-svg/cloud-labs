@@ -6,6 +6,8 @@ import { alone } from "./alone.ts";
 import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
 import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
 import { OFFICIAL } from "./icons.ts";
+import { checkEnvironments, keyless, subjectsOf, trustOf } from "./keyless.ts";
+import { COST, SUBJECTS } from "./lab.ts";
 import { blueprint, linksOf, nodesOf, PLATFORM, stagesOf, type Blueprint, type Platform, type Region } from "./blueprint.ts";
 import { mapSheet, type Sheet } from "./map.ts";
 import { kindOf, type Resource } from "./resources.ts";
@@ -161,4 +163,21 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
     const steps = links.map((link, i) => ({ n: i + 1, from: nameOf(link.from), to: nameOf(link.to), label: said(link), evidence: link.evidence }));
     return { cloud: id, name: cloudName, plan, steps };
   });
+}
+
+/** A1, how GitHub reaches each cloud without a key: the plan, the numbered steps with the code that proves each, and the table. */
+export function keys(lang: Lang, resources = RESOURCES, official = OFFICIAL) {
+  const { keys: { picture: words } } = WORDS[lang].how;
+  const tiers = subjectsOf([SUBJECTS]);
+  const [cost] = subjectsOf([COST]);
+  if (!cost || subjectsOf([COST]).length !== 1) throw new Error("cost.json has not exactly one subject");
+  const subjects = [...tiers, cost];
+  // Every job of this repo's workflows that reaches a cloud does so from an environment that has a subject.
+  checkEnvironments("cloud-labs", WORKFLOWS.flatMap(({ jobs }) => jobs), subjects);
+  const trusts = trustOf(resources, subjects, cost);
+  const plan = keyless(subjects, trusts, words, official);
+  const steps = trusts.map((trust, i) => ({ n: i + 1, from: words.github, to: `${words.cloud[trust.cloud]} (${words.product[trust.cloud]})`, label: words.label[trust.cloud], evidence: trust.evidence }));
+  const rows = subjects.map((subject) => [subject.repo, subject.environment, ...trusts.map((trust) => trust.name(subject))]);
+  const files = PRINTS.keys.map((one) => (one.tf === undefined ? { file: one.file, print: one.print } : { file: WORDS[lang].how.run.joined(one.tf), print: one.print, words: true }));
+  return { plan, steps, rows, files };
 }
