@@ -1,6 +1,8 @@
 """The live feed stays through the night, on Azure (live/) and on AWS (live-aws/). These fail if anything of the night could
-touch it or list its state. (The census role of cloud-labs' night sees the names of all resource groups, this one's too, and
-nothing in them. On AWS every role of the night may look at the receiver's configuration, and do nothing else to it.)"""
+touch it, or read or write its state. (The census role of cloud-labs' night sees the names of all resource groups, this one's
+too, and nothing in them. On AWS every role of the night may look at the receiver's configuration, and do nothing else to it.
+Every role of the pipelines may also list the names of the keys in the state bucket, as for any repo's state; night.py only
+lists its own repo's.)"""
 
 import json
 import pathlib
@@ -12,7 +14,8 @@ SUBJECTS = json.loads((ROOT / "bootstrap/subjects.json").read_text())
 # One file per cloud, so that neither stack's files name the other cloud.
 LIVE = {"cloud-labs": {**json.loads((ROOT / "bootstrap/live.json").read_text())["cloud-labs"], **json.loads((ROOT / "bootstrap/live-aws.json").read_text())["cloud-labs"]}}
 GROUP, CONTAINER = "rg-cloud-labs-live", "cloud-labs-live"
-# On AWS the receiver's state is under this prefix of the state bucket, which no repo's night lists: each lists "<repo>/".
+# On AWS the receiver's state is under this prefix of the state bucket. night.py of each repo lists "<repo>/" only (IAM lets every
+# pipeline role list the names of the keys in the bucket, but read or write only its own).
 PREFIX = "cloud-labs-live/"
 
 
@@ -110,8 +113,10 @@ class LiveApart(unittest.TestCase):
             with self.subTest(forbidden=action):
                 self.assertFalse([p.pattern for p in patterns if p.match(action)])
         # Nobody else may ask for the parameters under a path: it is authorised on the path, not on the secret.
-        self.assertRegex(live, r'live_aws_no_path_reads = \{\s*Sid\s*=\s*"NoParametersByPath"\s*Effect\s*=\s*"Deny"\s*Action\s*=\s*\["ssm:GetParametersByPath"\]\s*Resource\s*=\s*"\*"')
+        self.assertRegex(live, r'live_aws_no_path_reads = \{\s*Sid\s*=\s*"NoAccountWideReach"\s*Effect\s*=\s*"Deny"\s*Action\s*=\s*\[[^\]]*"ssm:GetParametersByPath"[^\]]*\]\s*Resource\s*=\s*"\*"')
         self.assertRegex(apart, r"local\.live_aws_no_path_reads")
+        # Nor through a mapping that makes Lambda call it, which AWS checks against the mapping, not the function.
+        self.assertRegex(apart, r"local\.live_aws_no_mappings")
 
     def test_the_night_workflow_does_not_name_it(self):
         self.assertNotRegex(text(".github/workflows/nightly-destroy.yml").lower(), "live")

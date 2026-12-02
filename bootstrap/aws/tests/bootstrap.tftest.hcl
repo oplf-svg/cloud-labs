@@ -496,8 +496,8 @@ run "live_aws" {
 
   assert {
     condition = (
-      alltrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s.Effect == "Allow" && !contains(flatten([s.Resource]), "*") if s.Sid != "FindLogGroups"])
-      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "FindLogGroups"]).Action == ["logs:DescribeLogGroups"]
+      alltrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s.Effect == "Allow" && !contains(flatten([s.Resource]), "*") if s.Sid != "ReadsOfNoResource"])
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "ReadsOfNoResource"]).Action == ["cloudwatch:GetMetricStatistics", "lambda:ListEventSourceMappings", "logs:DescribeLogGroups"]
       && alltrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : alltrue([for r in flatten([s.Resource]) : strcontains(r, "live") || r == "*" || r == "arn:aws:s3:::tfstate-0a1b2c3d"])])
     )
     error_message = "The live feed's role may act on its own resources by name, and nowhere else."
@@ -516,6 +516,26 @@ run "live_aws" {
     error_message = "The live feed's role may pass its three roles to their services and arm its stop again; it may make, change or delete no role and no right."
   }
 
+  # Not a call of the function, no grant of it to an account or a role, and alarms that only mail.
+  assert {
+    condition = (
+      !anytrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : anytrue([for x in flatten([s.Action]) : contains(["lambda:*", "lambda:Invoke*", "lambda:InvokeFunction", "lambda:AddPermission", "lambda:*Permission"], x)]) if s.Sid != "OnlyItsPublicAddress"])
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "OnlyItsPublicAddress"]).Action == ["lambda:AddPermission"]
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "OnlyItsPublicAddress"]).Condition.StringEquals == { "lambda:Principal" = "*" }
+      && !anytrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : contains(flatten([s.Action]), "cloudwatch:PutMetricAlarm") if s.Sid != "AlarmsThatOnlyMail"])
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "AlarmsThatOnlyMail"]).Condition == { "ForAllValues:StringEquals" = { "cloudwatch:AlarmActions" = ["arn:aws:sns:eu-west-2:111122223333:live-aws-mail"] } }
+    )
+    error_message = "The live feed's role may not call the function, grant it to anyone but the public address, or make an alarm that does more than mail."
+  }
+
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_sns_topic_policy.live_aws_mail.policy).Statement : s if s.Sid == "TheStopsFailureMayTell"]).Principal == { Service = "events.amazonaws.com" }
+      && one([for s in jsondecode(aws_sns_topic_policy.live_aws_mail.policy).Statement : s if s.Sid == "TheStopsFailureMayTell"]).Condition == { ArnEquals = { "aws:SourceArn" = "arn:aws:events:eu-west-2:111122223333:rule/live-stop-failed" } }
+    )
+    error_message = "Only the rule that notices a failed stop may mail through the topic, of EventBridge's rules."
+  }
+
   assert {
     condition = (
       { for k, r in aws_iam_role.live_receiver : k => [r.name, r.path, r.permissions_boundary, jsondecode(r.assume_role_policy).Statement[0].Principal.Service] } == {
@@ -523,7 +543,8 @@ run "live_aws" {
         stop       = ["live-stop", "/workload/", "arn:aws:iam::111122223333:policy/github-actions/workload-boundary", "ssm.amazonaws.com"]
         start_stop = ["live-start-stop", "/workload/", "arn:aws:iam::111122223333:policy/github-actions/workload-boundary", "events.amazonaws.com"]
       }
-      && alltrue([for r in aws_iam_role.live_receiver : jsondecode(r.assume_role_policy).Statement[0].Condition == { StringEquals = { "aws:SourceAccount" = "111122223333" } }])
+      && alltrue([for k, r in aws_iam_role.live_receiver : jsondecode(r.assume_role_policy).Statement[0].Condition == { StringEquals = { "aws:SourceAccount" = "111122223333" } } if k != "function"])
+      && !can(jsondecode(aws_iam_role.live_receiver["function"].assume_role_policy).Statement[0].Condition)
     )
     error_message = "The receiver's three roles: one service each, of this account only, under the workload boundary."
   }
@@ -558,7 +579,14 @@ run "live_aws" {
       && alltrue([for a in ["dynamodb:DeleteTable", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory", "lambda:InvokeFunction", "lambda:UpdateFunctionCode", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "logs:GetLogEvents", "logs:FilterLogEvents", "cloudwatch:SetAlarmState"] :
         !anytrue([for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
       ])
-      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoParametersByPath"]) == { Sid = "NoParametersByPath", Effect = "Deny", Action = ["ssm:GetParametersByPath"], Resource = "*" }
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoAccountWideReach"]) == { Sid = "NoAccountWideReach", Effect = "Deny", Action = ["events:UpdateEventBus", "logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:GetParametersByPath"], Resource = "*" }
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoMappingToIt"]) == {
+        Sid       = "NoMappingToIt"
+        Effect    = "Deny"
+        Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
+        Resource  = "*"
+        Condition = { ArnLike = { "lambda:FunctionArn" = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver*" } }
+      }
     )
     error_message = "Every other role of the pipelines, the night's too, may only look at the receiver: never delete it, call it, read its items or its secret, also not by path."
   }
@@ -573,7 +601,14 @@ run "live_aws" {
         Resource  = one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"])
         Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
       }
-      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoParametersByPath", Effect = "Deny", Action = ["ssm:GetParametersByPath"], Resource = "*" })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoAccountWideReach", Effect = "Deny", Action = ["events:UpdateEventBus", "logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:GetParametersByPath"], Resource = "*" })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
+        Sid       = "NoMappingToIt"
+        Effect    = "Deny"
+        Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
+        Resource  = "*"
+        Condition = { ArnLike = { "lambda:FunctionArn" = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver*" } }
+      })
     )
     error_message = "Every role that a pipeline makes carries the same deny, except the receiver's own three, and none may read parameters by path."
   }

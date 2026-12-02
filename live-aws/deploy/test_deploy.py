@@ -49,8 +49,9 @@ def plan(*changes, **extra):
 class World:
     """GitHub's token, and the aws command: the role's keys and the function's concurrency."""
 
-    def __init__(self, subject, concurrency=5):
+    def __init__(self, subject, concurrency=5, calls=0, sids=("public-address", "through-the-public-address"), mappings=(), targets=1):
         self.subject, self.concurrency, self.commands = subject, concurrency, []
+        self.calls, self.sids, self.mappings, self.targets = calls, sids, list(mappings), targets
 
     def send(self, method, url, headers=None, body=None):
         return 200, {}, json.dumps({"value": jwt(self.subject)}).encode()
@@ -60,10 +61,19 @@ class World:
         answer = {}
         if command[1:3] == ["sts", "assume-role-with-web-identity"]:
             answer = {"Credentials": {"AccessKeyId": "a", "SecretAccessKey": "b", "SessionToken": "c"}}
-        elif command[1:3] == ["lambda", "get-function-concurrency"]:
+        elif command[1:3] == ["lambda", "get-function"]:
             if self.concurrency is None:
                 return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
-            answer = {"ReservedConcurrentExecutions": self.concurrency}
+            # AWS leaves Concurrency out when nothing is reserved.
+            answer = {"Configuration": {}} | ({} if self.concurrency == "none" else {"Concurrency": {"ReservedConcurrentExecutions": self.concurrency}})
+        elif command[1:3] == ["cloudwatch", "get-metric-statistics"]:
+            answer = {"Datapoints": [{"Sum": float(self.calls)}]}
+        elif command[1:3] == ["lambda", "get-policy"]:
+            answer = {"Policy": json.dumps({"Statement": [{"Sid": sid} for sid in self.sids]})}
+        elif command[1:3] == ["lambda", "list-event-source-mappings"]:
+            answer = {"EventSourceMappings": self.mappings}
+        elif command[1:3] == ["events", "list-targets-by-rule"]:
+            answer = {"Targets": [{"Id": str(n)} for n in range(self.targets)]}
         elif command[1:3] == ["lambda", "put-function-concurrency"]:
             self.concurrency = int(command[command.index("--reserved-concurrent-executions") + 1])
         elif command[1:3] == ["cloudwatch", "set-alarm-state"]:
@@ -124,6 +134,12 @@ class Package(unittest.TestCase):
             with self.assertRaises(deploy.Stop):
                 deploy.pack(files, folder / "b.zip")
 
+    def test_the_files_are_those_for_arm64(self):
+        text = (deploy.LIVE / "deploy/deploy.py").read_text()
+        self.assertIn('["docker", "pull", "--quiet", "--platform", "linux/arm64", reference]', text)
+        self.assertIn('["docker", "create", "--platform", "linux/arm64", "--name"', text)
+        self.assertIn('architectures                  = ["arm64"]', (deploy.LIVE / "infra/main.tf").read_text())
+
     def test_the_files_come_out_of_the_image_by_its_fingerprint(self):
         seen = []
 
@@ -136,8 +152,8 @@ class Package(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, redirect_stdout(io.StringIO()):
             zipped = deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, run, pathlib.Path(work))
             self.assertTrue(zipped.exists())
-        self.assertEqual([command[:3] for command in seen], [["docker", "pull", "--quiet"], ["docker", "create", "--name"], ["docker", "cp", "live-receiver-files:/app/lambda"], ["docker", "rm", "live-receiver-files"]])
-        self.assertEqual(seen[0][3], f"ghcr.io/oplf-svg/webhook-platform@{DIGEST}")
+        self.assertEqual([command[:3] for command in seen], [["docker", "pull", "--quiet"], ["docker", "create", "--platform"], ["docker", "cp", "live-receiver-files:/app/lambda"], ["docker", "rm", "live-receiver-files"]])
+        self.assertEqual(seen[0][-1], f"ghcr.io/oplf-svg/webhook-platform@{DIGEST}")
         self.assertIsNone(deploy.package(None, ENV, self.fail, pathlib.Path("/tmp")))
 
     def test_the_signature_is_checked_with_every_condition(self):
@@ -234,7 +250,7 @@ class Switch(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
                 mock.patch.object(deploy, "read_settings", lambda: settings):
-            code = deploy.main([step], env=ENV, run=world.run, send=world.send, fetch=lambda path: None, sleep=lambda _: None)
+            code = deploy.main([step], env=ENV, run=world.run, send=world.send, fetch=lambda path: None, sleep=lambda _: None, now=lambda: 1_800_000_000)
         return code, out.getvalue()
 
     def test_start_only_while_live_aws_json_says_on(self):
@@ -243,16 +259,36 @@ class Switch(unittest.TestCase):
         self.assertEqual((code, world.commands, world.concurrency), (1, [], 0))
         self.assertIn("says on false", out)
 
-    def test_start_arms_the_automatic_stop_again_first(self):
+    def test_start_switches_on_then_arms_the_automatic_stop_again(self):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0)
         code, out = self.go("start", world)
-        self.assertEqual(code, 0, out)
+        self.assertEqual((code, world.concurrency), (0, 5), out)
         armed = [c[c.index("--alarm-name") + 1] for c in world.commands if c[2] == "set-alarm-state"]
         self.assertEqual(armed, ["live-requests-five-minutes", "live-requests-day"])
         self.assertEqual(sorted(armed), sorted(deploy.ALARMS))
         order = [c[2] for c in world.commands]
-        self.assertLess(max(i for i, c in enumerate(order) if c == "set-alarm-state"), order.index("put-function-concurrency"))
+        # Armed after the switch: an alarm that turns in between would else find the function at 0, and leave it on, unarmed.
+        self.assertGreater(min(i for i, c in enumerate(order) if c == "set-alarm-state"), order.index("put-function-concurrency"))
         self.assertIn("armed again", out)
+        self.assertIn("after a minute and a half: on, at most 5 at once", out)
+
+    def test_start_waits_while_the_old_calls_would_stop_it_again(self):
+        for calls, code in ((300_001, 1), (300_000, 0)):
+            with self.subTest(calls=calls):
+                world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0, calls=calls)
+                result, out = self.go("start", world, settings=ON | {"stop_after_requests_in_5_minutes": 1_000_000})
+                self.assertEqual((result, world.concurrency), (code, 0 if code else 5), out)
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0, calls=50_001)
+        self.assertEqual(self.go("start", world)[0], 1)
+        asked = [c for c in world.commands if c[2] == "get-metric-statistics"]
+        self.assertEqual(asked[0][asked[0].index("--period") + 1], "300")
+
+    def test_nothing_reserved_is_switched_too(self):
+        for step, wanted in (("stop", 0), ("start", 5)):
+            with self.subTest(step=step):
+                world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency="none")
+                code, out = self.go(step, world)
+                self.assertEqual((code, world.concurrency), (0, wanted), out)
 
     def test_the_alarms_are_the_ones_infra_makes(self):
         text = (deploy.LIVE / "infra/stop.tf").read_text()
@@ -349,6 +385,29 @@ class Apply(unittest.TestCase):
         self.assertTrue(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"].endswith(":environment:live-aws:ref:refs/heads/main"))
 
 
+class NothingElse(unittest.TestCase):
+    """Terraform reads only what it made: another statement in the function's policy, a mapping that makes Lambda call it, or
+    another target of the stop's rule would not show in a plan."""
+
+    def check(self, world):
+        aws = lambda *arguments, missing=None: json.loads(world.run(["aws", *arguments]).stdout or "{}")
+        deploy.nothing_else_reaches_it(aws)
+
+    def test_this_stacks_own_is_fine(self):
+        self.check(World("x"))
+        self.check(World("x", sids=()))
+
+    def test_anything_more_stops(self):
+        for world in (World("x", sids=("public-address", "someone-else")), World("x", mappings=[{"UUID": "u"}]), World("x", targets=2)):
+            with self.assertRaises(deploy.Stop):
+                self.check(world)
+
+    def test_every_look_checks(self):
+        self.assertIn("    nothing_else_reaches_it(aws)\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
+        main = (deploy.LIVE / "infra/main.tf").read_text()
+        self.assertEqual(set(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), deploy.POLICY)
+
+
 class Workplace(unittest.TestCase):
     """The zip's path is in the plan and in the state. A folder of another name in each job would make the apply refuse what
     was looked at, and the morning look red."""
@@ -433,6 +492,14 @@ class OneCloud(unittest.TestCase):
             if cloud != "aws":
                 self.assertNotIn(host, main)
 
+    def test_hosts_of_other_clouds_are_noticed(self):
+        for host in ("x.cloudfunctions.net", "x.appspot.com", "x.web.app", "x.firebaseapp.com", "europe-west2-docker.pkg.dev", "gcr.io/x",
+                     "x.cloudapp.net", "login.microsoftonline.com", "x.blob.core.windows.net", "x.azurewebsites.net", "x.run.app", "storage.googleapis.com"):
+            with self.subTest(host=host):
+                self.assertIsNotNone(deploy.OTHER_CLOUD.search(f"https://{host}"))
+        for host in ("https://abc.lambda-url.eu-west-2.on.aws/", "https://d1uid3ba1puocj.cloudfront.net", "arn:aws:dynamodb:eu-west-2:111122223333:table/live"):
+            self.assertIsNone(deploy.OTHER_CLOUD.search(host))
+
     def test_nothing_of_the_stack_names_another_cloud(self):
         files = [path for path in deploy.LIVE.rglob("*") if path.is_file() and ".terraform" not in path.parts and path.suffix in (".tf", ".hcl", ".json", ".py", ".sh", ".yml", ".md")]
         files += [deploy.LIVE.parent / "bootstrap/aws/live.tf"]
@@ -440,6 +507,8 @@ class OneCloud(unittest.TestCase):
             text = path.read_text()
             if path.name == "test_deploy.py":
                 text = text[: text.index("class Plans(")] + text[text.index("class Switch("):]
+                # The hosts that the check has to notice.
+                text = text[: text.index("    def test_hosts_of_other_clouds_are_noticed(")] + text[text.index("    def test_nothing_of_the_stack_names_another_cloud("):]
             if path.name == "deploy.py":
                 text = text.replace(deploy.OTHER_CLOUD.pattern, "")
             with self.subTest(path=str(path.relative_to(deploy.LIVE.parent))):

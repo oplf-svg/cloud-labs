@@ -16,7 +16,7 @@ resource "aws_cloudwatch_metric_alarm" "requests" {
   for_each = local.limits
 
   alarm_name          = "live-requests-${each.key}"
-  alarm_description   = "Too many calls of the receiver: its concurrency is set to 0."
+  alarm_description   = "Too many calls of the receiver: the stop was started. If no mail says that it failed, its concurrency is 0."
   namespace           = "AWS/Lambda"
   metric_name         = "Invocations"
   dimensions          = { FunctionName = "live-receiver" }
@@ -89,4 +89,44 @@ resource "aws_cloudwatch_event_target" "stop" {
   arn      = "arn:aws:ssm:${local.arn}:automation-definition/${aws_ssm_document.stop[each.key].name}:$DEFAULT"
   role_arn = local.roles.start_stop
   input    = jsonencode({ AutomationAssumeRole = [local.roles.stop] })
+}
+
+# A stop that did not stop must not be silent: the alarm's mail alone would say that it was started. EventBridge could not start
+# the runbook (for example, it may not take its role), or the runbook did not end well. Both mail the owners.
+resource "aws_cloudwatch_metric_alarm" "stop_failed" {
+  for_each = local.function
+
+  alarm_name          = "live-stop-not-started"
+  alarm_description   = "EventBridge could not start the stop of the receiver: it is NOT off. Run the workflow live-aws, step stop."
+  namespace           = "AWS/Events"
+  metric_name         = "FailedInvocations"
+  dimensions          = { RuleName = aws_cloudwatch_event_rule.stop[each.key].name }
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [local.mail]
+}
+
+resource "aws_cloudwatch_event_rule" "stop_failed" {
+  for_each = local.function
+
+  name        = "live-stop-failed"
+  description = "The runbook that takes the receiver off did not end well: it may NOT be off."
+
+  event_pattern = jsonencode({
+    source        = ["aws.ssm"]
+    "detail-type" = ["EC2 Automation Execution Status-change Notification"]
+    detail        = { Definition = [aws_ssm_document.stop[each.key].name], Status = ["Failed", "TimedOut", "Cancelled"] }
+  })
+}
+
+# The topic lets this rule publish (bootstrap/aws/live.tf).
+resource "aws_cloudwatch_event_target" "stop_failed" {
+  for_each = local.function
+
+  rule = aws_cloudwatch_event_rule.stop_failed[each.key].name
+  arn  = local.mail
 }

@@ -44,13 +44,26 @@ locals {
   live_aws_role_names = { function = "live-receiver", stop = "live-stop", start_stop = "live-start-stop" }
   live_aws_roles      = { for key, name in local.live_aws_role_names : key => "${local.iam}:role${local.workload_path}${name}" }
 
-  # Asking SSM for every parameter under a path is authorised on the path, not on each parameter. No pipeline and nothing a
-  # pipeline makes needs it, so nobody may, and the secret cannot be read that way.
+  # Calls that reach the receiver but that AWS checks against no resource of it, so the denies by name miss them. No pipeline and
+  # nothing a pipeline makes needs them, so nobody may:
+  # - every parameter under a path: it is authorised on the path, so the secret could be read that way;
+  # - a subscription filter for the whole account: it would get every line of the receiver's logs;
+  # - the default event bus, which carries the alarms to the stop: a key of one's own on it, then switched off, would hold the stop.
   live_aws_no_path_reads = {
-    Sid      = "NoParametersByPath"
+    Sid      = "NoAccountWideReach"
     Effect   = "Deny"
-    Action   = ["ssm:GetParametersByPath"]
+    Action   = ["events:UpdateEventBus", "logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:GetParametersByPath"]
     Resource = "*"
+  }
+
+  # Lambda checks a mapping of a queue or a stream against the mapping, with the function as a condition. One that points at the
+  # receiver would make Lambda call it as the receiver's own role.
+  live_aws_no_mappings = {
+    Sid       = "NoMappingToIt"
+    Effect    = "Deny"
+    Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
+    Resource  = "*"
+    Condition = { ArnLike = { "lambda:FunctionArn" = "arn:aws:lambda:${local.live_aws}:function:live-receiver*" } }
   }
 
   # In the boundary of every role that a pipeline makes, but for the receiver's own three roles: nothing at all on the receiver, not
@@ -65,6 +78,7 @@ locals {
       Condition = { ArnNotLike = { "aws:PrincipalArn" = values(local.live_aws_roles) } }
     },
     local.live_aws_no_path_reads,
+    local.live_aws_no_mappings,
   ]
 
   # For the environment of the same name in cloud-labs.
@@ -117,17 +131,35 @@ resource "aws_iam_role_policy" "live_aws" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "TheFunction"
-        Effect   = "Allow"
-        Action   = ["lambda:*"]
+        # What Terraform does to the function, its address and its concurrency. Not a call of it, and no permission but the two
+        # below.
+        Sid    = "TheFunction"
+        Effect = "Allow"
+        Action = [
+          "lambda:CreateFunction", "lambda:CreateFunctionUrlConfig", "lambda:DeleteFunction", "lambda:DeleteFunctionConcurrency",
+          "lambda:DeleteFunctionUrlConfig", "lambda:Get*", "lambda:List*", "lambda:PutFunctionConcurrency", "lambda:RemovePermission",
+          "lambda:TagResource", "lambda:UntagResource", "lambda:UpdateFunctionCode", "lambda:UpdateFunctionConfiguration", "lambda:UpdateFunctionUrlConfig",
+        ]
         Resource = local.live_aws_arns.function
+      },
+      {
+        # Only what main.tf grants: anyone may call it, through its address and without AWS's sign-in. Never a right for an
+        # account or a role, such as to change its code.
+        Sid      = "OnlyItsPublicAddress"
+        Effect   = "Allow"
+        Action   = ["lambda:AddPermission"]
+        Resource = local.live_aws_arns.function
+        Condition = {
+          StringEquals                = { "lambda:Principal" = "*" }
+          "ForAllValues:StringEquals" = { "lambda:FunctionUrlAuthType" = ["NONE"] }
+        }
       },
       {
         # Not the items: those are the receiver's.
         Sid    = "TheTable"
         Effect = "Allow"
         Action = [
-          "dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:Describe*", "dynamodb:ListTagsOfResource", "dynamodb:TagResource",
+          "dynamodb:CreateTable", "dynamodb:DeleteTable", "dynamodb:Describe*", "dynamodb:GetResourcePolicy", "dynamodb:ListTagsOfResource", "dynamodb:TagResource",
           "dynamodb:UntagResource", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateTable", "dynamodb:UpdateTimeToLive",
         ]
         Resource = local.live_aws_arns.table
@@ -139,16 +171,26 @@ resource "aws_iam_role_policy" "live_aws" {
         Resource = local.live_aws_arns.logs
       },
       {
-        Sid      = "FindLogGroups"
+        # Reads that AWS checks against no resource: log groups by name, the calls of the last day before a start, and whether
+        # anything else makes Lambda call the function.
+        Sid      = "ReadsOfNoResource"
         Effect   = "Allow"
-        Action   = ["logs:DescribeLogGroups"]
+        Action   = ["cloudwatch:GetMetricStatistics", "lambda:ListEventSourceMappings", "logs:DescribeLogGroups"]
         Resource = "*"
       },
       {
         Sid      = "TheAlarms"
         Effect   = "Allow"
-        Action   = ["cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource", "cloudwatch:PutMetricAlarm", "cloudwatch:TagResource", "cloudwatch:UntagResource"]
+        Action   = ["cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource", "cloudwatch:TagResource", "cloudwatch:UntagResource"]
         Resource = local.live_aws_arns.alarms
+      },
+      {
+        # An alarm can act on its own, for example stop or end a machine of another stack. These only mail.
+        Sid       = "AlarmsThatOnlyMail"
+        Effect    = "Allow"
+        Action    = ["cloudwatch:PutMetricAlarm"]
+        Resource  = local.live_aws_arns.alarms
+        Condition = { "ForAllValues:StringEquals" = { "cloudwatch:AlarmActions" = ["arn:aws:sns:${local.live_aws}:live-aws-mail"] } }
       },
       {
         Sid      = "TheRules"
@@ -161,7 +203,7 @@ resource "aws_iam_role_policy" "live_aws" {
         Effect = "Allow"
         Action = [
           "ssm:AddTagsToResource", "ssm:CreateDocument", "ssm:DeleteDocument", "ssm:DescribeDocument", "ssm:DescribeDocumentPermission",
-          "ssm:GetDocument", "ssm:ListTagsForResource", "ssm:RemoveTagsFromResource", "ssm:UpdateDocument", "ssm:UpdateDocumentDefaultVersion",
+          "ssm:GetDocument", "ssm:ListDocumentVersions", "ssm:ListTagsForResource", "ssm:RemoveTagsFromResource", "ssm:UpdateDocument", "ssm:UpdateDocumentDefaultVersion",
         ]
         Resource = local.live_aws_arns.documents
       },
@@ -243,6 +285,7 @@ resource "aws_iam_policy" "live_aws_apart" {
         Resource  = local.live_aws_all
       },
       local.live_aws_no_path_reads,
+      local.live_aws_no_mappings,
     ]
   })
 }
@@ -265,12 +308,13 @@ resource "aws_iam_role" "live_receiver" {
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = local.live_aws_role_services[each.key] }
-      Action    = "sts:AssumeRole"
-      Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
-    }]
+    # The stop's two roles only for this account's SSM and EventBridge. Whether Lambda says which account it acts for, when it takes
+    # the role of a function, was not checked; with a condition that it does not meet the first deploy would fail, so that role has
+    # none (only Lambda may take it, and only this stack's function names it). The rehearsal of the stop shows the other two.
+    Statement = [merge(
+      { Effect = "Allow", Principal = { Service = local.live_aws_role_services[each.key] }, Action = "sts:AssumeRole" },
+      each.key == "function" ? {} : { Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } } },
+    )]
   })
 }
 
@@ -361,6 +405,15 @@ resource "aws_sns_topic_policy" "live_aws_mail" {
         Action    = "SNS:Publish"
         Resource  = aws_sns_topic.live_aws_mail.arn
         Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
+      },
+      {
+        # A stop that failed: the rule live-stop-failed.
+        Sid       = "TheStopsFailureMayTell"
+        Effect    = "Allow"
+        Principal = { Service = "events.amazonaws.com" }
+        Action    = "SNS:Publish"
+        Resource  = aws_sns_topic.live_aws_mail.arn
+        Condition = { ArnEquals = { "aws:SourceArn" = "arn:aws:events:${local.live_aws}:rule/live-stop-failed" } }
       },
       {
         Sid       = "TheReceiversAlarmsMayTell"

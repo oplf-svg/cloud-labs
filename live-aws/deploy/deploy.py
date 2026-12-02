@@ -53,11 +53,14 @@ SUBJECT = {
 # Everything the stack may consist of. Anything else in a plan stops the deploy: no role and no right, which are the bootstrap's.
 STACK = {
     "aws_cloudwatch_event_rule.stop[\"one\"]",
+    "aws_cloudwatch_event_rule.stop_failed[\"one\"]",
     "aws_cloudwatch_event_target.stop[\"one\"]",
+    "aws_cloudwatch_event_target.stop_failed[\"one\"]",
     "aws_cloudwatch_log_group.live",
     "aws_cloudwatch_metric_alarm.errors[\"one\"]",
     "aws_cloudwatch_metric_alarm.requests[\"day\"]",
     "aws_cloudwatch_metric_alarm.requests[\"five-minutes\"]",
+    "aws_cloudwatch_metric_alarm.stop_failed[\"one\"]",
     "aws_dynamodb_table.live",
     "aws_lambda_function.live[\"one\"]",
     "aws_lambda_function_url.live[\"one\"]",
@@ -69,12 +72,15 @@ STACK = {
 # What holds no data and no address that someone else knows, and so may be made again. Never the table (the feed's data) or the
 # function's address (GitHub's webhook and the site know it).
 REMADE = {
-    "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.requests",
+    "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_rule.stop_failed", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_target.stop_failed",
+    "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed",
     "aws_lambda_permission.through_url", "aws_lambda_permission.url", "aws_ssm_document.stop",
 }
 
 # The owner's rule: no process goes from one cloud to another. A plan that names another cloud is not carried out.
-OTHER_CLOUD = re.compile(r"(?i)azure|windows\.net|microsoft\.com|googleapis|google\.com|\.run\.app|\bgcp\b")
+OTHER_CLOUD = re.compile(
+    r"(?i)azure|microsoft|windows\.net|cloudapp\.net|google|gcp\b|\.run\.app|cloudfunctions\.net|appspot\.com|firebase|\.web\.app|pkg\.dev|gcr\.io"
+)
 
 # webhook-platform's image, and who may have signed how it was built. The function's files are in it, under /app/lambda.
 IMAGE = "ghcr.io/oplf-svg/webhook-platform"
@@ -153,7 +159,8 @@ def package(image, env, run, work):
         return None
     reference, files = f"{IMAGE}@{image['digest']}", work / "lambda"
     bare = {"PATH": env["PATH"], "HOME": str(work)}
-    for command in (["docker", "pull", "--quiet", reference], ["docker", "create", "--name", "live-receiver-files", reference]):
+    # The function runs on arm64: from a list of images, the files of that one, whatever the runner is.
+    for command in (["docker", "pull", "--quiet", "--platform", "linux/arm64", reference], ["docker", "create", "--platform", "linux/arm64", "--name", "live-receiver-files", reference]):
         if call(run, command, bare, timeout=600).returncode:
             raise Stop("The image could not be fetched.")
     try:
@@ -210,16 +217,61 @@ def sign_in_to_aws(token, env, run, work):
     return keys, lambda *arguments, **options: aws(*arguments, keys=keys, **options)
 
 
+# A function without reserved concurrency: it would draw on the account's whole pool, with no limit of 5.
+UNLIMITED = "unlimited"
+
+
 def standing(aws):
-    """How many may run at once: None where there is no function, 0 when it is off."""
-    found = aws("lambda", "get-function-concurrency", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
+    """How many may run at once: None where there is no function, 0 when it is off, UNLIMITED when nothing is reserved."""
+    found = aws("lambda", "get-function", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
     if found is None:
         return None
-    return found.get("ReservedConcurrentExecutions")
+    return found.get("Concurrency", {}).get("ReservedConcurrentExecutions", UNLIMITED)
 
 
 def describe(state):
+    if state == UNLIMITED:
+        return "on, without a limit of its own"
     return "not there" if state is None else "off: the address answers 429" if state == 0 else f"on, at most {state} at once"
+
+
+def calls(aws, seconds, now):
+    """How many calls of the function CloudWatch counts in the last so many seconds."""
+    window = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - seconds)), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))]
+    found = aws("cloudwatch", "get-metric-statistics", "--namespace", "AWS/Lambda", "--metric-name", "Invocations",
+                "--dimensions", f"Name=FunctionName,Value={FUNCTION}", "--start-time", window[0], "--end-time", window[1],
+                "--period", str(seconds), "--statistics", "Sum")
+    return int(sum(point.get("Sum", 0) for point in found.get("Datapoints", [])))
+
+
+def quiet_enough(aws, settings, now):
+    """The alarms count the calls of the last five minutes and of the last day, those from before a stop too. While they are
+    above the limits, a start would be stopped again within minutes."""
+    for seconds, name, words in ((300, "stop_after_requests_in_5_minutes", "five minutes"), (86400, "stop_after_requests_in_a_day", "day")):
+        counted = calls(aws, seconds, now)
+        if counted > settings[name]:
+            raise Stop(f"The last {words} still hold {counted} calls, more than {settings[name]}: the stop would fire again. Start once "
+                       f"they have left that window, or raise {name} by a pull request.")
+
+
+# What may point at the function besides this stack: nothing. Terraform reads only what it made, so these would not show.
+POLICY = {"public-address", "through-the-public-address"}
+
+
+def nothing_else_reaches_it(aws):
+    """The function's own policy holds only this stack's two statements, nothing makes Lambda call it, and the stop's rule has
+    one target."""
+    found = aws("lambda", "get-policy", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
+    if found is not None:
+        sids = {statement.get("Sid") for statement in json.loads(found.get("Policy", "{}")).get("Statement", [])}
+        if not sids <= POLICY:
+            raise Stop("The function's policy lets something more call it or reach it than this stack says.")
+    mappings = aws("lambda", "list-event-source-mappings", "--function-name", FUNCTION)
+    if mappings.get("EventSourceMappings"):
+        raise Stop("Something makes Lambda call the function that this stack does not say.")
+    targets = aws("events", "list-targets-by-rule", "--rule", "live-stop", missing={"ResourceNotFoundException"})
+    if targets is not None and len(targets.get("Targets", [])) > 1:
+        raise Stop("The stop's rule has more targets than this stack says.")
 
 
 def switch(aws, on, sleep, tries=20):
@@ -227,6 +279,7 @@ def switch(aws, on, sleep, tries=20):
     if standing(aws) is None:
         print("The function does not exist, so there is nothing to switch.")
         return
+    # Also when nothing is reserved: then the function would be on without a limit.
     wanted = CONCURRENCY if on else 0
     aws("lambda", "put-function-concurrency", "--function-name", FUNCTION, "--reserved-concurrent-executions", str(wanted))
     for _ in range(tries):
@@ -404,6 +457,7 @@ def prepare(token, env, run, work, settings, lock):
         terraform.init_without_state()
     plan = terraform.plan(lock, account_id=env["AWS_ACCOUNT_ID"], package=zipped)
     print(f"{FUNCTION} now: {describe(standing(aws))}")
+    nothing_else_reaches_it(aws)
     print(f"live-aws.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
     return aws, terraform, plan, terraform.mark(plan, settings, env)
 
@@ -421,7 +475,7 @@ def sign_in_with_github(step, env, send):
     return token
 
 
-def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep):
+def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
     args = parser.parse_args(argv)
@@ -447,9 +501,15 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
         with workplace(env) as work:
             if args.step in ("stop", "start"):
                 _, aws = sign_in_to_aws(token, env, run, work)
-                if args.step == "start" and standing(aws) is not None:
-                    rearm(aws)
+                on = args.step == "start" and standing(aws) is not None
+                if on:
+                    quiet_enough(aws, settings, now())
                 switch(aws, args.step == "start", sleep)
+                if on:
+                    # After the switch: an alarm that turns now finds the function on, and stops it.
+                    rearm(aws)
+                    sleep(90)
+                    print(f"{FUNCTION} after a minute and a half: {describe(standing(aws))}")
                 return 0
             check_image(settings["image"], env, run, work)
             aws, terraform, plan, mark = prepare(token, env, run, work, settings, lock=args.step == "apply")

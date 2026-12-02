@@ -168,6 +168,25 @@ run "the_automatic_stop" {
     error_message = "The runbook only sets the function's concurrency to 0; EventBridge starts it as its role (both roles are the bootstrap's)."
   }
 
+  # A stop that did not stop is told, never silent.
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.stop_failed["one"].namespace == "AWS/Events" && aws_cloudwatch_metric_alarm.stop_failed["one"].metric_name == "FailedInvocations"
+      && aws_cloudwatch_metric_alarm.stop_failed["one"].dimensions == tomap({ RuleName = "live-stop" })
+      && aws_cloudwatch_metric_alarm.stop_failed["one"].threshold == 0 && aws_cloudwatch_metric_alarm.stop_failed["one"].period == 300
+      && aws_cloudwatch_metric_alarm.stop_failed["one"].alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:live-aws-mail"])
+      && jsondecode(aws_cloudwatch_event_rule.stop_failed["one"].event_pattern) == {
+        source        = ["aws.ssm"]
+        "detail-type" = ["EC2 Automation Execution Status-change Notification"]
+        detail        = { Definition = ["live-stop"], Status = ["Failed", "TimedOut", "Cancelled"] }
+      }
+      && aws_cloudwatch_event_target.stop_failed["one"].arn == "arn:aws:sns:eu-west-2:111122223333:live-aws-mail"
+      && aws_cloudwatch_event_rule.stop_failed["one"].name == "live-stop-failed"
+      && !strcontains(aws_cloudwatch_metric_alarm.requests["day"].alarm_description, "is set to 0")
+    )
+    error_message = "If EventBridge cannot start the stop, or the runbook fails, the owners get a mail; the alarm's own mail does not claim it is off."
+  }
+
   assert {
     condition     = aws_cloudwatch_metric_alarm.errors["one"].metric_name == "Errors" && aws_cloudwatch_metric_alarm.errors["one"].alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:live-aws-mail"])
     error_message = "Failures of the function mail the owners, and stop nothing."

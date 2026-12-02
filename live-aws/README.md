@@ -42,7 +42,8 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
   receiver's three. So no pipeline can make a role of another name that reaches it.
 - Nobody may ask SSM for the parameters under a path, so the secret cannot be read that way either.
 - Its state is under `cloud-labs-live/` in the state bucket. The bucket's policy keeps the night and the apply of cloud-labs out
-  of it and lets cloud-labs' plan role only read; the night lists `cloud-labs/` only.
+  of it and lets cloud-labs' plan role only read. The night's program lists `cloud-labs/` only. As for every repo's state, any
+  role of the pipelines may list the names and sizes of the keys in the bucket, and nothing more.
 - [stacks.json](../stacks.json) declares it as staying, on AWS only.
 - [test_live_apart.py](../bootstrap/scripts/test_live_apart.py) fails if the night could ever touch it.
 
@@ -51,12 +52,14 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
 1. **Automatic, within minutes.** More than `stop_after_requests_in_5_minutes` calls of the function in five minutes, or more
    than `stop_after_requests_in_a_day` in a day, set off an alarm. EventBridge starts the Automation `live-stop`, which sets the
    function's concurrency to 0: the URL answers 429. The alarm mails through the topic
-   `live-aws-mail`.
+   `live-aws-mail`. If EventBridge cannot start the runbook, or the runbook fails, two more mails say so
+   (`live-stop-not-started`, `live-stop-failed`): then it is not off, and the step `stop` below takes it off.
 2. **By hand:** the workflow `live-aws`, step `stop`, after the owner's approval: the same.
 3. **On again:** the workflow `live-aws`, step `start`, or any deploy with `on` true, after the owner's approval. `start` does
-   nothing while live-aws.json says `on` false. Both put the alarms of the stop back to OK first: EventBridge starts the stop
-   only when an alarm turns to ALARM, so one still in ALARM would not stop it again. If the calls are still too many, the
-   alarm turns again and the stop runs again.
+   nothing while live-aws.json says `on` false, nor while the last five minutes or the last day still hold more calls than
+   the limits: the alarms count those from before the stop too, so it would be stopped again at once. After a stop for the
+   day, that can last up to a day, unless a pull request raises the day's limit. Both switch it on and then put the alarms
+   back to OK: EventBridge starts the stop only when an alarm turns to ALARM, so one still in ALARM would not stop it again.
    The URL is open (GitHub cannot sign in to AWS), so a flood of forged requests is refused by the signature but still billed per
    request until the stop: at most `stop_after_requests_in_5_minutes` and a few minutes more. While it lasts, GitHub's own deliveries
    may get 429. CloudFront with a rate rule of AWS WAF in front would stop a flood earlier, at a monthly price; not done.
@@ -64,7 +67,9 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
    nothing.
 
 Each morning the workflow `live-aws` looks once by itself and turns red if what is live is not what `main` says, the automatic
-stop included. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
+stop included. Every look also turns red if the function's policy has a statement of its own beyond the two of this stack,
+if anything makes Lambda call it (a queue or a stream), or if the stop's rule has a second target: Terraform reads only what it
+made, so these would not show in a plan. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
 
 ## What it costs (AWS's price pages, read on 1 December 2026)
 
@@ -118,6 +123,13 @@ They are written into the release's windows B to D.
 - Whether the function needs the `kms:Decrypt` right with AWS's own SSM key; it is given, held to SSM and to that parameter.
 - Whether EventBridge may start the Automation with the roles as written, and whether the alarm may publish to the topic; the
   rehearsal shows it.
+- Whether Lambda says which account it acts for when it takes the function's role. That role trusts Lambda without such a
+  condition; the stop's two roles have one, and the rehearsal shows whether SSM and EventBridge meet it.
+- Whether AWS checks `lambda:Principal` on `AddPermission` and `cloudwatch:AlarmActions` on `PutMetricAlarm` as written, and
+  whether the failed runbook's event carries `Definition` and `Status` as the rule expects. The first deploy and the
+  rehearsal show it.
+- Whether the zip stays the same byte for byte when GitHub's runner image gets another zlib. If not, one morning look turns red
+  and the next deploy brings the same files again.
 - Whether the budget costs anything: AWS charges for budgets beyond a number of free ones, and that price was not read.
 - Whether the morning look stays green on an unchanged stack: AWS may give some values back in another form. The first mornings
   show it.
