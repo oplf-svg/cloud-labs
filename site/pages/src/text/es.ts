@@ -230,6 +230,7 @@ export const es: SiteWords = {
       label: { tls: "HTTPS", viewer: "función en cada petición del visitante", origin: "solo esta distribución puede leer (firmado, OAC); acceso público bloqueado", oidc: "confianza OIDC, ningún secreto con nombre de clave", approves: "aprueba, como revisor obligatorio", uploads: "sube", state: (algorithm) => `estado: con versiones, cifrado (${algorithm})`, entra: "estado: solo Entra, sin clave compartida, sin acceso anónimo" },
       steps: "Los enlaces numerados:", evidence: "porque el código dice", noLabel: "el código no dice nada más de este enlace",
       icons: "Los iconos de los servicios son de Amazon Web Services, Microsoft y Google, de sus paquetes para diagramas de arquitectura, sin cambios. Siguen sujetos a los términos de sus titulares, no a la licencia de este sitio, como se indica en",
+      database: "La base de datos del feed en directo en Azure es accesible desde cualquier ordenador de Azure, no solo desde nuestra app, porque Azure comparte las direcciones de salida de la app con otros clientes; no acepta ninguna contraseña, solo un token de inicio de sesión de las propias identidades del feed en directo, sobre TLS que comprueba el servidor.",
     },
     rules: {
       title: "Reglas de la casa",

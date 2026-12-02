@@ -230,6 +230,7 @@ export const fr: SiteWords = {
       label: { tls: "HTTPS", viewer: "fonction à chaque requête du visiteur", origin: "seule cette distribution peut lire (signé, OAC) ; accès public bloqué", oidc: "confiance OIDC, aucun secret nommé comme une clé", approves: "approuve, en tant que relecteur requis", uploads: "téléverse", state: (algorithm) => `état : versionné, chiffré (${algorithm})`, entra: "état : Entra seulement, sans clé partagée, sans accès anonyme" },
       steps: "Les liens numérotés :", evidence: "parce que le code dit", noLabel: "le code n'en dit pas plus sur ce lien",
       icons: "Les icônes des services sont d'Amazon Web Services, de Microsoft et de Google, tirées telles quelles de leurs kits pour les schémas d'architecture. Elles restent soumises aux conditions de leurs propriétaires, et non à la licence de ce site, comme l'indique",
+      database: "La base de données du flux en direct sur Azure est joignable depuis n'importe quel ordinateur dans Azure, pas seulement depuis notre app, car Azure partage les adresses sortantes de l'app avec d'autres clients ; elle n'accepte aucun mot de passe, seulement un jeton de connexion des propres identités du flux en direct, par un TLS qui contrôle le serveur.",
     },
     rules: {
       title: "Règles de la maison",

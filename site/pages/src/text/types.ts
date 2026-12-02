@@ -150,6 +150,8 @@ export interface SiteWords {
       steps: string; evidence: string; noLabel: string;
       /** Under the blueprints, before a link to third-party.txt. */
       icons: string;
+      /** Under the blueprint that draws the live feed's database on Azure: who its firewall lets in (live/deploy/deploy.py, FIREWALL). */
+      database: string;
     };
     rules: { title: string; list: string[] };
   };

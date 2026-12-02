@@ -202,3 +202,14 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     });
   }
 }
+
+// Under Azure's blueprint, and no other, the page says who the live feed's database lets in (test/database.test.ts).
+const ALL_OF_AZURE = { "": "not only from our app", "/es": "no solo desde nuestra app", "/fr": "pas seulement depuis notre app" };
+for (const [prefix, said] of Object.entries(ALL_OF_AZURE)) {
+  test(`${prefix}/how/: says under Azure's blueprint that all of Azure may reach the live feed's database`, async ({ page }) => {
+    await page.goto(`${prefix}/how/`);
+    const own = page.locator("section.blueprint:has(> h3#blueprint-azure) > p", { hasText: said });
+    await expect(own).toHaveCount(1);
+    await expect(page.locator("section.blueprint:not(:has(> h3#blueprint-azure))", { hasText: said })).toHaveCount(0);
+  });
+}

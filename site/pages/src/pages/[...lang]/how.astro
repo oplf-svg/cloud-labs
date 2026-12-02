@@ -178,7 +178,7 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
     <div class="prose">
       <p id="map-lead">{how.map.lead}</p>
       <div class="blueprints">
-        {plans.map(({ cloud, name, plan, steps }) => (
+        {plans.map(({ cloud, name, plan, steps, notes }) => (
           <section class="blueprint" aria-labelledby={`blueprint-${cloud}`}>
             <h3 id={`blueprint-${cloud}`}>{name}</h3>
             <Blueprint id={`blueprint-${cloud}-picture`} plan={plan} labelledby={`blueprint-${cloud}`} describedby="map-lead" />
@@ -191,6 +191,7 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
                 </li>
               ))}
             </ol>
+            {notes.map((note) => <p>{note}</p>)}
           </section>
         ))}
       </div>

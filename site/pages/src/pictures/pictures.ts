@@ -136,6 +136,8 @@ export interface CloudBlueprint {
   name: string;
   plan: Blueprint;
   steps: { n: number; from: string; to: string; label: string | null; evidence: string[] }[];
+  /** Said under the blueprint: who reaches what it draws, where the picture cannot show it. */
+  notes: string[];
 }
 
 /** A3, the blueprint of each cloud that has stacks. Every resource of the cloud is in exactly one node, or the build stops. */
@@ -170,7 +172,10 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
     };
     const said = (link: (typeof links)[number]) => (link.label === null ? null : link.label === "state" ? words.label.state(link.value!) : words.label[link.label]);
     const steps = links.map((link, i) => ({ n: i + 1, from: nameOf(link.from), to: nameOf(link.to), label: said(link), evidence: link.evidence }));
-    return { cloud: id, name: cloudName, plan, steps };
+    // The firewall of the live feed's database is set by live/deploy/deploy.py, not by Terraform, so the picture cannot draw it;
+    // it lets in all of Azure (test/database.test.ts holds the code to that), and the page says so under the picture that draws it.
+    const notes = nodes.some((node) => node.icon === "azure-postgresql") ? [words.database] : [];
+    return { cloud: id, name: cloudName, plan, steps, notes };
   });
 }
 
