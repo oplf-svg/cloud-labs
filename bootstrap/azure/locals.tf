@@ -34,8 +34,8 @@ locals {
     stack      = "github-bootstrap"
   }
 
-  # One state container per repo, plus one for this stack's own state.
-  containers = toset(concat(keys(local.subjects), ["bootstrap"]))
+  # One state container per repo, plus one for this stack's own state, and one for the live feed, which no night may reach.
+  containers = toset(concat(keys(local.subjects), ["bootstrap", "cloud-labs-live"]))
 
   container_scope = {
     for name in local.containers : name => "${azurerm_storage_account.state.id}/blobServices/default/containers/${name}"

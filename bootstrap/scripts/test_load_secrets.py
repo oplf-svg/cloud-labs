@@ -36,7 +36,7 @@ def aws():
                 },
                 "production": {"AWS_ROLE_ARN": role(repo, "apply")},
                 "nightly-destroy": {"AWS_ROLE_ARN": role(repo, "destroy")},
-                **({"cost": {"AWS_ROLE_ARN": role(repo, "cost")}} if repo == "cloud-labs" else {}),
+                **({"cost": {"AWS_ROLE_ARN": role(repo, "cost")}, "live-aws": {"AWS_ROLE_ARN": role(repo, "live-aws")}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -57,7 +57,7 @@ def azure():
                 },
                 "production": {"AZURE_CLIENT_ID": guid(next(numbers))},
                 "nightly-destroy": {"AZURE_CLIENT_ID": guid(next(numbers))},
-                **({"cost": {"AZURE_CLIENT_ID": guid(next(numbers))}} if repo == "cloud-labs" else {}),
+                **({"cost": {"AZURE_CLIENT_ID": guid(next(numbers))}, "live": {"AZURE_CLIENT_ID": guid(next(numbers))}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -137,18 +137,29 @@ class Load(unittest.TestCase):
 
     def test_counts(self):
         self.load(aws())
-        self.assertEqual(len(self.gh.stored), 31)
+        self.assertEqual(len(self.gh.stored), 32)
         self.load(azure())
-        self.assertEqual(len(self.gh.stored), 31)
+        self.assertEqual(len(self.gh.stored), 32)
         self.load(gcp())
         self.assertEqual(len(self.gh.stored), 21)
 
     def test_the_cost_identity_is_only_for_one_repo(self):
         for make, name in ((aws, "AWS_ROLE_ARN"), (azure, "AZURE_CLIENT_ID"), (gcp, "GCP_COST_PROJECT_ID")):
             self.load(make())
-            self.assertEqual([key for key in self.gh.stored if key[1] not in TIERS], [("oplf-svg/cloud-labs", "cost", name)])
+            self.assertEqual([key for key in self.gh.stored if key[1] not in TIERS and not key[1].startswith("live")], [("oplf-svg/cloud-labs", "cost", name)])
             self.assertIn(f"  cost             cost     {name} (only in cloud-labs)\n", self.out)
             self.assertIn("cost 1", next(line for line in self.out.splitlines() if line.startswith("  cloud-labs ")))
+
+    def test_each_live_identity_is_only_for_cloud_labs_on_its_own_cloud(self):
+        self.load(azure())
+        self.assertEqual([key for key in self.gh.stored if key[1].startswith("live")], [("oplf-svg/cloud-labs", "live", "AZURE_CLIENT_ID")])
+        self.assertIn("  live             live     AZURE_CLIENT_ID (only in cloud-labs)\n", self.out)
+        self.load(aws())
+        self.assertEqual([key for key in self.gh.stored if key[1].startswith("live")], [("oplf-svg/cloud-labs", "live-aws", "AWS_ROLE_ARN")])
+        self.assertIn("  live-aws         live-aws AWS_ROLE_ARN (only in cloud-labs)\n", self.out)
+        self.load(gcp())
+        self.assertFalse([key for key in self.gh.stored if key[1].startswith("live")])
+        self.assertNotIn("live", self.out)
 
     def test_survives_a_terminal_copy(self):
         for text in (
@@ -158,7 +169,7 @@ class Load(unittest.TestCase):
         ):
             with self.subTest(text[:20]):
                 self.assertEqual(self.load(text), 0)
-                self.assertEqual(len(self.gh.stored), 31)
+                self.assertEqual(len(self.gh.stored), 32)
 
     def test_reads_a_file(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -211,6 +222,13 @@ class Load(unittest.TestCase):
             "a cost identity for another repo": edit(aws, lambda r: r["webhook-platform"].update(cost=r["cloud-labs"]["cost"])),
             "apply role given to cost": edit(aws, lambda r: r["cloud-labs"]["cost"].update(AWS_ROLE_ARN=r["cloud-labs"]["production"]["AWS_ROLE_ARN"])),
             "cost role given to plan": edit(aws, lambda r: r["cloud-labs"]["repository"].update(AWS_ROLE_ARN=r["cloud-labs"]["cost"]["AWS_ROLE_ARN"])),
+            "no live identity": edit(azure, lambda r: r["cloud-labs"].pop("live")),
+            "a live identity for another repo": edit(azure, lambda r: r["webhook-platform"].update(live=r["cloud-labs"]["live"])),
+            "a live identity on another cloud": edit(aws, lambda r: r["cloud-labs"].update(live=r["cloud-labs"]["cost"])),
+            "the AWS one on Azure": edit(azure, lambda r: r["cloud-labs"].update({"live-aws": r["cloud-labs"]["live"]})),
+            "no live-aws identity": edit(aws, lambda r: r["cloud-labs"].pop("live-aws")),
+            "apply role given to live-aws": edit(aws, lambda r: r["cloud-labs"]["live-aws"].update(AWS_ROLE_ARN=r["cloud-labs"]["production"]["AWS_ROLE_ARN"])),
+            "apply identity given to live": edit(azure, lambda r: r["cloud-labs"]["live"].update(AZURE_CLIENT_ID=r["cloud-labs"]["production"]["AZURE_CLIENT_ID"])),
             "apply identity given to cost": edit(azure, lambda r: r["cloud-labs"]["cost"].update(AZURE_CLIENT_ID=r["cloud-labs"]["production"]["AZURE_CLIENT_ID"])),
             "the costs where the repos deploy": edit(gcp, lambda r: r["cloud-labs"]["cost"].update(GCP_COST_PROJECT_ID="example-project-1")),
             "the place of the costs in every job": edit(gcp, lambda r: r["cloud-labs"]["repository"].update(GCP_COST_PROJECT_ID="example-bootstrap-1")),

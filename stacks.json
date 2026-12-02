@@ -5,6 +5,18 @@
       "clouds": ["aws", "azure"],
       "night": "stays",
       "why": "The public site, on plans that cost nothing and have no overage charges"
+    },
+    {
+      "name": "live",
+      "clouds": ["azure"],
+      "night": "stays",
+      "why": "GitHub sends its news of each run when it happens, and does not send it again, so the receiver must be up; in a resource group and state of its own that no night can reach, with an automatic stop"
+    },
+    {
+      "name": "live-aws",
+      "clouds": ["aws"],
+      "night": "stays",
+      "why": "The same receiver on AWS for the AWS copy of the site, with its own secret and nothing shared with another cloud; a Lambda function, a table and a state of its own that no night can reach, with an automatic stop"
     }
   ]
 }

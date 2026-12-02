@@ -6,16 +6,24 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TRUSTED = [json.loads((ROOT / "bootstrap" / file).read_text()) for file in ("subjects.json", "cost.json")]
+TRUSTED = [json.loads((ROOT / "bootstrap" / file).read_text()) for file in ("subjects.json", "cost.json", "live.json")]
+# The live feed's identities are in one file per cloud, read here as one.
+TRUSTED[2] = {"cloud-labs": TRUSTED[2]["cloud-labs"] | json.loads((ROOT / "bootstrap/live-aws.json").read_text())["cloud-labs"]}
 
 # The only places where the clouds trust a job. GitHub lets only main into them, which github_checks.py checks.
-TIERS, COSTS = ({subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in file.values() for subject in some.values()} for file in TRUSTED)
-ENVIRONMENTS = TIERS | COSTS
+TIERS, COSTS, LIVE = ({subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in file.values() for subject in some.values()} for file in TRUSTED)
+ENVIRONMENTS = TIERS | COSTS | LIVE
+
+# The live feed's workflows, one per cloud, are written by agents in live/deploy and live-aws/deploy and added by the owner. Until
+# then each proposal is held to the same rules.
+PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT / "live-aws/deploy/workflow.yml"}
+# Each in the environment of its own name, and running its own folder's deploy.py.
+OWN = {"live.yml": "live", "live-aws.yml": "live-aws"}
 
 # No others: some run what is on main for whoever sends something in, and some run what was sent in.
 TRIGGERS = {"pull_request", "push", "schedule", "workflow_dispatch"}
 
-RIGHTS = {"actions: read", "contents: read", "id-token: write", "pull-requests: read"}
+RIGHTS = {"actions: read", "attestations: read", "contents: read", "id-token: write", "pull-requests: read"}
 
 
 def block(text):
@@ -31,8 +39,11 @@ def environment(job):
 
 class Workflows(unittest.TestCase):
     def setUp(self):
-        self.texts = {path.name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for path in (ROOT / ".github/workflows").iterdir()}
-        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml"})
+        paths = {path.name: path for path in (ROOT / ".github/workflows").iterdir()}
+        for name, proposed in PROPOSED.items():
+            paths.setdefault(name, proposed)
+        self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
+        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "live.yml", "live-aws.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -44,8 +55,34 @@ class Workflows(unittest.TestCase):
                 with self.subTest(file=file, job=name):
                     yield file, name, job, jobs
 
-    def test_the_environments_are_the_four(self):
-        self.assertEqual((TIERS, COSTS), ({"plan", "production", "nightly-destroy"}, {"cost"}))
+    def test_the_environments_are_the_five(self):
+        self.assertEqual((TIERS, COSTS, LIVE), ({"plan", "production", "nightly-destroy"}, {"cost"}, {"live", "live-aws"}))
+
+    def test_the_owner_adds_the_proposals_unchanged(self):
+        for name, proposed in PROPOSED.items():
+            added = ROOT / ".github/workflows" / name
+            if added.exists():
+                self.assertEqual(added.read_bytes(), proposed.read_bytes(), name)
+
+    def test_only_the_live_feed_is_in_its_environment(self):
+        found = {(file, name) for file, name, job, _ in self.each_job() if environment(job) in LIVE}
+        self.assertEqual(found, {(file, job) for file in OWN for job in ("deploy", "switch")})
+        for file, name, job, _ in self.each_job():
+            if (file, name) in found:
+                folder = OWN[file]
+                self.assertEqual(job["environment"], folder)
+                self.assertTrue(job["steps"].endswith((f"- run: python3 {folder}/deploy/deploy.py apply", f'- run: python3 {folder}/deploy/deploy.py "$STEP"')))
+            # Only those workflows may name the step of the switch, and only from the list of its input.
+            self.assertNotIn("deploy.py stop", "\n".join(job.values()))
+        for file in OWN:
+            self.assertIn("type: choice\n        options: [deploy, stop, start]", self.texts[file])
+            # What the clock starts only looks; nothing that waits for an approval may follow it.
+            jobs = {name: block(text) for name, text in block(self.workflows[file]["jobs"]).items()}
+            self.assertIn("github.event_name != 'schedule'", jobs["deploy"]["if"])
+            self.assertIn("github.event_name == 'workflow_dispatch'", jobs["switch"]["if"])
+            # One cloud each: a job of one never holds an id of the other.
+            other = "AZURE_" if file == "live-aws.yml" else "AWS_"
+            self.assertNotIn(other, self.texts[file])
 
     def test_only_the_jobs_about_costs_are_in_the_environment_for_them(self):
         found = {(file, name) for file, name, job, _ in self.each_job() if environment(job) in COSTS}
@@ -66,7 +103,9 @@ class Workflows(unittest.TestCase):
         """The night is set for two times, because GitHub may drop a start or start it late. The site's looks are set for one."""
         starts = {file: block(workflow["on"]).get("schedule", "").split("\n") for file, workflow in self.workflows.items()}
         night, morning, never = ['- cron: "17 2 * * *"', '- cron: "17 4 * * *"'], ['- cron: "41 6 * * *"'], [""]
-        self.assertEqual(starts, dict.fromkeys(self.workflows, never) | {"nightly-destroy.yml": night, "site.yml": morning})
+        live, live_aws = ['- cron: "23 7 * * *"'], ['- cron: "41 7 * * *"']
+        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws}
+        self.assertEqual(starts, dict.fromkeys(self.workflows, never) | expected)
 
     def test_the_rules_are_looked_at_without_an_identity(self):
         (job,) = [job for file, name, job, _ in self.each_job() if (file, name) == ("nightly-destroy.yml", "github")]
@@ -113,7 +152,8 @@ class Workflows(unittest.TestCase):
                 self.assertIn(environment(job), ENVIRONMENTS)
         clouds = {"aws", "azure", "gcp"}
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure"}
-        self.assertEqual(found, {"ci.yml": set(), "cost.yml": clouds, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        live = {"look", "deploy", "switch"}
+        self.assertEqual(found, {"ci.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 

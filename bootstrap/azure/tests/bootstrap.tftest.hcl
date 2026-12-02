@@ -38,6 +38,43 @@ override_resource {
   values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-00000000000f" }
 }
 
+# So have the identities of the live feed.
+override_resource {
+  target = azurerm_user_assigned_identity.live
+  values = {
+    id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-github-bootstrap/providers/Microsoft.ManagedIdentity/userAssignedIdentities/live"
+    principal_id = "00000000-0000-0000-0000-000000000013"
+    client_id    = "00000000-0000-0000-0000-000000000014"
+  }
+}
+
+override_resource {
+  target = azurerm_user_assigned_identity.live_stop
+  values = {
+    id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
+    principal_id = "00000000-0000-0000-0000-000000000015"
+  }
+}
+
+override_resource {
+  target = azurerm_user_assigned_identity.ci["cloud-labs/plan"]
+  values = {
+    id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-github-bootstrap/providers/Microsoft.ManagedIdentity/userAssignedIdentities/plan"
+    principal_id = "00000000-0000-0000-0000-000000000016"
+    client_id    = "00000000-0000-0000-0000-000000000017"
+  }
+}
+
+override_resource {
+  target = azurerm_resource_group.live
+  values = { id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-cloud-labs-live" }
+}
+
+override_resource {
+  target = azurerm_role_definition.live_stop
+  values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000018" }
+}
+
 # So has the census role, and so has the one identity that may hold it.
 override_resource {
   target = azurerm_role_definition.census
@@ -76,6 +113,7 @@ variables {
     destroy = "environment:nightly-destroy:ref:refs/heads/main"
   }
   cost_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:cost:ref:refs/heads/main"
+  live_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live:ref:refs/heads/main"
 }
 
 run "trust" {
@@ -222,10 +260,10 @@ run "models" {
   # Written out again here on purpose. What is not registered cannot be used, and some providers sell models too.
   assert {
     condition = toset(azurerm_role_definition.register.permissions[0].actions) == toset(concat(
-      [for name in ["AlertsManagement", "App", "Compute", "ContainerService", "DBforPostgreSQL", "EventHub", "Insights", "ManagedIdentity", "Network", "OperationalInsights", "Storage", "Web"] : "Microsoft.${name}/register/action"],
+      [for name in ["AlertsManagement", "App", "Compute", "ContainerService", "DBforPostgreSQL", "EventHub", "Insights", "KeyVault", "Logic", "ManagedIdentity", "Network", "OperationalInsights", "Storage", "Web"] : "Microsoft.${name}/register/action"],
       ["Microsoft.Resources/subscriptions/providers/read"],
     ))
-    error_message = "Apply may register twelve providers and no other."
+    error_message = "Apply may register fourteen providers and no other."
   }
 
   # No other role lets a pipeline register something: the one for its own group cannot, and neither can those that it may give.
@@ -325,8 +363,8 @@ run "cost" {
 
   # Nothing else may hold the cost role or stand in its place.
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 16
-    error_message = "cost.json holds one subject, and the subscription trusts that one and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 17
+    error_message = "cost.json holds one subject, and the subscription trusts that one, the live feed's and the 15."
   }
 }
 
@@ -351,8 +389,8 @@ run "state" {
   }
 
   assert {
-    condition     = toset(keys(azurerm_storage_container.state)) == toset(concat(keys(var.repo_ids), ["bootstrap"]))
-    error_message = "One container per repo, plus one for this stack."
+    condition     = toset(keys(azurerm_storage_container.state)) == toset(concat(keys(var.repo_ids), ["bootstrap", "cloud-labs-live"]))
+    error_message = "One container per repo, plus one for this stack, and one for the live feed."
   }
 
   assert {
@@ -386,15 +424,80 @@ run "github_secrets" {
           }
           production      = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.ci["${repo}/apply"].client_id }
           nightly-destroy = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.ci["${repo}/destroy"].client_id }
-        }, { for name in ["cost"] : name => { AZURE_CLIENT_ID = azurerm_user_assigned_identity.cost.client_id } if repo == "cloud-labs" })
+        }, repo == "cloud-labs" ? { cost = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.cost.client_id }, live = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.live.client_id } } : {})
       }
     }
-    error_message = "Each environment must get its own identity, other jobs the plan identity, and only cloud-labs the cost identity."
+    error_message = "Each environment must get its own identity, other jobs the plan identity, and only cloud-labs the cost and live identities."
   }
 
   assert {
-    condition     = length(distinct(concat([for identity in azurerm_user_assigned_identity.ci : identity.client_id], [azurerm_user_assigned_identity.cost.client_id]))) == 16
-    error_message = "The comparison above needs 16 different identities."
+    condition     = length(distinct(concat([for identity in azurerm_user_assigned_identity.ci : identity.client_id], [azurerm_user_assigned_identity.cost.client_id, azurerm_user_assigned_identity.live.client_id]))) == 17
+    error_message = "The comparison above needs 17 different identities."
+  }
+}
+
+run "live" {
+  command = apply
+
+  assert {
+    condition = (
+      azurerm_federated_identity_credential.live.subject == var.live_subject
+      && azurerm_federated_identity_credential.live.user_assigned_identity_id == azurerm_user_assigned_identity.live.id
+      && azurerm_user_assigned_identity.live.resource_group_name == "rg-github-bootstrap"
+      && jsondecode(file("../live.json")) == { cloud-labs = { live = var.live_subject } }
+      && contains(output.trusted_subjects, var.live_subject)
+    )
+    error_message = "The live feed's identity trusts one literal subject, of cloud-labs, in an environment of its own, on main."
+  }
+
+  assert {
+    condition = (
+      azurerm_resource_group.live.name == "rg-cloud-labs-live" && azurerm_resource_group.live.location == "uksouth"
+      && azurerm_role_assignment.live.scope == azurerm_resource_group.live.id
+      && azurerm_role_assignment.live.role_definition_id == azurerm_role_definition.apply.role_definition_resource_id
+      && azurerm_role_assignment.live_grants.scope == azurerm_resource_group.live.id
+      && azurerm_role_assignment.live_grants.condition == azurerm_role_assignment.apply_grants["cloud-labs/apply"].condition
+      && endswith(azurerm_role_assignment.live_state.scope, "/blobServices/default/containers/cloud-labs-live")
+      && azurerm_role_assignment.live_state.role_definition_name == "Storage Blob Data Contributor"
+    )
+    error_message = "The live feed's identity has the apply rights on its own group and state, and nowhere else."
+  }
+
+  assert {
+    condition = length([
+      for a in concat(values(azurerm_role_assignment.plan), values(azurerm_role_assignment.apply), values(azurerm_role_assignment.apply_grants), values(azurerm_role_assignment.apply_extra), values(azurerm_role_assignment.destroy), values(azurerm_role_assignment.state), [azurerm_role_assignment.census]) :
+      a if a.principal_id == azurerm_user_assigned_identity.live.principal_id || a.scope == azurerm_resource_group.live.id || strcontains(a.scope, "cloud-labs-live")
+    ]) == 0
+    error_message = "No identity of the night, and no other tier, has any right on the live feed's group or state, and the live identity has none of theirs."
+  }
+
+  assert {
+    condition = (
+      azurerm_role_assignment.live_look.principal_id == azurerm_user_assigned_identity.ci["cloud-labs/plan"].principal_id
+      && azurerm_role_assignment.live_look.role_definition_id == azurerm_role_definition.plan.role_definition_resource_id
+      && azurerm_role_assignment.live_look_state.role_definition_name == "Storage Blob Data Reader"
+    )
+    error_message = "cloud-labs' plan identity may look at the live feed, and only read."
+  }
+
+  assert {
+    condition = (
+      toset(azurerm_role_definition.live_stop.permissions[0].actions) == toset(["Microsoft.App/containerApps/read", "Microsoft.App/containerApps/write", "Microsoft.App/managedEnvironments/join/action"])
+      && azurerm_role_definition.live_stop.assignable_scopes == tolist([azurerm_resource_group.live.id])
+      && azurerm_role_assignment.live_stop.scope == azurerm_resource_group.live.id
+      && azurerm_role_assignment.live_stop.principal_id == azurerm_user_assigned_identity.live_stop.principal_id
+      && azurerm_user_assigned_identity.live_stop.name == "id-live-stop"
+    )
+    error_message = "The automatic stop may read and change the container apps of the live feed's group, and nothing else."
+  }
+
+  assert {
+    condition = (
+      azurerm_consumption_budget_resource_group.live.amount == 12
+      && azurerm_consumption_budget_resource_group.live.resource_group_id == azurerm_resource_group.live.id
+      && alltrue([for n in azurerm_consumption_budget_resource_group.live.notification : n.contact_roles == tolist(["Owner"]) && try(length(n.contact_emails), 0) == 0])
+    )
+    error_message = "12 a month on the live feed's group, a mail to the owners, and no address in the repo."
   }
 }
 

@@ -19,7 +19,7 @@ output "state_bucket" {
 }
 
 output "github_secrets" {
-  description = "Input for scripts/load_secrets.py. A job in production, nightly-destroy or cost gets that environment's value, any other job gets the plan role, which only a job in plan can use."
+  description = "Input for scripts/load_secrets.py. A job in production, nightly-destroy, cost or live-aws gets that environment's value, any other job gets the plan role, which only a job in plan can use."
   sensitive   = true
 
   value = {
@@ -38,12 +38,12 @@ output "github_secrets" {
         nightly-destroy = {
           AWS_ROLE_ARN = aws_iam_role.ci["${repo}/destroy"].arn
         }
-      }, { for name, secrets in local.cost_secrets : name => secrets if repo == "cloud-labs" })
+      }, { for name, secrets in merge(local.cost_secrets, local.live_aws_secrets) : name => secrets if repo == "cloud-labs" })
     }
   }
 }
 
 output "trusted_subjects" {
   description = "Every subject this account trusts."
-  value       = sort(concat([for id in local.identities : id.subject], [local.cost_subject]))
+  value       = sort(concat([for id in local.identities : id.subject], [local.cost_subject, local.live_aws_subject]))
 }

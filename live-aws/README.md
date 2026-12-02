@@ -1,0 +1,151 @@
+# The live feed on AWS
+
+GitHub tells [webhook-platform](https://github.com/oplf-svg/webhook-platform) about every run of this repo's workflows, signed,
+within seconds. This folder is the receiver for the AWS copy of the site: webhook-platform's function on AWS Lambda, London
+(eu-west-2), which keeps each delivery once and gives that copy's page `/live/` the newest runs as `/live.json`.
+
+It stays through the night, like [live](../live), and is a stack of its own: its own secret, its own table, its own state, its
+own role. It names nothing of any other cloud and reaches none (the owner's rule: no process goes from one cloud to another), and
+the tests say so.
+
+## What it is
+
+| Part | What | Size |
+|---|---|---|
+| `live-receiver` | webhook-platform's function: `POST /hooks/github-cloud-labs`, `GET /live.json`. .NET 10, arm64 | 256 MB, 10 s, at most 5 at once while on, 0 while off |
+| its function URL | The address on the internet, HTTPS only, no sign-in of AWS's: GitHub's signature is the wall. No CORS of the URL's own: the function answers only the AWS site's origin | |
+| `live` | DynamoDB table: key `pk`, index `newest` (`shown_pk`, `shown_sk`), projection ALL. Nothing expires: a forgotten delivery could be sent again as new. Deletion protection on | 10 read and 10 write units, the index 5 and 5 |
+| `/aws/lambda/live-receiver` | The function's logs, JSON, kept 7 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
+| role `live-receiver` | The function's role, made by the bootstrap, under the workload boundary: write and check items of its table, query its index, read its one parameter (and decrypt it through SSM only), write its logs. Nothing else, no reads of single items, no scans | |
+| `live-requests-five-minutes`, `live-requests-day`, `live-stop` | The automatic stop. Its roles `live-stop` and `live-start-stop` are the bootstrap's too | |
+| `live-errors` | A mail when the function fails more than twice in 15 minutes | |
+
+The function's files come from webhook-platform's signed image, `ghcr.io/oplf-svg/webhook-platform`, by the fingerprint and
+commit named in [live-aws.json](live-aws.json). Before each look and deploy, `gh attestation verify` has to show that
+webhook-platform's `image.yml` built and signed it from `main` at that commit. `deploy.py` takes `/app/lambda/` out of it and
+zips it, whatever platform the image is built for (today linux/amd64, for the API and the worker): the function runs on
+arm64 with Lambda's own .NET, so `deploy.py` refuses files that hold machine code (a native library, a `runtimes/` folder, a
+program) or bring their own .NET. It zips them the same way byte for byte each time, at the same path in every job, because the path is part of what the look shows
+and the apply must match. Until such an image is named, `image` is `null` and only the table and the logs exist. With an image, `on` decides whether the function takes requests: it is made switched off (0 at once,
+the URL answers 429).
+
+The secret for GitHub's signature is an SSM parameter, `/live-receiver/github-secret` (SecureString, AWS's own key for SSM). The
+owner types it in; no deploy writes it, and no state, plan or setting holds it. It is used by this receiver alone.
+
+## Apart from the night
+
+- Its own role, `gha-cloud-labs-live-aws`, which trusts one subject: a job of this repo in the environment `live-aws`, on
+  `main`. A person approves every job there. It may manage the resources above, by name, and nothing else
+  ([bootstrap/aws/live.tf](../bootstrap/aws/live.tf)). It makes and changes no role and no right: the receiver's three roles
+  and what they may do are the bootstrap's, where the owner reads them in the plan. It may only hand each to its service.
+- AWS gives the night's role delete rights in the whole account. So a deny, `live-aws-apart`, on all 15 roles of the three tiers
+  lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items.
+- The workload boundary, which every role that a pipeline makes carries, denies everything on the receiver to every role but the
+  receiver's three. So no pipeline can make a role of another name that reaches it. To fit AWS's limit, the boundary names the
+  receiver by pattern: **in London, any resource whose ARN has a part (after a `:` or a `/`) that starts with `live-`, and the
+  DynamoDB table `live`, are the receiver's** (for example a log group `/aws/ecs/live-orders` too). Other stacks must not use
+  such names. Only the function's role may open the secret, whatever call or path reaches it.
+- No other role of the pipelines may ask SSM for the parameters under `/` or `/live-receiver`. A role that a pipeline makes may,
+  and so learns that the secret exists and when it changed, but it cannot open it. Nobody else may change
+  the default event bus, which carries the alarms to the stop; set a log policy for the whole account; or point a queue or a
+  stream at the function.
+- Its state is under `cloud-labs-live/` in the state bucket. The bucket's policy keeps the night and the apply of cloud-labs out
+  of it and lets cloud-labs' plan role only read. The night's program lists `cloud-labs/` only. As for every repo's state, any
+  role of the pipelines may list the names and sizes of the keys in the bucket, and nothing more.
+- [stacks.json](../stacks.json) declares it as staying, on AWS only.
+- [test_live_apart.py](../bootstrap/scripts/test_live_apart.py) fails if the night could ever touch it.
+
+## The stop
+
+1. **Automatic, within minutes.** More than `stop_after_requests_in_5_minutes` calls of the function in five minutes, or more
+   than `stop_after_requests_in_a_day` in a day, set off an alarm. EventBridge starts the Automation `live-stop`, which sets the
+   function's concurrency to 0: the URL answers 429. The alarm mails through the topic
+   `live-aws-mail`. If EventBridge cannot start the runbook, or the runbook fails, two more mails say so
+   (`live-stop-not-started`, `live-stop-failed`): then it is not off, and the step `stop` below takes it off.
+2. **By hand:** the workflow `live-aws`, step `stop`, after the owner's approval: the same.
+3. **On again:** the workflow `live-aws`, step `start`, or any deploy with `on` true, after the owner's approval. `start` does
+   nothing while live-aws.json says `on` false, nor while the last five minutes or the last day still hold more calls than
+   the limits: the alarms count those from before the stop too, so it would be stopped again at once. After a stop for the
+   day, that can last up to a day, unless a pull request raises the day's limit. Both switch it on and then put the alarms
+   back to OK: EventBridge starts the stop only when an alarm turns to ALARM, so one still in ALARM would not stop it again.
+   `start` is red if a minute and a half later the function is not on. A deploy that switches it on also refuses while the
+   calls are above the limits, but does not look again afterwards: the mails say if the stop fires.
+   The URL is open (GitHub cannot sign in to AWS), so a flood of forged requests is refused by the signature but still billed per
+   request until the stop: at most `stop_after_requests_in_5_minutes` and a few minutes more. While it lasts, GitHub's own deliveries
+   may get 429. CloudFront with a rate rule of AWS WAF in front would stop a flood earlier, at a monthly price; not done.
+4. **The budget,** 2 USD a month on what carries the tag `stack = live-aws`, mails at 50 % spent and at 100 % expected. It stops
+   nothing.
+
+Each morning the workflow `live-aws` looks once by itself and turns red if what is live is not what `main` says, the automatic
+stop included. Every look also turns red if the function's policy has a statement beyond the two of this stack, or one of those two grants
+another right, to someone else, or without its condition and its value,
+if anything makes Lambda call it (a queue or a stream), or if a rule of the stop has a second target: Terraform reads only what it
+made, so these would not show in a plan. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
+
+## What it costs (AWS's price pages, read on 1 December 2026)
+
+| | Price read | A month |
+|---|---|---|
+| Lambda | 0.20 per million requests, 0.0000166667 per GB-second; 1 million requests and 400,000 GB-seconds free each month | 0 below the free amounts. The day's stop limit, 300,000 calls, is about 9 million in a month at most |
+| DynamoDB, 15 read and 15 write units | 0.00013 per read unit-hour, 0.00065 per write unit-hour; 25 and 25 free, and 25 GB | 0 within the free units |
+| Three alarms | 0.10 each; 10 free | 0 |
+| Logs | 0.50 per GB; 5 GB free | 0 |
+| SSM parameter (standard) | free; Automation 0.002 per step | 0, a fraction of a cent when the stop fires |
+| EventBridge, AWS's own events | free | 0 |
+| **Total** | | **about 0**, if nothing else in the account uses the same free amounts |
+
+The free amounts are per account. US East prices where the page shows no London price.
+
+## Steps of the owner, in this order
+
+They are written into the release's windows B to D.
+
+1. **Before the merge:** check in Service Quotas → AWS Lambda → "Concurrent executions" (London) that the account has at least
+   1,000. A new account may have 10, and then AWS refuses to reserve 5; ask for 1,000 (free).
+2. In this repo, Settings → Environments → New environment `live-aws`. Required reviewers: you. Allow administrators to bypass:
+   off. Deployment branches: selected branches, `main` only.
+3. Run the AWS bootstrap with `run.sh` in AWS CloudShell as before, and `load_secrets.py` on the Mac. New: the role
+   `gha-cloud-labs-live-aws`, the receiver's three roles (`live-receiver`, `live-stop`, `live-start-stop`) with their rights,
+   the deny `live-aws-apart` on the 15 roles, two new denies in the workload boundary, the bucket's statements, the topic
+   `live-aws-mail` and the budget `live-aws`.
+4. In the console, SNS → Topics → `live-aws-mail` → Create subscription → Email, your address; confirm from the mail. Billing →
+   Cost allocation tags → activate `stack` (AWS takes up to a day).
+5. Merge. Add the workflow: copy [deploy/workflow.yml](deploy/workflow.yml) unchanged to `.github/workflows/live-aws.yml` and
+   push it. `test_workflows.py` holds both to the same rules and fails if they differ.
+6. The secret for GitHub, a new one, never the one of any other receiver: on the Mac `openssl rand -hex 32 | pbcopy`. In the
+   console, Systems Manager → Parameter Store → Create parameter: name `/live-receiver/github-secret`, Standard, SecureString, KMS
+   key `alias/aws/ssm`, the value pasted.
+7. Once webhook-platform's image with the function is merged and signed, a pull request here names it in live-aws.json, with
+   `on` still `false`. Merge; Actions → live-aws → Run workflow → `deploy`; read the look; approve. This makes the function
+   switched off, its URL, and everything else.
+8. A pull request with `on` `true`; merge, look, approve. `/live.json` answers.
+9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge and approve. Open
+   `/live.json` a few times. Within ten minutes the URL answers 429 and the mail is there. Then a pull request back to 50000;
+   merge and approve, which also puts it back on.
+10. In GitHub, this repo → Settings → Webhooks → Add webhook: the URL that the deploy printed, followed by
+    `hooks/github-cloud-labs`, `application/json`, the same secret, "Let me select individual events" → only "Workflow runs",
+    SSL verification on. Then empty the clipboard: `pbcopy < /dev/null`.
+11. Look that GitHub's first "ping" got 202.
+
+## What is not known yet
+
+- Whether AWS takes everything as it is written here: it is tested against a stand-in only. The first look shows it.
+- Whether the account's Lambda concurrency allows 5 reserved (step 1).
+- Whether the function needs the `kms:Decrypt` right with AWS's own SSM key; it is given, held to SSM and to that parameter.
+- Whether EventBridge may start the Automation with the roles as written, and whether the alarm may publish to the topic; the
+  rehearsal shows it.
+- Whether Lambda says which account it acts for when it takes the function's role. That role trusts Lambda without such a
+  condition; the stop's two roles have one, and the rehearsal shows whether SSM and EventBridge meet it.
+- Whether AWS checks `lambda:Principal` on `AddPermission` and `cloudwatch:AlarmActions` on `PutMetricAlarm` as written, and
+  whether the failed runbook's event carries `Definition` and `Status` as the rule expects. The first deploy and the
+  rehearsal show it.
+- Whether `cloudwatch:AlarmActions` also covers an alarm's OK and insufficient-data actions. The receiver's role may set
+  alarms `live-*` only; if the key does not cover them, such an alarm could act on its own on those two states.
+- Whether S3 also checks a write through an access point against the site's bucket. If not, the site's bucket would need a
+  deny of its own in its bucket policy (the site's stack).
+- Whether the zip stays the same byte for byte when GitHub's runner image gets another zlib. If not, one morning look turns red
+  and the next deploy brings the same files again.
+- Whether the budget costs anything: AWS charges for budgets beyond a number of free ones, and that price was not read.
+- Whether the morning look stays green on an unchanged stack: AWS may give some values back in another form. The first mornings
+  show it.
+- GitHub's deliveries that fail while the function is off are lost until somebody sends them again.

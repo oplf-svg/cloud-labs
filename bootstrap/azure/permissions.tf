@@ -102,6 +102,8 @@ locals {
     "Microsoft.DBforPostgreSQL",
     "Microsoft.EventHub",
     "Microsoft.Insights",
+    "Microsoft.KeyVault",
+    "Microsoft.Logic",
     "Microsoft.ManagedIdentity",
     "Microsoft.Network",
     "Microsoft.OperationalInsights",

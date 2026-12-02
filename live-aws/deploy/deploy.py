@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""Deploys the live feed's receiver to AWS, and switches it off and on.
+
+  deploy.py look     says what would change, and changes nothing
+  deploy.py apply    does that if it is still the same
+  deploy.py stop     sets the function's concurrency to 0, as the automatic stop does
+  deploy.py start    puts it back as live-aws/infra declares it, only while live-aws.json says on, and arms the automatic stop again
+
+Runs in GitHub Actions on main, in the workflow live-aws (live-aws/deploy/workflow.yml, which the owner adds to
+.github/workflows). A look runs in the environment plan, as cloud-labs' role that can only look. The others run in the
+environment live-aws, after a person has approved them, as the receiver's own role, which reaches the receiver's resources and
+nothing else. Nothing here names or reaches another cloud. Job logs are public, so it prints its own words, the names of
+resources, and short error codes.
+"""
+
+import argparse
+import contextlib
+import hashlib
+import hmac
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+import zipfile
+
+LIVE = pathlib.Path(__file__).resolve().parents[1]
+SCRIPTS = LIVE.parent / "bootstrap" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+from check_sign_in import CLOUDS, OWNER, SUBJECTS, Unusable, answer, github_token, subject_of
+from github_checks import check_environments, get
+
+REPO = "cloud-labs"
+SETTINGS = LIVE / "live-aws.json"
+LIVE_SUBJECTS = json.loads((LIVE.parent / "bootstrap" / "live-aws.json").read_text())
+STATE = "cloud-labs-live/live-aws/terraform.tfstate"
+REGION = "eu-west-2"
+FUNCTION = "live-receiver"
+CONCURRENCY = 5
+ALARMS = ("live-requests-five-minutes", "live-requests-day")
+
+# Whose rights each step has.
+SUBJECT = {
+    "look": SUBJECTS[REPO]["plan"],
+    "apply": LIVE_SUBJECTS[REPO]["live-aws"],
+    "stop": LIVE_SUBJECTS[REPO]["live-aws"],
+    "start": LIVE_SUBJECTS[REPO]["live-aws"],
+}
+
+# Everything the stack may consist of. Anything else in a plan stops the deploy: no role and no right, which are the bootstrap's.
+STACK = {
+    "aws_cloudwatch_event_rule.stop[\"one\"]",
+    "aws_cloudwatch_event_rule.stop_failed[\"one\"]",
+    "aws_cloudwatch_event_target.stop[\"one\"]",
+    "aws_cloudwatch_event_target.stop_failed[\"one\"]",
+    "aws_cloudwatch_log_group.live",
+    "aws_cloudwatch_metric_alarm.errors[\"one\"]",
+    "aws_cloudwatch_metric_alarm.requests[\"day\"]",
+    "aws_cloudwatch_metric_alarm.requests[\"five-minutes\"]",
+    "aws_cloudwatch_metric_alarm.stop_failed[\"one\"]",
+    "aws_dynamodb_table.live",
+    "aws_lambda_function.live[\"one\"]",
+    "aws_lambda_function_url.live[\"one\"]",
+    "aws_lambda_permission.through_url[\"one\"]",
+    "aws_lambda_permission.url[\"one\"]",
+    "aws_ssm_document.stop[\"one\"]",
+}
+
+# What holds no data and no address that someone else knows, and so may be made again. Never the table (the feed's data) or the
+# function's address (GitHub's webhook and the site know it).
+REMADE = {
+    "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_rule.stop_failed", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_target.stop_failed",
+    "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed",
+    "aws_lambda_permission.through_url", "aws_lambda_permission.url", "aws_ssm_document.stop",
+}
+
+# The owner's rule: no process goes from one cloud to another. A plan that names another cloud is not carried out.
+OTHER_CLOUD = re.compile(
+    r"(?i)azure|microsoft|windows\.net|cloudapp\.net|google|gcp\b|\.run\.app|cloudfunctions\.net|appspot\.com|firebase|\.web\.app|pkg\.dev|gcr\.io"
+)
+
+# webhook-platform's image, and who may have signed how it was built. The function's files are in it, under /app/lambda.
+IMAGE = "ghcr.io/oplf-svg/webhook-platform"
+SIGNER = "oplf-svg/webhook-platform/.github/workflows/image.yml"
+FILES = "/app/lambda"
+
+
+class Stop(Exception):
+    """Nothing more is done. The message contains no value."""
+
+
+class Refused(Stop):
+    pass
+
+
+def harmless(text):
+    """What a tool said about an error: the words before any detail, codes and statuses. Nothing that could be an id or a name."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+    words = dict.fromkeys(found.strip(" ,") for found in re.findall(r"(?:Error|Reason): ((?:[A-Za-z][A-Za-z'-]*,? ?){1,12})", text))
+    codes = dict.fromkeys(re.findall(r"\b(?:[A-Z][a-z]+){2,7}\b", text))
+    codes |= dict.fromkeys(f"HTTP {status}" for status in re.findall(r"(?:StatusCode[:=] ?|RESPONSE |HTTP )([1-5][0-9]{2})\b", text))
+    return [line[:200] for line in (*list(words)[:4], ", ".join(list(codes)[:8])) if line]
+
+
+def call(run, command, env, **options):
+    return run(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **options)
+
+
+# What live-aws.json says
+
+
+def read_settings(path=SETTINGS):
+    """live-aws.json, checked. The image is null until webhook-platform has one with the function's files."""
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise Stop("live-aws.json is not JSON.") from None
+    names = {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"}
+    if not isinstance(settings, dict) or set(settings) != names:
+        raise Stop("live-aws.json does not have exactly its four names.")
+    image = settings["image"]
+    if image is not None:
+        if not isinstance(image, dict) or set(image) != {"digest", "commit"}:
+            raise Stop("The image in live-aws.json has to be null, or a digest and a commit.")
+        if not re.fullmatch("sha256:[0-9a-f]{64}", str(image["digest"])) or not re.fullmatch("[0-9a-f]{40}", str(image["commit"])):
+            raise Stop("The image in live-aws.json has to be named by its fingerprint and its whole commit.")
+    # The function is made switched off, so that its secret is there before it answers.
+    if type(settings["on"]) is not bool or (settings["on"] and image is None):
+        raise Stop("on in live-aws.json has to be true or false, and can be true only once there is an image.")
+    for name, most in (("stop_after_requests_in_5_minutes", 100_000), ("stop_after_requests_in_a_day", 1_000_000)):
+        if type(settings[name]) is not int or not 1 <= settings[name] <= most:
+            raise Stop(f"{name} has to be a whole number from 1 to {most}.")
+    return settings
+
+
+def check_image(image, env, run, work):
+    """GitHub's signature of how the image was built: by image.yml of webhook-platform, from main, at that commit."""
+    if image is None:
+        print("No image yet: the table and the logs only.")
+        return
+    command = [
+        "gh", "attestation", "verify", f"oci://{IMAGE}@{image['digest']}",
+        "--repo", f"{OWNER}/webhook-platform", "--signer-workflow", SIGNER,
+        "--source-ref", "refs/heads/main", "--source-digest", image["commit"],
+    ]
+    done = call(run, command, {"PATH": env["PATH"], "HOME": str(work), "GH_TOKEN": env["GITHUB_TOKEN"]}, timeout=300)
+    if done.returncode:
+        raise Stop("The image is not the one that webhook-platform built and signed from main at that commit.")
+    print(f"The image {image['digest']} was built and signed by webhook-platform, from main at {image['commit'][:12]}.")
+
+
+def package(image, env, run, work):
+    """The function's files, taken out of the signed image by its fingerprint, as a zip that is the same byte for byte each time,
+    so that the look and the deploy see the same change. None before there is an image."""
+    if image is None:
+        return None
+    reference, files = f"{IMAGE}@{image['digest']}", work / "lambda"
+    bare = {"PATH": env["PATH"], "HOME": str(work)}
+    # The image is built for the platform of the API and the worker, which need not be the function's (arm64). Its files are
+    # taken as they are, and used only if no processor matters to them: see any_processor.
+    for command in (["docker", "pull", "--quiet", reference], ["docker", "create", "--name", "live-receiver-files", reference]):
+        if call(run, command, bare, timeout=600).returncode:
+            raise Stop("The image could not be fetched.")
+    try:
+        if call(run, ["docker", "cp", f"live-receiver-files:{FILES}", str(files)], bare, timeout=300).returncode:
+            raise Stop("The image has no function's files.")
+    finally:
+        call(run, ["docker", "rm", "live-receiver-files"], bare, timeout=120)
+    any_processor(files)
+    return pack(files, work / "live-receiver.zip")
+
+
+def any_processor(folder):
+    """The function runs on arm64, on Lambda's own .NET. So its files may hold no machine code of any processor: no native
+    library, no runtimes/ folder of them, and a .NET that is not brought along but taken from Lambda."""
+    for path in folder.rglob("*"):
+        relative = path.relative_to(folder)
+        if "runtimes" in relative.parts or path.suffix in {".so", ".dylib", ".a"}:
+            raise Stop(f"The function's files hold code for one processor: {relative.as_posix()}.")
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as file:
+                if file.read(4) == b"\x7fELF":
+                    raise Stop(f"The function's files hold code for one processor: {relative.as_posix()}.")
+    configs = list(folder.glob("*.runtimeconfig.json"))
+    try:
+        options = [json.loads(config.read_text(encoding="utf-8"))["runtimeOptions"] for config in configs]
+    except (ValueError, KeyError, TypeError):
+        raise Stop("The function's runtimeconfig is not what it should be.") from None
+    if len(options) != 1 or not isinstance(options[0], dict) or "includedFrameworks" in options[0] or "framework" not in options[0] and "frameworks" not in options[0]:
+        raise Stop("The function's files have to take .NET from Lambda, by one runtimeconfig that names it.")
+
+
+def pack(folder, target):
+    """A zip of what is in the folder: sorted, with one fixed time and the same rights for every file, and no links."""
+    names = sorted(path for path in folder.rglob("*") if path.is_file() or path.is_symlink())
+    if not names or len(names) > 2000:
+        raise Stop("The function's files are not what they should be.")
+    with zipfile.ZipFile(target, "w") as archive:
+        for path in names:
+            if path.is_symlink():
+                raise Stop("The function's files hold a link.")
+            info = zipfile.ZipInfo(path.relative_to(folder).as_posix(), date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type, info.create_system, info.external_attr = zipfile.ZIP_DEFLATED, 3, 0o100644 << 16
+            archive.writestr(info, path.read_bytes(), compresslevel=9)
+    if target.stat().st_size > 50_000_000:
+        raise Stop("The function's zip is larger than Lambda takes directly.")
+    print(f"The function's zip: {len(names)} files, {hashlib.sha256(target.read_bytes()).hexdigest()}")
+    return target
+
+
+# AWS
+
+
+def sign_in_to_aws(token, env, run, work):
+    bare = {"PATH": env["PATH"], "HOME": str(work), "AWS_CLI_ERROR_FORMAT": "enhanced", "AWS_EC2_METADATA_DISABLED": "true", "AWS_PAGER": ""}
+    file = work / "token"
+    file.write_text(token, encoding="utf-8")
+
+    def aws(*arguments, keys=bare, missing=None):
+        done = call(run, ["aws", *arguments, "--region", REGION, "--output", "json"], keys, timeout=600)
+        if done.returncode:
+            # S3 answers a missing object with its HTTP status only: "An error occurred (404)".
+            found = re.search(r"An error occurred \(([A-Za-z0-9][A-Za-z0-9._]{1,63})\)", done.stderr)
+            code = found.group(1) if found else "no error code"
+            if missing and code in missing:
+                return None
+            raise Refused(f"AWS refused {' '.join(arguments[:2])}: {code}.")
+        return json.loads(done.stdout or "{}")
+
+    role = ["--role-arn", env["AWS_ROLE_ARN"], "--role-session-name", "live-receiver"]
+    try:
+        answered = aws("sts", "assume-role-with-web-identity", *role, "--web-identity-token", f"file://{file}")["Credentials"]
+    finally:
+        file.unlink()
+    keys = bare | {"AWS_ACCESS_KEY_ID": answered["AccessKeyId"], "AWS_SECRET_ACCESS_KEY": answered["SecretAccessKey"], "AWS_SESSION_TOKEN": answered["SessionToken"]}
+    return keys, lambda *arguments, **options: aws(*arguments, keys=keys, **options)
+
+
+# A function without reserved concurrency: it would draw on the account's whole pool, with no limit of 5.
+UNLIMITED = "unlimited"
+
+
+def standing(aws):
+    """How many may run at once: None where there is no function, 0 when it is off, UNLIMITED when nothing is reserved."""
+    found = aws("lambda", "get-function", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
+    if found is None:
+        return None
+    return found.get("Concurrency", {}).get("ReservedConcurrentExecutions", UNLIMITED)
+
+
+def describe(state):
+    if state == UNLIMITED:
+        return "on, without a limit of its own"
+    return "not there" if state is None else "off: the address answers 429" if state == 0 else f"on, at most {state} at once"
+
+
+def calls(aws, seconds, now):
+    """How many calls of the function CloudWatch counts in the last so many seconds."""
+    window = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - seconds)), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))]
+    found = aws("cloudwatch", "get-metric-statistics", "--namespace", "AWS/Lambda", "--metric-name", "Invocations",
+                "--dimensions", f"Name=FunctionName,Value={FUNCTION}", "--start-time", window[0], "--end-time", window[1],
+                "--period", str(seconds), "--statistics", "Sum")
+    return int(sum(point.get("Sum", 0) for point in found.get("Datapoints", [])))
+
+
+def quiet_enough(aws, settings, now):
+    """The alarms count the calls of the last five minutes and of the last day, those from before a stop too. While they are
+    above the limits, a start would be stopped again within minutes."""
+    for seconds, name, words in ((300, "stop_after_requests_in_5_minutes", "five minutes"), (86400, "stop_after_requests_in_a_day", "day")):
+        counted = calls(aws, seconds, now)
+        if counted > settings[name]:
+            raise Stop(f"The last {words} still hold {counted} calls, more than {settings[name]}: the stop would fire again. Start once "
+                       f"they have left that window, or raise {name} by a pull request.")
+
+
+# What may point at the function besides this stack: nothing. Terraform reads only what it made, so these would not show. Each
+# statement of the function's policy that main.tf makes: what it grants, to whom, and the condition that holds it to the address.
+POLICY = {
+    "public-address": ("lambda:InvokeFunctionUrl", ("StringEquals", "lambda:FunctionUrlAuthType", "NONE")),
+    "through-the-public-address": ("lambda:InvokeFunction", ("Bool", "lambda:InvokedViaFunctionUrl", "true")),
+}
+
+
+def held(condition, operator, key, value):
+    """The condition holds exactly this: that operator, that key, that value (a Bool also as JSON true), and nothing else."""
+    found = (condition or {}).get(operator, {}).get(key)
+    return set(condition or {}) == {operator} and set(condition[operator]) == {key} and (found is True and value == "true" or found == value)
+
+
+def nothing_else_reaches_it(aws):
+    """The function's own policy holds only this stack's two statements, nothing makes Lambda call it, and the stop's rule has
+    one target."""
+    found = aws("lambda", "get-policy", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
+    if found is not None:
+        for statement in json.loads(found.get("Policy", "{}")).get("Statement", []):
+            action, held_by = POLICY.get(statement.get("Sid"), (None, ("", "", "")))
+            # The same name with another right, another principal, or without its condition and its value, is something more too.
+            if (action is None or statement.get("Effect") != "Allow" or statement.get("Principal") not in ("*", {"AWS": "*"})
+                    or statement.get("Action") != action or not held(statement.get("Condition"), *held_by)):
+                raise Stop("The function's policy lets something more call it or reach it than this stack says.")
+    mappings = aws("lambda", "list-event-source-mappings", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
+    if mappings is not None and mappings.get("EventSourceMappings"):
+        raise Stop("Something makes Lambda call the function that this stack does not say.")
+    for rule in ("live-stop", "live-stop-failed"):
+        targets = aws("events", "list-targets-by-rule", "--rule", rule, missing={"ResourceNotFoundException"})
+        if targets is not None and len(targets.get("Targets", [])) > 1:
+            raise Stop("A rule of the stop has more targets than this stack says.")
+
+
+def switch(aws, on, sleep, tries=20):
+    """Sets the function's concurrency, and waits until AWS says it is so."""
+    if standing(aws) is None:
+        print("The function does not exist, so there is nothing to switch.")
+        return
+    # Also when nothing is reserved: then the function would be on without a limit.
+    wanted = CONCURRENCY if on else 0
+    aws("lambda", "put-function-concurrency", "--function-name", FUNCTION, "--reserved-concurrent-executions", str(wanted))
+    for _ in range(tries):
+        if standing(aws) == wanted:
+            break
+        sleep(5)
+    else:
+        raise Stop("AWS has not done it yet. Look again in a few minutes.")
+    print(f"{FUNCTION}: {describe(wanted)}")
+
+
+def rearm(aws):
+    """Puts the alarms of the automatic stop back to OK. EventBridge starts the stop only when an alarm turns to ALARM, so one that
+    stayed in ALARM after a stop would not stop the function again. If the calls are still too many, the alarm turns again within
+    its period and the stop runs again."""
+    for alarm in ALARMS:
+        aws("cloudwatch", "set-alarm-state", "--alarm-name", alarm, "--state-value", "OK", "--state-reason", "Switched on by the workflow live-aws",
+            missing={"ResourceNotFound", "ResourceNotFoundException"})
+    print("The automatic stop is armed again.")
+
+
+def has_state(aws, env):
+    """Whether there is a state yet. Terraform takes an empty file for none."""
+    found = aws("s3api", "head-object", "--bucket", env["AWS_STATE_BUCKET"], "--key", STATE, missing={"404", "NotFound", "NoSuchKey"})
+    return found is not None and found.get("ContentLength", 0) > 0
+
+
+@contextlib.contextmanager
+def workplace(env):
+    """The job's folder for the zip, the plan and Terraform. Always the same path, because the zip's path is part of the plan that
+    the look shows and the apply has to match, and part of the state that the morning look compares with."""
+    if not env.get("RUNNER_TEMP"):
+        raise Stop("RUNNER_TEMP is not set.")
+    folder = pathlib.Path(env["RUNNER_TEMP"]) / "live-aws"
+    try:
+        folder.mkdir(mode=0o700)
+    except FileExistsError:
+        raise Stop("The job's folder is there already.") from None
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+# Terraform
+
+
+class Terraform:
+    """Runs in an environment that holds only what Terraform needs."""
+
+    def __init__(self, env, run, work, secret):
+        self.folder, self.work, self.run, self.secret = LIVE / "infra", work, run, secret
+        tools = work / "tools"
+        if call(run, ["bash", str(SCRIPTS / "install-terraform.sh"), str(tools)], {"PATH": env["PATH"], "HOME": str(work)}, timeout=300).returncode:
+            raise Stop("Terraform could not be installed.")
+        self.env = env | {"PATH": f"{tools}:{env['PATH']}", "TF_DATA_DIR": str(work / "data"), "TF_IN_AUTOMATION": "1", "TF_INPUT": "0", "CHECKPOINT_DISABLE": "1"}
+
+    def __call__(self, *arguments):
+        done = call(self.run, ["terraform", f"-chdir={self.folder}", *arguments], self.env, timeout=3000)
+        if done.returncode:
+            raise Stop("\n".join([f"Terraform {arguments[0]} failed.", *harmless(done.stderr + done.stdout)]))
+        return done.stdout
+
+    def init(self, **backend):
+        self("init", "-no-color", "-lockfile=readonly", *(f"-backend-config={name}={value}" for name, value in backend.items()))
+
+    def init_without_state(self):
+        """For a look before there is a state. The backend would write an empty one, so this copy of the stack uses none."""
+        copy = self.work / "live-aws"
+        shutil.copytree(LIVE, copy, ignore=shutil.ignore_patterns(".terraform", "__pycache__"))
+        self.folder = copy / "infra"
+        (self.folder / "local_override.tf").write_text('terraform {\n  backend "local" {}\n}\n', encoding="utf-8")
+        self.init()
+
+    def plan(self, lock, **variables):
+        self.env |= {f"TF_VAR_{name}": str(value) for name, value in variables.items() if value is not None}
+        file = str(self.work / "tfplan")
+        self("plan", "-no-color", f"-out={file}", "-lock-timeout=60s" if lock else "-lock=false")
+        plan = json.loads(self("show", "-json", file))
+        print("The stack:")
+        for line in changes(plan):
+            print(f"     {line}", flush=True)
+        return plan
+
+    def mark(self, plan, settings, env):
+        """Stands for exactly this step: from what is there now to this plan, in this attempt of this run."""
+        run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
+        wanted = [[address, change["actions"], change.get("before"), change.get("after"), change.get("after_unknown")] for address, change in moves(plan)]
+        text = json.dumps([run, wanted, settings], sort_keys=True)
+        # It is public, so it depends on values that are not.
+        return hmac.new(self.secret.encode(), text.encode(), "sha256").hexdigest()
+
+    def apply(self):
+        self("apply", "-no-color", str(self.work / "tfplan"))
+        # GitHub's webhook and the site need it. It is public: whoever has it can only send what GitHub signs, or read /live.json.
+        address = json.loads(self("output", "-no-color", "-json")).get("address", {}).get("value")
+        print(f"The function's address: {address or 'none yet'}")
+
+
+# The parts of a plan that are read here, or that cannot change anything. A plan with any other part is not carried out.
+PARTS = {
+    "applyable", "checks", "complete", "configuration", "errored", "format_version", "output_changes", "planned_values", "prior_state",
+    "relevant_attributes", "resource_changes", "resource_drift", "terraform_version", "timestamp", "variables",
+}
+
+
+def moves(plan):
+    for change in sorted(plan.get("resource_changes", []), key=lambda change: change["address"]):
+        if change["change"]["actions"] != ["no-op"]:
+            yield change["address"], change["change"]
+
+
+def unknown_in(value):
+    parts = value.values() if isinstance(value, dict) else value if isinstance(value, list) else []
+    return value is True or any(map(unknown_in, parts))
+
+
+def leaves(value, path=""):
+    """Every value at the end of a path, by its path, so that a change deep in a value can be named."""
+    if isinstance(value, dict):
+        for key in sorted(value):
+            yield from leaves(value[key], f"{path}.{key}" if path else str(key))
+    elif isinstance(value, list):
+        for number, item in enumerate(value):
+            yield from leaves(item, f"{path}[{number}]")
+    else:
+        yield path, value
+
+
+def touched(change):
+    """The paths of what changes, and of which a part is not known yet. Never the values."""
+    before, after, unknown = (dict(leaves(change.get(part) or {})) for part in ("before", "after", "after_unknown"))
+    later = sorted(path for path, value in unknown.items() if value is True)
+    changed = sorted(path for path in {*before, *after} if before.get(path) != after.get(path) and path not in later)
+    return changed[:30] + ([f"and {len(changed) - 30} more"] if len(changed) > 30 else []), later
+
+
+def one_cloud(value, where):
+    """Stops if anything in it names another cloud."""
+    for path, leaf in leaves(value):
+        if OTHER_CLOUD.search(path) or (isinstance(leaf, str) and OTHER_CLOUD.search(leaf)):
+            raise Stop(f"Something in {where} names another cloud, at {path.split('.')[0]}. No process goes from one cloud to another.")
+
+
+def changes(plan):
+    """What the plan would do, in words. Stops if that is more than adding to this stack or adjusting it."""
+    if plan.get("errored") or plan.get("complete") is False:
+        raise Stop("The plan is not complete.")
+    if set(plan) - PARTS:
+        raise Stop("The plan has a part that nobody would be shown.")
+    for part in ("planned_values", "prior_state", "configuration", "variables", "resource_drift", "output_changes"):
+        one_cloud(plan.get(part) or {}, f"the plan's {part}")
+    lines = []
+    for address, change in moves(plan):
+        if address not in STACK:
+            raise Stop("The plan has something in it that is not part of the live feed's receiver.")
+        one_cloud({"before": change.get("before") or {}, "after": change.get("after") or {}}, "a change")
+        replace = change["actions"] in (["delete", "create"], ["create", "delete"]) and re.sub(r"\[.*\]$", "", address) in REMADE
+        if change["actions"] not in (["create"], ["update"]) and not replace:
+            raise Stop(f"{address} would be deleted or replaced. A deploy never does that; a person does it by hand, if at all.")
+        names, later = touched(change)
+        detail = ": " + ", ".join(names) + (f" (not known yet: {', '.join(later)})" if later else "") if change["actions"] == ["update"] else ""
+        lines.append(f"{'replace' if replace else change['actions'][0]} {address}{detail}")
+    return lines or ["nothing to change"]
+
+
+def prepare(token, env, run, work, settings, lock):
+    keys, aws = sign_in_to_aws(token, env, run, work)
+    zipped = package(settings["image"], env, run, work)
+    # Terraform asks AWS with the same role, for its own state and the resources.
+    terraform = Terraform(keys, run, work, env["AWS_ACCOUNT_ID"] + env["AWS_STATE_BUCKET"])
+    if lock or has_state(aws, env):
+        terraform.init(bucket=env["AWS_STATE_BUCKET"])
+    else:
+        terraform.init_without_state()
+    plan = terraform.plan(lock, account_id=env["AWS_ACCOUNT_ID"], package=zipped)
+    print(f"{FUNCTION} now: {describe(standing(aws))}")
+    nothing_else_reaches_it(aws)
+    print(f"live-aws.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
+    return aws, terraform, plan, terraform.mark(plan, settings, env)
+
+
+def sign_in_with_github(step, env, send):
+    needed, audience, _ = CLOUDS["aws"]
+    if env.get("GITHUB_REPOSITORY") != f"{OWNER}/{REPO}":
+        raise Stop("This is not the repo that the live feed is deployed from.")
+    missing = [name for name in needed if not env.get(name)]
+    if missing:
+        raise Stop(f"Not set: {', '.join(missing)}.")
+    token = github_token(audience, env, send)
+    if subject_of(token) != SUBJECT[step]:
+        raise Stop("GitHub's subject is not the one that this step needs.")
+    return token
+
+
+def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("step", choices=SUBJECT)
+    args = parser.parse_args(argv)
+    try:
+        settings = read_settings()
+        if args.step != "look":
+            # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
+            problems = check_environments(REPO, fetch)
+            if problems:
+                raise Stop(f"Nothing is done, because of the rules on GitHub: {'; '.join(problems)}.")
+        if args.step == "apply":
+            if not re.fullmatch("[0-9a-f]{64}", env.get("FINGERPRINT", "")):
+                raise Stop("Nobody has looked at this yet.")
+            # What the deploy runs is live-aws/ and the bootstrap's scripts and live-aws.json, which it reads.
+            for path in ("live-aws", "bootstrap/scripts", "bootstrap/live-aws.json"):
+                newest, this = (fetch(f"/repos/{OWNER}/{REPO}/commits?path={path}&sha={at}&per_page=1") or [{}] for at in ("main", env["GITHUB_SHA"]))
+                if not newest[0].get("sha") or newest[0]["sha"] != this[0].get("sha"):
+                    raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
+        if args.step == "start" and not settings["on"]:
+            raise Stop("live-aws.json says on false. A pull request that sets it to true, then deploy.")
+        token = sign_in_with_github(args.step, env, send)
+
+        with workplace(env) as work:
+            if args.step in ("stop", "start"):
+                _, aws = sign_in_to_aws(token, env, run, work)
+                on = args.step == "start" and standing(aws) is not None
+                if on:
+                    quiet_enough(aws, settings, now())
+                switch(aws, args.step == "start", sleep)
+                if on:
+                    # After the switch: an alarm that turns now finds the function on, and stops it.
+                    rearm(aws)
+                    sleep(90)
+                    after = standing(aws)
+                    print(f"{FUNCTION} after a minute and a half: {describe(after)}")
+                    if after != CONCURRENCY:
+                        raise Stop("It is not on: the automatic stop took it off again, or AWS has not done it yet. Look at the mails.")
+                return 0
+            check_image(settings["image"], env, run, work)
+            aws, terraform, plan, mark = prepare(token, env, run, work, settings, lock=args.step == "apply")
+            if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
+                # Each morning: red if what is live is not what main says, also when it was switched off. Nobody deploys what the
+                # clock started.
+                if any(moves(plan)):
+                    raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+                print("What is live is what main says.")
+                return 0
+            if args.step == "look":
+                with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    output.write(f"fingerprint={mark}\n")
+                return 0
+            if not hmac.compare_digest(mark, env["FINGERPRINT"]):
+                raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
+            if settings["on"] and standing(aws) == 0:
+                # Switched on by a deploy: the same wait as for a start, before anything changes.
+                quiet_enough(aws, settings, now())
+            terraform.apply()
+            if settings["on"]:
+                rearm(aws)
+            print(f"{FUNCTION}: {describe(standing(aws))}")
+    except (Stop, Unusable) as problem:
+        print(f"Stopped. {problem}")
+        return 1
+    except Exception as problem:
+        # Not the problem itself: it could quote a command, an address or an answer.
+        print(f"Stopped by {type(problem).__name__}.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

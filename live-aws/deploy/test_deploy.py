@@ -1,0 +1,653 @@
+"""deploy.py of the AWS receiver against a pretended GitHub, AWS, docker and Terraform. Nothing real is called."""
+
+import base64
+import hashlib
+import io
+import json
+import pathlib
+import re
+import subprocess
+import tempfile
+import time
+import unittest
+import zipfile
+from contextlib import redirect_stdout
+from unittest import mock
+
+import deploy
+
+# Where a runner keeps a job's files. Each job's folder in it is removed at its end.
+RUNNER = tempfile.mkdtemp()
+ENV = {
+    "PATH": "/usr/bin:/bin",
+    "RUNNER_TEMP": RUNNER,
+    "GITHUB_REPOSITORY": "oplf-svg/cloud-labs",
+    "GITHUB_SHA": "a" * 40,
+    "GITHUB_RUN_ID": "7",
+    "GITHUB_RUN_ATTEMPT": "1",
+    "GITHUB_TOKEN": "token-of-the-job",
+    "AWS_ACCOUNT_ID": "111122223333",
+    "AWS_ROLE_ARN": "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-live-aws",
+    "AWS_STATE_BUCKET": "tfstate-0a1b2c3d",
+    "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid/token",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request",
+}
+DIGEST = "sha256:" + "1" * 64
+COMMIT = "2" * 40
+
+
+def jwt(subject):
+    part = base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode()).decode().rstrip("=")
+    return f"e30.{part}.c2ln"
+
+
+def plan(*changes, **extra):
+    return {"format_version": "1.2", "complete": True, "resource_changes": [
+        {"address": address, "change": {"actions": actions, "before": before, "after": after, "after_unknown": {}}} for address, actions, before, after in changes
+    ], **extra}
+
+
+# The function's policy as Lambda gives it back for the two permissions of main.tf.
+STATEMENTS = [
+    {"Sid": "public-address", "Effect": "Allow", "Principal": "*", "Action": "lambda:InvokeFunctionUrl",
+     "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "NONE"}}},
+    {"Sid": "through-the-public-address", "Effect": "Allow", "Principal": "*", "Action": "lambda:InvokeFunction",
+     "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "true"}}},
+]
+
+
+class World:
+    """GitHub's token, and the aws command: the role's keys and the function's concurrency."""
+
+    def __init__(self, subject, concurrency=5, calls=0, statements=None, mappings=(), targets=1, off_after_arming=False):
+        self.subject, self.concurrency, self.commands = subject, concurrency, []
+        # calls: one number for every window, or a number per window in seconds.
+        self.calls = calls if isinstance(calls, dict) else {300: calls, 86400: calls}
+        self.statements = STATEMENTS if statements is None else statements
+        self.mappings, self.targets, self.off_after_arming = mappings, targets, off_after_arming
+
+    def send(self, method, url, headers=None, body=None):
+        return 200, {}, json.dumps({"value": jwt(self.subject)}).encode()
+
+    def run(self, command, env=None, **_):
+        self.commands.append(command)
+        answer = {}
+        if command[1:3] == ["sts", "assume-role-with-web-identity"]:
+            answer = {"Credentials": {"AccessKeyId": "a", "SecretAccessKey": "b", "SessionToken": "c"}}
+        elif command[1:3] == ["lambda", "get-function"]:
+            if self.concurrency is None:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            # AWS leaves Concurrency out when nothing is reserved.
+            answer = {"Configuration": {}} | ({} if self.concurrency == "none" else {"Concurrency": {"ReservedConcurrentExecutions": self.concurrency}})
+        elif command[1:3] == ["cloudwatch", "get-metric-statistics"]:
+            answer = {"Datapoints": [{"Sum": float(self.calls[int(command[command.index("--period") + 1])])}]}
+        elif command[1:3] == ["lambda", "get-policy"]:
+            answer = {"Policy": json.dumps({"Statement": self.statements})}
+        elif command[1:3] == ["lambda", "list-event-source-mappings"]:
+            if self.mappings is None:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            answer = {"EventSourceMappings": list(self.mappings)}
+        elif command[1:3] == ["events", "list-targets-by-rule"]:
+            rule = command[command.index("--rule") + 1]
+            count = self.targets.get(rule, 1) if isinstance(self.targets, dict) else self.targets
+            answer = {"Targets": [{"Id": str(n)} for n in range(count)]}
+        elif command[1:3] == ["lambda", "put-function-concurrency"]:
+            self.concurrency = int(command[command.index("--reserved-concurrent-executions") + 1])
+        elif command[1:3] == ["cloudwatch", "set-alarm-state"]:
+            assert command[command.index("--state-value") + 1] == "OK"
+            if self.off_after_arming:
+                self.concurrency = 0
+        return subprocess.CompletedProcess(command, 0, json.dumps(answer), "")
+
+
+class Settings(unittest.TestCase):
+    def read(self, value):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "live-aws.json"
+            path.write_text(json.dumps(value) if not isinstance(value, str) else value)
+            return deploy.read_settings(path)
+
+    def test_the_one_in_the_repo_is_read(self):
+        # Its values change with the release (the image, then on), so only that it is one that a deploy takes.
+        self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
+
+    def test_wrong_ones_are_refused(self):
+        good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
+        self.assertEqual(self.read(good), good)
+        for wrong in ({"image": {"digest": "latest", "commit": COMMIT}}, {"image": {"digest": DIGEST}}, {"image": None, "on": True}, {"on": "yes"},
+                      {"stop_after_requests_in_5_minutes": 0}, {"stop_after_requests_in_a_day": 2_000_000}, {"other": 1}):
+            with self.subTest(wrong=wrong), self.assertRaises(deploy.Stop):
+                self.read(good | wrong)
+        with self.assertRaises(deploy.Stop):
+            self.read("{not json")
+
+
+class Package(unittest.TestCase):
+    def files(self, folder):
+        (folder / "lib").mkdir(parents=True)
+        (folder / "Platform.Lambda.dll").write_bytes(b"code")
+        (folder / "lib" / "Platform.Core.dll").write_bytes(b"more code")
+        return folder
+
+    def test_the_zip_is_the_same_byte_for_byte_each_time(self):
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            with redirect_stdout(io.StringIO()):
+                first = deploy.pack(self.files(pathlib.Path(one) / "lambda"), pathlib.Path(one) / "a.zip")
+            files = self.files(pathlib.Path(two) / "lambda")
+            for path in files.rglob("*"):
+                path.touch()
+            with redirect_stdout(io.StringIO()):
+                second = deploy.pack(files, pathlib.Path(two) / "b.zip")
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with zipfile.ZipFile(first) as archive:
+                self.assertEqual(archive.namelist(), ["Platform.Lambda.dll", "lib/Platform.Core.dll"])
+                self.assertEqual({info.date_time for info in archive.infolist()}, {(1980, 1, 1, 0, 0, 0)})
+
+    def test_a_link_or_nothing_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = pathlib.Path(folder)
+            (folder / "empty").mkdir()
+            with self.assertRaises(deploy.Stop):
+                deploy.pack(folder / "empty", folder / "a.zip")
+            files = self.files(folder / "lambda")
+            (files / "elsewhere").symlink_to("/etc/hosts")
+            with self.assertRaises(deploy.Stop):
+                deploy.pack(files, folder / "b.zip")
+
+    def portable(self, folder):
+        self.files(folder)
+        (folder / "Platform.Lambda.runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {"tfm": "net10.0", "framework": {"name": "NETCore.App", "version": "10.0.0"}}}))
+        return folder
+
+    def test_the_files_run_on_arm64_whatever_the_image_is_built_for(self):
+        # The image is built for one platform; the function runs on arm64, on Lambda's own .NET.
+        self.assertIn('architectures                  = ["arm64"]', (deploy.LIVE / "infra/main.tf").read_text())
+        self.assertIn('runtime                        = "dotnet10"', (deploy.LIVE / "infra/main.tf").read_text())
+        self.assertNotIn("--platform", (deploy.LIVE / "deploy/deploy.py").read_text())
+        with tempfile.TemporaryDirectory() as folder:
+            deploy.any_processor(self.portable(pathlib.Path(folder) / "ok"))
+            # What a build for one processor brings along.
+            native = {
+                "libe_sqlite3.so": b"anything",
+                "runtimes/linux-x64/native/libz.dll": b"anything",
+                "lib/a.dylib": b"anything",
+                "bootstrap": b"\x7fELF\x02\x01\x01",
+                "Platform.Lambda": b"\x7fELF",
+            }
+            for name, content in native.items():
+                with self.subTest(name=name):
+                    files = self.portable(pathlib.Path(folder) / name.replace("/", "_"))
+                    (files / name).parent.mkdir(parents=True, exist_ok=True)
+                    (files / name).write_bytes(content)
+                    with self.assertRaises(deploy.Stop):
+                        deploy.any_processor(files)
+            configs = {
+                "self-contained": {"runtimeOptions": {"tfm": "net10.0", "includedFrameworks": [{"name": "NETCore.App", "version": "10.0.0"}]}},
+                "no framework": {"runtimeOptions": {"tfm": "net10.0"}},
+                "not JSON": "{",
+                "no options": {},
+            }
+            for name, config in configs.items():
+                with self.subTest(config=name):
+                    files = self.portable(pathlib.Path(folder) / name.replace(" ", "_"))
+                    (files / "Platform.Lambda.runtimeconfig.json").write_text(config if isinstance(config, str) else json.dumps(config))
+                    with self.assertRaises(deploy.Stop):
+                        deploy.any_processor(files)
+            for name in ("none", "two"):
+                with self.subTest(configs=name):
+                    files = self.portable(pathlib.Path(folder) / name)
+                    if name == "none":
+                        (files / "Platform.Lambda.runtimeconfig.json").unlink()
+                    else:
+                        (files / "Other.runtimeconfig.json").write_text((files / "Platform.Lambda.runtimeconfig.json").read_text())
+                    with self.assertRaises(deploy.Stop):
+                        deploy.any_processor(files)
+
+    def test_the_files_come_out_of_the_image_by_its_fingerprint(self):
+        seen = []
+
+        def run(command, **_):
+            seen.append(command)
+            if command[:2] == ["docker", "cp"]:
+                self.portable(pathlib.Path(command[3]))
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as work, redirect_stdout(io.StringIO()):
+            zipped = deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, run, pathlib.Path(work))
+            self.assertTrue(zipped.exists())
+        reference = f"ghcr.io/oplf-svg/webhook-platform@{DIGEST}"
+        self.assertEqual(seen, [
+            ["docker", "pull", "--quiet", reference],
+            ["docker", "create", "--name", "live-receiver-files", reference],
+            ["docker", "cp", "live-receiver-files:/app/lambda", str(pathlib.Path(work) / "lambda")],
+            ["docker", "rm", "live-receiver-files"],
+        ])
+
+        # Files for one processor never reach the zip.
+        def native(command, **_):
+            if command[:2] == ["docker", "cp"]:
+                (self.portable(pathlib.Path(command[3])) / "libnative.so").write_bytes(b"\x7fELF")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as work, self.assertRaises(deploy.Stop):
+            deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, native, pathlib.Path(work))
+        self.assertFalse((pathlib.Path(work) / "live-receiver.zip").exists())
+        self.assertIsNone(deploy.package(None, ENV, self.fail, pathlib.Path("/tmp")))
+
+    def test_the_signature_is_checked_with_every_condition(self):
+        seen = []
+
+        def run(command, **_):
+            seen.append(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with redirect_stdout(io.StringIO()):
+            deploy.check_image({"digest": DIGEST, "commit": COMMIT}, ENV, run, pathlib.Path("/tmp"))
+        self.assertEqual(seen, [[
+            "gh", "attestation", "verify", f"oci://ghcr.io/oplf-svg/webhook-platform@{DIGEST}",
+            "--repo", "oplf-svg/webhook-platform", "--signer-workflow", "oplf-svg/webhook-platform/.github/workflows/image.yml",
+            "--source-ref", "refs/heads/main", "--source-digest", COMMIT,
+        ]])
+
+
+class Plans(unittest.TestCase):
+    def test_creating_and_adjusting_is_shown_by_path(self):
+        lines = deploy.changes(plan(
+            ("aws_dynamodb_table.live", ["create"], None, {"name": "live"}),
+            ('aws_lambda_function.live["one"]', ["update"], {"reserved_concurrent_executions": 0}, {"reserved_concurrent_executions": 5}),
+        ))
+        self.assertEqual(lines, ["create aws_dynamodb_table.live", 'update aws_lambda_function.live["one"]: reserved_concurrent_executions'])
+
+    def test_nothing_that_holds_data_or_an_address_is_deleted_or_replaced(self):
+        for address in ("aws_dynamodb_table.live", 'aws_lambda_function.live["one"]', 'aws_lambda_function_url.live["one"]', "aws_iam_role.function", "aws_cloudwatch_log_group.live"):
+            for actions in (["delete"], ["delete", "create"], ["create", "delete"]):
+                with self.subTest(address=address, actions=actions), self.assertRaises(deploy.Stop):
+                    deploy.changes(plan((address, actions, {}, None)))
+        self.assertEqual(deploy.changes(plan(('aws_ssm_document.stop["one"]', ["delete", "create"], {}, {}))), ['replace aws_ssm_document.stop["one"]'])
+
+    def test_nothing_outside_the_stack(self):
+        for address in ("aws_s3_bucket.other", 'aws_lambda_function.live["two"]', "aws_iam_role.other", "aws_budgets_budget.live_aws"):
+            with self.subTest(address=address), self.assertRaises(deploy.Stop):
+                deploy.changes(plan((address, ["create"], None, {})))
+
+    def test_nothing_that_names_another_cloud(self):
+        for value in ("https://ashy-bush-02adbbb10.8.azurestaticapps.net", "x.vault.azure.net", "x.postgres.database.azure.com", "https://x.run.app", "storage.googleapis.com"):
+            with self.subTest(value=value), self.assertRaises(deploy.Stop) as said:
+                deploy.changes(plan(('aws_lambda_function.live["one"]', ["create"], None, {"environment": [{"variables": {"X": value}}]})))
+            self.assertIn("another cloud", str(said.exception))
+        for part in ("prior_state", "configuration", "planned_values", "variables", "resource_drift", "output_changes"):
+            with self.subTest(part=part), self.assertRaises(deploy.Stop):
+                deploy.changes(plan(**{part: {"anything": {"value": "https://x.azurewebsites.net"}}}))
+
+    def test_an_incomplete_plan_or_one_with_more_parts_stops(self):
+        for wrong in (plan(complete=False), plan(errored=True), plan(deferred_changes=[])):
+            with self.subTest(wrong=wrong), self.assertRaises(deploy.Stop):
+                deploy.changes(wrong)
+
+    def test_the_stack_lists_what_infra_declares(self):
+        infra = "".join(path.read_text() for path in (deploy.LIVE / "infra").glob("*.tf"))
+        declared = {f"{kind}.{name}" for kind, name in re.findall(r'^resource "([a-z_0-9]+)" "([a-z_]+)"', infra, re.M)}
+        self.assertEqual(declared, {re.sub(r"\[.*\]$", "", address) for address in deploy.STACK})
+
+    def test_no_role_or_right_in_the_stack(self):
+        text = "".join(path.read_text() for path in (deploy.LIVE / "infra").glob("*.tf"))
+        self.assertNotRegex(text, r'(?m)^(resource|data) "aws_iam_')
+        self.assertFalse([address for address in deploy.STACK if address.startswith("aws_iam_")])
+        with self.assertRaises(deploy.Stop):
+            deploy.changes(plan(('aws_iam_role_policy.function', ["update"], {"policy": "a"}, {"policy": "b"})))
+
+    def test_apply_says_the_address(self):
+        seen = []
+
+        def run(command, **_):
+            seen.append(command[2:])
+            answer = {"address": {"value": "https://abc.lambda-url.eu-west-2.on.aws/"}} if command[2] == "output" else {}
+            return subprocess.CompletedProcess(command, 0, json.dumps(answer), "")
+
+        terraform = deploy.Terraform.__new__(deploy.Terraform)
+        terraform.folder, terraform.work, terraform.run, terraform.env = deploy.LIVE / "infra", pathlib.Path("/w"), run, {}
+        out = io.StringIO()
+        with redirect_stdout(out):
+            terraform.apply()
+        self.assertEqual(seen, [["apply", "-no-color", "/w/tfplan"], ["output", "-no-color", "-json"]])
+        self.assertIn("The function's address: https://abc.lambda-url.eu-west-2.on.aws/", out.getvalue())
+
+    def test_the_mark_covers_the_settings_and_the_attempt(self):
+        terraform = deploy.Terraform.__new__(deploy.Terraform)
+        terraform.secret = "secret"
+        one = terraform.mark(plan(), {"image": None}, ENV)
+        self.assertNotEqual(one, terraform.mark(plan(), {"image": {"digest": DIGEST, "commit": COMMIT}}, ENV))
+        self.assertNotEqual(one, terraform.mark(plan(), {"image": None}, ENV | {"GITHUB_RUN_ATTEMPT": "2"}))
+
+
+ON = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
+
+
+class Switch(unittest.TestCase):
+    def go(self, step, world, settings=ON):
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "read_settings", lambda: settings):
+            code = deploy.main([step], env=ENV, run=world.run, send=world.send, fetch=lambda path: None, sleep=lambda _: None, now=lambda: 1_800_000_000)
+        return code, out.getvalue()
+
+    def test_start_only_while_live_aws_json_says_on(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0)
+        code, out = self.go("start", world, settings=ON | {"on": False})
+        self.assertEqual((code, world.commands, world.concurrency), (1, [], 0))
+        self.assertIn("says on false", out)
+
+    def test_start_switches_on_then_arms_the_automatic_stop_again(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0)
+        code, out = self.go("start", world)
+        self.assertEqual((code, world.concurrency), (0, 5), out)
+        armed = [c[c.index("--alarm-name") + 1] for c in world.commands if c[2] == "set-alarm-state"]
+        self.assertEqual(armed, ["live-requests-five-minutes", "live-requests-day"])
+        self.assertEqual(sorted(armed), sorted(deploy.ALARMS))
+        order = [c[2] for c in world.commands]
+        # Armed after the switch: an alarm that turns in between would else find the function at 0, and leave it on, unarmed.
+        self.assertGreater(min(i for i, c in enumerate(order) if c == "set-alarm-state"), order.index("put-function-concurrency"))
+        self.assertIn("armed again", out)
+        self.assertIn("after a minute and a half: on, at most 5 at once", out)
+
+    def test_start_waits_while_the_old_calls_would_stop_it_again(self):
+        # Each window by its own count: the last five minutes against their limit, the last day against its own.
+        for calls, code in (({300: 0, 86400: 300_001}, 1), ({300: 0, 86400: 300_000}, 0), ({300: 50_001, 86400: 50_001}, 1), ({300: 50_000, 86400: 50_000}, 0)):
+            with self.subTest(calls=calls):
+                world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0, calls=calls)
+                result, out = self.go("start", world)
+                self.assertEqual((result, world.concurrency), (code, 0 if code else 5), out)
+        asked = [c for c in world.commands if c[2] == "get-metric-statistics"]
+        self.assertEqual([c[c.index("--period") + 1] for c in asked], ["300", "86400"])
+        # Each window reaches back exactly as far as its period, up to now.
+        for command, seconds in zip(asked, (300, 86400)):
+            start, end = command[command.index("--start-time") + 1], command[command.index("--end-time") + 1]
+            self.assertEqual((end, start), (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1_800_000_000)), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1_800_000_000 - seconds))))
+
+    def test_start_is_red_when_it_is_off_again(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0, off_after_arming=True)
+        code, out = self.go("start", world)
+        self.assertEqual((code, world.concurrency), (1, 0), out)
+        self.assertIn("It is not on", out)
+
+    def test_nothing_reserved_is_switched_too(self):
+        for step, wanted in (("stop", 0), ("start", 5)):
+            with self.subTest(step=step):
+                world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency="none")
+                code, out = self.go(step, world)
+                self.assertEqual((code, world.concurrency), (0, wanted), out)
+
+    def test_the_alarms_are_the_ones_infra_makes(self):
+        text = (deploy.LIVE / "infra/stop.tf").read_text()
+        self.assertIn('alarm_name          = "live-requests-${each.key}"', text)
+        self.assertEqual(set(re.findall(r"(?m)^    ([a-z-]+) += \{ period", text)), {name.removeprefix("live-requests-") for name in deploy.ALARMS})
+
+    def test_stop_leaves_the_alarms(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])
+        self.assertEqual(self.go("stop", world)[0], 0)
+        self.assertNotIn("set-alarm-state", [c[2] for c in world.commands])
+
+    def test_stop_sets_the_concurrency_to_0_and_start_back(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])
+        code, out = self.go("stop", world)
+        self.assertEqual((code, world.concurrency), (0, 0), out)
+        self.assertIn("off: the address answers 429", out)
+        code, out = self.go("start", world)
+        self.assertEqual((code, world.concurrency), (0, 5), out)
+
+    def test_stop_makes_the_same_change_as_the_automatic_stop(self):
+        text = (deploy.LIVE / "infra/stop.tf").read_text()
+        self.assertIn('inputs = { Service = "lambda", Api = "PutFunctionConcurrency", FunctionName = "live-receiver", ReservedConcurrentExecutions = 0 }', text)
+        self.assertIn("reserved_concurrent_executions = local.live.on ? 5 : 0", (deploy.LIVE / "infra/main.tf").read_text())
+        self.assertEqual((deploy.FUNCTION, deploy.CONCURRENCY), ("live-receiver", 5))
+
+    def test_nothing_there_is_nothing_to_switch(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=None)
+        code, out = self.go("stop", world)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("put-function-concurrency", [command[2] for command in world.commands if len(command) > 2])
+
+    def test_only_the_receivers_role_may_switch(self):
+        for subject in (deploy.SUBJECTS["cloud-labs"]["plan"], deploy.SUBJECTS["cloud-labs"]["apply"], deploy.SUBJECTS["cloud-labs"]["destroy"], deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"].replace(":live-aws:", ":live:")):
+            with self.subTest(subject=subject):
+                world = World(subject)
+                code, _ = self.go("stop", world)
+                self.assertEqual((code, world.commands), (1, []))
+
+    def test_broken_rules_on_github_stop_it_before_any_token(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: ["environment live-aws does not exist"]):
+            self.assertEqual(deploy.main(["stop"], env=ENV, run=world.run, send=self.fail, fetch=lambda path: None), 1)
+        self.assertEqual(world.commands, [])
+
+
+class Apply(unittest.TestCase):
+    def test_nobody_has_looked(self):
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+            self.assertEqual(deploy.main(["apply"], env=ENV, send=self.fail, fetch=lambda path: None), 1)
+        self.assertIn("Nobody has looked", out.getvalue())
+
+    def test_an_older_commit_is_not_deployed(self):
+        def rules(path):
+            return [{"sha": "c" * 40}] if "sha=main" in path else [{"sha": "d" * 40}]
+
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+            self.assertEqual(deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64}, send=self.fail, fetch=rules), 1)
+        self.assertIn("newer version", out.getvalue())
+
+    def test_what_was_not_looked_at_is_not_applied(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])
+        terraform = mock.Mock()
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (None, terraform, plan(), "a" * 64)):
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "b" * 64}, run=world.run, send=world.send, fetch=lambda path: [{"sha": "c" * 40}])
+        self.assertEqual(code, 1)
+        self.assertIn("not what was looked at", out.getvalue())
+        terraform.apply.assert_not_called()
+
+    def test_a_deploy_that_switches_on_waits_like_a_start(self):
+        for standing, calls, code in ((0, 300_001, 1), (0, 0, 0), (5, 300_001, 0)):
+            with self.subTest(standing=standing, calls=calls):
+                world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing, calls={300: 0, 86400: calls})
+                aws = lambda *c, **o: json.loads(world.run(["aws", *c]).stdout or "{}")
+                terraform = mock.Mock()
+                out = io.StringIO()
+                with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                        mock.patch.object(deploy, "read_settings", lambda: ON), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                        mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
+                        mock.patch.object(deploy, "prepare", lambda *a, **k: (aws, terraform, plan(), "a" * 64)):
+                    result = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}], now=lambda: 1_800_000_000)
+                self.assertEqual(result, code, out.getvalue())
+                self.assertEqual(terraform.apply.called, not code)
+
+    def test_an_apply_that_is_on_arms_the_stop_again(self):
+        for on, armed in ((True, 2), (False, 0)):
+            with self.subTest(on=on):
+                calls = []
+                terraform = mock.Mock()
+                out = io.StringIO()
+                with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                        mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on}), \
+                        mock.patch.object(deploy, "check_image", lambda *a: None), \
+                        mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
+                        mock.patch.object(deploy, "prepare", lambda *a, **k: (lambda *c, **o: calls.append(c) or {}, terraform, plan(), "a" * 64)):
+                    code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}])
+                self.assertEqual(code, 0, out.getvalue())
+                terraform.apply.assert_called_once()
+                self.assertEqual(len([c for c in calls if c[:2] == ("cloudwatch", "set-alarm-state")]), armed)
+
+    def test_each_step_has_its_identity(self):
+        self.assertEqual(deploy.SUBJECT["look"], deploy.SUBJECTS["cloud-labs"]["plan"])
+        self.assertEqual({deploy.SUBJECT[step] for step in ("apply", "stop", "start")}, {deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"]})
+        self.assertTrue(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"].endswith(":environment:live-aws:ref:refs/heads/main"))
+
+
+class NothingElse(unittest.TestCase):
+    """Terraform reads only what it made: another statement in the function's policy, a mapping that makes Lambda call it, or
+    another target of the stop's rule would not show in a plan."""
+
+    def check(self, world):
+        def aws(*arguments, missing=None):
+            done = world.run(["aws", *arguments])
+            if done.returncode:
+                if missing and "ResourceNotFoundException" in done.stderr and "ResourceNotFoundException" in missing:
+                    return None
+                raise deploy.Refused("refused")
+            return json.loads(done.stdout or "{}")
+
+        deploy.nothing_else_reaches_it(aws)
+
+    def test_this_stacks_own_is_fine(self):
+        self.check(World("x"))
+        self.check(World("x", statements=[]))
+        # Lambda may give a Bool as JSON true.
+        self.check(World("x", statements=[STATEMENTS[0], {**STATEMENTS[1], "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": True}}}]))
+        # No function yet: Lambda may answer that it knows none.
+        self.check(World("x", mappings=None))
+
+    def test_anything_more_stops(self):
+        public, through = STATEMENTS
+        for world in (
+            World("x", statements=[public, through, {**public, "Sid": "someone-else"}]),
+            World("x", statements=[{**public, "Action": "lambda:UpdateFunctionCode"}]),
+            World("x", statements=[{**public, "Principal": {"AWS": "arn:aws:iam::444455556666:root"}}]),
+            World("x", statements=[{**through, "Condition": {}}]),
+            World("x", statements=[{**through, "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "false"}}}]),
+            World("x", statements=[{**public, "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "AWS_IAM"}}}]),
+            World("x", statements=[{**public, "Condition": {"StringNotEquals": {"lambda:FunctionUrlAuthType": "NONE"}}}]),
+            World("x", statements=[{**public, "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "NONE"}, "Bool": {"aws:SecureTransport": "false"}}}]),
+            World("x", mappings=[{"UUID": "u"}]),
+            World("x", targets=2),
+            World("x", targets={"live-stop-failed": 2}),
+        ):
+            with self.assertRaises(deploy.Stop):
+                self.check(world)
+
+    def test_every_look_checks(self):
+        self.assertIn("    nothing_else_reaches_it(aws)\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
+        main = (deploy.LIVE / "infra/main.tf").read_text()
+        self.assertEqual(set(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), set(deploy.POLICY))
+        # The condition that each permission of main.tf makes Lambda write.
+        self.assertRegex(main, r'statement_id\s*=\s*"public-address"[^}]*function_url_auth_type\s*=\s*"NONE"')
+        self.assertRegex(main, r'statement_id\s*=\s*"through-the-public-address"[^}]*invoked_via_function_url\s*=\s*true')
+        self.assertEqual({sid: held[1:] for sid, (_, held) in deploy.POLICY.items()},
+                         {"public-address": ("lambda:FunctionUrlAuthType", "NONE"), "through-the-public-address": ("lambda:InvokedViaFunctionUrl", "true")})
+        for sid, (action, _) in deploy.POLICY.items():
+            self.assertRegex(main, rf'statement_id\s*=\s*"{sid}"\s*action\s*=\s*"{action}"')
+
+
+class Workplace(unittest.TestCase):
+    """The zip's path is in the plan and in the state. A folder of another name in each job would make the apply refuse what
+    was looked at, and the morning look red."""
+
+    def test_the_same_folder_in_every_job(self):
+        seen = []
+        for _ in range(2):
+            with deploy.workplace(ENV) as work:
+                seen.append(work)
+                self.assertTrue(work.is_dir())
+            self.assertFalse(work.exists())
+        self.assertEqual(seen, [pathlib.Path(RUNNER) / "live-aws"] * 2)
+
+    def test_the_zip_is_named_by_the_folder_alone(self):
+        with deploy.workplace(ENV) as work:
+            (work / "lambda").mkdir()
+            (work / "lambda" / "a.dll").write_bytes(b"x")
+            (work / "lambda" / "a.runtimeconfig.json").write_text('{"runtimeOptions": {"framework": {"name": "NETCore.App"}}}')
+            run = lambda command, **_: subprocess.CompletedProcess(command, 0, "", "")
+            with redirect_stdout(io.StringIO()):
+                zipped = deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, run, work)
+            self.assertEqual(zipped, pathlib.Path(RUNNER) / "live-aws" / "live-receiver.zip")
+
+    def test_no_runner_folder_or_one_already_there_stops(self):
+        with self.assertRaises(deploy.Stop):
+            with deploy.workplace({k: v for k, v in ENV.items() if k != "RUNNER_TEMP"}):
+                pass
+        with deploy.workplace(ENV):
+            with self.assertRaises(deploy.Stop):
+                with deploy.workplace(ENV):
+                    pass
+
+
+class State(unittest.TestCase):
+    def aws(self, code, stderr):
+        def run(command, **_):
+            if command[1] == "sts":
+                return subprocess.CompletedProcess(command, 0, json.dumps({"Credentials": {"AccessKeyId": "a", "SecretAccessKey": "b", "SessionToken": "c"}}), "")
+            return subprocess.CompletedProcess(command, code, "", stderr)
+
+        with deploy.workplace(ENV) as work:
+            return deploy.sign_in_to_aws("token", ENV, run, work)[1]
+
+    def test_no_state_yet_is_a_404(self):
+        aws = self.aws(254, "\nAn error occurred (404) when calling the HeadObject operation: Not Found\n")
+        self.assertFalse(deploy.has_state(aws, ENV))
+
+    def test_a_refusal_is_not_taken_for_no_state(self):
+        aws = self.aws(254, "\nAn error occurred (403) when calling the HeadObject operation: Forbidden\n")
+        with self.assertRaises(deploy.Refused):
+            deploy.has_state(aws, ENV)
+
+
+class Morning(unittest.TestCase):
+    def look(self, the_plan):
+        world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
+        out = io.StringIO()
+        with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (None, None, the_plan, "f" * 64)), \
+                mock.patch.object(deploy, "check_image", lambda *a: None):
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": "schedule", "GITHUB_OUTPUT": output.name}, run=world.run, send=world.send, fetch=lambda path: None)
+            written = pathlib.Path(output.name).read_text()
+        return code, out.getvalue(), written
+
+    def test_all_well_is_green_and_gives_no_fingerprint(self):
+        self.assertEqual(self.look(plan())[0::2], (0, ""))
+
+    def test_switched_off_or_changed_is_red(self):
+        code, out, _ = self.look(plan(('aws_lambda_function.live["one"]', ["update"], {"reserved_concurrent_executions": 0}, {"reserved_concurrent_executions": 5})))
+        self.assertEqual(code, 1)
+        self.assertIn("not what main says", out)
+
+
+class OneCloud(unittest.TestCase):
+    """The owner's rule: no process goes from one cloud to another. This stack is AWS's alone."""
+
+    def test_only_the_aws_site_may_read_live_json(self):
+        main = (deploy.LIVE / "infra/main.tf").read_text()
+        (origins,) = re.findall(r'(?m)^\s*PLATFORM_LIVE_ORIGINS\s*=\s*"([^"]*)"', main)
+        places = json.loads((deploy.LIVE.parent / "site/packages/core/data/places.json").read_text())
+        self.assertEqual(origins.split(","), [f"https://{places['aws']}"])
+        for cloud, host in places.items():
+            if cloud != "aws":
+                self.assertNotIn(host, main)
+
+    def test_hosts_of_other_clouds_are_noticed(self):
+        for host in ("x.cloudfunctions.net", "x.appspot.com", "x.web.app", "x.firebaseapp.com", "europe-west2-docker.pkg.dev", "gcr.io/x",
+                     "x.cloudapp.net", "login.microsoftonline.com", "x.blob.core.windows.net", "x.azurewebsites.net", "x.run.app", "storage.googleapis.com"):
+            with self.subTest(host=host):
+                self.assertIsNotNone(deploy.OTHER_CLOUD.search(f"https://{host}"))
+        for host in ("https://abc.lambda-url.eu-west-2.on.aws/", "https://d1uid3ba1puocj.cloudfront.net", "arn:aws:dynamodb:eu-west-2:111122223333:table/live"):
+            self.assertIsNone(deploy.OTHER_CLOUD.search(host))
+
+    def test_nothing_of_the_stack_names_another_cloud(self):
+        files = [path for path in deploy.LIVE.rglob("*") if path.is_file() and ".terraform" not in path.parts and path.suffix in (".tf", ".hcl", ".json", ".py", ".sh", ".yml", ".md")]
+        files += [deploy.LIVE.parent / "bootstrap/aws/live.tf"]
+        for path in files:
+            text = path.read_text()
+            if path.name == "test_deploy.py":
+                text = text[: text.index("class Plans(")] + text[text.index("class Switch("):]
+                # The hosts that the check has to notice.
+                text = text[: text.index("    def test_hosts_of_other_clouds_are_noticed(")] + text[text.index("    def test_nothing_of_the_stack_names_another_cloud("):]
+            if path.name == "deploy.py":
+                text = text.replace(deploy.OTHER_CLOUD.pattern, "")
+            with self.subTest(path=str(path.relative_to(deploy.LIVE.parent))):
+                self.assertIsNone(deploy.OTHER_CLOUD.search(text))
+
+
+if __name__ == "__main__":
+    unittest.main()

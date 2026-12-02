@@ -1,0 +1,499 @@
+# Against a stand-in for Azure. Nothing real is called. There is no password to make: the database takes Entra tokens only.
+mock_provider "azapi" {
+  mock_resource "azapi_resource" {
+    defaults = {
+      output = {
+        principal = "00000000-0000-0000-0000-00000000000c"
+        client    = "00000000-0000-0000-0000-0000000000cc"
+        host      = "ca-live.example.uksouth.azurecontainerapps.io"
+        domain    = "example.uksouth.azurecontainerapps.io"
+      }
+    }
+  }
+  mock_resource "azapi_resource_action" {
+    defaults = {
+      sensitive_output = { url = "https://example.invalid/workflows/mock/triggers/alert/paths/invoke?sig=mock" }
+    }
+  }
+}
+
+# Azure's ids are paths, and the stand-in would make up others.
+override_resource {
+  target = azapi_resource.logs
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.OperationalInsights/workspaces/log-live"
+    output = {
+      principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
+      domain    = "example.uksouth.azurecontainerapps.io"
+    }
+  }
+}
+
+override_resource {
+  target = azapi_resource.environment
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.App/managedEnvironments/cae-live"
+    output = {
+      principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
+      domain    = "example.uksouth.azurecontainerapps.io"
+    }
+  }
+}
+
+override_resource {
+  target = azapi_resource.vault
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.KeyVault/vaults/kv-live-mock"
+    output = {
+      principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
+      domain    = "example.uksouth.azurecontainerapps.io"
+    }
+  }
+}
+
+override_resource {
+  target = azapi_resource.server
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.DBforPostgreSQL/flexibleServers/psql-live-mock"
+    output = {
+      principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
+      domain    = "example.uksouth.azurecontainerapps.io"
+    }
+  }
+}
+
+# Each identity has ids of its own, so that a test notices when one is put in another's place.
+override_resource {
+  target = azapi_resource.identity["app"]
+  values = {
+    id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-app"
+    output = { principal = "00000000-0000-0000-0000-0000000000aa", client = "00000000-0000-0000-0000-00000000aaaaaa" }
+  }
+}
+
+override_resource {
+  target = azapi_resource.identity["migrate"]
+  values = {
+    id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-migrate"
+    output = { principal = "00000000-0000-0000-0000-0000000000bb", client = "00000000-0000-0000-0000-00000000bbbbbb" }
+  }
+}
+
+override_resource {
+  target = azapi_resource.identity["admin"]
+  values = {
+    id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin"
+    output = { principal = "00000000-0000-0000-0000-0000000000dd", client = "00000000-0000-0000-0000-00000000dddddd" }
+  }
+}
+
+override_resource {
+  target = azapi_resource.app
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.App/containerApps/ca-live"
+    output = {
+      principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
+      domain    = "example.uksouth.azurecontainerapps.io"
+    }
+  }
+}
+
+override_resource {
+  target = azapi_resource.stop
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Logic/workflows/logic-live-stop"
+    output = {
+      principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
+      domain    = "example.uksouth.azurecontainerapps.io"
+    }
+  }
+}
+
+override_resource {
+  target = azapi_resource.action_group
+  values = {
+    id = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.Insights/actionGroups/ag-live-stop"
+    output = {
+      principal = "00000000-0000-0000-0000-00000000000c"
+      client    = "00000000-0000-0000-0000-0000000000cc"
+      host      = "ca-live.example.uksouth.azurecontainerapps.io"
+      domain    = "example.uksouth.azurecontainerapps.io"
+    }
+  }
+}
+
+variables {
+  subscription_id = "11111111-2222-3333-4444-555555555555"
+  tenant_id       = "66666666-7777-8888-9999-000000000000"
+  # The runs' own settings, never the repo's live file, which names the image and then on from release day.
+  settings_file = "samples/no-image.json"
+}
+
+run "before_there_is_an_image" {
+  command = apply
+
+  assert {
+    condition = (
+      length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles)
+      + length(azapi_resource.stop) + length(azapi_resource_action.callback) + length(azapi_resource.action_group) + length(azapi_resource.alert)
+      + length(azapi_resource.mail) + length(azapi_resource.errors)
+    ) == 0
+    error_message = "Without an image there are no programs, and nothing to stop."
+  }
+
+  assert {
+    condition     = keys(azapi_resource.reads) == ["app/feeds-json"]
+    error_message = "The one right to read is made before there is any program, so that Azure has made it effective when the app comes."
+  }
+
+  assert {
+    condition     = azapi_resource.feeds.sensitive_body == null && azapi_resource.server.sensitive_body == null
+    error_message = "The feeds file is never kept in the state, and the server is given nothing secret at all."
+  }
+
+  assert {
+    condition     = output.address == null
+    error_message = "There is no address before there is an API."
+  }
+}
+
+run "the_database_is_the_free_one_behind_its_firewall" {
+  command = plan
+
+  assert {
+    condition = (
+      azapi_resource.server.body.sku == { name = "Standard_B1ms", tier = "Burstable" }
+      && azapi_resource.server.body.properties.version == "18"
+      && azapi_resource.server.body.properties.storage == { storageSizeGB = 32, autoGrow = "Disabled" }
+      && azapi_resource.server.body.properties.highAvailability == { mode = "Disabled" }
+      && azapi_resource.server.body.properties.backup.geoRedundantBackup == "Disabled"
+    )
+    error_message = "PostgreSQL 18 (RETURNING old and new), B1ms and 32 GB: what Azure's free year covers, and nothing that costs more."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.server.body.properties.network == { publicNetworkAccess = "Enabled" }
+      && !can(azapi_resource.environment.body.properties.vnetConfiguration)
+    )
+    error_message = "No network of our own, which would cost a load balancer and an address; the firewall, kept by deploy.py, lets in only the app."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.server.body.properties.authConfig == { activeDirectoryAuth = "Enabled", passwordAuth = "Disabled", tenantId = "66666666-7777-8888-9999-000000000000" }
+      && !can(azapi_resource.server.body.properties.administratorLogin)
+      && !can(azapi_resource.server.body.properties.administratorLoginPassword)
+      && azapi_resource.server.sensitive_body == null
+    )
+    error_message = "Microsoft Entra ID only: no password is taken, and there is no administrator login with one."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.administrator.parent_id == azapi_resource.server.id
+      && azapi_resource.administrator.name == "00000000-0000-0000-0000-0000000000dd"
+      && azapi_resource.administrator.body.properties == { principalType = "ServicePrincipal", principalName = "id-live-admin", tenantId = "66666666-7777-8888-9999-000000000000" }
+    )
+    error_message = "An identity of its own, id-live-admin, is the server's Entra administrator, named by its object id; the migration makes its own database."
+  }
+}
+
+run "nothing_holds_a_key" {
+  command = plan
+
+  assert {
+    condition     = azapi_resource.vault.body.properties.enableRbacAuthorization == true && azapi_resource.vault.body.properties.sku.name == "standard"
+    error_message = "The vault is used by roles, and nobody holds a key to it."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.feeds.name == "feeds-json"
+      && azapi_resource.feeds.body == { properties = { contentType = "application/json" } }
+      && azapi_resource.feeds.sensitive_body_version == tomap({ "properties.value" = "1" })
+    )
+    error_message = "The vault holds the feeds file and nothing else; it is written once, empty, and never over the owner's."
+  }
+
+  assert {
+    condition     = azapi_resource.environment.body.properties.appLogsConfiguration == { destination = "azure-monitor" }
+    error_message = "The logs go through a diagnostic setting, so that the workspace's key is never asked for."
+  }
+
+  assert {
+    condition     = !can(azapi_resource.environment.body.properties.workloadProfiles)
+    error_message = "Consumption only: an environment with workload profiles has a fee of its own."
+  }
+
+  assert {
+    condition     = azapi_resource.logs.body.properties.workspaceCapping.dailyQuotaGb <= 0.03 && azapi_resource.logs.body.properties.retentionInDays == 30
+    error_message = "The logs stay inside what is free."
+  }
+}
+
+run "stays_in_its_own_group" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for resource in [azapi_resource.logs, azapi_resource.environment, azapi_resource.vault, azapi_resource.server] :
+      resource.parent_id == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live"
+    ])
+    error_message = "The live feed's identity has rights in its own group only."
+  }
+}
+
+run "with_an_image" {
+  command = apply
+
+  variables {
+    settings_file = "samples/with-image.json"
+  }
+
+  assert {
+    condition = alltrue([
+      for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) :
+      container.image == "ghcr.io/oplf-svg/webhook-platform@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    ])
+    error_message = "Each program runs webhook-platform's image, by its fingerprint."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.app[0].body.properties.template.scale == { minReplicas = 1, maxReplicas = 1 }
+      && [for container in azapi_resource.app[0].body.properties.template.containers : container.name] == ["api", "worker"]
+      && alltrue([for container in azapi_resource.app[0].body.properties.template.containers : container.resources == { cpu = 0.125, memory = "0.25Gi" }])
+    )
+    error_message = "One app, one replica, the smallest size Azure bills: the API and the worker share 0.25 vCPU and 0.5 GiB."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.app[0].body.properties.configuration.ingress.external == true
+      && azapi_resource.app[0].body.properties.configuration.ingress.allowInsecure == false
+      && azapi_resource.app[0].body.properties.configuration.ingress.targetPort == 8080
+    )
+    error_message = "Only the API's port can be reached, and only over TLS."
+  }
+
+  assert {
+    condition = (
+      [for setting in azapi_resource.app[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS"]
+      && [for setting in azapi_resource.app[0].body.properties.template.containers[1].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_LOOPS", "PLATFORM_PAUSE_MS"]
+      && azapi_resource.app[0].body.properties.template.containers[1].env[3] == { name = "PLATFORM_PAUSE_MS", value = "5000" }
+      && !can(azapi_resource.app[0].body.properties.template.containers[1].volumeMounts)
+    )
+    error_message = "Each program gets the settings that it reads, and the worker asks the database seldom enough to be billed as idle."
+  }
+
+  assert {
+    condition     = contains(azapi_resource.app[0].body.properties.template.containers[0].env, { name = "PLATFORM_LIVE_ORIGINS", value = "https://ashy-bush-02adbbb10.8.azurestaticapps.net" })
+    error_message = "Only the site's copy on Azure may read /live.json: no process goes from one cloud to another."
+  }
+
+  assert {
+    condition = alltrue([
+      for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) :
+      container.env[0].name == "PLATFORM_DATABASE" && !can(container.env[0].secretRef)
+      && strcontains(container.env[0].value, "SSL Mode=VerifyFull") && !strcontains(lower(container.env[0].value), "password")
+      && container.env[1].name == "PLATFORM_DATABASE_IDENTITY"
+      ]) && [
+      for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) : container.env[1].value
+    ] == ["00000000-0000-0000-0000-00000000aaaaaa", "00000000-0000-0000-0000-00000000aaaaaa", "00000000-0000-0000-0000-00000000bbbbbb"]
+    error_message = "Each program reaches the database with TLS and without any password: its token comes from the identity that it names."
+  }
+
+  assert {
+    condition = (
+      strcontains(azapi_resource.app[0].body.properties.template.containers[0].env[0].value, "Username=id-live-app;")
+      && strcontains(azapi_resource.migrate[0].body.properties.template.containers[0].env[0].value, "Username=id-live-migrate;")
+    )
+    error_message = "The role is the identity's name: the app as id-live-app, the migration as id-live-migrate, the owner of its database."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.app[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-app"])
+      && azapi_resource.migrate[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-migrate"])
+    )
+    error_message = "The app acts as id-live-app and the migration as id-live-migrate; neither can act as the administrator."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.app[0].body.properties.template.containers[1].args == ["/app/worker/Platform.Worker.dll"]
+      && azapi_resource.migrate[0].body.properties.template.containers[0].args == ["/app/worker/Platform.Worker.dll", "migrate"]
+      && azapi_resource.migrate[0].body.properties.configuration.triggerType == "Manual"
+      && azapi_resource.roles[0].body.properties.configuration.triggerType == "Manual"
+    )
+    error_message = "One program per container; the migration and the roles run only by hand."
+  }
+
+  assert {
+    condition = (
+      [for secret in azapi_resource.app[0].body.properties.configuration.secrets : secret.keyVaultUrl] == ["https://kv-live-${substr(sha256(var.subscription_id), 0, 8)}.vault.azure.net/secrets/feeds-json"]
+      && !can(azapi_resource.migrate[0].body.properties.configuration.secrets)
+      && !can(azapi_resource.roles[0].body.properties.configuration.secrets)
+    )
+    error_message = "The app reads the feeds from the vault, and nothing else; the jobs read nothing from it."
+  }
+
+  assert {
+    condition = (
+      keys(azapi_resource.reads) == ["app/feeds-json"]
+      && alltrue([for read in azapi_resource.reads : endswith(read.body.properties.roleDefinitionId, "/4633458b-17de-408a-b874-0445c86b69e6")])
+    )
+    error_message = "Each identity may read its own secrets, each one by itself, and do nothing else."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.roles[0].body.properties.template.containers[0].image == "ghcr.io/oplf-svg/webhook-platform@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      && jsonencode(azapi_resource.roles[0].body.properties.template.containers[0].command) == jsonencode(["/usr/bin/dotnet"])
+      && jsonencode(azapi_resource.roles[0].body.properties.template.containers[0].args) == jsonencode(["/app/worker/Platform.Worker.dll", "roles"])
+      && azapi_resource.roles[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin", "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-migrate"])
+      && jsonencode({ for setting in azapi_resource.roles[0].body.properties.template.containers[0].env : setting.name => setting.value }) == jsonencode({
+        PLATFORM_DATABASE                  = "Host=psql-live-${substr(sha256(var.subscription_id), 0, 8)}.postgres.database.azure.com;Port=5432;Database=platform;Username=id-live-migrate;SSL Mode=VerifyFull;Maximum Pool Size=2"
+        PLATFORM_DATABASE_IDENTITY         = "00000000-0000-0000-0000-00000000bbbbbb"
+        PLATFORM_ROLES_ADMIN               = "id-live-admin"
+        PLATFORM_ROLES_ADMIN_IDENTITY      = "00000000-0000-0000-0000-00000000dddddd"
+        PLATFORM_ROLES_MIGRATION_OBJECT_ID = "00000000-0000-0000-0000-0000000000bb"
+        PLATFORM_ROLES_APP                 = "id-live-app"
+        PLATFORM_ROLES_APP_OBJECT_ID       = "00000000-0000-0000-0000-0000000000aa"
+      })
+    )
+    error_message = "The job roles is webhook-platform's own program from the same image: as id-live-admin it makes the roles and the database, as id-live-migrate the grants, each with a token of its own identity, and no password."
+  }
+
+  assert {
+    condition = alltrue([
+      for one in [azapi_resource.app[0], azapi_resource.migrate[0]] : !contains(one.identity[0].identity_ids, "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin")
+    ])
+    error_message = "Only the job roles may act as the server's Entra administrator."
+  }
+
+
+  assert {
+    condition     = output.address == "https://ca-live.example.uksouth.azurecontainerapps.io"
+    error_message = "The address is the API's."
+  }
+}
+
+run "made_switched_off" {
+  command = plan
+
+  variables {
+    settings_file = "samples/first-start.json"
+  }
+
+  assert {
+    condition = (
+      azapi_resource.app[0].body.properties.configuration.ingress.external == false
+      && azapi_resource.app[0].body.properties.template.scale == { minReplicas = 0, maxReplicas = 1 }
+    )
+    error_message = "The app is made switched off, so that its firewall, tables and roles exist before it starts."
+  }
+}
+
+run "the_automatic_stop" {
+  command = apply
+
+  variables {
+    settings_file = "samples/with-image.json"
+  }
+
+  assert {
+    condition = (
+      keys(azapi_resource.alert) == ["day", "five-minutes"]
+      && alltrue([
+        for alert in azapi_resource.alert :
+        alert.body.properties.scopes == [azapi_resource.app[0].id]
+        && alert.body.properties.criteria.allOf[0].metricName == "Requests"
+        && alert.body.properties.criteria.allOf[0].timeAggregation == "Total"
+        && alert.body.properties.actions == [{ actionGroupId = azapi_resource.action_group[0].id }]
+      ])
+      && [for key in ["five-minutes", "day"] : [azapi_resource.alert[key].body.properties.windowSize, azapi_resource.alert[key].body.properties.evaluationFrequency, azapi_resource.alert[key].body.properties.criteria.allOf[0].threshold]] == [["PT5M", "PT1M", 50000], ["PT24H", "PT1H", 300000]]
+    )
+    error_message = "More requests to the API than live.json allows in five minutes, or in a day, start the stop."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.action_group[0].body.properties.logicAppReceivers[0].resourceId == azapi_resource.stop[0].id
+      && azapi_resource.action_group[0].body.properties.logicAppReceivers[0].callbackUrl == "https://example.invalid/workflows/mock/triggers/alert/paths/invoke?sig=mock"
+      && azapi_resource.action_group[0].body.properties.armRoleReceivers == [{ name = "owners", roleId = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635", useCommonAlertSchema = true }]
+    )
+    error_message = "The alert starts the Logic App and mails the owners, without an address in this repo."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.method == "PATCH"
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.uri == "https://management.azure.com${azapi_resource.app[0].id}?api-version=2024-03-01"
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.body == {
+        properties = {
+          configuration = { ingress = { external = false } }
+          template      = { scale = { minReplicas = 0, maxReplicas = 1 } }
+        }
+      }
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.authentication.identity == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
+    )
+    error_message = "The Logic App takes the API off the internet and lets it scale to 0, as id-live-stop, and does nothing else."
+  }
+}
+
+run "a_mail_when_the_app_answers_with_errors" {
+  command = apply
+
+  variables {
+    settings_file = "samples/with-image.json"
+  }
+
+  assert {
+    condition = (
+      azapi_resource.errors[0].body.properties.scopes == [azapi_resource.app[0].id]
+      && azapi_resource.errors[0].body.properties.criteria.allOf[0].dimensions == [{ name = "statusCodeCategory", operator = "Include", values = ["5xx"] }]
+      && azapi_resource.errors[0].body.properties.windowSize == "PT15M"
+      && azapi_resource.errors[0].body.properties.actions == [{ actionGroupId = azapi_resource.mail[0].id }]
+      && azapi_resource.mail[0].body.properties.armRoleReceivers == [{ name = "owners", roleId = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635", useCommonAlertSchema = true }]
+      && !can(azapi_resource.mail[0].body.properties.logicAppReceivers)
+    )
+    error_message = "Errors of the app mail the owners within the hour, and never switch it off."
+  }
+}
+
+run "the_rehearsal" {
+  command = plan
+
+  variables {
+    settings_file = "samples/rehearsal.json"
+  }
+
+  assert {
+    condition     = azapi_resource.alert["five-minutes"].body.properties.criteria.allOf[0].threshold == 1
+    error_message = "For the rehearsal one request is enough."
+  }
+}
+
+run "refuses_another_kind_of_id" {
+  command         = plan
+  expect_failures = [var.subscription_id, var.tenant_id]
+
+  variables {
+    subscription_id = "my subscription"
+    tenant_id       = "my tenant"
+  }
+}
