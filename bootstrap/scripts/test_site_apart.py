@@ -31,8 +31,11 @@ class SiteApart(unittest.TestCase):
 
     def test_the_site_is_deployed_by_that_role_alone(self):
         workflow = text(".github/workflows/site.yml")
-        # The apply waits for the environment production, whose secret is cloud-labs' apply role; the looks are in plan.
-        self.assertRegex(workflow, r"environment: production[\s\S]*deploy\.py apply")
+        # The AWS deploy job, alone: it waits for the environment production, whose secret is cloud-labs' apply role.
+        job = re.search(r"(?ms)^  deploy-aws:\n(.*?)(?=^  [a-z][a-z-]*:\n|\Z)", workflow).group(1)
+        self.assertRegex(job, r"(?m)^    environment: production$")
+        self.assertIn("deploy.py apply aws", job)
+        self.assertNotRegex(job, r"environment: plan")
         outputs = text("bootstrap/aws/outputs.tf")
         self.assertRegex(outputs, r'production = \{\s*AWS_ROLE_ARN = aws_iam_role\.ci\["\$\{repo\}/apply"\]\.arn\s*\}')
 
@@ -42,9 +45,21 @@ class SiteApart(unittest.TestCase):
         (function,) = re.findall(r'resource "aws_cloudfront_function" "edge" \{\s*name\s*=\s*"([^"]+)"', INFRA)
         self.assertIn(f'function/{function}"', SITE)
         self.assertIn('origin-access-control/*"', SITE)
-        # The distribution is known by its tag, which the provider puts on all that the site makes.
-        self.assertRegex(text("site/infra/aws/versions.tf"), r'default_tags \{\s*tags = \{[^}]*stack\s*=\s*"site"')
-        self.assertRegex(SITE, r'"aws:ResourceTag/stack" = "site"')
+        # Every distribution, by its ARN, not by a tag: whether CloudFront fills the tag for each call is not known.
+        self.assertIn('distribution/*"', SITE)
+        self.assertNotIn("aws:ResourceTag", SITE)
+        # The free plan's firewall, which stands in CloudFront's global scope.
+        self.assertIn('"arn:aws:wafv2:us-east-1:${var.account_id}:global/*"', SITE)
+
+    def test_every_kind_of_thing_the_site_makes_is_named(self):
+        kinds = set(re.findall(r'resource "(aws_[a-z0-9_]+)"', INFRA))
+        named = {
+            "aws_s3_bucket", "aws_s3_bucket_public_access_block", "aws_s3_bucket_ownership_controls", "aws_s3_bucket_versioning",
+            "aws_s3_bucket_lifecycle_configuration", "aws_s3_bucket_policy", "aws_cloudfront_origin_access_control",
+            "aws_cloudfront_function", "aws_cloudfront_distribution",
+        }
+        # A new kind of resource in site/infra/aws has to be added to the deny (bootstrap/aws/site.tf) and here.
+        self.assertEqual(kinds, named)
 
     def test_the_others_may_only_look(self):
         reads = re.search(r"site_reads = \[(.*?)\]", SITE, re.S).group(1)
@@ -58,8 +73,8 @@ class SiteApart(unittest.TestCase):
 
     def test_nothing_a_pipeline_makes_may_touch_it(self):
         live = without_comments(text("bootstrap/aws/live.tf"))
-        self.assertRegex(live, r"Resource\s*=\s*concat\(local\.live_aws_boundary_arns, local\.site_named\)")
-        self.assertRegex(live, r"local\.site_distribution_deny,")
+        # With no exception, so also not for the receiver's three roles.
+        self.assertRegex(live, r'\{ Sid = "NotTheSite", Effect = "Deny", Action = "\*", Resource = local\.site_named \}')
         self.assertIn("local.live_aws_boundary_denies", text("bootstrap/aws/permissions.tf"))
 
     def test_the_site_stays_through_the_night(self):

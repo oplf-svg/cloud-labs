@@ -254,8 +254,12 @@ def quiet_enough(aws, settings, now):
                        f"they have left that window, or raise {name} by a pull request.")
 
 
-# What may point at the function besides this stack: nothing. Terraform reads only what it made, so these would not show.
-POLICY = {"public-address", "through-the-public-address"}
+# What may point at the function besides this stack: nothing. Terraform reads only what it made, so these would not show. Each
+# statement of the function's policy that main.tf makes: what it grants, to whom, and the condition that holds it to the address.
+POLICY = {
+    "public-address": ("lambda:InvokeFunctionUrl", "lambda:FunctionUrlAuthType"),
+    "through-the-public-address": ("lambda:InvokeFunction", "lambda:InvokedViaFunctionUrl"),
+}
 
 
 def nothing_else_reaches_it(aws):
@@ -263,15 +267,19 @@ def nothing_else_reaches_it(aws):
     one target."""
     found = aws("lambda", "get-policy", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
     if found is not None:
-        sids = {statement.get("Sid") for statement in json.loads(found.get("Policy", "{}")).get("Statement", [])}
-        if not sids <= POLICY:
-            raise Stop("The function's policy lets something more call it or reach it than this stack says.")
-    mappings = aws("lambda", "list-event-source-mappings", "--function-name", FUNCTION)
-    if mappings.get("EventSourceMappings"):
+        for statement in json.loads(found.get("Policy", "{}")).get("Statement", []):
+            action, held_by = POLICY.get(statement.get("Sid"), (None, None))
+            # The same name with another right, another principal or without its condition is something more too.
+            if (action is None or statement.get("Effect") != "Allow" or statement.get("Principal") not in ("*", {"AWS": "*"})
+                    or statement.get("Action") != action or held_by not in json.dumps(statement.get("Condition", {}))):
+                raise Stop("The function's policy lets something more call it or reach it than this stack says.")
+    mappings = aws("lambda", "list-event-source-mappings", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
+    if mappings is not None and mappings.get("EventSourceMappings"):
         raise Stop("Something makes Lambda call the function that this stack does not say.")
-    targets = aws("events", "list-targets-by-rule", "--rule", "live-stop", missing={"ResourceNotFoundException"})
-    if targets is not None and len(targets.get("Targets", [])) > 1:
-        raise Stop("The stop's rule has more targets than this stack says.")
+    for rule in ("live-stop", "live-stop-failed"):
+        targets = aws("events", "list-targets-by-rule", "--rule", rule, missing={"ResourceNotFoundException"})
+        if targets is not None and len(targets.get("Targets", [])) > 1:
+            raise Stop("A rule of the stop has more targets than this stack says.")
 
 
 def switch(aws, on, sleep, tries=20):
@@ -509,7 +517,10 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                     # After the switch: an alarm that turns now finds the function on, and stops it.
                     rearm(aws)
                     sleep(90)
-                    print(f"{FUNCTION} after a minute and a half: {describe(standing(aws))}")
+                    after = standing(aws)
+                    print(f"{FUNCTION} after a minute and a half: {describe(after)}")
+                    if after != CONCURRENCY:
+                        raise Stop("It is not on: the automatic stop took it off again, or AWS has not done it yet. Look at the mails.")
                 return 0
             check_image(settings["image"], env, run, work)
             aws, terraform, plan, mark = prepare(token, env, run, work, settings, lock=args.step == "apply")
@@ -526,6 +537,9 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 return 0
             if not hmac.compare_digest(mark, env["FINGERPRINT"]):
                 raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
+            if settings["on"] and standing(aws) == 0:
+                # Switched on by a deploy: the same wait as for a start, before anything changes.
+                quiet_enough(aws, settings, now())
             terraform.apply()
             if settings["on"]:
                 rearm(aws)

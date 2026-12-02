@@ -8,6 +8,7 @@ import pathlib
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 import zipfile
 from contextlib import redirect_stdout
@@ -46,12 +47,24 @@ def plan(*changes, **extra):
     ], **extra}
 
 
+# The function's policy as Lambda gives it back for the two permissions of main.tf.
+STATEMENTS = [
+    {"Sid": "public-address", "Effect": "Allow", "Principal": "*", "Action": "lambda:InvokeFunctionUrl",
+     "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "NONE"}}},
+    {"Sid": "through-the-public-address", "Effect": "Allow", "Principal": "*", "Action": "lambda:InvokeFunction",
+     "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "true"}}},
+]
+
+
 class World:
     """GitHub's token, and the aws command: the role's keys and the function's concurrency."""
 
-    def __init__(self, subject, concurrency=5, calls=0, sids=("public-address", "through-the-public-address"), mappings=(), targets=1):
+    def __init__(self, subject, concurrency=5, calls=0, statements=None, mappings=(), targets=1, off_after_arming=False):
         self.subject, self.concurrency, self.commands = subject, concurrency, []
-        self.calls, self.sids, self.mappings, self.targets = calls, sids, list(mappings), targets
+        # calls: one number for every window, or a number per window in seconds.
+        self.calls = calls if isinstance(calls, dict) else {300: calls, 86400: calls}
+        self.statements = STATEMENTS if statements is None else statements
+        self.mappings, self.targets, self.off_after_arming = mappings, targets, off_after_arming
 
     def send(self, method, url, headers=None, body=None):
         return 200, {}, json.dumps({"value": jwt(self.subject)}).encode()
@@ -67,17 +80,23 @@ class World:
             # AWS leaves Concurrency out when nothing is reserved.
             answer = {"Configuration": {}} | ({} if self.concurrency == "none" else {"Concurrency": {"ReservedConcurrentExecutions": self.concurrency}})
         elif command[1:3] == ["cloudwatch", "get-metric-statistics"]:
-            answer = {"Datapoints": [{"Sum": float(self.calls)}]}
+            answer = {"Datapoints": [{"Sum": float(self.calls[int(command[command.index("--period") + 1])])}]}
         elif command[1:3] == ["lambda", "get-policy"]:
-            answer = {"Policy": json.dumps({"Statement": [{"Sid": sid} for sid in self.sids]})}
+            answer = {"Policy": json.dumps({"Statement": self.statements})}
         elif command[1:3] == ["lambda", "list-event-source-mappings"]:
-            answer = {"EventSourceMappings": self.mappings}
+            if self.mappings is None:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            answer = {"EventSourceMappings": list(self.mappings)}
         elif command[1:3] == ["events", "list-targets-by-rule"]:
-            answer = {"Targets": [{"Id": str(n)} for n in range(self.targets)]}
+            rule = command[command.index("--rule") + 1]
+            count = self.targets.get(rule, 1) if isinstance(self.targets, dict) else self.targets
+            answer = {"Targets": [{"Id": str(n)} for n in range(count)]}
         elif command[1:3] == ["lambda", "put-function-concurrency"]:
             self.concurrency = int(command[command.index("--reserved-concurrent-executions") + 1])
         elif command[1:3] == ["cloudwatch", "set-alarm-state"]:
             assert command[command.index("--state-value") + 1] == "OK"
+            if self.off_after_arming:
+                self.concurrency = 0
         return subprocess.CompletedProcess(command, 0, json.dumps(answer), "")
 
 
@@ -273,15 +292,24 @@ class Switch(unittest.TestCase):
         self.assertIn("after a minute and a half: on, at most 5 at once", out)
 
     def test_start_waits_while_the_old_calls_would_stop_it_again(self):
-        for calls, code in ((300_001, 1), (300_000, 0)):
+        # Each window by its own count: the last five minutes against their limit, the last day against its own.
+        for calls, code in (({300: 0, 86400: 300_001}, 1), ({300: 0, 86400: 300_000}, 0), ({300: 50_001, 86400: 50_001}, 1), ({300: 50_000, 86400: 50_000}, 0)):
             with self.subTest(calls=calls):
                 world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0, calls=calls)
-                result, out = self.go("start", world, settings=ON | {"stop_after_requests_in_5_minutes": 1_000_000})
+                result, out = self.go("start", world)
                 self.assertEqual((result, world.concurrency), (code, 0 if code else 5), out)
-        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0, calls=50_001)
-        self.assertEqual(self.go("start", world)[0], 1)
         asked = [c for c in world.commands if c[2] == "get-metric-statistics"]
-        self.assertEqual(asked[0][asked[0].index("--period") + 1], "300")
+        self.assertEqual([c[c.index("--period") + 1] for c in asked], ["300", "86400"])
+        # Each window reaches back exactly as far as its period, up to now.
+        for command, seconds in zip(asked, (300, 86400)):
+            start, end = command[command.index("--start-time") + 1], command[command.index("--end-time") + 1]
+            self.assertEqual((end, start), (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1_800_000_000)), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1_800_000_000 - seconds))))
+
+    def test_start_is_red_when_it_is_off_again(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0, off_after_arming=True)
+        code, out = self.go("start", world)
+        self.assertEqual((code, world.concurrency), (1, 0), out)
+        self.assertIn("It is not on", out)
 
     def test_nothing_reserved_is_switched_too(self):
         for step, wanted in (("stop", 0), ("start", 5)):
@@ -363,6 +391,21 @@ class Apply(unittest.TestCase):
         self.assertIn("not what was looked at", out.getvalue())
         terraform.apply.assert_not_called()
 
+    def test_a_deploy_that_switches_on_waits_like_a_start(self):
+        for standing, calls, code in ((0, 300_001, 1), (0, 0, 0), (5, 300_001, 0)):
+            with self.subTest(standing=standing, calls=calls):
+                world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing, calls={300: 0, 86400: calls})
+                aws = lambda *c, **o: json.loads(world.run(["aws", *c]).stdout or "{}")
+                terraform = mock.Mock()
+                out = io.StringIO()
+                with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                        mock.patch.object(deploy, "read_settings", lambda: ON), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                        mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
+                        mock.patch.object(deploy, "prepare", lambda *a, **k: (aws, terraform, plan(), "a" * 64)):
+                    result = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}], now=lambda: 1_800_000_000)
+                self.assertEqual(result, code, out.getvalue())
+                self.assertEqual(terraform.apply.called, not code)
+
     def test_an_apply_that_is_on_arms_the_stop_again(self):
         for on, armed in ((True, 2), (False, 0)):
             with self.subTest(on=on):
@@ -390,22 +433,42 @@ class NothingElse(unittest.TestCase):
     another target of the stop's rule would not show in a plan."""
 
     def check(self, world):
-        aws = lambda *arguments, missing=None: json.loads(world.run(["aws", *arguments]).stdout or "{}")
+        def aws(*arguments, missing=None):
+            done = world.run(["aws", *arguments])
+            if done.returncode:
+                if missing and "ResourceNotFoundException" in done.stderr and "ResourceNotFoundException" in missing:
+                    return None
+                raise deploy.Refused("refused")
+            return json.loads(done.stdout or "{}")
+
         deploy.nothing_else_reaches_it(aws)
 
     def test_this_stacks_own_is_fine(self):
         self.check(World("x"))
-        self.check(World("x", sids=()))
+        self.check(World("x", statements=[]))
+        # No function yet: Lambda may answer that it knows none.
+        self.check(World("x", mappings=None))
 
     def test_anything_more_stops(self):
-        for world in (World("x", sids=("public-address", "someone-else")), World("x", mappings=[{"UUID": "u"}]), World("x", targets=2)):
+        public, through = STATEMENTS
+        for world in (
+            World("x", statements=[public, through, {**public, "Sid": "someone-else"}]),
+            World("x", statements=[{**public, "Action": "lambda:UpdateFunctionCode"}]),
+            World("x", statements=[{**public, "Principal": {"AWS": "arn:aws:iam::444455556666:root"}}]),
+            World("x", statements=[{**through, "Condition": {}}]),
+            World("x", mappings=[{"UUID": "u"}]),
+            World("x", targets=2),
+            World("x", targets={"live-stop-failed": 2}),
+        ):
             with self.assertRaises(deploy.Stop):
                 self.check(world)
 
     def test_every_look_checks(self):
         self.assertIn("    nothing_else_reaches_it(aws)\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
         main = (deploy.LIVE / "infra/main.tf").read_text()
-        self.assertEqual(set(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), deploy.POLICY)
+        self.assertEqual(set(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), set(deploy.POLICY))
+        for sid, (action, _) in deploy.POLICY.items():
+            self.assertRegex(main, rf'statement_id\s*=\s*"{sid}"\s*action\s*=\s*"{action}"')
 
 
 class Workplace(unittest.TestCase):

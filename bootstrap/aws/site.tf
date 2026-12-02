@@ -4,26 +4,20 @@
 # boundary of every role that a pipeline makes carries the same deny (live.tf).
 
 locals {
-  # The site's resources by name: the bucket (site/infra/aws makes it with this prefix) and its objects, the edge function, and
-  # the origin access controls. CloudFront gives an access control no name in its ARN and no tags, so all of them: no other stack
-  # uses CloudFront.
+  # The site's resources: the bucket (site/infra/aws makes it with this prefix) and its objects, the edge function, and in
+  # CloudFront every distribution and origin access control, and the global web firewall that CloudFront's free plan puts in front
+  # of it. Distributions and access controls carry ids that AWS chooses, so all of them: no other stack may use CloudFront, until
+  # this names that stack's own.
   site_named = [
     "arn:aws:s3:::cloud-labs-site-*",
     "arn:aws:cloudfront::${var.account_id}:function/cloud-labs-site",
+    "arn:aws:cloudfront::${var.account_id}:distribution/*",
     "arn:aws:cloudfront::${var.account_id}:origin-access-control/*",
+    "arn:aws:wafv2:us-east-1:${var.account_id}:global/*",
   ]
 
-  # The distribution's ARN holds an id that AWS chooses, so it is known by its tag: site/infra/aws tags all it makes stack = site.
-  site_distribution_deny = {
-    Sid       = "NotTheSitesDistribution"
-    Effect    = "Deny"
-    Action    = "*"
-    Resource  = "arn:aws:cloudfront::${var.account_id}:distribution/*"
-    Condition = { StringEquals = { "aws:ResourceTag/stack" = "site" } }
-  }
-
   # What the look of the site reads, and what any other role may still do: its configuration and its files, which are public.
-  site_reads = ["cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*"]
+  site_reads = ["cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*", "wafv2:Get*", "wafv2:List*"]
 
   # Every role of the pipelines but the one that deploys the site.
   site_apart = { for key, id in local.identities : key => id if key != "cloud-labs/apply" }
@@ -42,13 +36,6 @@ resource "aws_iam_policy" "site_apart" {
         Effect    = "Deny"
         NotAction = local.site_reads
         Resource  = local.site_named
-      },
-      {
-        Sid       = "OnlyLookAtTheSitesDistribution"
-        Effect    = "Deny"
-        NotAction = local.site_reads
-        Resource  = local.site_distribution_deny.Resource
-        Condition = local.site_distribution_deny.Condition
       },
     ]
   })

@@ -39,8 +39,12 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
 - AWS gives the night's role delete rights in the whole account. So a deny, `live-aws-apart`, on all 15 roles of the three tiers
   lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items.
 - The workload boundary, which every role that a pipeline makes carries, denies everything on the receiver to every role but the
-  receiver's three. So no pipeline can make a role of another name that reaches it.
-- Nobody may ask SSM for the parameters under a path, so the secret cannot be read that way either.
+  receiver's three. So no pipeline can make a role of another name that reaches it. To fit AWS's limit, the boundary names the
+  receiver by pattern: **in London, a name that starts with `live-`, and the DynamoDB table `live`, are the receiver's.** Other
+  stacks must not use them.
+- Nobody else may ask SSM for the parameters under `/` or `/live-receiver`, so the secret cannot be read that way either; change
+  the default event bus, which carries the alarms to the stop; set a log policy for the whole account; or point a queue or a
+  stream at the function.
 - Its state is under `cloud-labs-live/` in the state bucket. The bucket's policy keeps the night and the apply of cloud-labs out
   of it and lets cloud-labs' plan role only read. The night's program lists `cloud-labs/` only. As for every repo's state, any
   role of the pipelines may list the names and sizes of the keys in the bucket, and nothing more.
@@ -60,6 +64,7 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
    the limits: the alarms count those from before the stop too, so it would be stopped again at once. After a stop for the
    day, that can last up to a day, unless a pull request raises the day's limit. Both switch it on and then put the alarms
    back to OK: EventBridge starts the stop only when an alarm turns to ALARM, so one still in ALARM would not stop it again.
+   `start` is red if a minute and a half later the function is not on. A deploy that switches it on waits the same way.
    The URL is open (GitHub cannot sign in to AWS), so a flood of forged requests is refused by the signature but still billed per
    request until the stop: at most `stop_after_requests_in_5_minutes` and a few minutes more. While it lasts, GitHub's own deliveries
    may get 429. CloudFront with a rate rule of AWS WAF in front would stop a flood earlier, at a monthly price; not done.
@@ -67,8 +72,9 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
    nothing.
 
 Each morning the workflow `live-aws` looks once by itself and turns red if what is live is not what `main` says, the automatic
-stop included. Every look also turns red if the function's policy has a statement of its own beyond the two of this stack,
-if anything makes Lambda call it (a queue or a stream), or if the stop's rule has a second target: Terraform reads only what it
+stop included. Every look also turns red if the function's policy has a statement beyond the two of this stack, or one of those two grants
+another right, to someone else, or without its condition,
+if anything makes Lambda call it (a queue or a stream), or if a rule of the stop has a second target: Terraform reads only what it
 made, so these would not show in a plan. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
 
 ## What it costs (AWS's price pages, read on 1 December 2026)
@@ -128,6 +134,10 @@ They are written into the release's windows B to D.
 - Whether AWS checks `lambda:Principal` on `AddPermission` and `cloudwatch:AlarmActions` on `PutMetricAlarm` as written, and
   whether the failed runbook's event carries `Definition` and `Status` as the rule expects. The first deploy and the
   rehearsal show it.
+- Whether `cloudwatch:AlarmActions` also covers an alarm's OK and insufficient-data actions. The receiver's role may set
+  alarms `live-*` only; if the key does not cover them, such an alarm could act on its own on those two states.
+- Whether S3 also checks a write through an access point against the site's bucket. If not, the site's bucket would need a
+  deny of its own in its bucket policy (the site's stack).
 - Whether the zip stays the same byte for byte when GitHub's runner image gets another zlib. If not, one morning look turns red
   and the next deploy brings the same files again.
 - Whether the budget costs anything: AWS charges for budgets beyond a number of free ones, and that price was not read.

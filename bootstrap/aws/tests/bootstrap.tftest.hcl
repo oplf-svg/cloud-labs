@@ -528,7 +528,10 @@ run "live_aws" {
       && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "OnlyItsPublicAddress"]).Action == ["lambda:AddPermission"]
       && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "OnlyItsPublicAddress"]).Condition.StringEquals == { "lambda:Principal" = "*" }
       && !anytrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : contains(flatten([s.Action]), "cloudwatch:PutMetricAlarm") if s.Sid != "AlarmsThatOnlyMail"])
-      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "AlarmsThatOnlyMail"]).Condition == { "ForAllValues:StringEquals" = { "cloudwatch:AlarmActions" = ["arn:aws:sns:eu-west-2:111122223333:live-aws-mail"] } }
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "AlarmsThatOnlyMail"]).Condition == {
+        "ForAllValues:StringEquals" = { "cloudwatch:AlarmActions" = ["arn:aws:sns:eu-west-2:111122223333:live-aws-mail"] }
+        Null                        = { "cloudwatch:AlarmActions" = "false" }
+      }
     )
     error_message = "The live feed's role may not call the function, grant it to anyone but the public address, or make an alarm that does more than mail."
   }
@@ -584,13 +587,14 @@ run "live_aws" {
       && alltrue([for a in ["dynamodb:DeleteTable", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory", "lambda:InvokeFunction", "lambda:UpdateFunctionCode", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "logs:GetLogEvents", "logs:FilterLogEvents", "cloudwatch:SetAlarmState"] :
         !anytrue([for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
       ])
-      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoAccountWideReach"]) == { Sid = "NoAccountWideReach", Effect = "Deny", Action = ["events:UpdateEventBus", "logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:GetParametersByPath"], Resource = "*" }
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoReachAround"]) == { Sid = "NoReachAround", Effect = "Deny", Action = ["events:UpdateEventBus", "ssm:GetParametersByPath"], Resource = ["arn:aws:events:eu-west-2:111122223333:event-bus/default", "arn:aws:ssm:eu-west-2:111122223333:parameter/", "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver"] }
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoAccountWideLogs"]) == { Sid = "NoAccountWideLogs", Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" }
       && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoMappingToIt"]) == {
         Sid       = "NoMappingToIt"
         Effect    = "Deny"
         Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
         Resource  = "*"
-        Condition = { ArnLike = { "lambda:FunctionArn" = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver*" } }
+        Condition = { StringLike = { "lambda:FunctionArn" = ["*function:live-receiver*", "live-receiver*"] } }
       }
     )
     error_message = "Every other role of the pipelines, the night's too, may only look at the receiver: never delete it, call it, read its items or its secret, also not by path."
@@ -604,19 +608,20 @@ run "live_aws" {
         Effect = "Deny"
         Action = "*"
         Resource = [
-          "arn:aws:*:eu-west-2:111122223333:*:live-*", "arn:aws:*:eu-west-2:111122223333:*/live*", "arn:aws:*:eu-west-2:111122223333:live-*",
+          "arn:aws:*:eu-west-2:111122223333:*:live-*", "arn:aws:*:eu-west-2:111122223333:*/live-*", "arn:aws:*:eu-west-2:111122223333:live-*",
+          "arn:aws:dynamodb:eu-west-2:111122223333:table/live", "arn:aws:dynamodb:eu-west-2:111122223333:table/live/*",
           "arn:aws:iam::111122223333:role/workload/live-*",
-          "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:origin-access-control/*",
         ]
         Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
       }
-      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoAccountWideReach", Effect = "Deny", Action = ["events:UpdateEventBus", "logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:GetParametersByPath"], Resource = "*" })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoReachAround", Effect = "Deny", Action = ["events:UpdateEventBus", "ssm:GetParametersByPath"], Resource = ["arn:aws:events:eu-west-2:111122223333:event-bus/default", "arn:aws:ssm:eu-west-2:111122223333:parameter/", "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver"] })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoAccountWideLogs", Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" })
       && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
         Sid       = "NoMappingToIt"
         Effect    = "Deny"
         Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
         Resource  = "*"
-        Condition = { ArnLike = { "lambda:FunctionArn" = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver*" } }
+        Condition = { StringLike = { "lambda:FunctionArn" = ["*function:live-receiver*", "live-receiver*"] } }
       })
     )
     error_message = "Every role that a pipeline makes carries the same deny, except the receiver's own three, and none may read parameters by path."
@@ -629,6 +634,18 @@ run "live_aws" {
       anytrue([for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if s.Sid == "OnlyTheReceiversRolesReachIt"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))])
     ])
     error_message = "A resource of the receiver is not in the boundary's deny."
+  }
+
+  # And nothing else: other stacks keep names such as these.
+  assert {
+    condition = !anytrue(flatten([
+      for arn in [
+        "arn:aws:dynamodb:eu-west-2:111122223333:table/livestock", "arn:aws:logs:eu-west-2:111122223333:log-group:/aws/lambda/liveness",
+        "arn:aws:execute-api:eu-west-2:111122223333:abc123/live/GET/x", "arn:aws:lambda:eu-west-2:111122223333:function:delivery",
+        "arn:aws:sqs:eu-west-2:111122223333:olive", "arn:aws:ssm:eu-west-2:111122223333:parameter/app/live", "arn:aws:dynamodb:eu-west-1:111122223333:table/live",
+      ] : [for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if s.Sid == "OnlyTheReceiversRolesReachIt"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))]
+    ]))
+    error_message = "The boundary's patterns reach names that are not the receiver's."
   }
 
   # AWS takes at most 6,144 characters in a managed policy, without spaces.
@@ -674,6 +691,15 @@ run "rejects_wildcard_extras" {
   }
 }
 
+run "rejects_too_many_apply_extras" {
+  command         = plan
+  expect_failures = [var.apply_extra]
+
+  variables {
+    apply_extra = [for n in range(6) : "arn:aws:iam::aws:policy/Extra${n}"]
+  }
+}
+
 run "site_apart" {
   command = apply
 
@@ -690,14 +716,17 @@ run "site_apart" {
 
   assert {
     condition = (
-      alltrue([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Effect == "Deny" && s.NotAction == ["cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*"]])
-      && one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"]) == [
-        "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:origin-access-control/*",
-      ]
-      && one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s if s.Sid == "OnlyLookAtTheSitesDistribution"]).Resource == "arn:aws:cloudfront::111122223333:distribution/*"
-      && one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s if s.Sid == "OnlyLookAtTheSitesDistribution"]).Condition == { StringEquals = { "aws:ResourceTag/stack" = "site" } }
+      jsondecode(aws_iam_policy.site_apart.policy).Statement == [{
+        Sid       = "OnlyLookAtTheSite"
+        Effect    = "Deny"
+        NotAction = ["cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*", "wafv2:Get*", "wafv2:List*"]
+        Resource = [
+          "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:distribution/*",
+          "arn:aws:cloudfront::111122223333:origin-access-control/*", "arn:aws:wafv2:us-east-1:111122223333:global/*",
+        ]
+      }]
     )
-    error_message = "The others may only look at the site's bucket and files, its distribution, its function and the access controls."
+    error_message = "The others may only look at the site's bucket and files, its distribution (any: no tag condition to trust), its function, the access controls and the free plan's firewall."
   }
 
   # What changes the site is not a look: each of these is refused to the others.
@@ -707,6 +736,7 @@ run "site_apart" {
         "s3:PutObject", "s3:DeleteObject", "s3:DeleteBucket", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutLifecycleConfiguration",
         "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution", "cloudfront:CreateInvalidation", "cloudfront:TagResource", "cloudfront:UntagResource",
         "cloudfront:UpdateFunction", "cloudfront:PublishFunction", "cloudfront:DeleteFunction", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl",
+        "cloudfront:AssociateDistributionWebACL", "wafv2:UpdateWebACL", "wafv2:PutLoggingConfiguration", "wafv2:DeleteWebACL", "wafv2:AssociateWebACL",
       ] : !anytrue([for d in one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheSite"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
     ])
     error_message = "A change of the site counts as a look."
@@ -714,16 +744,14 @@ run "site_apart" {
 
   assert {
     condition = (
-      contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
-        Sid       = "NotTheSitesDistribution"
-        Effect    = "Deny"
-        Action    = "*"
-        Resource  = "arn:aws:cloudfront::111122223333:distribution/*"
-        Condition = { StringEquals = { "aws:ResourceTag/stack" = "site" } }
-      })
-      && alltrue([for arn in ["arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:origin-access-control/*"] :
-      contains(one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if s.Sid == "OnlyTheReceiversRolesReachIt"]), arn)])
+      # No exception: not even the receiver's roles.
+      one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if s.Sid == "NotTheSite"]) == {
+        Sid      = "NotTheSite"
+        Effect   = "Deny"
+        Action   = "*"
+        Resource = one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"])
+      }
     )
-    error_message = "No role that a pipeline makes may do anything to the site."
+    error_message = "No role that a pipeline makes may do anything to the site, the receiver's roles included."
   }
 }

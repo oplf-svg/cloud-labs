@@ -89,6 +89,12 @@ resource "aws_cloudwatch_event_target" "stop" {
   arn      = "arn:aws:ssm:${local.arn}:automation-definition/${aws_ssm_document.stop[each.key].name}:$DEFAULT"
   role_arn = local.roles.start_stop
   input    = jsonencode({ AutomationAssumeRole = [local.roles.stop] })
+
+  # Not a day of quiet retries: a start that keeps failing counts as failed within ten minutes, and live-stop-not-started mails.
+  retry_policy {
+    maximum_event_age_in_seconds = 600
+    maximum_retry_attempts       = 5
+  }
 }
 
 # A stop that did not stop must not be silent: the alarm's mail alone would say that it was started. EventBridge could not start

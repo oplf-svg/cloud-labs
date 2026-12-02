@@ -113,8 +113,14 @@ class LiveApart(unittest.TestCase):
             with self.subTest(forbidden=action):
                 self.assertFalse([p.pattern for p in patterns if p.match(action)])
         # Nobody else may ask for the parameters under a path: it is authorised on the path, not on the secret.
-        self.assertRegex(live, r'live_aws_no_path_reads = \{\s*Sid\s*=\s*"NoAccountWideReach"\s*Effect\s*=\s*"Deny"\s*Action\s*=\s*\[[^\]]*"ssm:GetParametersByPath"[^\]]*\]\s*Resource\s*=\s*"\*"')
+        reach = re.search(r"live_aws_no_path_reads = \{(.*?)\n  \}", live, re.S).group(1)
+        self.assertRegex(reach, r'Effect\s*=\s*"Deny"')
+        self.assertRegex(reach, r'"ssm:GetParametersByPath"')
+        # From the root and from the receiver's own path, which is where its secret could be read; other paths stay other stacks'.
+        self.assertIn('"arn:aws:ssm:${local.live_aws}:parameter/"', reach)
+        self.assertIn('"arn:aws:ssm:${local.live_aws}:parameter/live-receiver"', reach)
         self.assertRegex(apart, r"local\.live_aws_no_path_reads")
+        self.assertRegex(apart, r"local\.live_aws_no_account_logs")
         # Nor through a mapping that makes Lambda call it, which AWS checks against the mapping, not the function.
         self.assertRegex(apart, r"local\.live_aws_no_mappings")
 

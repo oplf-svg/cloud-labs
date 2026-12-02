@@ -182,6 +182,7 @@ run "the_automatic_stop" {
       }
       && aws_cloudwatch_event_target.stop_failed["one"].arn == "arn:aws:sns:eu-west-2:111122223333:live-aws-mail"
       && aws_cloudwatch_event_rule.stop_failed["one"].name == "live-stop-failed"
+      && one(aws_cloudwatch_event_target.stop["one"].retry_policy).maximum_event_age_in_seconds <= 600
       && !strcontains(aws_cloudwatch_metric_alarm.requests["day"].alarm_description, "is set to 0")
     )
     error_message = "If EventBridge cannot start the stop, or the runbook fails, the owners get a mail; the alarm's own mail does not claim it is off."

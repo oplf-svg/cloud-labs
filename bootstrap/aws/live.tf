@@ -44,39 +44,50 @@ locals {
   live_aws_role_names = { function = "live-receiver", stop = "live-stop", start_stop = "live-start-stop" }
   live_aws_roles      = { for key, name in local.live_aws_role_names : key => "${local.iam}:role${local.workload_path}${name}" }
 
-  # Calls that reach the receiver but that AWS checks against no resource of it, so the denies by name miss them. No pipeline and
-  # nothing a pipeline makes needs them, so nobody may:
-  # - every parameter under a path: it is authorised on the path, so the secret could be read that way;
-  # - a subscription filter for the whole account: it would get every line of the receiver's logs;
+  # Calls that reach the receiver but that AWS checks against no resource of it, so the denies by name miss them:
+  # - every parameter under a path: it is authorised on the path, so the secret could be read from "/" or "/live-receiver";
   # - the default event bus, which carries the alarms to the stop: a key of one's own on it, then switched off, would hold the stop.
+  # Other stacks keep their own paths and buses. (AWS checks a call from "/" against "parameter/"; not checked against AWS.)
   live_aws_no_path_reads = {
-    Sid      = "NoAccountWideReach"
+    Sid      = "NoReachAround"
     Effect   = "Deny"
-    Action   = ["events:UpdateEventBus", "logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:GetParametersByPath"]
+    Action   = ["events:UpdateEventBus", "ssm:GetParametersByPath"]
+    Resource = ["arn:aws:events:${local.live_aws}:event-bus/default", "arn:aws:ssm:${local.live_aws}:parameter/", "arn:aws:ssm:${local.live_aws}:parameter/live-receiver"]
+  }
+
+  # A subscription filter for the whole account would get every line of the receiver's logs. It is a policy of the account, so
+  # no stack may set one.
+  live_aws_no_account_logs = {
+    Sid      = "NoAccountWideLogs"
+    Effect   = "Deny"
+    Action   = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"]
     Resource = "*"
   }
 
   # Lambda checks a mapping of a queue or a stream against the mapping, with the function as a condition. One that points at the
   # receiver would make Lambda call it as the receiver's own role.
   live_aws_no_mappings = {
-    Sid       = "NoMappingToIt"
-    Effect    = "Deny"
-    Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
-    Resource  = "*"
-    Condition = { ArnLike = { "lambda:FunctionArn" = "arn:aws:lambda:${local.live_aws}:function:live-receiver*" } }
+    Sid      = "NoMappingToIt"
+    Effect   = "Deny"
+    Action   = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
+    Resource = "*"
+    # By whole ARN, by partial ARN or by name, whichever the caller passed.
+    Condition = { StringLike = { "lambda:FunctionArn" = ["*function:live-receiver*", "live-receiver*"] } }
   }
 
   # In the boundary of every role that a pipeline makes, but for the receiver's own three roles: nothing at all on the receiver, not
   # even a look (no workload needs one, and AWS takes only so many characters). Else an apply role could make a role of another
   # name, with rights on the receiver, and use it through a service.
   #
-  # AWS takes at most 6,144 characters in the boundary, so here the receiver's resources are named by pattern: in London, any
-  # name that starts with "live" is the receiver's (a test checks that every one of live_aws_all matches). The site's own resources
-  # are in the same deny (site.tf): the receiver's three roles have no business there either.
+  # AWS takes at most 6,144 characters in the boundary, so here the receiver's resources are named by pattern: in London, a name
+  # that starts with "live-", and the table "live", are the receiver's (README; a test checks that every one of live_aws_all
+  # matches, and that names such as "livestock" or a stage "live" do not).
   live_aws_boundary_arns = [
     "arn:aws:*:${local.live_aws}:*:live-*",
-    "arn:aws:*:${local.live_aws}:*/live*",
+    "arn:aws:*:${local.live_aws}:*/live-*",
     "arn:aws:*:${local.live_aws}:live-*",
+    "arn:aws:dynamodb:${local.live_aws}:table/live",
+    "arn:aws:dynamodb:${local.live_aws}:table/live/*",
     "${local.iam}:role${local.workload_path}live-*",
   ]
   live_aws_boundary_denies = [
@@ -84,11 +95,13 @@ locals {
       Sid       = "OnlyTheReceiversRolesReachIt"
       Effect    = "Deny"
       Action    = "*"
-      Resource  = concat(local.live_aws_boundary_arns, local.site_named)
+      Resource  = local.live_aws_boundary_arns
       Condition = { ArnNotLike = { "aws:PrincipalArn" = values(local.live_aws_roles) } }
     },
-    local.site_distribution_deny,
+    # The site (site.tf), to every role that a pipeline makes, the receiver's too.
+    { Sid = "NotTheSite", Effect = "Deny", Action = "*", Resource = local.site_named },
     local.live_aws_no_path_reads,
+    local.live_aws_no_account_logs,
     local.live_aws_no_mappings,
   ]
 
@@ -154,8 +167,8 @@ resource "aws_iam_role_policy" "live_aws" {
         Resource = local.live_aws_arns.function
       },
       {
-        # Only what main.tf grants: anyone may call it, through its address and without AWS's sign-in. Never a right for an
-        # account or a role, such as to change its code.
+        # Only to anyone, as main.tf grants: through its address, without AWS's sign-in. Never to an account or a role. IAM cannot
+        # hold which right is granted; every look checks the function's policy statement by statement (deploy.py).
         Sid      = "OnlyItsPublicAddress"
         Effect   = "Allow"
         Action   = ["lambda:AddPermission"]
@@ -197,11 +210,15 @@ resource "aws_iam_role_policy" "live_aws" {
       },
       {
         # An alarm can act on its own, for example stop or end a machine of another stack. These only mail.
-        Sid       = "AlarmsThatOnlyMail"
-        Effect    = "Allow"
-        Action    = ["cloudwatch:PutMetricAlarm"]
-        Resource  = local.live_aws_arns.alarms
-        Condition = { "ForAllValues:StringEquals" = { "cloudwatch:AlarmActions" = ["arn:aws:sns:${local.live_aws}:live-aws-mail"] } }
+        Sid      = "AlarmsThatOnlyMail"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:PutMetricAlarm"]
+        Resource = local.live_aws_arns.alarms
+        # Null false: if AWS did not give the key, the deploy fails, rather than allowing any action.
+        Condition = {
+          "ForAllValues:StringEquals" = { "cloudwatch:AlarmActions" = ["arn:aws:sns:${local.live_aws}:live-aws-mail"] }
+          Null                        = { "cloudwatch:AlarmActions" = "false" }
+        }
       },
       {
         Sid      = "TheRules"
@@ -296,6 +313,7 @@ resource "aws_iam_policy" "live_aws_apart" {
         Resource  = local.live_aws_all
       },
       local.live_aws_no_path_reads,
+      local.live_aws_no_account_logs,
       local.live_aws_no_mappings,
     ]
   })
