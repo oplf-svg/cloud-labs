@@ -148,8 +148,8 @@ resource "azapi_resource" "alert" {
 }
 
 # Not a stop, a mail: the app answers with errors. That is how it shows that it cannot reach the database, for example when
-# Azure has given it other outbound addresses than the firewall knows. GitHub does not send again what it could not deliver,
-# so a person has to know within the hour: run the workflow live, step start, which fits the firewall again.
+# someone has changed the firewall. GitHub does not send again what it could not deliver, so a person has to know within the
+# hour: run the workflow live, step start, which puts the firewall right again.
 resource "azapi_resource" "mail" {
   count = length(local.apps)
 
