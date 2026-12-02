@@ -1,7 +1,7 @@
 ---
-// A3: one cloud's blueprint, from a plan of blueprint.ts. Static SVG, no script, the site's colours in light and dark. The
-// glyphs are our own, a few lines each; every node also says its name and how many resources it stands for, so a glyph or
-// a colour is never the only sign. Requests are solid lines, sign-in and control dashed, each numbered; the steps below
+// A3: one cloud's blueprint, from a plan of blueprint.ts. Static SVG, no script, the site's colours in light and dark. A node
+// shows its service's official icon where the owner's package has one (icons.ts), unchanged, else our own glyph of a few
+// lines; every node also says its name and how many resources it stands for, so an icon or a colour is never the only sign. Requests are solid lines, sign-in and control dashed, each numbered; the steps below
 // say what each one is, and quote the code that proves its label.
 import type { Blueprint, Glyph } from "../pictures/blueprint.ts";
 
@@ -47,7 +47,7 @@ const GLYPHS: Record<Glyph, string> = {
   {plan.shapes.filter((shape) => !["cloud", "boundary", "lane"].includes(shape.kind)).map((shape) => (
     <g class={`box ${shape.kind}`} data-node={shape.id} data-resources={shape.resources?.join(" ")}>
       <rect x={shape.x} y={shape.y} width={shape.w} height={shape.h} rx="4" />
-      {shape.glyph && <path class="glyph" d={GLYPHS[shape.glyph]} transform={`translate(${shape.x + 6} ${shape.y + 6})`} />}
+      {shape.icon ? <image class="icon" href={shape.icon} x={shape.x + 6} y={shape.y + 6} width="20" height="20" /> : shape.glyph && <path class="glyph" d={GLYPHS[shape.glyph]} transform={`translate(${shape.x + 6} ${shape.y + 6})`} />}
       {shape.lines.map((line, i) => <text class={line.style} x={shape.x + (shape.glyph ? 30 : 6)} y={shape.y + 17 + i * 16} lang={line.style === "code" ? "en" : undefined}>{line.text}</text>)}
     </g>
   ))}

@@ -7,6 +7,7 @@ import Sheet from "../../components/Sheet.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
 import { blueprints, mapFiles, maps, run, stands } from "../../pictures/pictures.ts";
+import { OFFICIAL } from "../../pictures/icons.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { RULES } from "../../text/claims.ts";
 import { named } from "../../text/clouds.ts";
@@ -146,6 +147,7 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
           </section>
         ))}
       </div>
+      {OFFICIAL && <p class="files">{how.map.icons} <a href="/builds/third-party.txt">third-party.txt</a>.</p>}
       {clouds.map(({ cloud, name, sheet, rows }) => (
         <>
           <details>

@@ -5,6 +5,7 @@ import type { Lang } from "../text/types.ts";
 import { alone } from "./alone.ts";
 import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
 import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
+import { OFFICIAL } from "./icons.ts";
 import { blueprint, linksOf, nodesOf, PLATFORM, stagesOf, type Blueprint, type Platform, type Region } from "./blueprint.ts";
 import { mapSheet, type Sheet } from "./map.ts";
 import { kindOf, type Resource } from "./resources.ts";
@@ -127,7 +128,7 @@ export interface CloudBlueprint {
 }
 
 /** A3, the blueprint of each cloud that has stacks. Every resource of the cloud is in exactly one node, or the build stops. */
-export function blueprints(lang: Lang, resources = RESOURCES): CloudBlueprint[] {
+export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIAL): CloudBlueprint[] {
   const { map: words } = WORDS[lang].how;
   const jobs = WORKFLOWS.flatMap(({ jobs: own }) => own);
   return CLOUDS.filter(({ id }) => TERRAFORM.some((stack) => stack.clouds[0] === id)).map(({ id, name: cloudName }) => {
@@ -149,7 +150,7 @@ export function blueprints(lang: Lang, resources = RESOURCES): CloudBlueprint[] 
       platformTitle: words.platformTitle,
       approval: words.approval,
       count: words.resources,
-    });
+    }, official);
     const nameOf = (shape: string) => {
       if (shape in words.actor) return words.actor[shape as "visitor" | "github" | "owner"];
       if (shape === "deploy") return stages.find((job) => job.deploys)!.id;

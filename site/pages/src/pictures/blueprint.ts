@@ -6,23 +6,24 @@ import { WIDTH } from "./draw.ts";
 import { breakLines } from "./map.ts";
 import type { Resource } from "./resources.ts";
 import type { Job } from "./workflows.ts";
+import { iconPath, OFFICIAL, type IconName } from "./icons.ts";
 
 export type Layer = "delivery" | "compute" | "data";
 export type Platform = "identity" | "state" | "cost" | "monitoring" | "other";
 export type Glyph = "cdn" | "function" | "bucket" | "app" | "key" | "database" | "coin" | "chart" | "box" | "person" | "pipeline";
 
 /** Where each resource goes: the first rule that matches its stack, type and name. A resource that none matches stops the build. */
-export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; node: string; place: Layer | Platform; glyph: Glyph; product: string }[] = [
-  { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_(?:distribution|origin_access_control)$/, node: "cdn", place: "delivery", glyph: "cdn", product: "CloudFront" },
-  { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_function$/, node: "edge", place: "compute", glyph: "function", product: "CloudFront Functions" },
-  { stack: /^site\/infra\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "files", place: "data", glyph: "bucket", product: "S3" },
-  { stack: /^site\/infra\/azure$/, type: /^azapi_resource$/, node: "app", place: "delivery", glyph: "app", product: "Static Web Apps" },
-  { stack: /^bootstrap\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "state", place: "state", glyph: "database", product: "S3" },
-  { stack: /^bootstrap\/aws$/, type: /^aws_iam_/, node: "identity", place: "identity", glyph: "key", product: "IAM" },
-  { stack: /^bootstrap\/azure$/, type: /^azurerm_storage_/, node: "state", place: "state", glyph: "database", product: "Storage account" },
+export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; node: string; place: Layer | Platform; glyph: Glyph; product: string; icon?: IconName }[] = [
+  { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_(?:distribution|origin_access_control)$/, node: "cdn", place: "delivery", glyph: "cdn", product: "Amazon CloudFront", icon: "aws-cloudfront" },
+  { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_function$/, node: "edge", place: "compute", glyph: "function", product: "CloudFront Functions", icon: "aws-cloudfront-functions" },
+  { stack: /^site\/infra\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "files", place: "data", glyph: "bucket", product: "Amazon S3", icon: "aws-s3" },
+  { stack: /^site\/infra\/azure$/, type: /^azapi_resource$/, node: "app", place: "delivery", glyph: "app", product: "Azure Static Web Apps", icon: "azure-static-web-apps" },
+  { stack: /^bootstrap\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "state", place: "state", glyph: "database", product: "Amazon S3", icon: "aws-s3" },
+  { stack: /^bootstrap\/aws$/, type: /^aws_iam_/, node: "identity", place: "identity", glyph: "key", product: "AWS IAM", icon: "aws-iam" },
+  { stack: /^bootstrap\/azure$/, type: /^azurerm_storage_/, node: "state", place: "state", glyph: "database", product: "Azure Storage account", icon: "azure-storage-account" },
   { stack: /^bootstrap\/azure$/, type: /^azurerm_(?:role_definition|role_assignment|user_assigned_identity|federated_identity_credential)$/, node: "identity", place: "identity", glyph: "key", product: "Entra ID" },
-  { stack: /^bootstrap\/gcp$/, type: /^google_storage_bucket/, node: "state", place: "state", glyph: "database", product: "Cloud Storage" },
-  { stack: /^bootstrap\/gcp$/, type: /^google_bigquery_dataset/, node: "cost", place: "cost", glyph: "coin", product: "BigQuery" },
+  { stack: /^bootstrap\/gcp$/, type: /^google_storage_bucket/, node: "state", place: "state", glyph: "database", product: "Cloud Storage", icon: "gcp-cloud-storage" },
+  { stack: /^bootstrap\/gcp$/, type: /^google_bigquery_dataset/, node: "cost", place: "cost", glyph: "coin", product: "BigQuery", icon: "gcp-bigquery" },
   { stack: /^bootstrap\/gcp$/, type: /^google_logging_log_view/, node: "monitoring", place: "monitoring", glyph: "chart", product: "Cloud Logging" },
   { stack: /^bootstrap\/gcp$/, type: /^google_(?:iam_workload_identity_pool|project_iam_custom_role|project_iam_member)/, node: "identity", place: "identity", glyph: "key", product: "IAM" },
   { stack: /^bootstrap\//, type: /^(?:random_id|azurerm_resource_group|azurerm_management_lock)$/, node: "other", place: "other", glyph: "box", product: "" },
@@ -35,6 +36,8 @@ export interface Node {
   id: string;
   place: Layer | Platform;
   glyph: Glyph;
+  /** The owner's icon for it, where a package has one. */
+  icon?: IconName;
   product: string;
   /** The resources it stands for, stack/type.name. */
   resources: string[];
@@ -51,7 +54,7 @@ export function nodesOf(resources: Resource[]): Node[] {
     const rule = NODE_RULES.find((r) => r.stack.test(owner.stack) && r.type.test(owner.type) && (!r.name || r.name.test(owner.name)));
     if (!rule) throw new Error(`${key(one)} has no place in the blueprint`);
     let node = nodes.find((n) => n.id === rule.node);
-    if (!node) nodes.push((node = { id: rule.node, place: rule.place, glyph: rule.glyph, product: rule.product, resources: [] }));
+    if (!node) nodes.push((node = { id: rule.node, place: rule.place, glyph: rule.glyph, ...(rule.icon ? { icon: rule.icon } : {}), product: rule.product, resources: [] }));
     else if (!node.product && rule.product) node.product = rule.product;
     node.resources.push(key(one));
   }
@@ -191,6 +194,8 @@ export interface Shape {
   h: number;
   kind: "cloud" | "boundary" | "lane" | "node" | "actor" | "stage" | "platform";
   glyph?: Glyph;
+  /** Where the owner's icon is served; drawn in place of the glyph. */
+  icon?: string;
   lines: { text: string; style: "title" | "code" | "note" }[];
   /** For a node: its resources. */
   resources?: string[];
@@ -234,7 +239,7 @@ export interface Region {
 }
 
 /** One cloud's blueprint. `region`: the region of its site's stack, on the layer it belongs to, where the code writes it. */
-export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: Job[], region: Region | null, words: BlueprintWords): Blueprint {
+export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: Job[], region: Region | null, words: BlueprintWords, official = OFFICIAL): Blueprint {
   const shapes: Shape[] = [];
   const left = PAD + LEFT;
   const right = WIDTH - PAD - RIGHT;
@@ -299,7 +304,7 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
       if ((PLATFORM as string[]).includes(node.place)) lines.push({ text: words.platform[node.place as Platform], style: "title" });
       if (node.product) lines.push({ text: node.product, style: "note" });
       lines.push({ text: words.count(node.resources.length), style: "note" });
-      return { id: node.id, lines, glyph: node.glyph, extra: { resources: node.resources } };
+      return { id: node.id, lines, glyph: node.glyph, extra: { resources: node.resources, ...(official && node.icon ? { icon: iconPath(node.icon) } : {}) } };
     }), left + 3 * GAP, inner - 6 * GAP, "node", 2);
     shapes.push({ id: `lane-${title}`, x: left + 2 * GAP, y: top, w: inner - 4 * GAP, h: y - top, kind: "lane", lines: label.lines, dashed: true });
     y += GAP;

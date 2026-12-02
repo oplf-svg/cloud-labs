@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { iconTerms } from "../pages/src/pictures/icons.ts";
 import { SERVED, licences } from "./third-party.mjs";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
@@ -55,7 +56,7 @@ describe("the licences of what others wrote", () => {
       writeFileSync(join(folder, path), text);
     };
     try {
-      for (const path of ["scripts/collect-builds.mjs", "scripts/third-party.mjs", "package-lock.json"]) put(path, read(path));
+      for (const path of ["scripts/collect-builds.mjs", "scripts/third-party.mjs", "pages/src/pictures/icons.ts", "package-lock.json"]) put(path, read(path));
       for (const name of SERVED) for (const path of [`node_modules/${name}/package.json`, licenceOf(name)]) put(path, read(path));
       // Long enough that another level of compression has another size, and not only ASCII.
       const built = { "angular/main.js": `"‹";${Array.from({ length: 4000 }, (_, i) => `f(${(i * 7919) % 10007})`).join(";")}`, "react/main.js": "console.log('›');\n", "react/more.js": "more();\n", "react/style.css": "a{}", "react/odd.js": Buffer.from([47, 47, 255, 254, 128, 13, 10]), "react/font.woff2": Buffer.from([0, 255, 254, 128, 10, 13]) };
@@ -67,7 +68,8 @@ describe("the licences of what others wrote", () => {
       const list = () => readdirSync(there, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name).slice(there.length + 1)).toSorted();
       const expected = [...Object.keys(built), "third-party.txt"].toSorted();
       expect(list()).toEqual(expected);
-      expect(readFileSync(join(there, "third-party.txt"), "utf8")).toBe(licences());
+      // The packages, then the service icons of the blueprints with their owners' terms.
+      expect(readFileSync(join(there, "third-party.txt"), "utf8")).toBe(`${licences()}\n${"=".repeat(72)}\n\n${iconTerms()}`);
       const where = (name) => (name.endsWith(".js") ? "/*! Licences of what others wrote: /builds/third-party.txt */\n" : "");
       for (const [name, body] of Object.entries(built)) expect(readFileSync(join(there, name)).equals(Buffer.concat([Buffer.from(where(name)), Buffer.from(body)])), name).toBe(true);
       const size = (...names) => names.reduce((sum, name) => sum + gzipSync(built[name], { level: 9 }).length, 0);

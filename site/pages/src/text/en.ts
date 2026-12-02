@@ -201,6 +201,7 @@ export const en: SiteWords = {
       resources: (n) => `${n} block${n === 1 ? "" : "s"} of code`,
       label: { tls: "HTTPS", viewer: "function on every visitor's request", origin: "only this distribution may read (signed, OAC); public access blocked", oidc: "OIDC trust, no secret named as a key", approves: "approves, as the required reviewer", uploads: "uploads", state: (algorithm) => `state: versioned, encrypted (${algorithm})`, entra: "state: Entra only, no shared key, no anonymous access" },
       steps: "The numbered links:", evidence: "because the code says", noLabel: "the code says nothing more about this link",
+      icons: "The service icons are by Amazon Web Services, Microsoft and Google, from their packages for architecture diagrams, unchanged. They stay under their owners' terms, not under this site's licence, as listed in",
     },
     rules: {
       title: "House rules",

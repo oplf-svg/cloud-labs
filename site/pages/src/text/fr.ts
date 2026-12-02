@@ -201,6 +201,7 @@ export const fr: SiteWords = {
       resources: (n) => `${n} bloc${n > 1 ? "s" : ""} de code`,
       label: { tls: "HTTPS", viewer: "fonction à chaque requête du visiteur", origin: "seule cette distribution peut lire (signé, OAC) ; accès public bloqué", oidc: "confiance OIDC, aucun secret nommé comme une clé", approves: "approuve, en tant que relecteur requis", uploads: "téléverse", state: (algorithm) => `état : versionné, chiffré (${algorithm})`, entra: "état : Entra seulement, sans clé partagée, sans accès anonyme" },
       steps: "Les liens numérotés :", evidence: "parce que le code dit", noLabel: "le code n'en dit pas plus sur ce lien",
+      icons: "Les icônes des services sont d'Amazon Web Services, de Microsoft et de Google, tirées telles quelles de leurs kits pour les schémas d'architecture. Elles restent soumises aux conditions de leurs propriétaires, et non à la licence de ce site, comme l'indique",
     },
     rules: {
       title: "Règles de la maison",

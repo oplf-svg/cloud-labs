@@ -132,6 +132,8 @@ export interface SiteWords {
       platformTitle: string; approval: string; resources: (n: number) => string;
       label: { tls: string; viewer: string; origin: string; oidc: string; approves: string; uploads: string; state: (algorithm: string) => string; entra: string };
       steps: string; evidence: string; noLabel: string;
+      /** Under the blueprints, before a link to third-party.txt. */
+      icons: string;
     };
     rules: { title: string; list: string[] };
   };

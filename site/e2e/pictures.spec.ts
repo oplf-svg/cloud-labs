@@ -135,7 +135,15 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
           return out;
         });
         expect(wrong, await svg.getAttribute("id")).toEqual([]);
-        expect(await svg.locator("script, foreignObject, a, image").count()).toBe(0);
+        expect(await svg.locator("script, foreignObject, a").count()).toBe(0);
+        // The only images are the owners' service icons, from this site's own /icons/, each there as an SVG.
+        for (const image of await svg.locator("image").all()) {
+          const href = (await image.getAttribute("href"))!;
+          expect(href).toMatch(/^\/icons\/(?:aws|azure|gcp)\/[A-Za-z0-9_.-]+\.svg$/);
+          const answer = await page.request.get(href);
+          expect(answer.status(), href).toBe(200);
+          expect(answer.headers()["content-type"], href).toContain("image/svg+xml");
+        }
         // One marker for each link, and one step below for each.
         const links = await svg.locator("path.line").count();
         await expect(svg.locator("g.step")).toHaveCount(links);
