@@ -40,8 +40,9 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
   lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items.
 - The workload boundary, which every role that a pipeline makes carries, denies everything on the receiver to every role but the
   receiver's three. So no pipeline can make a role of another name that reaches it. To fit AWS's limit, the boundary names the
-  receiver by pattern: **in London, a name that starts with `live-`, and the DynamoDB table `live`, are the receiver's.** Other
-  stacks must not use them.
+  receiver by pattern: **in London, any resource whose ARN has a part (after a `:` or a `/`) that starts with `live-`, and the
+  DynamoDB table `live`, are the receiver's** (for example a log group `/aws/ecs/live-orders` too). Other stacks must not use
+  such names. Only the function's role may open the secret, whatever call or path reaches it.
 - Nobody else may ask SSM for the parameters under `/` or `/live-receiver`, so the secret cannot be read that way either; change
   the default event bus, which carries the alarms to the stop; set a log policy for the whole account; or point a queue or a
   stream at the function.
@@ -64,7 +65,8 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
    the limits: the alarms count those from before the stop too, so it would be stopped again at once. After a stop for the
    day, that can last up to a day, unless a pull request raises the day's limit. Both switch it on and then put the alarms
    back to OK: EventBridge starts the stop only when an alarm turns to ALARM, so one still in ALARM would not stop it again.
-   `start` is red if a minute and a half later the function is not on. A deploy that switches it on waits the same way.
+   `start` is red if a minute and a half later the function is not on. A deploy that switches it on also refuses while the
+   calls are above the limits, but does not look again afterwards: the mails say if the stop fires.
    The URL is open (GitHub cannot sign in to AWS), so a flood of forged requests is refused by the signature but still billed per
    request until the stop: at most `stop_after_requests_in_5_minutes` and a few minutes more. While it lasts, GitHub's own deliveries
    may get 429. CloudFront with a rate rule of AWS WAF in front would stop a flood earlier, at a monthly price; not done.
@@ -73,7 +75,7 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
 
 Each morning the workflow `live-aws` looks once by itself and turns red if what is live is not what `main` says, the automatic
 stop included. Every look also turns red if the function's policy has a statement beyond the two of this stack, or one of those two grants
-another right, to someone else, or without its condition,
+another right, to someone else, or without its condition and its value,
 if anything makes Lambda call it (a queue or a stream), or if a rule of the stop has a second target: Terraform reads only what it
 made, so these would not show in a plan. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
 

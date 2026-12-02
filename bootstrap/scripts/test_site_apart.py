@@ -19,7 +19,8 @@ def without_comments(source):
 
 
 SITE = without_comments(text("bootstrap/aws/site.tf"))
-INFRA = without_comments(text("site/infra/aws/main.tf"))
+# Every file of the site's AWS stack: a resource in a file of its own counts too.
+INFRA = "".join(without_comments(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "site/infra/aws").glob("*.tf")))
 
 
 class SiteApart(unittest.TestCase):
@@ -58,7 +59,7 @@ class SiteApart(unittest.TestCase):
             "aws_s3_bucket_lifecycle_configuration", "aws_s3_bucket_policy", "aws_cloudfront_origin_access_control",
             "aws_cloudfront_function", "aws_cloudfront_distribution",
         }
-        # A new kind of resource in site/infra/aws has to be added to the deny (bootstrap/aws/site.tf) and here.
+        # A new kind of resource anywhere in site/infra/aws has to be added to the deny (bootstrap/aws/site.tf) and here.
         self.assertEqual(kinds, named)
 
     def test_the_others_may_only_look(self):

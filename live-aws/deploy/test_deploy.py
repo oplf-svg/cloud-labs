@@ -456,6 +456,8 @@ class NothingElse(unittest.TestCase):
             World("x", statements=[{**public, "Action": "lambda:UpdateFunctionCode"}]),
             World("x", statements=[{**public, "Principal": {"AWS": "arn:aws:iam::444455556666:root"}}]),
             World("x", statements=[{**through, "Condition": {}}]),
+            World("x", statements=[{**through, "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "false"}}}]),
+            World("x", statements=[{**public, "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "AWS_IAM"}}}]),
             World("x", mappings=[{"UUID": "u"}]),
             World("x", targets=2),
             World("x", targets={"live-stop-failed": 2}),

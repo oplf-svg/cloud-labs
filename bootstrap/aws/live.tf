@@ -55,6 +55,19 @@ locals {
     Resource = ["arn:aws:events:${local.live_aws}:event-bus/default", "arn:aws:ssm:${local.live_aws}:parameter/", "arn:aws:ssm:${local.live_aws}:parameter/live-receiver"]
   }
 
+  # Whatever path or call reaches the secret, only the function's role may open it: SSM decrypts a SecureString with its parameter's
+  # ARN in the encryption context. This holds even if AWS checks a call by path against another string than the ones above.
+  live_aws_no_secret = {
+    Sid      = "NoOpeningTheSecret"
+    Effect   = "Deny"
+    Action   = "kms:Decrypt"
+    Resource = "*"
+    Condition = {
+      StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = "*:parameter/live-receiver/*" }
+      ArnNotLike = { "aws:PrincipalArn" = local.live_aws_roles.function }
+    }
+  }
+
   # A subscription filter for the whole account would get every line of the receiver's logs. It is a policy of the account, so
   # no stack may set one.
   live_aws_no_account_logs = {
@@ -90,7 +103,8 @@ locals {
     "arn:aws:dynamodb:${local.live_aws}:table/live/*",
     "${local.iam}:role${local.workload_path}live-*",
   ]
-  live_aws_boundary_denies = [
+  # Without their names: AWS takes at most 6,144 characters. The statements are the same as in live-aws-apart and site-apart.
+  live_aws_boundary_denies = [for statement in [
     {
       Sid       = "OnlyTheReceiversRolesReachIt"
       Effect    = "Deny"
@@ -100,10 +114,12 @@ locals {
     },
     # The site (site.tf), to every role that a pipeline makes, the receiver's too.
     { Sid = "NotTheSite", Effect = "Deny", Action = "*", Resource = local.site_named },
-    local.live_aws_no_path_reads,
+    # The bus only: here the deny on opening the secret holds whatever path a workload asks for.
+    { Effect = "Deny", Action = "events:UpdateEventBus", Resource = local.live_aws_no_path_reads.Resource[0] },
+    local.live_aws_no_secret,
     local.live_aws_no_account_logs,
     local.live_aws_no_mappings,
-  ]
+  ] : { for key, value in statement : key => value if key != "Sid" }]
 
   # For the environment of the same name in cloud-labs.
   live_aws_secrets = { live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn } }
@@ -313,6 +329,7 @@ resource "aws_iam_policy" "live_aws_apart" {
         Resource  = local.live_aws_all
       },
       local.live_aws_no_path_reads,
+      local.live_aws_no_secret,
       local.live_aws_no_account_logs,
       local.live_aws_no_mappings,
     ]

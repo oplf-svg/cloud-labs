@@ -194,7 +194,7 @@ run "permissions" {
     condition = alltrue([
       for p in [aws_iam_policy.guardrails, aws_iam_policy.workload_boundary] : alltrue([
         for sid in ["NoAccountBillingOrPersonalData", "NoPurchasesOrCommitments", "NoOtherSignIn", "NoRoleChaining"] :
-        contains([for s in jsondecode(p.policy).Statement : s.Sid if s.Effect == "Deny"], sid)
+        contains([for s in jsondecode(p.policy).Statement : try(s.Sid, "") if s.Effect == "Deny"], sid)
       ])
     ])
     error_message = "Pipelines and the workloads they create share the same denies."
@@ -284,7 +284,7 @@ run "models" {
 
   # Written out again here on purpose, so that a change to models.json fails the test.
   assert {
-    condition = jsonencode([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if s.Sid == "OnlyListedModels"]) == jsonencode([{
+    condition = jsonencode([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if try(s.Sid, "") == "OnlyListedModels"]) == jsonencode([{
       Sid    = "OnlyListedModels"
       Effect = "Deny"
       Action = "bedrock:Invoke*"
@@ -603,8 +603,7 @@ run "live_aws" {
   # Else an apply role could make a workload role of another name, with rights on the receiver.
   assert {
     condition = (
-      one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if s.Sid == "OnlyTheReceiversRolesReachIt"]) == {
-        Sid    = "OnlyTheReceiversRolesReachIt"
+      one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if can(s.Condition.ArnNotLike) && try(s.Action, "") == "*"]) == {
         Effect = "Deny"
         Action = "*"
         Resource = [
@@ -614,24 +613,43 @@ run "live_aws" {
         ]
         Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
       }
-      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoReachAround", Effect = "Deny", Action = ["events:UpdateEventBus", "ssm:GetParametersByPath"], Resource = ["arn:aws:events:eu-west-2:111122223333:event-bus/default", "arn:aws:ssm:eu-west-2:111122223333:parameter/", "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver"] })
-      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoAccountWideLogs", Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = "events:UpdateEventBus", Resource = "arn:aws:events:eu-west-2:111122223333:event-bus/default" })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" })
       && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
-        Sid       = "NoMappingToIt"
         Effect    = "Deny"
         Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
         Resource  = "*"
         Condition = { StringLike = { "lambda:FunctionArn" = ["*function:live-receiver*", "live-receiver*"] } }
       })
+      # Only the function's role may open the secret, whichever call reaches it: in the boundary and for the 15.
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
+        Effect   = "Deny"
+        Action   = "kms:Decrypt"
+        Resource = "*"
+        Condition = {
+          StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = "*:parameter/live-receiver/*" }
+          ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::111122223333:role/workload/live-receiver" }
+        }
+      })
+      && contains(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement, merge({
+        Effect   = "Deny"
+        Action   = "kms:Decrypt"
+        Resource = "*"
+        Condition = {
+          StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = "*:parameter/live-receiver/*" }
+          ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::111122223333:role/workload/live-receiver" }
+        }
+      }, { Sid = "NoOpeningTheSecret" }))
+      && one([for s in jsondecode(aws_iam_role_policy.live_receiver["function"].policy).Statement : s.Condition.StringEquals["kms:EncryptionContext:PARAMETER_ARN"] if s.Sid == "OpenItsSecret"]) == "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver/github-secret"
     )
-    error_message = "Every role that a pipeline makes carries the same deny, except the receiver's own three, and none may read parameters by path."
+    error_message = "Every role that a pipeline makes carries the same deny, except the receiver's own three, and only the function's role may open the secret."
   }
 
   # The boundary names the receiver by pattern: every one of its resources has to match one.
   assert {
     condition = alltrue([
       for arn in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"]) :
-      anytrue([for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if s.Sid == "OnlyTheReceiversRolesReachIt"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))])
+      anytrue([for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if can(s.Condition.ArnNotLike) && try(s.Action, "") == "*"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))])
     ])
     error_message = "A resource of the receiver is not in the boundary's deny."
   }
@@ -643,7 +661,7 @@ run "live_aws" {
         "arn:aws:dynamodb:eu-west-2:111122223333:table/livestock", "arn:aws:logs:eu-west-2:111122223333:log-group:/aws/lambda/liveness",
         "arn:aws:execute-api:eu-west-2:111122223333:abc123/live/GET/x", "arn:aws:lambda:eu-west-2:111122223333:function:delivery",
         "arn:aws:sqs:eu-west-2:111122223333:olive", "arn:aws:ssm:eu-west-2:111122223333:parameter/app/live", "arn:aws:dynamodb:eu-west-1:111122223333:table/live",
-      ] : [for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if s.Sid == "OnlyTheReceiversRolesReachIt"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))]
+      ] : [for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if can(s.Condition.ArnNotLike) && try(s.Action, "") == "*"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))]
     ]))
     error_message = "The boundary's patterns reach names that are not the receiver's."
   }
@@ -745,8 +763,7 @@ run "site_apart" {
   assert {
     condition = (
       # No exception: not even the receiver's roles.
-      one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if s.Sid == "NotTheSite"]) == {
-        Sid      = "NotTheSite"
+      one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if try(s.Action, "") == "*" && !can(s.Condition) && try(s.Resource, "") != "*"]) == {
         Effect   = "Deny"
         Action   = "*"
         Resource = one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"])
