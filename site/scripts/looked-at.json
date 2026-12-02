@@ -1,8 +1,25 @@
 [
   { "id": "GHSA-25mm-r35j-6hgm", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "A sync extraction that hangs on a damaged archive. Only @angular/cli brings it, through node-gyp for npm's own installs, which the build never runs. Goes with Angular 22" },
   { "id": "GHSA-3g3m-2fjr-6pw4", "package": "glob", "version": "13.0.7", "until": "2026-12-31", "why": "Only ng update loads it, and this site never runs that. Goes with Angular 22" },
+  { "id": "GHSA-3wwj-8j6r-q339", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "Unpacking and reading archives (symlinks, PAX headers, memory). Only @angular/cli brings tar, through pacote and node-gyp for npm's own installs, which the build never runs. Goes when @angular/cli takes tar 8" },
+  { "id": "GHSA-4pf9-5fpx-xmr6", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-6wwr-g865-f46r", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-72fp-85cc-g945", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-7c32-79xj-j3jp", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-98v3-7xjr-fg83", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-c859-jr93-m5j4", "package": "minimatch", "version": "10.2.6", "until": "2026-12-31", "why": "About minimatch.escape, which nothing that the build runs calls. Only @angular/cli brings it. Goes with Angular 22" },
+  { "id": "GHSA-ffhw-4r4q-5cwv", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-g3hv-75wg-m249", "package": "minimatch", "version": "10.2.6", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-ghv9-86vm-4v8m", "package": "cross-spawn", "version": "7.0.6", "until": "2026-12-31", "why": "On Windows only, and only @angular/cli brings it, through its MCP server, which the build never starts. Goes with Angular 22" },
-  { "id": "GHSA-qxr8-q827-836c", "package": "glob", "version": "13.0.7", "until": "2026-12-31", "why": "Only ng update loads it, and this site never runs that. Goes with Angular 22" }
+  { "id": "GHSA-gvrf-jx37-rjv5", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-hqgx-p3r3-2cfg", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-jmj2-9c5q-vw73", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-mhqm-9wj8-w7r4", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-mpg7-vg3p-wc3m", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-p96f-8xj2-g85p", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-ph3c-p786-j4rp", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-qv2w-fc3h-pm27", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-qxr8-q827-836c", "package": "glob", "version": "13.0.7", "until": "2026-12-31", "why": "Only ng update loads it, and this site never runs that. Goes with Angular 22" },
+  { "id": "GHSA-rgjp-p5j7-w36x", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-wpwg-r92p-fjjh", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" }
 ]
