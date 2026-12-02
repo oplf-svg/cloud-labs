@@ -4,7 +4,7 @@ Run once, as Owner of the subscription, in Cloud Shell. Nothing here needs a key
 
 | You run | It creates | Cost |
 |---|---|---|
-| `terraform apply`, once | 16 managed identities with one federated credential each, 6 custom roles, 43 role assignments | Free |
+| `terraform apply`, once | 18 managed identities (17 with one federated credential each, and the live feed's stop), 7 custom roles, 50 role assignments, the live feed's group and budget | Free |
 | | 1 resource group for the bootstrap, locked against deletion, and 1 empty one per repo | Free |
 | | 1 storage account for state, 6 containers: encrypted, versioned, no public access, no keys | Under 0.05 USD a month |
 
@@ -53,7 +53,7 @@ for doing it by hand.
    export PATH=/tmp/tf-bin:$PATH TF_DATA_DIR=/tmp/tf-azure TF_VAR_subscription_id=$(az account show --query id --output tsv)
    ```
 
-6. Plan. It must end with `Plan: 97 to add, 0 to change, 0 to destroy.` If Terraform cannot get a token, run `az login`
+6. Plan. It must end with `Plan: 111 to add, 0 to change, 0 to destroy.` If Terraform cannot get a token, run `az login`
    and try again.
 
    ```bash
@@ -89,10 +89,10 @@ for doing it by hand.
 
 ## Check it
 
-Every subject Azure trusts, against the two lists in this repo:
+Every subject Azure trusts, against the three lists in this repo:
 
 ```bash
-diff <(jq -r '.[][]' ../subjects.json ../cost.json | sort) <(for i in $(az identity list -g rg-github-bootstrap --query '[].name' -o tsv); do az identity federated-credential list -g rg-github-bootstrap --identity-name "$i" --query '[].subject' -o tsv; done | sort) && echo "16 subjects match"
+diff <(jq -r '.[][]' ../subjects.json ../cost.json ../live.json | sort) <(for i in $(az identity list -g rg-github-bootstrap --query '[].name' -o tsv); do az identity federated-credential list -g rg-github-bootstrap --identity-name "$i" --query '[].subject' -o tsv; done | sort) && echo "17 subjects match"
 ```
 
 The storage account: `public` and `keys` are `false`, `tls` is `TLS1_2`, and `versioning` is `true`.

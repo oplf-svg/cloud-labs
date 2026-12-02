@@ -8,13 +8,13 @@ reach AWS, Azure and Google Cloud with short-lived tokens and no stored keys, an
 | How to run it | `run.sh aws`, [runbook](aws/RUNBOOK.md) | `run.sh azure`, [runbook](azure/RUNBOOK.md) | `run.sh gcp`, [runbook](gcp/RUNBOOK.md) |
 | Region | `eu-west-2` | `uksouth` | `europe-west2` |
 | GitHub is trusted through | an IAM OIDC provider | a federated credential on each identity | a workload identity pool and provider |
-| Identities | 16 IAM roles | 16 managed identities | 16 exact subjects, no service accounts |
+| Identities | 17 IAM roles | 17 managed identities | 16 exact subjects, no service accounts |
 | State | S3 bucket, one prefix per repo | storage account, one container per repo | Cloud Storage bucket, one prefix per repo |
 | Kept apart from what the repos deploy by | IAM paths, denies and the bucket's own policy | a resource group of its own | a project of its own |
-| Resources created | 106 | 97 | 59 |
+| Resources created | 150 | 111 | 59 |
 
 Account, subscription and project ids are inputs at run time. None of them is in this repo. Budgets are not part of
-these stacks.
+these stacks, except the live feed's own on AWS and Azure.
 
 ## Identities
 

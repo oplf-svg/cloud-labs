@@ -14,8 +14,11 @@ import time
 import unittest
 
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"aws": 106, "azure": 97, "gcp": 59}
+EXPECTED = {"aws": 150, "azure": 111, "gcp": 59}
 SUBJECTS = [s for file in ("subjects.json", "cost.json") for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()]
+# Each cloud also trusts its own identity of the live feed, from a file of its own; Google Cloud has none.
+LIVE = {cloud: [s for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()] for cloud, file in (("aws", "live-aws.json"), ("azure", "live.json"))}
+TRUSTED = {cloud: SUBJECTS + LIVE.get(cloud, []) for cloud in EXPECTED}
 
 TERRAFORM = r"""#!/usr/bin/env python3
 import json, os, pathlib, sys
@@ -137,7 +140,7 @@ class Run(unittest.TestCase):
 
     def prepare(self, cloud, github=0, **conf):
         total = conf.pop("total", EXPECTED[cloud])
-        (self.box / "conf.json").write_text(json.dumps({"cloud": cloud, "total": total, "subjects": SUBJECTS} | conf))
+        (self.box / "conf.json").write_text(json.dumps({"cloud": cloud, "total": total, "subjects": TRUSTED[cloud]} | conf))
         self.tool(self.box / "bootstrap/scripts/github_checks.py", f"#!/usr/bin/env python3\nraise SystemExit({github})\n")
         return ["bash", str(self.box / "bootstrap/scripts/run.sh"), cloud], {
             **os.environ,
@@ -215,7 +218,7 @@ class Run(unittest.TestCase):
             self.assertEqual((self.box / "remote").read_text(), str(EXPECTED[cloud]))
             for leftover in ("terraform.tfstate", "terraform.tfstate.backup", "tfplan"):
                 self.assertFalse((self.stack / leftover).exists(), leftover)
-            self.assertIn("16 subjects match", self.out)
+            self.assertIn(f"{len(TRUSTED[cloud])} subjects match", self.out)
             self.assertIn('{"cloud": "' + cloud, self.out)
             self.assertNotRegex(self.log(), r"terraform (destroy|apply -auto)")
             for line in self.log().splitlines():
@@ -305,7 +308,7 @@ class Run(unittest.TestCase):
             self.assertEqual(self.go(cloud, bucket="tfstate-0a1b2c3d", answer="yes" if cloud == "gcp" else "no"), 0, self.out)
             self.assertFalse(self.applied())
             self.assertIn("tfstate-0a1b2c3d", (self.stack / "backend.tf").read_text())
-            self.assertIn("16 subjects match", self.out)
+            self.assertIn(f"{len(TRUSTED[cloud])} subjects match", self.out)
 
     def test_run_again_for_a_new_output(self):
         for cloud in self.each_cloud():
@@ -344,7 +347,7 @@ class Run(unittest.TestCase):
             self.assertEqual(self.go(cloud, **later), 0, self.out)
             self.assertIn("This will create 0 and change 15 resources, and delete none, in:", self.out)
             self.assertTrue(self.applied())
-            self.assertIn("16 subjects match", self.out)
+            self.assertIn(f"{len(TRUSTED[cloud])} subjects match", self.out)
             self.assertEqual((self.box / "remote").read_text(), str(EXPECTED[cloud]))
 
     def test_a_replacement_stops_a_later_change(self):
@@ -364,7 +367,7 @@ class Run(unittest.TestCase):
                 (self.box / "remote").write_text(str(EXPECTED[cloud]))
                 for wrong in ({"extra_subjects": [old]}, {"subjects": [old, *SUBJECTS[1:]]}, {"subjects": SUBJECTS[1:]}):
                     self.assertEqual(self.go(cloud, bucket="tfstate-0a1b2c3d", **wrong), 1)
-                    self.assertIn("differs from subjects.json and cost.json", self.out)
+                    self.assertIn("differs from subjects.json, cost.json", self.out)
                     self.assertNotIn("pbpaste", self.out)
 
     def test_the_cost_identity_is_trusted_too(self):
@@ -373,6 +376,24 @@ class Run(unittest.TestCase):
             (self.box / "remote").write_text(str(EXPECTED[cloud]))
             self.assertEqual(self.go(cloud, bucket="tfstate-0a1b2c3d", subjects=[subject for subject in SUBJECTS if subject != cost]), 1)
             self.assertIn(f"< {cost}", self.out)
+
+    def test_each_cloud_trusts_its_own_live_identity_and_no_other(self):
+        files = {"aws": "live-aws.json", "azure": "live.json"}
+        for cloud in self.each_cloud():
+            (self.box / "remote").write_text(str(EXPECTED[cloud]))
+            # The live identity of another cloud, next to the right ones; and, where there is one, this cloud's own missing.
+            wrongs = [{"extra_subjects": subjects} for other, subjects in LIVE.items() if other != cloud]
+            if cloud in LIVE:
+                wrongs.append({"subjects": SUBJECTS})
+            for wrong in wrongs:
+                self.assertEqual(self.go(cloud, bucket="tfstate-0a1b2c3d", **wrong), 1)
+                self.assertIn("STOPPED: The list above differs from subjects.json, cost.json", self.out)
+                self.assertNotIn("pbpaste", self.out)
+            if cloud in LIVE:
+                self.assertIn(f"cost.json and {files[cloud]} (< expected", self.out)
+                self.assertIn(f"< {LIVE[cloud][0]}", self.out)
+            self.assertEqual(self.go(cloud, bucket="tfstate-0a1b2c3d"), 0, self.out)
+            self.assertIn(f"{len(TRUSTED[cloud])} subjects match", self.out)
 
     def test_google_gets_the_apis_that_it_needs(self):
         self.assertEqual(self.go("gcp"), 0, self.out)
@@ -484,7 +505,7 @@ class Run(unittest.TestCase):
             self.assertEqual(self.there(cloud, **later), 0, self.out)
             self.assertIn("This will create 0 and change 5 resources, and delete none, in:", self.out)
             self.assertTrue(self.applied())
-            self.assertIn("16 subjects match", self.out)
+            self.assertIn(f"{len(TRUSTED[cloud])} subjects match", self.out)
             # GitHub has the ids already, so they are not on the screen.
             self.assertIn("Nothing new", self.out)
             self.assertNotIn('{"cloud": "', self.out)
