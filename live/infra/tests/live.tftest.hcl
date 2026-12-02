@@ -435,9 +435,19 @@ run "the_automatic_stop" {
         && alert.body.properties.criteria.allOf[0].timeAggregation == "Total"
         && alert.body.properties.actions == [{ actionGroupId = azapi_resource.action_group[0].id }]
       ])
-      && [for key in ["five-minutes", "day"] : [azapi_resource.alert[key].body.properties.windowSize, azapi_resource.alert[key].body.properties.evaluationFrequency, azapi_resource.alert[key].body.properties.criteria.allOf[0].threshold]] == [["PT5M", "PT1M", 50000], ["PT24H", "PT1H", 300000]]
+      && [for key in ["five-minutes", "day"] : [azapi_resource.alert[key].body.properties.windowSize, azapi_resource.alert[key].body.properties.evaluationFrequency, azapi_resource.alert[key].body.properties.criteria.allOf[0].threshold]] == [["PT5M", "PT1M", 50000], ["P1D", "PT1H", 300000]]
     )
     error_message = "More requests to the API than live.json allows in five minutes, or in a day, start the stop."
+  }
+
+  # Azure refuses any other time span for a metric alert (BadRequest "Invalid time span" at the first deploy, 2 December 2026).
+  assert {
+    condition = alltrue([
+      for alert in concat(values(azapi_resource.alert), azapi_resource.errors) :
+      contains(["PT1M", "PT5M", "PT10M", "PT15M", "PT30M", "PT1H", "PT6H", "PT12H", "P1D"], alert.body.properties.windowSize)
+      && contains(["PT1M", "PT5M", "PT15M", "PT30M", "PT1H"], alert.body.properties.evaluationFrequency)
+    ])
+    error_message = "A metric alert's window or frequency is not one that Azure takes."
   }
 
   assert {
