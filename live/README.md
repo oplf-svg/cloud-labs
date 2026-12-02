@@ -11,7 +11,7 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 
 | Part | What | Size |
 |---|---|---|
-| `ca-live` | One app, one replica, two containers: webhook-platform's API (`POST /hooks/github-cloud-labs`, `GET /live.json`, the only port on the internet, HTTPS only) and its worker (one row per run). A container that breaks is started again alone | 0.125 vCPU and 0.25 GiB each, 0.25 and 0.5 together |
+| `ca-live` | One app, one replica, two containers: webhook-platform's API (`POST /hooks/github-cloud-labs`, `GET /live.json`, the only port on the internet, HTTPS only) and its worker (one row per run). A container that breaks is started again alone | 0.25 vCPU and 0.5 GiB each, 0.5 and 1.0 together (Azure refuses 0.125 for a container) |
 | `job-live-migrate` | webhook-platform's migration, by hand | the same, while it runs |
 | `job-live-roles` | webhook-platform's program `roles`, from the same image: as the server's Entra administrator it makes the roles and the database, as the migration the app's rights. By hand | the same, while it runs |
 | `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Microsoft Entra ID only, no password. Reached over the internet with TLS; its firewall lets in exactly the addresses that the app goes out from, kept so by `deploy.py`, never "all of Azure" | Azure's free year |
@@ -90,33 +90,34 @@ the server asks for an Entra token of one of our two identities, and takes nothi
 cannot reach the database until the next deploy or `start`; `/health/ready` says so, the error alert mails when requests come,
 and the morning look is red at the latest the next morning. GitHub's deliveries in between are lost.
 
-## What it costs (Microsoft's price list for UK South, read on 1 December 2026, 20:46 to 20:48 UTC)
+## What it costs (Microsoft's price list for UK South, read on 1 December 2026, 20:46 to 20:48 UTC; Container Apps' four prices read again in Microsoft's Retail Prices API on 2 December, 15:29 UTC, unchanged)
 
 | | Price read | A month |
 |---|---|---|
-| The app, 0.25 vCPU and 0.5 GiB, one replica, idle | 0.000004 per vCPU-second and per GiB-second idle; 180,000 vCPU-s and 360,000 GiB-s free a month | 5.72 (7.88 if the free amount does not count against idle time) |
-| Each `/live/` page kept open all month | active vCPU 0.000034 per second while it is asked | up to about 2 |
+| The app, 0.5 vCPU and 1.0 GiB, one replica, idle | 0.000004 per vCPU-second and per GiB-second idle; 180,000 vCPU-s and 360,000 GiB-s free a month | 13.61 (15.77 if the free amount does not count against idle time) |
+| Each `/live/` page kept open all month | active vCPU 0.000034 per second while it is asked | up to about 4 |
 | Three metric alerts | 0.10 per time series a month | at most 0.30 |
 | Key Vault, about 5,000 reads a month | 0.03 per 10,000 | about 0.02 |
 | Logs, at most 0.03 GB a day | 2.88 per GB beyond 5 GB a month free for the whole billing account | 0, at most 2.60 if others use the free 5 GB |
 | Logic App, a few runs | about 0.0002 per action | about 0 |
 | PostgreSQL B1ms | 0.019 an hour | 0 in the free year (offered to this subscription), then 13.87 |
 | Its 32 GB | 0.133 per GB-month | 0 in the free year, then 4.26 |
-| **Total** | | **about 6 to 8 in the free year, then about 24 to 26** |
+| **Total** | | **about 14 to 16 in the free year, then about 32 to 34** |
 
 The worker asks the database once in 5 seconds (`PLATFORM_LOOPS=1`, `PLATFORM_PAUSE_MS=5000`), so that the replica stays below
 Azure's idle limits (under 0.01 vCPU and under 1,000 bytes a second received). That is expected, not measured: the first week's
 costs in Cost Management show it. The free amounts are per subscription; no other container app uses them today. Each page kept
-open adds up to 2, and there is no limit to visitors. A flood that stays under both stop limits all month
-brings at most about 9 million requests, about 3 USD, and counts the replica as active, about 14 more.
+open adds up to 4, and there is no limit to visitors. A flood that stays under both stop limits all month
+brings at most about 9 million requests, about 3 USD, and counts the replica as active, about 28 more.
 
 **What a network of our own would cost:** a Consumption environment in our own network is billed a standard load balancer
 (0.025 an hour, 18.25 a month) and a static public address (0.005 an hour, 3.65 a month), and the database's private DNS zone
 0.50: about 22.40 more each month. That is why there is none.
 
-The budget is 12 a month in the subscription's currency while the database is free (6 to 8 expected, plus a page or two kept
-open); it should go to 30 when the free year ends. A flood under both stop limits could reach about 23 in its month: the budget
-mails, the stop limits it.
+The budget is 12 a month in the subscription's currency, set for 0.25 vCPU (6 to 8 expected). At 0.5 vCPU the app alone is
+about 14 in the free year, so the budget mails every month until it goes to 20, and to 40 when the free year ends; webhook-platform
+running both programs in one process (0.25 vCPU, about 6 to 8 again) is the cheaper way. A flood under both stop limits could
+reach about 45 in its month: the budget mails, the stop limits it.
 Microsoft's price list also has a meter "Environment Management Hour" (0.10 an hour, from 1 November 2026); Microsoft's pages say
 it is for dedicated plans, private endpoints and planned maintenance, and that a Consumption-only environment costs nothing by
 itself. This stack uses none of those. The first bill shows whether that holds.
@@ -155,7 +156,7 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 
 - Whether Azure takes everything as it is written here: it is tested against a stand-in only. The first look shows it.
 - Whether the programs trust the database's certificate (`SSL Mode=VerifyFull`) with the roots in webhook-platform's image.
-- Whether Azure takes 0.125 vCPU per container; Microsoft's page names only what the containers add up to. If not, webhook-platform
+- Azure does not take 0.125 vCPU per container (the first deploy, 2 December 2026): each takes 0.25 now. If cost matters, webhook-platform
   runs both programs in one process instead.
 - Whether the app's outbound addresses stay the same for long, and how many Azure names.
 - Whether the morning look stays green on an unchanged stack: Azure may give some values back in another form (letter case, empty

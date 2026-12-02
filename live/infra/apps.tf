@@ -15,8 +15,10 @@ locals {
   # site's other copy never asks this receiver.
   live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net"
 
-  # Azure bills a replica, not a container: the two containers together are its smallest size, 0.25 vCPU and 0.5 GiB.
-  half = { cpu = 0.125, memory = "0.25Gi" }
+  # Azure bills a replica, not a container. It refused 0.125 vCPU for a container (HTTP 400, at the first deploy on
+  # 2 December 2026), so each of the two takes 0.25 vCPU and 0.5 GiB, and the replica 0.5 and 1.0, the smallest valid
+  # size for two containers. One process doing both would halve it again (README, "What it costs").
+  half = { cpu = 0.25, memory = "0.5Gi" }
   size = { cpu = 0.25, memory = "0.5Gi" }
 
   # A replica costs the idle rate only while it receives less than 1,000 bytes a second and uses less than 0.01 vCPU (Microsoft's
