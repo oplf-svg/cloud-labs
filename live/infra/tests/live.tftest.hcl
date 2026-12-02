@@ -275,9 +275,19 @@ run "with_an_image" {
     condition = (
       azapi_resource.app[0].body.properties.template.scale == { minReplicas = 1, maxReplicas = 1 }
       && [for container in azapi_resource.app[0].body.properties.template.containers : container.name] == ["api", "worker"]
-      && alltrue([for container in azapi_resource.app[0].body.properties.template.containers : container.resources == { cpu = 0.125, memory = "0.25Gi" }])
+      && alltrue([for container in azapi_resource.app[0].body.properties.template.containers : container.resources == { cpu = 0.25, memory = "0.5Gi" }])
     )
-    error_message = "One app, one replica, the smallest size Azure bills: the API and the worker share 0.25 vCPU and 0.5 GiB."
+    error_message = "One app, one replica, the smallest size Azure takes for two containers: 0.25 vCPU and 0.5 GiB each."
+  }
+
+  # Azure refuses a container below 0.25 vCPU, and a replica whose containers do not add up to 0.25 vCPU steps with 2 GiB per vCPU.
+  assert {
+    condition = alltrue([
+      for containers in [azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers, azapi_resource.roles[0].body.properties.template.containers] :
+      alltrue([for c in containers : c.resources.cpu >= 0.25 && floor(c.resources.cpu * 4) == c.resources.cpu * 4])
+      && sum([for c in containers : tonumber(trimsuffix(c.resources.memory, "Gi"))]) == 2 * sum([for c in containers : c.resources.cpu])
+    ])
+    error_message = "A container below 0.25 vCPU, or a replica that is not one of the sizes that Azure takes."
   }
 
   assert {
