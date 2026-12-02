@@ -119,8 +119,8 @@ class Settings(unittest.TestCase):
             return deploy.read_settings(path)
 
     def test_the_one_in_the_repo_is_read(self):
+        # Its values change with the release (the image, then on), so only that it is one that a deploy takes.
         self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
-        self.assertIs(deploy.read_settings()["on"], False)
 
     def test_an_image_is_named_by_its_fingerprint_and_whole_commit(self):
         good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}

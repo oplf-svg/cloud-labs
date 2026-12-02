@@ -137,6 +137,8 @@ override_resource {
 variables {
   subscription_id = "11111111-2222-3333-4444-555555555555"
   tenant_id       = "66666666-7777-8888-9999-000000000000"
+  # The runs' own settings, never the repo's live file, which names the image and then on from release day.
+  settings_file = "samples/no-image.json"
 }
 
 run "before_there_is_an_image" {

@@ -108,7 +108,8 @@ class Settings(unittest.TestCase):
             return deploy.read_settings(path)
 
     def test_the_one_in_the_repo_is_read(self):
-        self.assertEqual(deploy.read_settings(), {"image": None, "on": False, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000})
+        # Its values change with the release (the image, then on), so only that it is one that a deploy takes.
+        self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
 
     def test_wrong_ones_are_refused(self):
         good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}

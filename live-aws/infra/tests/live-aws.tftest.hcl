@@ -28,6 +28,8 @@ override_resource {
 
 variables {
   account_id = "111122223333"
+  # The runs' own settings, never the repo's live file, which names the image and then on from release day.
+  settings_file = "samples/no-image.json"
 }
 
 run "before_there_is_an_image" {
