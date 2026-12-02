@@ -54,9 +54,11 @@ export interface SiteWords {
   home: string;
   nav: { proof: string; notes: string; how: string; live: string };
   live: {
-    title: string; lead: string; privacy: string; noscript: string; full: string; unknownWorkflow: string; utc: string;
+    title: string; lead: string; privacy: (receivers: string) => string; noscript: string; full: string; unknownWorkflow: string; utc: string;
     /** A copy kept with the site, and GitHub's own answer, each with its time. */
     copy: (time: string) => string; asked: (time: string) => string;
+    /** L1: an answer of this copy's own receiver, and which of the two the page shows. */
+    heard: (time: string) => string; source: { receiver: (host: string) => string; github: string; fallback: (why: string) => string };
     refused: (why: string, next: string) => string; why: { limit: string; network: string; answer: string };
     feed: { title: string; lead: string; workflow: string; how: string; result: string; started: string; took: string; open: string };
     events: Record<Event, string>; results: Record<Result, string>; states: Record<State, string>;

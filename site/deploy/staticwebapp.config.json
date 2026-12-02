@@ -5,7 +5,8 @@
     "referrer-policy": "strict-origin-when-cross-origin",
     "strict-transport-security": "max-age=31536000",
     "x-content-type-options": "nosniff",
-    "x-frame-options": "SAMEORIGIN"
+    "x-frame-options": "SAMEORIGIN",
+    "content-security-policy": "connect-src 'self' https://api.github.com https://live-azure.invalid"
   },
   "routes": [
     { "route": "/.auth/login/aad", "statusCode": 404 },

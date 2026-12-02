@@ -215,7 +215,7 @@ describe("the copy kept with the site", () => {
 describe("the page's rules for the browser", () => {
   it("lets the browser ask GitHub's API and nothing else that it did not before", () => {
     const config = read("site/pages/astro.config.mjs");
-    expect(config).toContain(`directives: ["default-src 'none'", "img-src 'self' data:", "font-src 'self'", "connect-src 'self' https://api.github.com", "base-uri 'none'", "form-action 'none'"]`);
+    expect(config).toContain(`directives: ["default-src 'none'", "img-src 'self' data:", "font-src 'self'", \`connect-src 'self' https://api.github.com \${RECEIVERS.azure} \${RECEIVERS.aws}\`, "base-uri 'none'", "form-action 'none'"]`);
   });
 
   it("sets what GitHub sends as text, never as HTML", () => {

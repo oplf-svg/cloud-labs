@@ -1,8 +1,11 @@
-// Asks GitHub while /live/ is open and visible: once at once, then every two minutes, never while the tab is hidden. GitHub
-// allows 60 questions an hour to an address without a sign-in, and caches its answer for a minute. What it sends goes
-// through the same filter as the copy, and is set as text, never as HTML.
+// Asks while /live/ is open and visible, never while the tab is hidden. On the copy on Azure or on AWS it asks that cloud's own
+// receiver every ten seconds (L1, receiver.ts), and GitHub's API only when the receiver does not answer. On any other address,
+// and after the receiver failed, it asks GitHub: once at once, then every two minutes, since GitHub allows 60 questions an
+// hour to an address without a sign-in and caches its answer for a minute. What either sends goes through the same filter
+// as the copy, and is set as text, never as HTML.
 import type { Lang, SiteWords } from "../text/types.ts";
 import { RUNS_URL, WORKFLOWS_URL, filterRuns, filterWorkflows, isFull, type Expected } from "./feed.ts";
+import { PATH, RECEIVER_EVERY, filterLive, isFullLive, receiverFor } from "./receiver.ts";
 import { colon } from "../text/typeset.ts";
 import { WORDS } from "../text/words.ts";
 import { change, stamp, view, type Answer, type DayRows, type Row } from "./view.ts";
@@ -129,6 +132,11 @@ function show(answer: Answer): void {
   $("live-full").hidden = !shown.full;
 }
 
+/** This copy's own receiver, by the address that the page is served from, or none. */
+const receiver = receiverFor(location.hostname);
+/** Until when the receiver is left alone after it did not answer: GitHub is asked meanwhile, at its own pace. */
+let resting = 0;
+
 let before: Answer = data.copy;
 let states = data.copy.states;
 let asked = false;
@@ -145,13 +153,34 @@ async function ask(): Promise<void> {
   const at = Date.now();
   next = at + EVERY;
   try {
-    const [runs, workflows] = await Promise.all([get(RUNS_URL), asked ? null : get(WORKFLOWS_URL)]);
+    // The receiver first, where there is one and it is not resting; GitHub when it does not answer, or the answer cannot be read.
+    let heard: { runs: Answer["runs"]; full: boolean } | null = null;
+    let failed: Why | null = null;
+    if (receiver && at >= resting) {
+      try {
+        const said = await get(`${receiver}${PATH}`);
+        try {
+          heard = { runs: filterLive(said), full: isFullLive(said) };
+        } catch {
+          throw new Refused("answer");
+        }
+        next = at + RECEIVER_EVERY;
+      } catch (problem) {
+        failed = problem instanceof Refused ? problem.why : "answer";
+        resting = at + EVERY;
+      }
+    }
+    const [runs, workflows] = await Promise.all([heard ? null : get(RUNS_URL), asked ? null : get(WORKFLOWS_URL)]);
     let answer: Answer;
     try {
       if (workflows) states = filterWorkflows(workflows);
-      answer = { asked: iso(at), runs: filterRuns(runs), states, full: isFull(runs) };
+      answer = heard ? { asked: iso(at), runs: heard.runs, states, full: heard.full } : { asked: iso(at), runs: filterRuns(runs), states, full: isFull(runs) };
     } catch {
       throw new Refused("answer");
+    }
+    if (receiver) {
+      $("live-source").textContent = heard ? live.source.receiver(receiver.slice("https://".length)) : failed ? live.source.fallback(live.why[failed]) : live.source.github;
+      $("live-source").hidden = false;
     }
     show(answer);
     // Only a change of colour is said aloud, not each answer, and not the first, which only replaces the copy.
@@ -159,7 +188,7 @@ async function ask(): Promise<void> {
     if (said) $("live-change").textContent = said;
     before = answer;
     asked = true;
-    $("live-when").textContent = live.asked(stamp(lang, answer.asked, words));
+    $("live-when").textContent = (heard ? live.heard : live.asked)(stamp(lang, answer.asked, words));
     $("live-trouble").textContent = "";
     $("live-trouble").hidden = true;
   } catch (problem) {

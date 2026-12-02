@@ -25,7 +25,7 @@ describe("A3, the blueprint of each cloud", () => {
       expect(nodes.flatMap((node) => node.resources).toSorted(), cloud).toEqual(of(cloud).map(key).toSorted());
     }
     // Counted by a person from the .tf files: every IAM block, the cost role's too, is identity; no budget is declared.
-    expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cdn:delivery:2", "edge:compute:1", "files:data:6", "identity:identity:11", "other:other:1", "state:state:7"]);
+    expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cdn:delivery:2", "edge:compute:2", "files:data:6", "identity:identity:11", "other:other:1", "state:state:7"]);
     expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "identity:20", "other:4", "state:3"]);
     expect(nodesOf(of("gcp")).map((node) => node.id).toSorted()).toEqual(["cost", "identity", "monitoring", "other", "state"]);
     const stranger: Resource = { stack: "site/infra/aws", type: "aws_lambda_function", name: "x", settings: [], many: null, parent: null, body: [] };

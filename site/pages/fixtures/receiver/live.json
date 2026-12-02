@@ -1,0 +1,39 @@
+{
+ "repository": "oplf-svg/cloud-labs",
+ "read_at": "2026-12-01T15:22:03.1234567Z",
+ "runs": [
+  {
+   "run": 46147271160,
+   "attempt": 1,
+   "workflow": "nightly-destroy",
+   "event": "schedule",
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-01T02:17:41Z",
+   "started_at": "2026-12-01T02:17:44Z",
+   "updated_at": "2026-12-01T02:21:09Z"
+  },
+  {
+   "run": 46147271161,
+   "attempt": 2,
+   "workflow": "site",
+   "event": "push",
+   "status": "in_progress",
+   "conclusion": null,
+   "created_at": "2026-12-01T15:20:00Z",
+   "started_at": null,
+   "updated_at": "2026-12-01T15:21:00Z"
+  },
+  {
+   "run": 46147271162,
+   "attempt": 1,
+   "workflow": "ci",
+   "event": "pull_request",
+   "status": "somewhere",
+   "conclusion": null,
+   "created_at": "2026-12-01T15:10:00Z",
+   "started_at": "2026-12-01T15:10:05Z",
+   "updated_at": "2026-12-01T15:12:00Z"
+  }
+ ]
+}

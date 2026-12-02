@@ -16,6 +16,12 @@ mock_provider "aws" {
   }
 }
 
+# Two functions, each with an address of its own, so that a test can tell which one comes where.
+override_resource {
+  target = aws_cloudfront_function.headers
+  values = { arn = "arn:aws:cloudfront::111122223333:function/cloud-labs-site-headers" }
+}
+
 variables {
   account_id   = "111122223333"
   addresses    = ["/", "/proof/", "/favicon.svg"]
@@ -121,8 +127,27 @@ run "keeps_unknown_addresses_away_from_the_storage" {
   }
 
   assert {
-    condition     = one(one(aws_cloudfront_distribution.site.default_cache_behavior).function_association).event_type == "viewer-request" && aws_cloudfront_function.edge.publish
+    condition     = [for one in one(aws_cloudfront_distribution.site.default_cache_behavior).function_association : one.event_type if one.function_arn == aws_cloudfront_function.edge.arn] == ["viewer-request"] && aws_cloudfront_function.edge.publish
     error_message = "The function has to come before the cache."
+  }
+}
+
+run "lets_the_pages_call_only_this_copys_receiver" {
+  command = plan
+
+  assert {
+    condition     = toset([for one in one(aws_cloudfront_distribution.site.default_cache_behavior).function_association : one.event_type]) == toset(["viewer-request", "viewer-response"]) && aws_cloudfront_function.headers.publish
+    error_message = "The headers have to be added to every answer."
+  }
+
+  assert {
+    condition     = strcontains(aws_cloudfront_function.headers.code, "const policy = \"connect-src 'self' https://api.github.com ${jsondecode(file("../../packages/core/data/receivers.json")).aws}\";")
+    error_message = "The pages may call this site, GitHub and the receiver on AWS, and nothing else."
+  }
+
+  assert {
+    condition     = !strcontains(aws_cloudfront_function.headers.code, jsondecode(file("../../packages/core/data/receivers.json")).azure)
+    error_message = "The copy on AWS must never reach the receiver on Azure."
   }
 
   # CloudFront keeps only some errors, and 403 is not one of them.
