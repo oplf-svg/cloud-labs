@@ -69,14 +69,25 @@ locals {
   # In the boundary of every role that a pipeline makes, but for the receiver's own three roles: nothing at all on the receiver, not
   # even a look (no workload needs one, and AWS takes only so many characters). Else an apply role could make a role of another
   # name, with rights on the receiver, and use it through a service.
+  #
+  # AWS takes at most 6,144 characters in the boundary, so here the receiver's resources are named by pattern: in London, any
+  # name that starts with "live" is the receiver's (a test checks that every one of live_aws_all matches). The site's own resources
+  # are in the same deny (site.tf): the receiver's three roles have no business there either.
+  live_aws_boundary_arns = [
+    "arn:aws:*:${local.live_aws}:*:live-*",
+    "arn:aws:*:${local.live_aws}:*/live*",
+    "arn:aws:*:${local.live_aws}:live-*",
+    "${local.iam}:role${local.workload_path}live-*",
+  ]
   live_aws_boundary_denies = [
     {
       Sid       = "OnlyTheReceiversRolesReachIt"
       Effect    = "Deny"
       Action    = "*"
-      Resource  = local.live_aws_all
+      Resource  = concat(local.live_aws_boundary_arns, local.site_named)
       Condition = { ArnNotLike = { "aws:PrincipalArn" = values(local.live_aws_roles) } }
     },
+    local.site_distribution_deny,
     local.live_aws_no_path_reads,
     local.live_aws_no_mappings,
   ]

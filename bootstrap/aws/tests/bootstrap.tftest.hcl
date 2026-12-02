@@ -34,6 +34,11 @@ override_resource {
 }
 
 override_resource {
+  target = aws_iam_policy.site_apart
+  values = { arn = "arn:aws:iam::111122223333:policy/github-actions/site-apart" }
+}
+
+override_resource {
   target = aws_sns_topic.live_aws_mail
   values = { arn = "arn:aws:sns:eu-west-2:111122223333:live-aws-mail" }
 }
@@ -595,10 +600,14 @@ run "live_aws" {
   assert {
     condition = (
       one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if s.Sid == "OnlyTheReceiversRolesReachIt"]) == {
-        Sid       = "OnlyTheReceiversRolesReachIt"
-        Effect    = "Deny"
-        Action    = "*"
-        Resource  = one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"])
+        Sid    = "OnlyTheReceiversRolesReachIt"
+        Effect = "Deny"
+        Action = "*"
+        Resource = [
+          "arn:aws:*:eu-west-2:111122223333:*:live-*", "arn:aws:*:eu-west-2:111122223333:*/live*", "arn:aws:*:eu-west-2:111122223333:live-*",
+          "arn:aws:iam::111122223333:role/workload/live-*",
+          "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:origin-access-control/*",
+        ]
         Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
       }
       && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoAccountWideReach", Effect = "Deny", Action = ["events:UpdateEventBus", "logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:GetParametersByPath"], Resource = "*" })
@@ -613,9 +622,18 @@ run "live_aws" {
     error_message = "Every role that a pipeline makes carries the same deny, except the receiver's own three, and none may read parameters by path."
   }
 
+  # The boundary names the receiver by pattern: every one of its resources has to match one.
+  assert {
+    condition = alltrue([
+      for arn in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"]) :
+      anytrue([for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if s.Sid == "OnlyTheReceiversRolesReachIt"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))])
+    ])
+    error_message = "A resource of the receiver is not in the boundary's deny."
+  }
+
   # AWS takes at most 6,144 characters in a managed policy, without spaces.
   assert {
-    condition     = alltrue([for p in [aws_iam_policy.workload_boundary, aws_iam_policy.live_aws_apart, aws_iam_policy.guardrails] : length(p.policy) <= 6144])
+    condition     = alltrue([for p in [aws_iam_policy.workload_boundary, aws_iam_policy.live_aws_apart, aws_iam_policy.site_apart, aws_iam_policy.guardrails] : length(p.policy) <= 6144])
     error_message = "A managed policy is longer than AWS takes."
   }
 
@@ -653,5 +671,59 @@ run "rejects_wildcard_extras" {
   variables {
     plan_extra    = ["s3:*"]
     destroy_extra = ["iam:PutRolePolicy"]
+  }
+}
+
+run "site_apart" {
+  command = apply
+
+  # Every role but cloud-labs' apply, which deploys the site, the night's too.
+  assert {
+    condition = (
+      toset([for a in aws_iam_role_policy_attachment.site_apart : a.role]) == toset([for k, r in aws_iam_role.ci : r.name if k != "cloud-labs/apply"])
+      && length(aws_iam_role_policy_attachment.site_apart) == 14
+      && contains([for a in aws_iam_role_policy_attachment.site_apart : a.role], "gha-cloud-labs-destroy")
+      && alltrue([for a in aws_iam_role_policy_attachment.site_apart : a.policy_arn == "arn:aws:iam::111122223333:policy/github-actions/site-apart"])
+    )
+    error_message = "Every role of the pipelines but cloud-labs' apply carries site-apart, the night's included."
+  }
+
+  assert {
+    condition = (
+      alltrue([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Effect == "Deny" && s.NotAction == ["cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*"]])
+      && one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"]) == [
+        "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:origin-access-control/*",
+      ]
+      && one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s if s.Sid == "OnlyLookAtTheSitesDistribution"]).Resource == "arn:aws:cloudfront::111122223333:distribution/*"
+      && one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s if s.Sid == "OnlyLookAtTheSitesDistribution"]).Condition == { StringEquals = { "aws:ResourceTag/stack" = "site" } }
+    )
+    error_message = "The others may only look at the site's bucket and files, its distribution, its function and the access controls."
+  }
+
+  # What changes the site is not a look: each of these is refused to the others.
+  assert {
+    condition = alltrue([
+      for a in [
+        "s3:PutObject", "s3:DeleteObject", "s3:DeleteBucket", "s3:PutBucketPolicy", "s3:DeleteBucketPolicy", "s3:PutBucketPublicAccessBlock", "s3:PutLifecycleConfiguration",
+        "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution", "cloudfront:CreateInvalidation", "cloudfront:TagResource", "cloudfront:UntagResource",
+        "cloudfront:UpdateFunction", "cloudfront:PublishFunction", "cloudfront:DeleteFunction", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl",
+      ] : !anytrue([for d in one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheSite"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
+    ])
+    error_message = "A change of the site counts as a look."
+  }
+
+  assert {
+    condition = (
+      contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
+        Sid       = "NotTheSitesDistribution"
+        Effect    = "Deny"
+        Action    = "*"
+        Resource  = "arn:aws:cloudfront::111122223333:distribution/*"
+        Condition = { StringEquals = { "aws:ResourceTag/stack" = "site" } }
+      })
+      && alltrue([for arn in ["arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:origin-access-control/*"] :
+      contains(one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if s.Sid == "OnlyTheReceiversRolesReachIt"]), arn)])
+    )
+    error_message = "No role that a pipeline makes may do anything to the site."
   }
 }
