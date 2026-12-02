@@ -234,7 +234,14 @@ class Workflows(unittest.TestCase):
                     continue
                 for one in commands(job):
                     with self.subTest(file=file, job=name):
-                        self.assertRegex(one, r"\A(?:exec )?(?:bash|python3) [\w./-]+\.(?:sh|py)(?: [a-z0-9-]+)*\Z", "What a step does belongs into a script.")
+                        script = r"\A(?:exec )?(?:bash|python3) [\w./-]+\.(?:sh|py)(?: [a-z0-9-]+)*"
+                        if re.fullmatch(script + r' "\$STEP"', one):
+                            # One word that a person chose from a fixed list of the workflow's: GitHub takes no other value for a
+                            # choice, and it reaches the script through the environment, never written into the command.
+                            self.assertRegex(job, r"(?m)^      STEP: \$\{\{ inputs\.step \}\}$")
+                            self.assertRegex(text, r"(?m)^      step:\n(?:        (?!type:|options:).*\n)*        type: choice\n        options: \[[a-z0-9-]+(?:, [a-z0-9-]+)*\]\n")
+                            continue
+                        self.assertRegex(one, script + r"\Z", "What a step does belongs into a script.")
 
 
 class Required(unittest.TestCase):
