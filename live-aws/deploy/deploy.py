@@ -159,8 +159,9 @@ def package(image, env, run, work):
         return None
     reference, files = f"{IMAGE}@{image['digest']}", work / "lambda"
     bare = {"PATH": env["PATH"], "HOME": str(work)}
-    # The function runs on arm64: from a list of images, the files of that one, whatever the runner is.
-    for command in (["docker", "pull", "--quiet", "--platform", "linux/arm64", reference], ["docker", "create", "--platform", "linux/arm64", "--name", "live-receiver-files", reference]):
+    # The image is built for the platform of the API and the worker, which need not be the function's (arm64). Its files are
+    # taken as they are, and used only if no processor matters to them: see any_processor.
+    for command in (["docker", "pull", "--quiet", reference], ["docker", "create", "--name", "live-receiver-files", reference]):
         if call(run, command, bare, timeout=600).returncode:
             raise Stop("The image could not be fetched.")
     try:
@@ -168,7 +169,28 @@ def package(image, env, run, work):
             raise Stop("The image has no function's files.")
     finally:
         call(run, ["docker", "rm", "live-receiver-files"], bare, timeout=120)
+    any_processor(files)
     return pack(files, work / "live-receiver.zip")
+
+
+def any_processor(folder):
+    """The function runs on arm64, on Lambda's own .NET. So its files may hold no machine code of any processor: no native
+    library, no runtimes/ folder of them, and a .NET that is not brought along but taken from Lambda."""
+    for path in folder.rglob("*"):
+        relative = path.relative_to(folder)
+        if "runtimes" in relative.parts or path.suffix in {".so", ".dylib", ".a"}:
+            raise Stop(f"The function's files hold code for one processor: {relative.as_posix()}.")
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as file:
+                if file.read(4) == b"\x7fELF":
+                    raise Stop(f"The function's files hold code for one processor: {relative.as_posix()}.")
+    configs = list(folder.glob("*.runtimeconfig.json"))
+    try:
+        options = [json.loads(config.read_text(encoding="utf-8"))["runtimeOptions"] for config in configs]
+    except (ValueError, KeyError, TypeError):
+        raise Stop("The function's runtimeconfig is not what it should be.") from None
+    if len(options) != 1 or not isinstance(options[0], dict) or "includedFrameworks" in options[0] or "framework" not in options[0] and "frameworks" not in options[0]:
+        raise Stop("The function's files have to take .NET from Lambda, by one runtimeconfig that names it.")
 
 
 def pack(folder, target):

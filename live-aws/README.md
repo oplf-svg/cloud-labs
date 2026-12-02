@@ -23,7 +23,9 @@ the tests say so.
 The function's files come from webhook-platform's signed image, `ghcr.io/oplf-svg/webhook-platform`, by the fingerprint and
 commit named in [live-aws.json](live-aws.json). Before each look and deploy, `gh attestation verify` has to show that
 webhook-platform's `image.yml` built and signed it from `main` at that commit. `deploy.py` takes `/app/lambda/` out of it and
-zips it the same way byte for byte each time, at the same path in every job, because the path is part of what the look shows
+zips it, whatever platform the image is built for (today linux/amd64, for the API and the worker): the function runs on
+arm64 with Lambda's own .NET, so `deploy.py` refuses files that hold machine code (a native library, a `runtimes/` folder, a
+program) or bring their own .NET. It zips them the same way byte for byte each time, at the same path in every job, because the path is part of what the look shows
 and the apply must match. Until such an image is named, `image` is `null` and only the table and the logs exist. With an image, `on` decides whether the function takes requests: it is made switched off (0 at once,
 the URL answers 429).
 

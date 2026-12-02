@@ -154,11 +154,54 @@ class Package(unittest.TestCase):
             with self.assertRaises(deploy.Stop):
                 deploy.pack(files, folder / "b.zip")
 
-    def test_the_files_are_those_for_arm64(self):
-        text = (deploy.LIVE / "deploy/deploy.py").read_text()
-        self.assertIn('["docker", "pull", "--quiet", "--platform", "linux/arm64", reference]', text)
-        self.assertIn('["docker", "create", "--platform", "linux/arm64", "--name"', text)
+    def portable(self, folder):
+        self.files(folder)
+        (folder / "Platform.Lambda.runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {"tfm": "net10.0", "framework": {"name": "NETCore.App", "version": "10.0.0"}}}))
+        return folder
+
+    def test_the_files_run_on_arm64_whatever_the_image_is_built_for(self):
+        # The image is built for one platform; the function runs on arm64, on Lambda's own .NET.
         self.assertIn('architectures                  = ["arm64"]', (deploy.LIVE / "infra/main.tf").read_text())
+        self.assertIn('runtime                        = "dotnet10"', (deploy.LIVE / "infra/main.tf").read_text())
+        self.assertNotIn("--platform", (deploy.LIVE / "deploy/deploy.py").read_text())
+        with tempfile.TemporaryDirectory() as folder:
+            deploy.any_processor(self.portable(pathlib.Path(folder) / "ok"))
+            # What a build for one processor brings along.
+            native = {
+                "libe_sqlite3.so": b"anything",
+                "runtimes/linux-x64/native/libz.dll": b"anything",
+                "lib/a.dylib": b"anything",
+                "bootstrap": b"\x7fELF\x02\x01\x01",
+                "Platform.Lambda": b"\x7fELF",
+            }
+            for name, content in native.items():
+                with self.subTest(name=name):
+                    files = self.portable(pathlib.Path(folder) / name.replace("/", "_"))
+                    (files / name).parent.mkdir(parents=True, exist_ok=True)
+                    (files / name).write_bytes(content)
+                    with self.assertRaises(deploy.Stop):
+                        deploy.any_processor(files)
+            configs = {
+                "self-contained": {"runtimeOptions": {"tfm": "net10.0", "includedFrameworks": [{"name": "NETCore.App", "version": "10.0.0"}]}},
+                "no framework": {"runtimeOptions": {"tfm": "net10.0"}},
+                "not JSON": "{",
+                "no options": {},
+            }
+            for name, config in configs.items():
+                with self.subTest(config=name):
+                    files = self.portable(pathlib.Path(folder) / name.replace(" ", "_"))
+                    (files / "Platform.Lambda.runtimeconfig.json").write_text(config if isinstance(config, str) else json.dumps(config))
+                    with self.assertRaises(deploy.Stop):
+                        deploy.any_processor(files)
+            for name in ("none", "two"):
+                with self.subTest(configs=name):
+                    files = self.portable(pathlib.Path(folder) / name)
+                    if name == "none":
+                        (files / "Platform.Lambda.runtimeconfig.json").unlink()
+                    else:
+                        (files / "Other.runtimeconfig.json").write_text((files / "Platform.Lambda.runtimeconfig.json").read_text())
+                    with self.assertRaises(deploy.Stop):
+                        deploy.any_processor(files)
 
     def test_the_files_come_out_of_the_image_by_its_fingerprint(self):
         seen = []
@@ -166,14 +209,29 @@ class Package(unittest.TestCase):
         def run(command, **_):
             seen.append(command)
             if command[:2] == ["docker", "cp"]:
-                self.files(pathlib.Path(command[3]))
+                self.portable(pathlib.Path(command[3]))
             return subprocess.CompletedProcess(command, 0, "", "")
 
         with tempfile.TemporaryDirectory() as work, redirect_stdout(io.StringIO()):
             zipped = deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, run, pathlib.Path(work))
             self.assertTrue(zipped.exists())
-        self.assertEqual([command[:3] for command in seen], [["docker", "pull", "--quiet"], ["docker", "create", "--platform"], ["docker", "cp", "live-receiver-files:/app/lambda"], ["docker", "rm", "live-receiver-files"]])
-        self.assertEqual(seen[0][-1], f"ghcr.io/oplf-svg/webhook-platform@{DIGEST}")
+        reference = f"ghcr.io/oplf-svg/webhook-platform@{DIGEST}"
+        self.assertEqual(seen, [
+            ["docker", "pull", "--quiet", reference],
+            ["docker", "create", "--name", "live-receiver-files", reference],
+            ["docker", "cp", "live-receiver-files:/app/lambda", str(pathlib.Path(work) / "lambda")],
+            ["docker", "rm", "live-receiver-files"],
+        ])
+
+        # Files for one processor never reach the zip.
+        def native(command, **_):
+            if command[:2] == ["docker", "cp"]:
+                (self.portable(pathlib.Path(command[3])) / "libnative.so").write_bytes(b"\x7fELF")
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with tempfile.TemporaryDirectory() as work, self.assertRaises(deploy.Stop):
+            deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, native, pathlib.Path(work))
+        self.assertFalse((pathlib.Path(work) / "live-receiver.zip").exists())
         self.assertIsNone(deploy.package(None, ENV, self.fail, pathlib.Path("/tmp")))
 
     def test_the_signature_is_checked_with_every_condition(self):
@@ -500,6 +558,7 @@ class Workplace(unittest.TestCase):
         with deploy.workplace(ENV) as work:
             (work / "lambda").mkdir()
             (work / "lambda" / "a.dll").write_bytes(b"x")
+            (work / "lambda" / "a.runtimeconfig.json").write_text('{"runtimeOptions": {"framework": {"name": "NETCore.App"}}}')
             run = lambda command, **_: subprocess.CompletedProcess(command, 0, "", "")
             with redirect_stdout(io.StringIO()):
                 zipped = deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, run, work)
