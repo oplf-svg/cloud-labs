@@ -7,7 +7,7 @@ import { LANGS } from "../src/text/types.ts";
 const FILE = NIGHTS as Nights;
 const run = (number: number, created: string, conclusion = "success", red: string[] = []) => ({ number, attempt: 1, created, conclusion, red });
 const file = (runs: Nights["runs"], until = "2026-11-28T00:00:00Z"): Nights => ({ repo: "oplf-svg/cloud-labs", workflow: "nightly-destroy.yml", since: "2026-11-24T23:11:58Z", until, runs });
-const WORDS: NightWords = { day: (iso) => iso.slice(0, 10), late: (m) => `${m}m`, ok: "ok", red: (n) => `red ${n}`, none: "none", unknown: "?", axis: "hours" };
+const WORDS: NightWords = { day: (iso) => iso.slice(0, 10), late: (m) => `${m}m`, ok: "ok", red: (n) => `red ${n}`, none: "none", notYet: "not yet", other: (c) => `[${c}]`, unknown: "?", axis: "hours" };
 
 describe("B1 and B2, the nights by GitHub's clock", () => {
   it("takes the start times from the workflow, and has one for each of them on each day of the file", () => {
@@ -43,7 +43,28 @@ describe("B1 and B2, the nights by GitHub's clock", () => {
     const starts = matched(["02:17"], file([run(1, "2026-11-25T03:00:00Z", "failure", ["destroy-aws", "tell"])], "2026-11-26T00:00:00Z"));
     expect(label(starts[0]!, WORDS)).toBe("43m · red 2");
     const { rows } = nights("en", file([run(1, "2026-11-25T03:00:00Z", "failure", ["destroy-aws", "tell"]), run(2, "2026-11-25T05:00:00Z")], "2026-11-26T00:00:00Z"));
-    expect(rows[0]).toEqual(["November 25, 2026", "02:17", "03:00", "0 h 43 min", "failure, red: destroy-aws, tell"]);
+    expect(rows[0]).toEqual(["November 25, 2026", "02:17", "03:00", "0 h 43 min", "red, red: destroy-aws, tell"]);
+    // In the page's own words in every language, as /live/ says them.
+    expect(nights("es", file([run(1, "2026-11-25T03:00:00Z", "failure", ["tell"]), run(2, "2026-11-25T05:00:00Z")], "2026-11-26T00:00:00Z")).rows[0]![4]).toBe("roja, en rojo: tell");
+    expect(nights("fr", file([run(1, "2026-11-25T03:00:00Z", "cancelled"), run(2, "2026-11-25T05:00:00Z")], "2026-11-26T00:00:00Z")).rows[0]![4]).toBe("annulée");
+  });
+
+  it("says none came only once the start's day is over and a day more, and none so far before", () => {
+    const starts = matched(["02:17"], file([], "2026-11-28T00:00:00Z"));
+    expect(starts.map((one) => [one.due.slice(0, 10), one.final, label(one, WORDS)])).toEqual([["2026-11-25", true, "none"], ["2026-11-26", true, "none"], ["2026-11-27", false, "not yet"]]);
+  });
+
+  it("does not claim to know whose a run is that the rules gave to an earlier day", () => {
+    const starts = matched(["02:17", "04:17"], file([run(1, "2026-11-26T10:00:00Z"), run(2, "2026-11-27T01:00:00Z")]));
+    const at = (due: string) => starts.find((one) => one.due === due)!;
+    expect(at("2026-11-26T04:17:00Z")).toMatchObject({ run: { number: 2 }, known: false });
+  });
+
+  it("shows a run that has not ended by what it is doing, not as red", () => {
+    const starts = matched(["02:17"], file([run(1, "2026-11-25T09:00:00Z", "in_progress")], "2026-11-26T00:00:00Z"));
+    expect(label(starts[0]!, WORDS)).toBe("403m · [in_progress]");
+    expect(nightsPlan(starts, WORDS).bars[0]!.kind).toBe("other");
+    expect(nights("en", file([run(1, "2026-11-25T09:00:00Z", "in_progress"), run(2, "2026-11-25T09:30:00Z")], "2026-11-26T00:00:00Z")).rows[0]![4]).toBe("running");
   });
 
   it("stops at a run outside the file's days, or before any start time it could be for", () => {

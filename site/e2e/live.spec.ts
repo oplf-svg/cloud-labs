@@ -249,8 +249,9 @@ for (const cloud of ["azure", "aws"] as const) {
     const gh = await github(page, [{ body: RUNS }]);
     const asked = await copy(page, cloud, [{ body: LIVE }]);
     await page.goto(`https://${PLACES[cloud]}/live/`);
-    await expect(page.locator("#live-when")).toHaveText("This copy's receiver's answer at December 1, 2026, 15:40 UTC.");
-    await expect(page.locator("#live-source")).toHaveText(`From this copy's own receiver, ${RECEIVERS[cloud].slice(8)}, which hears from GitHub within seconds.`);
+    // The receiver's own time, not the browser's.
+    await expect(page.locator("#live-when")).toHaveText("This copy's receiver's answer, as it stood at December 1, 2026, 15:22 UTC.");
+    await expect(page.locator("#live-source")).toHaveText(`From this copy's own receiver, ${RECEIVERS[cloud].slice(8)}.`);
     await expect(page.locator("#live-rows tr").first().locator("th")).toHaveText("site");
     await page.clock.runFor(10 * 1000);
     await expect.poll(() => asked.length).toBe(2);
@@ -276,6 +277,36 @@ test("falls back to GitHub at its own pace when the receiver does not answer, an
   await expect(page.locator("#live-source")).toHaveText(/^From this copy's own receiver/);
   await expect.poll(() => asked).toEqual(["azure /live.json", "azure /live.json"]);
   expect(gh.filter((one) => one.includes("/runs"))).toHaveLength(1);
+});
+
+test("shows the receiver's answer when GitHub does not answer, and does not ask GitHub every ten seconds for it", async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  const gh = await github(page, [{ status: 502 }]);
+  await page.unroute("https://api.github.com/**");
+  await page.route("https://api.github.com/**", (route) => {
+    gh.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 502, headers: CORS, body: "" });
+  });
+  const asked = await copy(page, "azure", [{ body: LIVE }]);
+  await page.goto(`https://${PLACES.azure}/live/`);
+  await expect(page.locator("#live-source")).toHaveText(/^From this copy's own receiver/);
+  await expect(page.locator("#live-rows tr").first().locator("th")).toHaveText("site");
+  await expect(page.locator("#live-trouble")).toBeHidden();
+  // Ten seconds at a time, each ask answered before the next: a longer jump would end a question that is still open.
+  for (const n of [2, 3, 4]) {
+    await page.clock.runFor(10 * 1000);
+    await expect.poll(() => asked.length).toBe(n);
+  }
+  // GitHub was asked which workflows are on, once per ask at most, and never for the runs.
+  expect(gh.filter((one) => one.endsWith("/runs"))).toEqual([]);
+});
+
+test("builds a policy that names GitHub and both receivers, and nothing else, for the page's calls", async ({ page }) => {
+  await github(page, [{ body: RUNS }]);
+  await page.goto("/live/");
+  const policy = await page.locator('meta[http-equiv="content-security-policy"]').getAttribute("content");
+  const connect = policy!.split(";").map((one) => one.trim()).find((one) => one.startsWith("connect-src"));
+  expect(connect).toBe(`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws}`);
 });
 
 test("sets a receiver's hostile answer as text", async ({ page }) => {

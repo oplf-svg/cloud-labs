@@ -240,3 +240,4 @@ svg.nights .tick text, svg.nights text.axis { fill: var(--ink-2); }
 svg.nights .bar.ok rect { fill: var(--pen-green); }
 svg.nights .bar.red rect { fill: var(--pen-red); }
 svg.nights .bar.none rect.empty { fill: none; stroke: var(--ink-2); stroke-dasharray: 3 2; }
+svg.nights .bar.other rect { fill: var(--ink-2); }

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import PLACES from "../../packages/core/data/places.json";
 import RECEIVERS from "../../packages/core/data/receivers.json";
-import { CLOUDS, MOST, PLACEHOLDERS, filterLive, isFullLive, receiverFor } from "../src/live/receiver.ts";
+import { CLOUDS, MOST, PLACEHOLDERS, checkReceivers, filterLive, isFullLive, readAtOf, receiverFor } from "../src/live/receiver.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const LIVE = JSON.parse(read("../fixtures/receiver/live.json"));
@@ -33,7 +33,8 @@ describe("L1, each copy reads its own cloud's receiver", () => {
   });
 
   it("takes 50 runs at most, and says when the answer was that full", () => {
-    expect(filterLive(MANY)).toHaveLength(MOST);
+    expect(MOST).toBe(50);
+    expect(filterLive(MANY)).toHaveLength(50);
     expect(isFullLive(MANY)).toBe(true);
   });
 
@@ -71,6 +72,25 @@ describe("L1, each copy reads its own cloud's receiver", () => {
     const answer = handler({ response: { headers: { "content-type": { value: "text/html" } } } });
     expect(answer.headers["content-security-policy"]).toEqual({ value: policy(RECEIVERS.aws) });
     expect(answer.headers["content-type"]).toEqual({ value: "text/html" });
+  });
+
+  it("stops at receivers that are not addresses, or one address for both", () => {
+    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://a.example.org" })).toThrow("one address");
+    expect(() => checkReceivers({ aws: "http://a.example.org", azure: "https://b.example.org" })).toThrow("aws");
+    expect(() => checkReceivers({ aws: "https://a.example.org/live", azure: "https://b.example.org" })).toThrow("aws");
+    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://b.example.org" })).not.toThrow();
+  });
+
+  it("takes the receiver's own time, to the second, and nothing else as one", () => {
+    expect(readAtOf(LIVE)).toBe("2026-12-01T15:22:03Z");
+    expect(readAtOf({ read_at: "2026-12-01T15:22:03Z" })).toBe("2026-12-01T15:22:03Z");
+    for (const read of ["2026-02-31T00:00:00Z", "2026-12-01 15:22:03Z", "<b>", 5, null, "2026-12-01T15:22:03.1234567890Z"]) expect(() => readAtOf({ read_at: read }), String(read)).toThrow("time of its own");
+  });
+
+  it("sets what anyone sends as text, never as HTML, in every script of /live/", () => {
+    for (const name of ["client.ts", "view.ts", "feed.ts", "receiver.ts"]) {
+      expect(read(`../src/live/${name}`), name).not.toMatch(/\.(?:innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write|createContextualFragment|setHTMLUnsafe/);
+    }
   });
 
   it("knows both clouds of the site, and their addresses", () => {

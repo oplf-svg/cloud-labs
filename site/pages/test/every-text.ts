@@ -52,7 +52,7 @@ const ASKED: Record<string, unknown[][]> = {
   fallback: [["X"]],
   asOf: [["X"]],
   red: [[1], [2]],
-  result: [["success", ""], ["failure", "X, Y"]],
+  result: [["X", ""], ["X", "Y, Z"]],
   identities: [["aws", 16], ["azure", 16], ["gcp", 16]],
 };
 

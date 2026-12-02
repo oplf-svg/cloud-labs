@@ -5,7 +5,7 @@
 // as the copy, and is set as text, never as HTML.
 import type { Lang, SiteWords } from "../text/types.ts";
 import { RUNS_URL, WORKFLOWS_URL, filterRuns, filterWorkflows, isFull, type Expected } from "./feed.ts";
-import { PATH, RECEIVER_EVERY, filterLive, isFullLive, receiverFor } from "./receiver.ts";
+import { PATH, RECEIVER_EVERY, filterLive, isFullLive, readAtOf, receiverFor } from "./receiver.ts";
 import { colon } from "../text/typeset.ts";
 import { WORDS } from "../text/words.ts";
 import { change, stamp, view, type Answer, type DayRows, type Row } from "./view.ts";
@@ -140,6 +140,8 @@ let resting = 0;
 let before: Answer = data.copy;
 let states = data.copy.states;
 let asked = false;
+/** Whether GitHub has said which workflows are on, which only GitHub can say. Until then the copy's states stand. */
+let statesAsked = false;
 let next = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const iso = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, "Z");
@@ -154,27 +156,35 @@ async function ask(): Promise<void> {
   next = at + EVERY;
   try {
     // The receiver first, where there is one and it is not resting; GitHub when it does not answer, or the answer cannot be read.
-    let heard: { runs: Answer["runs"]; full: boolean } | null = null;
+    let heard: { runs: Answer["runs"]; full: boolean; read: string } | null = null;
     let failed: Why | null = null;
     if (receiver && at >= resting) {
       try {
         const said = await get(`${receiver}${PATH}`);
         try {
-          heard = { runs: filterLive(said), full: isFullLive(said) };
+          // Its own time, not the browser's: a receiver that stopped hearing from GitHub shows how old its answer is.
+          heard = { runs: filterLive(said), full: isFullLive(said), read: readAtOf(said) };
         } catch {
           throw new Refused("answer");
         }
         next = at + RECEIVER_EVERY;
       } catch (problem) {
-        failed = problem instanceof Refused ? problem.why : "answer";
-        resting = at + EVERY;
+        const refused = problem instanceof Refused ? problem : new Refused("answer");
+        failed = refused.why;
+        // At GitHub's pace, or later if the receiver asked for that.
+        resting = Math.min(Math.max(at + EVERY, refused.until), at + LONGEST);
       }
     }
-    const [runs, workflows] = await Promise.all([heard ? null : get(RUNS_URL), asked ? null : get(WORKFLOWS_URL)]);
+    // Which workflows are on: once, from GitHub. With the receiver's answer in hand, GitHub not answering that changes nothing.
+    const runsAsked = heard ? null : get(RUNS_URL);
+    const [runs, workflows] = await Promise.all([runsAsked, statesAsked ? null : heard ? get(WORKFLOWS_URL).catch(() => null) : get(WORKFLOWS_URL)]);
     let answer: Answer;
     try {
-      if (workflows) states = filterWorkflows(workflows);
-      answer = heard ? { asked: iso(at), runs: heard.runs, states, full: heard.full } : { asked: iso(at), runs: filterRuns(runs), states, full: isFull(runs) };
+      if (workflows) {
+        states = filterWorkflows(workflows);
+        statesAsked = true;
+      }
+      answer = heard ? { asked: heard.read, runs: heard.runs, states, full: heard.full } : { asked: iso(at), runs: filterRuns(runs), states, full: isFull(runs) };
     } catch {
       throw new Refused("answer");
     }

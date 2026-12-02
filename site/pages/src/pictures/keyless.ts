@@ -67,7 +67,7 @@ const fill = (template: string, subject: Subject) => template.replaceAll("${each
 const TEMPLATE = /^[a-z-]*\$\{each\.value\.repo\}-\$\{each\.value\.tier\}$/;
 
 /** Each cloud's trust, read from the bootstrap. `cost`: the subject that has an identity of its own, outside the tiers. */
-export function trustOf(resources: Resource[], subjects: Subject[], cost: Subject): Trust[] {
+export function trustOf(resources: Resource[], subjects: Subject[], cost: Subject, files: Record<string, string>): Trust[] {
   const tiers = subjects.filter((one) => one !== cost);
   // AWS: one role for each subject, and the cost role.
   const awsRole = block(resources, "bootstrap/aws", "aws_iam_role", "ci");
@@ -83,6 +83,10 @@ export function trustOf(resources: Resource[], subjects: Subject[], cost: Subjec
     if (one.many !== "for_each = local.identities") throw new Error(`${what} are not one for each subject`);
     if (what !== "the credentials" && !TEMPLATE.test(nameOf(one))) throw new Error(`${one.type}.${one.name}: a name that is not made from repo and tier`);
   }
+  // Google's condition is a local of the file, not a block: the one line that names the branch.
+  const gcpFile = "bootstrap/gcp/identities.tf";
+  const fromMain = (files[gcpFile] ?? "").split("\n").filter((text) => /^\s*trust_condition\s*=.*assertion\.ref == \\"refs\/heads\/main\\"/.test(text));
+  if (fromMain.length !== 1) throw new Error(`${gcpFile}: ${fromMain.length} lines that keep Google's tokens to main`);
   const accepts = /Accepts (\d+) exact subjects and nothing else\./.exec(provider.body.join("\n"));
   if (!accepts || Number(accepts[1]) !== subjects.length) throw new Error(`the Google pool's description does not say ${subjects.length} subjects`);
   const named = (template: string, own: string) => (subject: Subject) => (subject === cost ? own : fill(template, subject));
@@ -108,7 +112,7 @@ export function trustOf(resources: Resource[], subjects: Subject[], cost: Subjec
       pattern: "attribute.tier",
       // One pool: what it counts is the subjects it accepts.
       identities: subjects.length,
-      evidence: [line(provider, /^\s*description\s*=/), line(provider, /^\s*attribute_condition\s*=\s*local\.trust_condition\s*$/), line(provider, /"attribute\.tier"\s*=\s*local\.tier_expression/)],
+      evidence: [line(provider, /^\s*description\s*=/), line(provider, /^\s*attribute_condition\s*=\s*local\.trust_condition\s*$/), `${gcpFile}: ${fromMain[0]!.trim().replace(/\s+=\s+/, " = ")}`, line(provider, /"attribute\.tier"\s*=\s*local\.tier_expression/)],
     },
   ];
 }

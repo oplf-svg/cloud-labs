@@ -18,8 +18,12 @@ export const RECEIVER_EVERY = 10 * 1000;
 export const MOST = 50;
 
 const ORIGIN = /^https:\/\/[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/;
-for (const cloud of CLOUDS) if (!ORIGIN.test(RECEIVERS[cloud])) throw new Error(`receivers.json: the ${cloud} receiver is not an address of the form https://name`);
-if (RECEIVERS.aws === RECEIVERS.azure) throw new Error("receivers.json: the receivers of aws and azure have one address");
+/** Stops at a receiver that is not an address of the form https://name, or at one address for both. */
+export function checkReceivers(receivers: Record<Cloud, string>): void {
+  for (const cloud of CLOUDS) if (!ORIGIN.test(receivers[cloud])) throw new Error(`receivers.json: the ${cloud} receiver is not an address of the form https://name`);
+  if (receivers.aws === receivers.azure) throw new Error("receivers.json: the receivers of aws and azure have one address");
+}
+checkReceivers(RECEIVERS);
 
 export const RECEIVER: Record<Cloud, string> = RECEIVERS;
 /** The receivers' addresses that are still the placeholders. */
@@ -43,6 +47,15 @@ export function filterLive(answer: unknown): Run[] {
     return { id: run["run"], path: `.github/workflows/${name}.yml`, event: run["event"], status: run["status"], conclusion: run["conclusion"], run_attempt: run["attempt"], created_at: run["created_at"], run_started_at: run["started_at"], updated_at: run["updated_at"] };
   });
   return filterRuns({ workflow_runs });
+}
+
+/** When the receiver read what it answers, to the second. Stops at a time that is not in its form. */
+export function readAtOf(answer: unknown): string {
+  const read = (answer as { read_at?: unknown })?.read_at;
+  const hit = typeof read === "string" ? /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d{1,9})?Z$/.exec(read) : null;
+  const at = hit ? `${hit[1]}Z` : "";
+  if (!hit || Number.isNaN(Date.parse(at)) || new Date(at).toISOString() !== at.replace("Z", ".000Z")) throw new Error("the receiver's answer has no time of its own");
+  return at;
 }
 
 /** Whether the receiver's answer held as many runs as it sends at most. */

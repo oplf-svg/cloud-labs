@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { crossings } from "../src/pictures/blueprint.ts";
 import { WIDTH } from "../src/pictures/draw.ts";
 import { checkEnvironments, subjectsOf, trustOf, type Subject } from "../src/pictures/keyless.ts";
-import { COST, RESOURCES, SUBJECTS, WORKFLOWS } from "../src/pictures/lab.ts";
+import { COST, RESOURCES, STACK_FILES, SUBJECTS, WORKFLOWS } from "../src/pictures/lab.ts";
 import { keys } from "../src/pictures/pictures.ts";
 import type { Resource } from "../src/pictures/resources.ts";
 import type { Job } from "../src/pictures/workflows.ts";
@@ -60,6 +60,11 @@ describe("A1, how GitHub reaches each cloud without a key", () => {
       expect(step.evidence.length, step.to).toBeGreaterThan(0);
       for (const said of step.evidence) {
         const [where, ...rest] = said.split(": ");
+        // A local of a file, quoted with the file's path.
+        if (where!.endsWith(".tf")) {
+          expect(STACK_FILES[where!]!.split("\n").map((line) => line.trim().replace(/\s+=\s+/, " = ")), said).toContain(rest.join(": "));
+          continue;
+        }
         const [type, name] = where!.split(".");
         const block = RESOURCES.find((one) => one.type === type && one.name === name)!;
         expect(block.body.map((line) => line.trim().replace(/\s+=\s+/, " = ")), said).toContain(rest.join(": "));
@@ -83,12 +88,14 @@ describe("A1, how GitHub reaches each cloud without a key", () => {
   });
 
   it("stops where a cloud's code no longer says what its label says", () => {
-    expect(() => trustOf(edit("aws_iam_role", "ci", (body) => body.filter((line) => !line.includes(':ref"'))), ALL, COSTS)).toThrow("0 lines");
-    expect(() => trustOf(edit("azurerm_federated_identity_credential", "ci", (body) => body.map((line) => line.replace("each.value.subject", "var.any"))), ALL, COSTS)).toThrow("0 lines");
-    expect(() => trustOf(edit("google_iam_workload_identity_pool_provider", "github", (body) => body.map((line) => line.replace("Accepts 16", "Accepts 17"))), ALL, COSTS)).toThrow("16 subjects");
-    expect(() => trustOf(edit("aws_iam_role", "ci", (body) => body.map((line) => line.replace("-${each.value.tier}", ""))), ALL, COSTS)).toThrow("repo and tier");
-    expect(() => trustOf(RESOURCES.map((one) => (one.type === "azurerm_user_assigned_identity" && one.name === "ci" ? { ...one, many: "for_each = toset([])" } : one)), ALL, COSTS)).toThrow("one for each subject");
-    expect(() => trustOf(RESOURCES.filter((one) => !(one.type === "aws_iam_role" && one.name === "cost")), ALL, COSTS)).toThrow("aws_iam_role.cost");
+    expect(() => trustOf(edit("aws_iam_role", "ci", (body) => body.filter((line) => !line.includes(':ref"'))), ALL, COSTS, STACK_FILES)).toThrow("0 lines");
+    expect(() => trustOf(edit("azurerm_federated_identity_credential", "ci", (body) => body.map((line) => line.replace("each.value.subject", "var.any"))), ALL, COSTS, STACK_FILES)).toThrow("0 lines");
+    expect(() => trustOf(edit("google_iam_workload_identity_pool_provider", "github", (body) => body.map((line) => line.replace("Accepts 16", "Accepts 17"))), ALL, COSTS, STACK_FILES)).toThrow("16 subjects");
+    expect(() => trustOf(edit("aws_iam_role", "ci", (body) => body.map((line) => line.replace("-${each.value.tier}", ""))), ALL, COSTS, STACK_FILES)).toThrow("repo and tier");
+    expect(() => trustOf(RESOURCES.map((one) => (one.type === "azurerm_user_assigned_identity" && one.name === "ci" ? { ...one, many: "for_each = toset([])" } : one)), ALL, COSTS, STACK_FILES)).toThrow("one for each subject");
+    expect(() => trustOf(RESOURCES.filter((one) => !(one.type === "aws_iam_role" && one.name === "cost")), ALL, COSTS, STACK_FILES)).toThrow("aws_iam_role.cost");
+    const gcp = "bootstrap/gcp/identities.tf";
+    expect(() => trustOf(RESOURCES, ALL, COSTS, { ...STACK_FILES, [gcp]: STACK_FILES[gcp]!.replace('&& assertion.ref == \\"refs/heads/main\\"', "") })).toThrow("to main");
   });
 
   it("is laid out within 288, with no link through a box, and with the icon only where it is on", () => {

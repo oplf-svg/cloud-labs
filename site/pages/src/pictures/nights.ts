@@ -27,11 +27,17 @@ export interface Start {
   run: NightRun | null;
   /** Minutes from when it was due to when it came. */
   late: number | null;
-  /** Some of this day's start times have a run and some none: which run is whose is not known. */
+  /** Whose run it is, is known: not where some of this day's start times have a run and some none, nor for a run that the
+   * rules gave to an earlier day than its own. */
   known: boolean;
+  /** Its day ended at least 24 hours before the file's end, so a start that has not come by then is taken as dropped. Before
+   * that it may still come: GitHub's clock has been more than 18 hours late. */
+  final: boolean;
 }
 
 const MINUTE = 60_000;
+/** The ends that GitHub shows red. */
+export const RED = ["failure", "timed_out", "startup_failure", "cancelled"];
 
 /** Every start time after `since` and before `until`, from the times of the workflow (HH:MM, UTC). */
 export function startTimes(times: string[], since: string, until: string): string[] {
@@ -50,6 +56,7 @@ export function startTimes(times: string[], since: string, until: string): strin
 export function matched(times: string[], nights: Nights): Start[] {
   const wanted = startTimes(times, nights.since, nights.until);
   const given = new Map<string, NightRun>();
+  const guessed = new Set<string>();
   for (const run of nights.runs.toSorted((a, b) => a.created.localeCompare(b.created))) {
     if (run.created < nights.since || run.created >= nights.until) throw new Error(`run ${run.number} is outside the file's days`);
     const free = wanted.filter((one) => one <= run.created && !given.has(one));
@@ -57,12 +64,14 @@ export function matched(times: string[], nights: Nights): Start[] {
     const slot = sameDay[0] ?? free.at(-1);
     if (!slot) throw new Error(`run ${run.number} came before any start time that it could be for`);
     given.set(slot, run);
+    if (!sameDay[0]) guessed.add(slot);
   }
   return wanted.map((due) => {
     const run = given.get(due) ?? null;
     const day = wanted.filter((one) => one.slice(0, 10) === due.slice(0, 10));
-    const known = day.every((one) => given.has(one)) || day.every((one) => !given.has(one));
-    return { due, run, late: run ? Math.round((Date.parse(run.created) - Date.parse(due)) / MINUTE) : null, known };
+    const known = !guessed.has(due) && (day.every((one) => given.has(one)) || day.every((one) => !given.has(one)));
+    const final = Date.parse(due.slice(0, 10)) + 48 * 60 * MINUTE <= Date.parse(nights.until);
+    return { due, run, late: run ? Math.round((Date.parse(run.created) - Date.parse(due)) / MINUTE) : null, known, final };
   });
 }
 
@@ -74,6 +83,10 @@ export interface NightWords {
   /** A run that was not green, with how many of its jobs were red; the table names them. */
   red: (jobs: number) => string;
   none: string;
+  /** No run yet, but its day is too recent to say that none came. */
+  notYet: string;
+  /** A run that has not ended green or red: running, waiting, or another of GitHub's words, as the page says them. */
+  other: (conclusion: string) => string;
   unknown: string;
   axis: string;
 }
@@ -88,7 +101,7 @@ export interface Bar {
   y: number;
   /** Its length, 0 when none came. */
   w: number;
-  kind: "ok" | "red" | "none";
+  kind: "ok" | "red" | "other" | "none";
   label: string;
   /** Where its words stand: after it where they fit, else on a line of their own under it. */
   labelX: number;
@@ -123,7 +136,7 @@ export function nightsPlan(starts: Start[], words: NightWords, width = 288): Nig
     y += LINE + 2;
     for (const one of starts.filter((start) => start.due.slice(0, 10) === day)) {
       times.push({ label: one.due.slice(11, 16), y: y + 11 });
-      const kind = one.run === null ? "none" : one.run.conclusion === "success" ? "ok" : "red";
+      const kind = one.run === null ? "none" : one.run.conclusion === "success" ? "ok" : RED.includes(one.run.conclusion) ? "red" : "other";
       const w = one.late === null ? 0 : Math.max(2, scale(one.late));
       const said = label(one, words);
       const after = x0 + (kind === "none" ? 12 : w) + 4;
@@ -145,7 +158,7 @@ export function nightsPlan(starts: Start[], words: NightWords, width = 288): Nig
 
 /** What stands after a bar: how late, and how it ended; or that none came, or that whose it was is not known. */
 export function label(one: Start, words: NightWords): string {
-  if (one.run === null) return one.known ? words.none : `${words.none} (${words.unknown})`;
-  const end = one.run.conclusion === "success" ? words.ok : words.red(one.run.red.length);
+  if (one.run === null) return !one.final ? words.notYet : one.known ? words.none : `${words.none} (${words.unknown})`;
+  const end = one.run.conclusion === "success" ? words.ok : RED.includes(one.run.conclusion) ? words.red(one.run.red.length) : words.other(one.run.conclusion);
   return `${words.late(one.late!)} · ${end}${one.known ? "" : ` (${words.unknown})`}`;
 }
