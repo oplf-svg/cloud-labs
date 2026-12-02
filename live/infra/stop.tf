@@ -104,7 +104,8 @@ resource "azapi_resource" "action_group" {
 locals {
   limits = local.image == null ? {} : {
     five-minutes = { window = "PT5M", every = "PT1M", most = local.live.stop_after_requests_in_5_minutes }
-    day          = { window = "PT24H", every = "PT1H", most = local.live.stop_after_requests_in_a_day }
+    # Azure takes a window only from PT1M, PT5M, PT10M, PT15M, PT30M, PT1H, PT6H, PT12H and P1D: a day is P1D, never PT24H.
+    day = { window = "P1D", every = "PT1H", most = local.live.stop_after_requests_in_a_day }
   }
 }
 
