@@ -15,9 +15,11 @@ export interface Resource {
   parent: string | null;
   /** Its lines as code, without comments: what the blueprint's links read their evidence from. Never shown as such. */
   body: string[];
+  /** For azapi, which serves every service of Azure: the service, as its literal type names it, without the version. */
+  service?: string;
 }
 
-export type Kind = "storage" | "site" | "access" | "other";
+export type Kind = "storage" | "site" | "app" | "access" | "watch" | "other";
 
 /** Where each type belongs on the map. A type that is not here stops the build until it is given a place. */
 export const KINDS: [RegExp, Kind][] = [
@@ -26,12 +28,24 @@ export const KINDS: [RegExp, Kind][] = [
   [/^google_storage_bucket(?:_iam_policy)?$/, "storage"],
   [/^google_bigquery_dataset(?:_iam_member)?$/, "storage"],
   [/^aws_cloudfront_(?:distribution|function|origin_access_control)$/, "site"],
-  [/^azapi_resource$/, "site"],
+  [/^aws_lambda_(?:function|function_url|permission)$/, "app"],
+  [/^aws_dynamodb_table$/, "storage"],
+  [/^aws_(?:cloudwatch_(?:log_group|metric_alarm|event_rule|event_target)|ssm_document|sns_topic|sns_topic_policy)$/, "watch"],
   [/^aws_iam_(?:openid_connect_provider|role|role_policy|role_policy_attachment|policy)$/, "access"],
   [/^azurerm_(?:role_definition|role_assignment|user_assigned_identity|federated_identity_credential)$/, "access"],
   [/^google_(?:project_iam_custom_role|project_iam_member|iam_workload_identity_pool|iam_workload_identity_pool_provider|logging_log_view_iam_member)$/, "access"],
-  [/^(?:random_id|azurerm_resource_group|azurerm_management_lock|google_logging_log_view)$/, "other"],
+  [/^(?:random_id|azurerm_resource_group|azurerm_management_lock|google_logging_log_view|aws_budgets_budget|azurerm_consumption_budget_resource_group)$/, "other"],
 ];
+
+/** azapi serves every service of Azure, so its place is by the service that its type names. One not here stops the build. */
+export const SERVICES: [RegExp, Kind][] = [
+  [/^Microsoft\.Web\/staticSites$/, "site"],
+  [/^Microsoft\.App\/(?:containerApps|jobs|managedEnvironments)$/, "app"],
+  [/^Microsoft\.DBforPostgreSQL\/flexibleServers(?:\/administrators)?$/, "storage"],
+  [/^Microsoft\.(?:KeyVault\/vaults(?:\/secrets)?|ManagedIdentity\/userAssignedIdentities|Authorization\/roleAssignments)$/, "access"],
+  [/^Microsoft\.(?:OperationalInsights\/workspaces|Insights\/(?:diagnosticSettings|actionGroups|metricAlerts)|Logic\/workflows(?:\/triggers)?)$/, "watch"],
+];
+const AZAPI = /^azapi_(?:resource|resource_action)$/;
 
 /** The settings shown for each type, by their place in the block (block.attribute, or the attribute at the top), when their value
  * is a literal. Only these: a value somewhere else is never shown, even a plain one. */
@@ -55,6 +69,11 @@ export const SHOWN: Record<string, string[]> = {
   google_project_iam_custom_role: ["role_id"],
   google_bigquery_dataset: ["dataset_id"],
   azapi_resource: ["type", "location", "sku.tier"],
+  azapi_resource_action: ["type"],
+  aws_lambda_function: ["runtime", "memory_size", "timeout"],
+  aws_lambda_function_url: ["authorization_type"],
+  aws_dynamodb_table: ["billing_mode"],
+  aws_cloudwatch_log_group: ["retention_in_days"],
   random_id: ["byte_length"],
 };
 
@@ -68,9 +87,13 @@ export const PARENTS: [RegExp, string[]][] = [
   [/^google_storage_bucket_iam_policy$/, ["bucket"]],
   [/^google_iam_workload_identity_pool_provider$/, ["workload_identity_pool_id"]],
   [/^google_bigquery_dataset_iam_member$/, ["dataset_id"]],
+  [/^aws_lambda_(?:function_url|permission)$/, ["function_name"]],
+  [/^aws_cloudwatch_event_target$/, ["rule"]],
+  [/^aws_sns_topic_policy$/, ["arn"]],
 ];
 
-export const kindOf = (type: string): Kind | undefined => KINDS.find(([pattern]) => pattern.test(type))?.[1];
+export const kindOf = (type: string, service?: string): Kind | undefined =>
+  AZAPI.test(type) ? SERVICES.find(([pattern]) => pattern.test(service ?? ""))?.[1] : KINDS.find(([pattern]) => pattern.test(type))?.[1];
 
 /** A literal: true, false, a number, or a string with no ${…} in it. Nothing that looks like an id, even then. */
 const LITERAL = /^(?:true|false|-?\d+(?:\.\d+)?|"[^"$\\]*")$/;
@@ -178,8 +201,11 @@ export function readResources(files: Record<string, string>): Resource[] {
     const stack = path.slice(0, path.lastIndexOf("/"));
     for (const { keyword, type, name, body } of blocks(stack, path, text)) {
       if (keyword !== "resource") continue;
-      if (!kindOf(type)) fail(stack, `the type ${type}, which has no place on the map`);
       const code = body.filter((line) => !/^\s*(?:#|\/\/)/.test(line));
+      // azapi's service, from its own literal type at the top of the block, as Microsoft.Service/kind@version.
+      const service = AZAPI.test(type) ? /^ {2}type\s*=\s*"([A-Za-z]+\.[A-Za-z]+(?:\/[A-Za-z]+)+)@[0-9a-z-]+"\s*$/.exec(code.find((line) => /^ {2}type\s*=/.test(line)) ?? "")?.[1] : undefined;
+      if (AZAPI.test(type) && !service) fail(stack, `${type}.${name}, whose service is not written out`);
+      if (!kindOf(type, service)) fail(stack, `the type ${type}${service ? ` (${service})` : ""}, which has no place on the map`);
       const settings: string[] = [];
       // The block that a line stands in, so that a setting says where it is: versioning.enabled, not only enabled.
       const inside: string[] = [];
@@ -212,7 +238,7 @@ export function readResources(files: Record<string, string>): Resource[] {
       // A collection written into the line is shown only if its items are short plain words; a map's values never.
       const many = written === null ? null : written.replace(/\{[^}]*\}?\s*$/, "{ … }").replace(/\[([^\]]*)\]/g, (list, items: string) => (items.split(",").map((one) => one.trim()).filter(Boolean).every((one) => PLAIN.test(one)) ? list : "[ … ]"));
       for (const said of [type, name, stack, many ?? ""]) if (ID.test(said)) fail(stack, `the name or for_each of ${type}.${name}, which looks like an id`);
-      all.push({ stack, type, name, settings, many, parent: null, body: code });
+      all.push({ stack, type, name, settings, many, parent: null, body: code, ...(service ? { service } : {}) });
       const attributes = PARENTS.find(([pattern]) => pattern.test(type))?.[1] ?? [];
       const said = code.map((line) => /^ {2}([a-z_]+)\s*=\s*(.+)$/.exec(line)).filter((hit) => hit && attributes.includes(hit[1]!));
       const reference = said.map((hit) => /\b((?:aws|azurerm|azapi|google|random)_[a-z0-9_]+\.[a-z0-9_]+)\b/.exec(hit![2]!)?.[1]).find(Boolean);

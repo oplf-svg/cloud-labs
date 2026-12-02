@@ -212,7 +212,7 @@ export const es: SiteWords = {
     map: {
       title: "Lo que vive en cada nube",
       lead: "Un mapa por nube, de cada recurso que declara su código de Terraform, con algunos de los ajustes que el código escribe como valores sencillos: acceso público, versiones, cifrado, TLS y otros parecidos. Los valores que vienen de una variable o de un secreto nunca se muestran. Se dibuja al construir el sitio, y la construcción se detiene si un recurso no tiene caja, o una caja no tiene recurso.",
-      kind: { storage: "Almacenamiento y estado", site: "El sitio", access: "Identidades y acceso", other: "Todo lo demás" },
+      kind: { storage: "Almacenamiento y estado", site: "El sitio", app: "Aplicaciones y funciones", access: "Identidades y acceso", watch: "Alarmas, registros y paradas", other: "Todo lo demás" },
       stays: "se queda por la noche (stacks.json)", destroyed: "se destruye por la noche (stacks.json)", unlisted: "no está en stacks.json", byHand: "se aplica a mano con bootstrap/scripts/run.sh, no desde un pipeline; no está en stacks.json",
       trust: (branch) => `Quién puede iniciar sesión como estas identidades, según lo que github_checks.py exige a GitHub: solo desde ${branch}`,
       tier: (tier, environment, approved) => `${tier}: desde el entorno ${environment} de GitHub${approved ? ", después de que lo apruebe una persona" : ""}`,

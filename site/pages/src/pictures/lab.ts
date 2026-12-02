@@ -4,7 +4,6 @@ import CHECKS from "../../../../bootstrap/scripts/github_checks.py?raw";
 import COST from "../../../../bootstrap/cost.json";
 import COST_FILE from "../../../../bootstrap/cost.json?raw";
 import SUBJECTS from "../../../../bootstrap/subjects.json";
-import SUBJECTS_FILE from "../../../../bootstrap/subjects.json?raw";
 import STACKS_FILE from "../../../../stacks.json?raw";
 import CI from "../../../../.github/workflows/ci.yml?raw";
 import COSTS from "../../../../.github/workflows/cost.yml?raw";
@@ -102,6 +101,14 @@ export const RESOURCES: Resource[] = loadResources(STACK_FILES);
 
 /** Who may sign in to the clouds: one subject for each repo and kind of work, and the cost identity's. */
 export { SUBJECTS, COST };
+/** Every JSON file of bootstrap/ as text, by its name, for the fingerprints of those that a picture is drawn from. */
+export const BOOTSTRAP_TEXT: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob("../../../../bootstrap/*.json", { query: "?raw", import: "default", eager: true }) as Record<string, string>).map(([path, text]) => [path.split("/").at(-1)!, text]),
+);
+/** Every JSON file of bootstrap/, by its name: where the bootstrap's Terraform reads the subjects that it trusts. */
+export const BOOTSTRAP_JSON: Record<string, unknown> = Object.fromEntries(
+  Object.entries(import.meta.glob("../../../../bootstrap/*.json", { import: "default", eager: true })).map(([path, data]) => [path.split("/").at(-1)!, data]),
+);
 
 /** The nights that GitHub's clock started, as the importer wrote them. */
 export const NIGHTS = JSON.parse(NIGHTS_FILE);
@@ -139,10 +146,8 @@ export const PRINTS = {
     { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
   ],
   nights: [["nights.json", NIGHTS_FILE], ["nightly-destroy.yml", NIGHT]].map(([file, text]) => ({ file: file!, print: print(text!) })),
-  keys: [
-    ...[["subjects.json", SUBJECTS_FILE], ["cost.json", COST_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
-    { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
-  ],
+  // A1 names the files of bootstrap/ that it read; these are the .tf files after them.
+  keys: [{ file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) }],
   map: [
     ...[["stacks.json", STACKS_FILE], ["github_checks.py", CHECKS], ["cost.json", COST_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
     { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },

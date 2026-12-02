@@ -1,6 +1,6 @@
-// A1: how GitHub reaches each cloud without a key. Drawn from bootstrap/subjects.json and bootstrap/cost.json (who may sign in:
-// one subject for each repo and kind of work) and from the bootstrap's Terraform (how each cloud trusts those subjects, and
-// the name of each identity). Nothing is typed by hand: a subject that no box shows, a box with no subject, or a cloud whose
+// A1: how GitHub reaches each cloud without a key. Drawn from the bootstrap's Terraform (which identity of each cloud trusts
+// which subject, and its name) and the files of bootstrap/ that it reads the subjects from (subjects.json, cost.json, and the
+// receivers' own). Nothing is typed by hand: a subject that no box shows, a box with no subject, or a cloud whose
 // code no longer says what a label says stops the build. The subjects' numeric ids are never shown.
 import { breakLines } from "./map.ts";
 import type { Blueprint, Drawn, Shape } from "./blueprint.ts";
@@ -42,8 +42,9 @@ export const CLOUDS: Cloud[] = ["aws", "azure", "gcp"];
 /** How one cloud trusts the subjects, from its code: the name of each one's identity, and the lines that prove the label. */
 export interface Trust {
   cloud: Cloud;
-  /** The name of the identity of a subject, as the code makes it; for Google, the tier the pool gives the token. */
-  name: (subject: Subject) => string;
+  /** The name of the identity of a subject, as the code makes it; for Google, the tier the pool gives the token. Null: this
+   * cloud does not trust that subject. */
+  name: (subject: Subject) => string | null;
   /** How the names are made, as one line. */
   pattern: string;
   identities: number;
@@ -65,56 +66,107 @@ const nameOf = (one: Resource) => /^\s*name\s*=\s*"([^"]+)"\s*$/.exec(one.body.f
 /** A name made from a template of the code, for one subject. */
 const fill = (template: string, subject: Subject) => template.replaceAll("${each.value.repo}", subject.repo).replaceAll("${each.value.tier}", subject.tier);
 const TEMPLATE = /^[a-z-]*\$\{each\.value\.repo\}-\$\{each\.value\.tier\}$/;
+const key = (subject: Subject) => `${subject.repo}/${subject.tier}`;
 
-/** Each cloud's trust, read from the bootstrap. `cost`: the subject that has an identity of its own, outside the tiers. */
-export function trustOf(resources: Resource[], subjects: Subject[], cost: Subject, files: Record<string, string>): Trust[] {
-  const tiers = subjects.filter((one) => one !== cost);
-  // AWS: one role for each subject, and the cost role.
-  const awsRole = block(resources, "bootstrap/aws", "aws_iam_role", "ci");
-  const awsCost = block(resources, "bootstrap/aws", "aws_iam_role", "cost");
-  // Azure: one managed identity with one federated credential for each, and the cost identity.
-  const azureId = block(resources, "bootstrap/azure", "azurerm_user_assigned_identity", "ci");
-  const azureCost = block(resources, "bootstrap/azure", "azurerm_user_assigned_identity", "cost");
-  const azureCred = block(resources, "bootstrap/azure", "azurerm_federated_identity_credential", "ci");
-  const azureCostCred = block(resources, "bootstrap/azure", "azurerm_federated_identity_credential", "cost");
-  // Google: one pool whose provider accepts exactly the subjects, and names their tier.
-  const provider = block(resources, "bootstrap/gcp", "google_iam_workload_identity_pool_provider", "github");
-  for (const [one, what] of [[awsRole, "the roles"], [azureId, "the identities"], [azureCred, "the credentials"]] as const) {
-    if (one.many !== "for_each = local.identities") throw new Error(`${what} are not one for each subject`);
-    if (what !== "the credentials" && !TEMPLATE.test(nameOf(one))) throw new Error(`${one.type}.${one.name}: a name that is not made from repo and tier`);
+/** The subjects that a local of a stack holds, as its .tf files read them from a file of bootstrap/: one, or all of a file. */
+function localSubjects(stack: string, local: string, files: Record<string, string>, json: Record<string, unknown>, read: Set<string>): Subject[] {
+  const lines = Object.entries(files).filter(([path]) => path.startsWith(`${stack}/`) && path.split("/").length === stack.split("/").length + 1).flatMap(([, text]) => text.split("\n"));
+  const hits = lines.map((text) => new RegExp(`^\\s*${local}\\s*=\\s*jsondecode\\(file\\("\\$\\{path\\.module\\}/\\.\\./([a-z-]+\\.json)"\\)\\)(?:\\["([a-z0-9-]+)"\\]\\["([a-z0-9-]+)"\\])?\\s*$`).exec(text)).filter((hit) => hit !== null);
+  if (hits.length !== 1) throw new Error(`${stack}: ${hits.length} definitions of local.${local} from a file of bootstrap/`);
+  const [, file, repo, tier] = hits[0]!;
+  const data = json[file!] as Record<string, Record<string, string>> | undefined;
+  if (!data) throw new Error(`${stack}: local.${local} reads ${file}, which the pictures do not have`);
+  read.add(file!);
+  const all = subjectsOf([data]);
+  if (!repo) return all;
+  const one = all.filter((subject) => subject.repo === repo && subject.tier === tier);
+  if (one.length !== 1) throw new Error(`${stack}: local.${local} names ${repo}/${tier}, which ${file} does not have`);
+  return one;
+}
+
+/** Each cloud's trust, and every subject that any cloud trusts, read from the bootstrap alone: each AWS role and each Azure
+ * federated credential that trusts a subject of GitHub, followed to the file of bootstrap/ that the subject comes from. A
+ * new one cannot be left out: every such block is read, and one whose subject cannot be followed stops the build. */
+export function trustOf(resources: Resource[], files: Record<string, string>, json: Record<string, unknown>): { subjects: Subject[]; trusts: Trust[]; read: string[] } {
+  const subjects: Subject[] = [];
+  const read = new Set<string>();
+  const add = (some: Subject[]) => {
+    for (const one of some) if (!subjects.some((other) => key(other) === key(one))) subjects.push(one);
+    return some;
+  };
+  // Who each local or each.value names, and the identity's name for each.
+  type Named = Map<string, string>;
+  const follow = (stack: string, expression: string, holder: Resource, identity: Resource, named: Named) => {
+    if (expression === "each.value.subject") {
+      if (holder.many !== "for_each = local.identities" || identity.many !== "for_each = local.identities") throw new Error(`${holder.type}.${holder.name}: not one for each subject`);
+      if (!TEMPLATE.test(nameOf(identity))) throw new Error(`${identity.type}.${identity.name}: a name that is not made from repo and tier`);
+      for (const one of add(localSubjects(stack, "subjects", files, json, read))) named.set(key(one), fill(nameOf(identity), one));
+      return fill(nameOf(identity), { repo: "<repo>", tier: "<tier>", environment: "" });
+    }
+    const local = /^local\.([a-z_]+_subject)$/.exec(expression)?.[1];
+    if (!local || holder.many) throw new Error(`${holder.type}.${holder.name}: a subject that the pictures cannot follow`);
+    if (!/^[a-z-]+$/.test(nameOf(identity))) throw new Error(`${identity.type}.${identity.name}: a name that is not written out`);
+    for (const one of add(localSubjects(stack, local, files, json, read))) named.set(key(one), nameOf(identity));
+    return null;
+  };
+
+  // AWS: each role that trusts a subject, and only from main.
+  const awsNamed: Named = new Map();
+  const awsEvidence: string[] = [];
+  let awsPattern = "";
+  const roles = resources.filter((one) => one.stack === "bootstrap/aws" && one.type === "aws_iam_role" && one.body.some((text) => /:sub"\s*=/.test(text)));
+  for (const role of roles) {
+    const expression = /:sub"\s*=\s*(\S+)\s*$/.exec(role.body.find((text) => /:sub"\s*=/.test(text))!)![1]!;
+    awsPattern = follow("bootstrap/aws", expression, role, role, awsNamed) ?? awsPattern;
+    awsEvidence.push(line(role, /:sub"\s*=/), line(role, /:ref"\s*=\s*"refs\/heads\/main"\s*$/));
   }
-  // Google's condition is a local of the file, not a block: the one line that names the branch.
+  // Azure: each federated credential, and the identity that it belongs to.
+  const azureNamed: Named = new Map();
+  const azureEvidence: string[] = [];
+  let azurePattern = "";
+  const credentials = resources.filter((one) => one.stack === "bootstrap/azure" && one.type === "azurerm_federated_identity_credential");
+  for (const credential of credentials) {
+    const expression = /^\s*subject\s*=\s*(\S+)\s*$/.exec(credential.body.find((text) => /^\s*subject\s*=/.test(text)) ?? "")?.[1] ?? "";
+    const owner = /^\s*user_assigned_identity_id\s*=\s*azurerm_user_assigned_identity\.([a-z_]+)(?:\[each\.key\])?\.id\s*$/.exec(credential.body.find((text) => /^\s*user_assigned_identity_id\s*=/.test(text)) ?? "")?.[1];
+    if (!owner) throw new Error(`${credential.type}.${credential.name}: no identity that it belongs to`);
+    azurePattern = follow("bootstrap/azure", expression, credential, block(resources, "bootstrap/azure", "azurerm_user_assigned_identity", owner), azureNamed) ?? azurePattern;
+    azureEvidence.push(line(credential, /^\s*subject\s*=/));
+  }
+  // Google: one pool whose provider accepts exactly the subjects that its condition names, and names their tier.
+  const provider = block(resources, "bootstrap/gcp", "google_iam_workload_identity_pool_provider", "github");
   const gcpFile = "bootstrap/gcp/identities.tf";
   const fromMain = (files[gcpFile] ?? "").split("\n").filter((text) => /^\s*trust_condition\s*=.*assertion\.ref == \\"refs\/heads\/main\\"/.test(text));
   if (fromMain.length !== 1) throw new Error(`${gcpFile}: ${fromMain.length} lines that keep Google's tokens to main`);
+  // The condition names its subjects by locals: each of them is followed, so that one more cannot go uncounted.
+  const locals = [...fromMain[0]!.matchAll(/local\.([a-z_]+)/g)].map((hit) => hit[1]!);
+  if (locals.join() !== "identities,cost_subject") throw new Error(`${gcpFile}: Google's condition names other subjects than the tiers' and the cost one`);
+  const gcpTiers = add(localSubjects("bootstrap/gcp", "subjects", files, json, read));
+  const [gcpCost] = add(localSubjects("bootstrap/gcp", "cost_subject", files, json, read));
+  const gcpTrusted = [...gcpTiers, gcpCost!];
   const accepts = /Accepts (\d+) exact subjects and nothing else\./.exec(provider.body.join("\n"));
-  if (!accepts || Number(accepts[1]) !== subjects.length) throw new Error(`the Google pool's description does not say ${subjects.length} subjects`);
-  const named = (template: string, own: string) => (subject: Subject) => (subject === cost ? own : fill(template, subject));
-  return [
-    {
-      cloud: "aws",
-      name: named(nameOf(awsRole), nameOf(awsCost)),
-      pattern: fill(nameOf(awsRole), { repo: "<repo>", tier: "<tier>", environment: "" }),
-      identities: tiers.length + 1,
-      evidence: [line(awsRole, /:sub"\s*=\s*each\.value\.subject\s*$/), line(awsRole, /:ref"\s*=\s*"refs\/heads\/main"\s*$/), line(awsCost, /:sub"\s*=\s*local\.cost_subject\s*$/)],
-    },
-    {
-      cloud: "azure",
-      name: named(nameOf(azureId), nameOf(azureCost)),
-      pattern: fill(nameOf(azureId), { repo: "<repo>", tier: "<tier>", environment: "" }),
-      identities: tiers.length + 1,
-      evidence: [line(azureCred, /^\s*subject\s*=\s*each\.value\.subject\s*$/), line(azureCostCred, /^\s*subject\s*=\s*local\.cost_subject\s*$/)],
-    },
-    {
-      cloud: "gcp",
-      // The pool gives each token the tier of its subject, and the cost subject none.
-      name: (subject) => (subject === cost ? "none" : subject.tier),
-      pattern: "attribute.tier",
-      // One pool: what it counts is the subjects it accepts.
-      identities: subjects.length,
-      evidence: [line(provider, /^\s*description\s*=/), line(provider, /^\s*attribute_condition\s*=\s*local\.trust_condition\s*$/), `${gcpFile}: ${fromMain[0]!.trim().replace(/\s+=\s+/, " = ")}`, line(provider, /"attribute\.tier"\s*=\s*local\.tier_expression/)],
-    },
-  ];
+  if (!accepts || Number(accepts[1]) !== gcpTrusted.length) throw new Error(`the Google pool's description does not say ${gcpTrusted.length} subjects`);
+  if (!awsPattern || !azurePattern) throw new Error("no identities made one for each subject");
+
+  // In the order of the files: the tiers of subjects.json, then cost.json, then each receiver's own, each in its order.
+  const rank = (one: Subject) => (gcpTiers.some((other) => key(other) === key(one)) ? 0 : key(one) === key(gcpCost!) ? 1 : 2);
+  subjects.sort((a, b) => rank(a) - rank(b));
+  return {
+    subjects,
+    read: [...read].toSorted((a, b) => (a === "subjects.json" ? -1 : b === "subjects.json" ? 1 : a === "cost.json" ? -1 : b === "cost.json" ? 1 : a.localeCompare(b))),
+    trusts: [
+      { cloud: "aws", name: (subject) => awsNamed.get(key(subject)) ?? null, pattern: awsPattern, identities: awsNamed.size, evidence: awsEvidence },
+      { cloud: "azure", name: (subject) => azureNamed.get(key(subject)) ?? null, pattern: azurePattern, identities: azureNamed.size, evidence: azureEvidence },
+      {
+        cloud: "gcp",
+        // The pool gives each token the tier of its subject, and the cost subject none.
+        name: (subject) => (!gcpTrusted.some((one) => key(one) === key(subject)) ? null : key(subject) === key(gcpCost!) ? "none" : subject.tier),
+        pattern: "attribute.tier",
+        // One pool: what it counts is the subjects it accepts.
+        identities: gcpTrusted.length,
+        evidence: [line(provider, /^\s*description\s*=/), line(provider, /^\s*attribute_condition\s*=\s*local\.trust_condition\s*$/), `${gcpFile}: ${fromMain[0]!.trim().replace(/\s+=\s+/, " = ")}`, line(provider, /"attribute\.tier"\s*=\s*local\.tier_expression/)],
+      },
+    ],
+  };
 }
 
 /** The environments of the workflows that sign in to a cloud, each with a subject of this repo, or the build stops. */

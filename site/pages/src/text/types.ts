@@ -135,7 +135,7 @@ export interface SiteWords {
     };
     /** A3: what lives on each cloud, drawn from the Terraform code. */
     map: {
-      title: string; lead: string; kind: { storage: string; site: string; access: string; other: string };
+      title: string; lead: string; kind: { storage: string; site: string; app: string; access: string; watch: string; other: string };
       stays: string; destroyed: string; unlisted: string; byHand: string; trust: (branch: string) => string; tier: (tier: string, environment: string, approved: boolean) => string;
       money: string; limits: string;
       table: { summary: (cloud: string) => string; resource: string; stack: string; kind: string; settings: string; part: string };

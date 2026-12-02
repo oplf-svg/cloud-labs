@@ -10,14 +10,14 @@ import { WORDS } from "../src/text/recordings.ts";
 import { LANGS } from "../src/text/types.ts";
 
 const key = (one: { stack: string; type: string; name: string }) => `${one.stack}/${one.type}.${one.name}`;
-const words = { kind: { storage: "S", site: "W", access: "A", other: "O" }, night: () => "n", trust: "T", tier: (tier: string) => tier };
+const words = { kind: { storage: "S", site: "W", app: "P", access: "A", watch: "M", other: "O" }, night: () => "n", trust: "T", tier: (tier: string) => tier };
 
 describe("A3, what lives on each cloud", () => {
   it("reads every resource block of every stack, and nothing else", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(81);
+    expect(RESOURCES.length).toBe(139);
     expect(RESOURCES.filter((one) => one.stack === "site/infra/aws").map((one) => `${one.type}.${one.name}`).toSorted()).toEqual([
       "aws_cloudfront_distribution.site", "aws_cloudfront_function.edge", "aws_cloudfront_function.headers", "aws_cloudfront_origin_access_control.site", "aws_s3_bucket.site", "aws_s3_bucket_lifecycle_configuration.site",
       "aws_s3_bucket_ownership_controls.site", "aws_s3_bucket_policy.site", "aws_s3_bucket_public_access_block.site", "aws_s3_bucket_versioning.site",
@@ -54,7 +54,7 @@ describe("A3, what lives on each cloud", () => {
     expect(site.find((one) => one.type === "aws_s3_bucket_public_access_block")!.settings).toEqual(["block_public_acls = true", "block_public_policy = true", "ignore_public_acls = true", "restrict_public_buckets = true"]);
     expect(site.find((one) => one.type === "aws_s3_bucket_versioning")!.settings).toEqual(['versioning_configuration.status = "Enabled"']);
     expect(RESOURCES.find((one) => one.type === "google_storage_bucket")!.settings).toContain("versioning.enabled = true");
-    expect(RESOURCES.find((one) => one.type === "azapi_resource")!.settings).toEqual(['type = "Microsoft.Web/staticSites@2024-11-01"', 'location = "centralus"', 'sku.tier = "Free"']);
+    expect(RESOURCES.find((one) => one.type === "azapi_resource" && one.stack === "site/infra/azure")!.settings).toEqual(['type = "Microsoft.Web/staticSites@2024-11-01"', 'location = "centralus"', 'sku.tier = "Free"']);
     const read = (body: string) => readResources({ "s/a.tf": `resource "aws_s3_bucket" "x" {\n${body}\n}\n` })[0]!.settings;
     expect(read('  bucket_prefix = "site-"')).toEqual(['bucket_prefix = "site-"']);
     for (const body of ['  bucket_prefix = "site-${var.account_id}"', "  bucket_prefix = var.prefix", '  bucket_prefix = local.x', '  # bucket_prefix = "site-"']) expect(read(body), body).toEqual([]);
@@ -76,7 +76,11 @@ describe("A3, what lives on each cloud", () => {
     expect([many('for_each = toset(["plan", "destroy"])'), many('for_each = toset(["x", "123456789012"])'), many('for_each = { prod = "123456789012" }'), many("for_each = {"), many("count = 2")]).toEqual(['for_each = toset(["plan", "destroy"])', "for_each = toset([ … ])", "for_each = { … }", "for_each = …", "count = 2"]);
     expect(() => readResources({ "s/a.tf": 'resource "aws_iam_role" "ci" {\n  count = 123456789012\n}\n' })).toThrow(/name or for_each/);
     // A setting counts only at its own place in the block: a type deeper in is not the resource's type.
-    expect(readResources({ "s/a.tf": 'resource "azapi_resource" "x" {\n  body = {\n    type = "secret-thing"\n  }\n}\n' })[0]!.settings).toEqual([]);
+    expect(readResources({ "s/a.tf": 'resource "azapi_resource" "x" {\n  type = "Microsoft.Web/staticSites@2024-11-01"\n  body = {\n    type = "secret-thing"\n  }\n}\n' })[0]!.settings).toEqual(['type = "Microsoft.Web/staticSites@2024-11-01"']);
+    // azapi's place is by the service that its own type names: one not written out, or of no known service, stops the build.
+    expect(() => readResources({ "s/a.tf": 'resource "azapi_resource" "x" {\n  type = var.kind\n}\n' })).toThrow(/whose service is not written out/);
+    expect(() => readResources({ "s/a.tf": 'resource "azapi_resource" "x" {\n  type = "Microsoft.Compute/virtualMachines@2024-01-01"\n}\n' })).toThrow(/Microsoft.Compute\/virtualMachines\), which has no place/);
+    expect(readResources({ "s/a.tf": 'resource "azapi_resource" "x" {\n  type = "Microsoft.App/containerApps@2024-03-01"\n}\n' })[0]!.service).toBe("Microsoft.App/containerApps");
     // A long run of spaces is read in linear time.
     const started = performance.now();
     readResources({ "s/a.tf": `resource "aws_s3_bucket" "x" {\n  bucket_prefix = ${" ".repeat(100_000)}x\n}\n` });
@@ -89,7 +93,7 @@ describe("A3, what lives on each cloud", () => {
       const said = maps(lang).flatMap(({ sheet, rows }) => [...sheet.lines.map((line) => line.text), ...rows.flat()]).join("\n");
       expect(said, lang).not.toMatch(/\d{9,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:\d|\/subscriptions\//i);
     }
-    for (const type of new Set(RESOURCES.map((one) => one.type))) expect(kindOf(type), type).toBeDefined();
+    for (const one of RESOURCES) expect(kindOf(one.type, one.service), `${one.type} ${one.service ?? ""}`).toBeDefined();
   });
 
   it("keeps every line inside its box, and every box inside 288", () => {
@@ -135,20 +139,28 @@ describe("A3, what lives on each cloud", () => {
   });
 
   it("puts every part under the resource it belongs to", () => {
-    // Read by a person from the .tf files on main 8bfb012.
+    // Read by a person from the .tf files on main 8bfb012, and those that PR 25 brings (bfe7791).
     const parts = RESOURCES.filter((one) => one.parent).map((one) => `${one.stack}/${one.type}.${one.name} < ${one.parent}`).toSorted();
     expect(parts).toEqual([
       "bootstrap/aws/aws_iam_role_policy.cost < aws_iam_role.cost",
+      "bootstrap/aws/aws_iam_role_policy.live_aws < aws_iam_role.live_aws",
+      "bootstrap/aws/aws_iam_role_policy.live_aws_look < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy.live_receiver < aws_iam_role.live_receiver",
       "bootstrap/aws/aws_iam_role_policy.state < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy_attachment.ci < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy_attachment.live_aws_apart < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy_attachment.live_aws_guardrails < aws_iam_role.live_aws",
+      "bootstrap/aws/aws_iam_role_policy_attachment.site_apart < aws_iam_role.ci",
       "bootstrap/aws/aws_s3_bucket_lifecycle_configuration.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_ownership_controls.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_policy.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_public_access_block.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_server_side_encryption_configuration.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_versioning.state < aws_s3_bucket.state",
+      "bootstrap/aws/aws_sns_topic_policy.live_aws_mail < aws_sns_topic.live_aws_mail",
       "bootstrap/azure/azurerm_federated_identity_credential.ci < azurerm_user_assigned_identity.ci",
       "bootstrap/azure/azurerm_federated_identity_credential.cost < azurerm_user_assigned_identity.cost",
+      "bootstrap/azure/azurerm_federated_identity_credential.live < azurerm_user_assigned_identity.live",
       "bootstrap/azure/azurerm_management_lock.bootstrap < azurerm_resource_group.bootstrap",
       "bootstrap/azure/azurerm_storage_container.state < azurerm_storage_account.state",
       "bootstrap/azure/azurerm_storage_management_policy.state < azurerm_storage_account.state",
@@ -156,6 +168,11 @@ describe("A3, what lives on each cloud", () => {
       "bootstrap/gcp/google_iam_workload_identity_pool_provider.github < google_iam_workload_identity_pool.github",
       "bootstrap/gcp/google_logging_log_view_iam_member.apply < google_logging_log_view.containers",
       "bootstrap/gcp/google_storage_bucket_iam_policy.state < google_storage_bucket.state",
+      "live-aws/infra/aws_cloudwatch_event_target.stop < aws_cloudwatch_event_rule.stop",
+      "live-aws/infra/aws_cloudwatch_event_target.stop_failed < aws_cloudwatch_event_rule.stop_failed",
+      "live-aws/infra/aws_lambda_function_url.live < aws_lambda_function.live",
+      "live-aws/infra/aws_lambda_permission.through_url < aws_lambda_function.live",
+      "live-aws/infra/aws_lambda_permission.url < aws_lambda_function.live",
       "site/infra/aws/aws_s3_bucket_lifecycle_configuration.site < aws_s3_bucket.site",
       "site/infra/aws/aws_s3_bucket_ownership_controls.site < aws_s3_bucket.site",
       "site/infra/aws/aws_s3_bucket_policy.site < aws_s3_bucket.site",
@@ -163,7 +180,7 @@ describe("A3, what lives on each cloud", () => {
       "site/infra/aws/aws_s3_bucket_versioning.site < aws_s3_bucket.site",
     ]);
     // And on which band each resource stands.
-    const kinds = (stack: string) => Object.fromEntries(RESOURCES.filter((one) => one.stack === stack && !one.parent).map((one) => [`${one.type}.${one.name}`, kindOf(one.type)]));
+    const kinds = (stack: string) => Object.fromEntries(RESOURCES.filter((one) => one.stack === stack && !one.parent).map((one) => [`${one.type}.${one.name}`, kindOf(one.type, one.service)]));
     expect(kinds("site/infra/aws")).toEqual({ "aws_s3_bucket.site": "storage", "aws_cloudfront_origin_access_control.site": "site", "aws_cloudfront_function.edge": "site", "aws_cloudfront_function.headers": "site", "aws_cloudfront_distribution.site": "site" });
     expect(kinds("site/infra/azure")).toEqual({ "azapi_resource.site": "site" });
     expect(RESOURCES.find((one) => one.type === "aws_s3_bucket_server_side_encryption_configuration")!.settings).toEqual(['apply_server_side_encryption_by_default.sse_algorithm = "AES256"']);

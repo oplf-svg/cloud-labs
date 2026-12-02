@@ -4,7 +4,7 @@
 import { WIDTH } from "./draw.ts";
 import { kindOf, type Kind, type Resource } from "./resources.ts";
 
-export const KIND_ORDER: Kind[] = ["storage", "site", "access", "other"];
+export const KIND_ORDER: Kind[] = ["storage", "site", "app", "access", "watch", "other"];
 /** Characters of the monospaced font at 12 pixels, with room to spare (0.632 of its size, measured). */
 const MONO = 7.8;
 /** Of the proportional font, generously. */
@@ -86,7 +86,7 @@ export function mapSheet(resources: Resource[], stacks: string[], trust: { tier:
     text(Math.floor((stackW - 16) / SANS), stackX + 8, words.night(stack), "note", false);
     y += 4;
     for (const kind of KIND_ORDER) {
-      const here = own.filter((one) => !one.parent && kindOf(one.type) === kind);
+      const here = own.filter((one) => !one.parent && kindOf(one.type, one.service) === kind);
       const withTrust = kind === "access" && stack.startsWith("bootstrap/") && trust.length > 0;
       if (here.length === 0 && !withTrust) continue;
       const bandTop = y;

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { blueprint, crossings, linksOf, nodesOf, stagesOf } from "../src/pictures/blueprint.ts";
 import { WIDTH } from "../src/pictures/draw.ts";
-import { RESOURCES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
+import { RESOURCES, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
 import { approves, blueprints, regionOf } from "../src/pictures/pictures.ts";
 import type { Resource } from "../src/pictures/resources.ts";
 import type { Job } from "../src/pictures/workflows.ts";
@@ -24,12 +24,15 @@ describe("A3, the blueprint of each cloud", () => {
       const nodes = nodesOf(of(cloud));
       expect(nodes.flatMap((node) => node.resources).toSorted(), cloud).toEqual(of(cloud).map(key).toSorted());
     }
-    // Counted by a person from the .tf files: every IAM block, the cost role's too, is identity; no budget is declared.
-    expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cdn:delivery:2", "edge:compute:2", "files:data:6", "identity:identity:11", "other:other:1", "state:state:7"]);
-    expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "identity:20", "other:4", "state:3"]);
+    // Counted by a person from the .tf files: every IAM block, the cost role's and the receiver's too, is identity (21 on AWS;
+    // on Azure the bootstrap's 31 and the receiver's own identity and role assignment); each receiver has its own nodes.
+    expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["alerts:monitoring:2", "cdn:delivery:2", "cost:cost:1", "edge:compute:2", "feed:data:1", "files:data:6", "identity:identity:21", "other:other:1", "receiver:compute:4", "schedule:monitoring:4", "state:state:7", "stop:monitoring:1", "watch:monitoring:4"]);
+    expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "cost:1", "feed:2", "identity:33", "other:5", "receiver:4", "state:3", "stop:2", "vault:2", "watch:6"]);
     expect(nodesOf(of("gcp")).map((node) => node.id).toSorted()).toEqual(["cost", "identity", "monitoring", "other", "state"]);
     const stranger: Resource = { stack: "site/infra/aws", type: "aws_lambda_function", name: "x", settings: [], many: null, parent: null, body: [] };
     expect(() => nodesOf([stranger])).toThrow(/no place in the blueprint/);
+    // azapi by its service: one of no known service in the receiver's stack has no place either.
+    expect(() => nodesOf([{ ...stranger, stack: "live/infra", type: "azapi_resource", service: "Microsoft.Compute/virtualMachines" }])).toThrow(/no place in the blueprint/);
   });
 
   it("puts a part where its owner goes, whatever the part's own name", () => {
@@ -142,6 +145,9 @@ describe("A3, the blueprint of each cloud", () => {
     const two = (["a", "b"] as const).map((name) => ({ stack: "site/infra/azure", type: "azapi_resource", name, settings: [`location = "${name === "a" ? "westeurope" : "centralus"}"`], many: null, parent: null, body: [] }));
     expect(regionOf("azure", {}, two)).toBeNull();
     expect(regionOf("aws", { "site/infra/aws/v.tf": 'provider "aws" {\n  region = var.region\n}\n' }, [])).toBeNull();
+    // The receiver's data stands on the same lane: a region of its own takes the region off the lane.
+    const receiver = Object.keys(STACK_FILES).find((path) => path.startsWith("live-aws/infra/") && /^provider "aws"/m.test(STACK_FILES[path]!));
+    if (receiver) expect(regionOf("aws", { ...STACK_FILES, [receiver]: STACK_FILES[receiver]!.replace(/(provider "aws" \{\n\s*region\s*= )"eu-west-2"/, '$1"us-east-1"') })).toBeNull();
   });
 
   it("keeps every box inside 288 and no two boxes on top of each other, in every language", () => {

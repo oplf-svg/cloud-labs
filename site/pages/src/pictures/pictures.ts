@@ -6,8 +6,8 @@ import { alone } from "./alone.ts";
 import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
 import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
 import { OFFICIAL } from "./icons.ts";
-import { checkEnvironments, keyless, subjectsOf, trustOf } from "./keyless.ts";
-import { COST, NIGHTS, SUBJECTS } from "./lab.ts";
+import { checkEnvironments, keyless, trustOf } from "./keyless.ts";
+import { BOOTSTRAP_JSON, BOOTSTRAP_TEXT, NIGHTS, print } from "./lab.ts";
 import { matched, nightsPlan, type Nights } from "./nights.ts";
 import { RESULTS } from "../live/feed.ts";
 import { day } from "../text/paths.ts";
@@ -66,12 +66,12 @@ export function stands(lang: Lang): Picture<AlonePlan> & { rows: string[][]; ord
   return { plan, files, rows, orders, waiting };
 }
 
-/** What the night does with a stack, by stacks.json: a stack's folder is <name>/infra/<cloud>. */
+/** What the night does with a stack, by stacks.json: a stack's folder is <name>/infra/<cloud>, or <name>/infra for one cloud. */
 export function nightOf(folder: string, declared = DECLARED): "stays" | "destroyed" | "unlisted" | "byHand" {
   // The bootstrap is applied by hand, and keeps its state outside what the night judges.
   if (/^bootstrap\/[a-z0-9-]+$/.test(folder)) return "byHand";
-  const hit = /^([a-z0-9-]+)\/infra\/([a-z0-9-]+)$/.exec(folder);
-  const stack = hit ? declared.find((one) => one.name === hit[1] && one.clouds.includes(hit[2]!)) : undefined;
+  const hit = /^([a-z0-9-]+)\/infra(?:\/([a-z0-9-]+))?$/.exec(folder);
+  const stack = hit ? declared.find((one) => one.name === hit[1] && (hit[2] ? one.clouds.includes(hit[2]) : one.clouds.length === 1)) : undefined;
   if (!stack) return "unlisted";
   if (stack.night !== "stays" && stack.night !== "destroyed") throw new Error(`stacks.json: ${stack.name} is "${stack.night}" at night, which the map cannot say`);
   return stack.night;
@@ -108,7 +108,7 @@ export function maps(lang: Lang, resources = RESOURCES, declared = DECLARED): Cl
       tier: words.tier,
     });
     placedOnce(sheet, own, cloudName);
-    const rows = own.map((one) => [`${one.type}.${one.name}`, one.stack, words.kind[kindOf(one.type)!], [one.many, ...one.settings].filter(Boolean).join("; ") || "—", one.parent ?? "—"]);
+    const rows = own.map((one) => [`${one.type}.${one.name}`, one.stack, words.kind[kindOf(one.type, one.service)!], [one.many, ...one.settings].filter(Boolean).join("; ") || "—", one.parent ?? "—"]);
     return { cloud: id, name: cloudName, sheet, rows };
   });
 }
@@ -119,8 +119,14 @@ export function maps(lang: Lang, resources = RESOURCES, declared = DECLARED): Cl
  */
 export function regionOf(cloud: string, files = STACK_FILES, resources = RESOURCES): Region | null {
   const folder = `site/infra/${cloud}`;
-  const regions = Object.entries(files).filter(([path]) => path.startsWith(`${folder}/`)).map(([, text]) => /^ {2}region\s*=\s*"([a-z0-9-]{2,30})"$/m.exec(/^provider "[a-z0-9_]+" \{\n([\s\S]*?)\n\}/m.exec(text)?.[1] ?? "")?.[1]).filter((one) => one !== undefined);
-  if (regions.length === 1) return { where: regions[0]!, kind: "region", layer: "data" };
+  const regionIn = (stack: string) => Object.entries(files).filter(([path]) => path.slice(0, path.lastIndexOf("/")) === stack).map(([, text]) => /^ {2}region\s*=\s*"([a-z0-9-]{2,30})"$/m.exec(/^provider "[a-z0-9_]+" \{\n([\s\S]*?)\n\}/m.exec(text)?.[1] ?? "")?.[1]).filter((one) => one !== undefined);
+  const regions = regionIn(folder);
+  if (regions.length === 1) {
+    // The data lane holds the data of every stack of this cloud but the bootstrap's: its region stands only if all of them say it.
+    const others = TERRAFORM.filter((stack) => stack.clouds[0] === cloud && stack.folder !== folder && !stack.folder.startsWith("bootstrap/") && resources.some((one) => one.stack === stack.folder));
+    if (others.some((stack) => regionIn(stack.folder).join() !== regions[0])) return null;
+    return { where: regions[0]!, kind: "region", layer: "data" };
+  }
   const located = resources.filter((one) => one.stack === folder).flatMap((one) => one.settings.map((setting) => /^location = "([a-z0-9-]{2,30})"$/.exec(setting)?.[1])).filter((one) => one !== undefined);
   return located.length === 1 ? { where: located[0]!, kind: "settings", layer: "delivery" } : null;
 }
@@ -171,17 +177,16 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
 /** A1, how GitHub reaches each cloud without a key: the plan, the numbered steps with the code that proves each, and the table. */
 export function keys(lang: Lang, resources = RESOURCES, official = OFFICIAL) {
   const { keys: { picture: words } } = WORDS[lang].how;
-  const tiers = subjectsOf([SUBJECTS]);
-  const [cost] = subjectsOf([COST]);
-  if (!cost || subjectsOf([COST]).length !== 1) throw new Error("cost.json has not exactly one subject");
-  const subjects = [...tiers, cost];
+  const { subjects, trusts, read } = trustOf(resources, STACK_FILES, BOOTSTRAP_JSON);
   // Every job of this repo's workflows that reaches a cloud does so from an environment that has a subject.
   checkEnvironments("cloud-labs", WORKFLOWS.flatMap(({ jobs }) => jobs), subjects);
-  const trusts = trustOf(resources, subjects, cost, STACK_FILES);
   const plan = keyless(subjects, trusts, words, official);
   const steps = trusts.map((trust, i) => ({ n: i + 1, from: words.github, to: `${words.cloud[trust.cloud]} (${words.product[trust.cloud]})`, label: words.label[trust.cloud], evidence: trust.evidence }));
-  const rows = subjects.map((subject) => [subject.repo, subject.environment, ...trusts.map((trust) => trust.name(subject))]);
-  const files = PRINTS.keys.map((one) => (one.tf === undefined ? { file: one.file, print: one.print } : { file: WORDS[lang].how.run.joined(one.tf), print: one.print, words: true }));
+  const rows = subjects.map((subject) => [subject.repo, subject.environment, ...trusts.map((trust) => trust.name(subject) ?? "—")]);
+  const files = [
+    ...read.map((file) => ({ file, print: print(BOOTSTRAP_TEXT[file]!), words: false })),
+    ...PRINTS.keys.map((one) => ({ file: WORDS[lang].how.run.joined(one.tf), print: one.print, words: true })),
+  ];
   return { plan, steps, rows, files };
 }
 

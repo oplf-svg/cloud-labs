@@ -13,11 +13,26 @@ export type Platform = "identity" | "state" | "cost" | "monitoring" | "other";
 export type Glyph = "cdn" | "function" | "bucket" | "app" | "key" | "database" | "coin" | "chart" | "box" | "person" | "pipeline";
 
 /** Where each resource goes: the first rule that matches its stack, type and name. A resource that none matches stops the build. */
-export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; node: string; place: Layer | Platform; glyph: Glyph; product: string; icon?: IconName }[] = [
+export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?: RegExp; node: string; place: Layer | Platform; glyph: Glyph; product: string; icon?: IconName }[] = [
   { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_(?:distribution|origin_access_control)$/, node: "cdn", place: "delivery", glyph: "cdn", product: "Amazon CloudFront", icon: "aws-cloudfront" },
   { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_function$/, node: "edge", place: "compute", glyph: "function", product: "CloudFront Functions", icon: "aws-cloudfront-functions" },
   { stack: /^site\/infra\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "files", place: "data", glyph: "bucket", product: "Amazon S3", icon: "aws-s3" },
   { stack: /^site\/infra\/azure$/, type: /^azapi_resource$/, node: "app", place: "delivery", glyph: "app", product: "Azure Static Web Apps", icon: "azure-static-web-apps" },
+  // The receivers of the live feed (L1): each a stack of its own cloud. azapi by the service that its type names.
+  { stack: /^live-aws\/infra$/, type: /^aws_lambda_(?:function|function_url|permission)$/, node: "receiver", place: "compute", glyph: "function", product: "AWS Lambda", icon: "aws-lambda" },
+  { stack: /^live-aws\/infra$/, type: /^aws_dynamodb_table$/, node: "feed", place: "data", glyph: "database", product: "Amazon DynamoDB", icon: "aws-dynamodb" },
+  { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_(?:log_group|metric_alarm)$/, node: "watch", place: "monitoring", glyph: "chart", product: "Amazon CloudWatch", icon: "aws-cloudwatch" },
+  { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_event_(?:rule|target)$/, node: "schedule", place: "monitoring", glyph: "pipeline", product: "Amazon EventBridge", icon: "aws-eventbridge" },
+  { stack: /^live-aws\/infra$/, type: /^aws_ssm_document$/, node: "stop", place: "monitoring", glyph: "box", product: "AWS Systems Manager", icon: "aws-systems-manager" },
+  { stack: /^bootstrap\/aws$/, type: /^aws_sns_topic(?:_policy)?$/, node: "alerts", place: "monitoring", glyph: "chart", product: "Amazon SNS", icon: "aws-sns" },
+  { stack: /^bootstrap\/aws$/, type: /^aws_budgets_budget$/, node: "cost", place: "cost", glyph: "coin", product: "AWS Budgets", icon: "aws-budgets" },
+  { stack: /^live\/infra$/, type: /^azapi_resource$/, service: /^Microsoft\.App\//, node: "receiver", place: "compute", glyph: "function", product: "Azure Container Apps" },
+  { stack: /^live\/infra$/, type: /^azapi_resource$/, service: /^Microsoft\.DBforPostgreSQL\//, node: "feed", place: "data", glyph: "database", product: "Azure Database for PostgreSQL", icon: "azure-postgresql" },
+  { stack: /^live\/infra$/, type: /^azapi_resource$/, service: /^Microsoft\.KeyVault\//, node: "vault", place: "identity", glyph: "key", product: "Azure Key Vault", icon: "azure-key-vault" },
+  { stack: /^live\/infra$/, type: /^azapi_resource$/, service: /^Microsoft\.(?:ManagedIdentity|Authorization)\//, node: "identity", place: "identity", glyph: "key", product: "Entra ID" },
+  { stack: /^live\/infra$/, type: /^azapi_resource$/, service: /^Microsoft\.(?:OperationalInsights|Insights)\//, node: "watch", place: "monitoring", glyph: "chart", product: "Azure Monitor", icon: "azure-monitor" },
+  { stack: /^live\/infra$/, type: /^azapi_resource(?:_action)?$/, service: /^Microsoft\.Logic\//, node: "stop", place: "monitoring", glyph: "box", product: "Azure Logic Apps", icon: "azure-logic-apps" },
+  { stack: /^bootstrap\/azure$/, type: /^azurerm_consumption_budget_resource_group$/, node: "cost", place: "cost", glyph: "coin", product: "Microsoft Cost Management", icon: "azure-cost-management" },
   { stack: /^bootstrap\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "state", place: "state", glyph: "database", product: "Amazon S3", icon: "aws-s3" },
   { stack: /^bootstrap\/aws$/, type: /^aws_iam_/, node: "identity", place: "identity", glyph: "key", product: "AWS IAM", icon: "aws-iam" },
   { stack: /^bootstrap\/azure$/, type: /^azurerm_storage_/, node: "state", place: "state", glyph: "database", product: "Azure Storage account", icon: "azure-storage-account" },
@@ -51,7 +66,7 @@ export function nodesOf(resources: Resource[]): Node[] {
   for (const one of resources) {
     // A part goes where its owner goes.
     const owner = one.parent ? resources.find((other) => other.stack === one.stack && `${other.type}.${other.name}` === one.parent)! : one;
-    const rule = NODE_RULES.find((r) => r.stack.test(owner.stack) && r.type.test(owner.type) && (!r.name || r.name.test(owner.name)));
+    const rule = NODE_RULES.find((r) => r.stack.test(owner.stack) && r.type.test(owner.type) && (!r.name || r.name.test(owner.name)) && (!r.service || r.service.test(owner.service ?? "")));
     if (!rule) throw new Error(`${key(one)} has no place in the blueprint`);
     let node = nodes.find((n) => n.id === rule.node);
     if (!node) nodes.push((node = { id: rule.node, place: rule.place, glyph: rule.glyph, ...(rule.icon ? { icon: rule.icon } : {}), product: rule.product, resources: [] }));

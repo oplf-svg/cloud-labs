@@ -86,6 +86,18 @@ export const ICONS = {
   "azure-storage-account": { service: "Azure Storage account", package: "azure", from: "Azure_Public_Service_Icons/Icons/storage/10086-icon-service-Storage-Accounts.svg", sha256: "7190d3bb14ce30ce74bd0af873915830fe821e8c5f6ef6f3149e6f7cfb2aa4f7" },
   "gcp-cloud-storage": { service: "Cloud Storage", package: "gcp", from: "Unique Icons/Cloud Storage/SVG/Cloud_Storage-512-color.svg", sha256: "df42fc4b652cb133a4150bea7988aa965651d2c52fdfd141b6e8a359552eec8e" },
   "gcp-bigquery": { service: "BigQuery", package: "gcp", from: "Unique Icons/BigQuery/SVG/BigQuery-512-color.svg", sha256: "6c088a2a7afbfcab01918c959aad90d76835093cfc2ec8314bf7ba25b85aaae8" },
+  "aws-lambda": { service: "AWS Lambda", package: "aws", from: "Architecture-Service-Icons_07312026/Arch_Compute/64/Arch_AWS-Lambda_64.svg", sha256: "5818c80cd8e7d08891a2492c7694f472ca914fb3a99d9ef8e597db0b37ad7f13" },
+  "aws-dynamodb": { service: "Amazon DynamoDB", package: "aws", from: "Architecture-Service-Icons_07312026/Arch_Databases/64/Arch_Amazon-DynamoDB_64.svg", sha256: "ed169f049cc24c954cfbe3d14695d5b022558c45e5605936a565d1347c14b664" },
+  "aws-cloudwatch": { service: "Amazon CloudWatch", package: "aws", from: "Architecture-Service-Icons_07312026/Arch_Management-Tools/64/Arch_Amazon-CloudWatch_64.svg", sha256: "a84b5b88172ab39170eaa6154345332d755758a37cda6a5580981cf679e01c0b" },
+  "aws-eventbridge": { service: "Amazon EventBridge", package: "aws", from: "Architecture-Service-Icons_07312026/Arch_Application-Integration/64/Arch_Amazon-EventBridge_64.svg", sha256: "7e8eed6f3d27692c6abbfa2b04095760b727ba23a37d54129ef3530c001a9a1d" },
+  "aws-systems-manager": { service: "AWS Systems Manager", package: "aws", from: "Architecture-Service-Icons_07312026/Arch_Management-Tools/64/Arch_AWS-Systems-Manager_64.svg", sha256: "2b8720205ebaa0ab034c512b5e09e15d72bdc808688257e70b58e5a8d0b4d466" },
+  "aws-sns": { service: "Amazon SNS", package: "aws", from: "Architecture-Service-Icons_07312026/Arch_Application-Integration/64/Arch_Amazon-Simple-Notification-Service_64.svg", sha256: "f0781cd57174dd2ddfe2d2033566c73f5c0bf8192610eec5194e7a7756187dfe" },
+  "aws-budgets": { service: "AWS Budgets", package: "aws", from: "Architecture-Service-Icons_07312026/Arch_Cloud-Financial-Management/64/Arch_AWS-Budgets_64.svg", sha256: "abd7ae4294832654d6c1819bc4b6d319847beb9dbc220006d91e365ed302f2c4" },
+  "azure-postgresql": { service: "Azure Database for PostgreSQL", package: "azure", from: "Azure_Public_Service_Icons/Icons/databases/10131-icon-service-Azure-Database-PostgreSQL-Server.svg", sha256: "8232e8ecfbd607ce3b54646199805a823646d71e552f9aa71e7a3952cde35620" },
+  "azure-key-vault": { service: "Azure Key Vault", package: "azure", from: "Azure_Public_Service_Icons/Icons/security/10245-icon-service-Key-Vaults.svg", sha256: "712b426f54f0fc50d0816dc79df709daa7ac5f93ccaf4e9b3527f627f6e9ad97" },
+  "azure-monitor": { service: "Azure Monitor", package: "azure", from: "Azure_Public_Service_Icons/Icons/monitor/00001-icon-service-Monitor.svg", sha256: "1396f59a7d8fd7505a423842b987c9b343a092263d1ab5c7b0d94d58d8b17448" },
+  "azure-logic-apps": { service: "Azure Logic Apps", package: "azure", from: "Azure_Public_Service_Icons/Icons/iot/02631-icon-service-Logic-Apps.svg", sha256: "3390e6337469e29d755a4077b64efcf0b0269ee871113417fd4458269351b438" },
+  "azure-cost-management": { service: "Microsoft Cost Management", package: "azure", from: "Azure_Public_Service_Icons/Icons/general/10019-icon-service-Cost-Management.svg", sha256: "2eea56741367379e70fd785e1dba255bcf634ca9ca0bfaca70466ca74b76da51" },
 } satisfies Record<string, Icon>;
 
 export type IconName = keyof typeof ICONS;
