@@ -188,7 +188,7 @@ run "the_database_is_the_free_one_behind_its_firewall" {
       azapi_resource.server.body.properties.network == { publicNetworkAccess = "Enabled" }
       && !can(azapi_resource.environment.body.properties.vnetConfiguration)
     )
-    error_message = "No network of our own, which would cost a load balancer and an address; the firewall, kept by deploy.py, lets in only the app."
+    error_message = "No network of our own, which would cost a load balancer and two addresses; the firewall, kept by deploy.py, holds Azure's services only."
   }
 
   assert {

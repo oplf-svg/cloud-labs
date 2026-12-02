@@ -14,7 +14,7 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 | `ca-live` | One app, one replica, two containers: webhook-platform's API (`POST /hooks/github-cloud-labs`, `GET /live.json`, the only port on the internet, HTTPS only) and its worker (one row per run). A container that breaks is started again alone | 0.25 vCPU and 0.5 GiB each, 0.5 and 1.0 together (Azure refuses 0.125 for a container) |
 | `job-live-migrate` | webhook-platform's migration, by hand | the same, while it runs |
 | `job-live-roles` | webhook-platform's program `roles`, from the same image: as the server's Entra administrator it makes the roles and the database, as the migration the app's rights. By hand | the same, while it runs |
-| `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Microsoft Entra ID only, no password. Reached over the internet with TLS; its firewall lets in exactly the addresses that the app goes out from, kept so by `deploy.py`, never "all of Azure" | Azure's free year |
+| `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Microsoft Entra ID only, no password. Reached over the internet with TLS; its firewall holds one rule, Azure's own for "any Azure service", kept so by `deploy.py` (below: what that opens) | Azure's free year |
 | `kv-live-…` | Key Vault, roles only. Only `feeds-json`, made empty, which the owner writes over | |
 | `log-live` | Logs, at most 0.1 GB a day, kept 30 days | |
 | `alert-live-requests-five-minutes`, `alert-live-requests-day`, `ag-live-stop`, `logic-live-stop` | The automatic stop | |
@@ -52,8 +52,8 @@ Azure bills each request that reaches a container app, also with one replica, an
 
 Two watches that stop nothing: more than two answers with an error (5xx) in 15 minutes mail the owners (`alert-live-errors`), and
 each morning the workflow `live` looks once by itself and turns red if what is live is not what `main` says (also when it is
-switched off) or if the database's firewall no longer fits the app's addresses. Either way: run `live`, step `start`, which
-fits the firewall again. GitHub does not send again what failed in the meantime.
+switched off) or if the database's firewall holds anything but its one rule. Either way: run `live`, step `start`, which
+puts the firewall right again. GitHub does not send again what failed in the meantime.
 
 The address that starts the Logic App carries a signature. Whoever has it can only switch the API off. It is in the state and in
 the action group, which this repo's identities that look and deploy can read, and nobody else's.
@@ -79,16 +79,22 @@ in it, and a test reads every file of the stack for one.
 - `job-live-roles` is webhook-platform's own program `roles`, from the same image as the app, by the same fingerprint; what
   it does stands in webhook-platform. Each part signs in with a token of its own identity, and no token is ever printed.
 
-The database is reached over the internet, with TLS (`verify-full`). Its firewall starts closed, and `deploy.py` keeps it at exactly
-one rule per address that Azure names for the app and its two jobs: after each deploy (also one that broke off) and each `start`,
-one change at a time, waiting while Azure is busy; the look says whether it fits. It never adds a range, it removes any other
-rule (also the one for "all of Azure", also one made by hand), and while Azure names no address it changes nothing.
+The database is reached over the internet, with TLS (`verify-full`). Its firewall starts closed, and `deploy.py` keeps it at one
+rule, `azure-services` (0.0.0.0, Azure's own way of saying "any Azure service"): after each deploy (also one that broke off) and each
+`start`, waiting while Azure is busy, and it removes any other rule, also one made by hand. The look says whether it is so.
 
-**What that firewall is worth, plainly:** without a network of its own, the app goes out from the addresses of the part of Azure
-that it runs in, which other customers share. So the firewall keeps out the internet at large, but not that part of Azure; there,
-the server asks for an Entra token of one of our two identities, and takes nothing else. If Azure gives the app other addresses, it
-cannot reach the database until the next deploy or `start`; `/health/ready` says so, the error alert mails when requests come,
-and the morning look is red at the latest the next morning. GitHub's deliveries in between are lost.
+**What that firewall is worth, plainly:** it keeps out the internet at large, and lets in every computer in Azure, also other
+customers' (Microsoft says so of this rule). It could not be narrower: without a network of its own the app goes out from addresses
+that Azure shares among its customers, 161 of them in 156 ranges on 2 December 2026, so no list of rules names the app alone. The
+owner chose this rule that day. What still guards the database: it takes no password at all, only a Microsoft Entra token of one of
+the live feed's identities, which only our programs can get; every connection is TLS that checks the server's certificate; and its
+roles are the three of the live feed, each with what it needs. Whoever reaches the port can try to sign in, and cannot.
+
+**How to close it:** a network of our own, with the environment and the database in it and no public endpoint on the database
+(PostgreSQL's "private access", a delegated subnet and a private DNS zone). Azure then bills two standard public addresses (7.30 a
+month together), a standard load balancer (about 18.25) and the zone (0.50): about 26 more a month (Microsoft's price list, UK
+South, 1 and 2 December 2026). The environment and the database would be made again for it, because neither can move into a
+network later. Not done, for that cost.
 
 ## What it costs (Microsoft's price list for UK South, read on 1 December 2026, 20:46 to 20:48 UTC; Container Apps' four prices read again in Microsoft's Retail Prices API on 2 December, 15:29 UTC, unchanged)
 
@@ -138,8 +144,8 @@ itself. This stack uses none of those. The first bill shows whether that holds.
    `{"feeds":[{"name":"github-cloud-labs","shop":"github","scheme":"github","secrets":["<the secret>"]}]}`. Then take the role away
    again. A deploy never writes over it.
 7. Once webhook-platform's image for the feed is merged and signed, a pull request here names it in live.json, with `on` still
-   `false`. Merge, look, approve: this makes the app switched off, the jobs and the stop, and lets the app's addresses through
-   the database's firewall. If Azure says that an app may not read the vault yet, run the deploy again in ten minutes: new
+   `false`. Merge, look, approve: this makes the app switched off, the jobs and the stop, and sets the database's firewall to its
+   one rule. If Azure says that an app may not read the vault yet, run the deploy again in ten minutes: new
    rights take a while.
 8. In the portal: `job-live-roles` → Run now (the roles and the database); when it has succeeded, `job-live-migrate` → Run now
    (the tables); then `job-live-roles` once more (the app's rights on the tables). Then a pull request with `on` `true`; merge,
@@ -158,7 +164,6 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 - Whether the programs trust the database's certificate (`SSL Mode=VerifyFull`) with the roots in webhook-platform's image.
 - Azure does not take 0.125 vCPU per container (the first deploy, 2 December 2026): each takes 0.25 now. If cost matters, webhook-platform
   runs both programs in one process instead.
-- Whether the app's outbound addresses stay the same for long, and how many Azure names.
 - Whether the morning look stays green on an unchanged stack: Azure may give some values back in another form (letter case, empty
   parts of the Logic App). The first mornings show it, and the code is changed to match.
 - GitHub turns off a schedule after 60 days without activity in the repo; the night's own check watches that for cloud-labs.

@@ -53,7 +53,7 @@ locals {
 
 # No network of our own: in one, Azure bills a load balancer and an address for the environment, about 22 USD a month
 # (Microsoft's price list, UK South, 1 December 2026). The database is reached over the internet instead, with TLS, and its
-# firewall lets in only the addresses that the app goes out from (deploy.py keeps that list exact), never "all of Azure".
+# firewall holds one rule, Azure's for "any Azure service" (deploy.py keeps it so; README: what that opens and what guards it).
 
 # Logs: at most about 1 GB a month, kept 30 days. The 5 GB a month that are free are for the whole billing account, so even if
 # others use them up, these cost at most about 2.60 a month.
@@ -172,7 +172,7 @@ resource "azapi_resource" "reads" {
 
 # The database: PostgreSQL 18, because db/store.sql reads old and new rows in RETURNING. The size of Azure's free year:
 # B1ms and 32 GB. Microsoft Entra ID only: no password is taken, and there is no administrator login with one. Its firewall
-# starts closed: no address may reach it until deploy.py adds the app's own.
+# starts closed: nothing may reach it until deploy.py adds its one rule.
 resource "azapi_resource" "server" {
   type      = "Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01"
   name      = local.server

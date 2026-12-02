@@ -84,14 +84,13 @@ PROVIDERS = ["Microsoft.App", "Microsoft.DBforPostgreSQL", "Microsoft.Insights",
 ON = {"ca-live": (True, 1)}
 OFF = {"ca-live": (False, 0)}
 
-# The database's firewall lets in exactly the addresses that the app goes out from, one rule each, and nothing else.
+# The database's firewall holds one rule, Azure's own for "any Azure service" (0.0.0.0), and nothing else. Without a network of
+# its own the app goes out from addresses that Azure shares among its customers (161 of them, in 156 ranges, on 2 December 2026),
+# so no rule could name the app's alone. The owner chose this rule that day: it lets every Azure customer reach the port, and
+# behind it the server takes only an Entra token of one of the live feed's identities, over TLS that checks the server (README).
 SERVER = "providers/Microsoft.DBforPostgreSQL/flexibleServers"
 DATABASES = "2024-08-01"
-RULE = "app-"
-# Without a network of its own, the environment goes out from the addresses of the part of Azure that it runs in, which can be
-# many. A Flexible server takes at most 128 rules.
-MOST_ADDRESSES = 100
-JOBS = ("job-live-migrate", "job-live-roles")
+FIREWALL = {"azure-services": ("0.0.0.0", "0.0.0.0")}
 # Azure changes a server's firewall one rule at a time, and says "busy" (409) to the next one meanwhile.
 TRIES, PAUSE = 40, 15
 
@@ -204,17 +203,6 @@ class Azure:
     def unregistered(self):
         return [name for name in PROVIDERS if self("GET", f"providers/{name}", "2021-04-01", what=f"say whether {name} is turned on")["registrationState"] != "Registered"]
 
-    def addresses(self):
-        """The addresses that the app and its two jobs go out from, as Azure says. None while there is no app."""
-        app = self("GET", f"{GROUP}/providers/Microsoft.App/containerApps/{next(iter(ON))}", APPS, what="read the app", missing=True)
-        if app is None:
-            return None
-        found = []
-        for one in [app, *(self("GET", f"{GROUP}/providers/Microsoft.App/jobs/{job}", APPS, what="read the jobs", missing=True) for job in JOBS)]:
-            listed = ((one or {}).get("properties") or {}).get("outboundIpAddresses") or []
-            found += listed if isinstance(listed, list) else [None]
-        return sorted(set(found), key=str)
-
     def server(self):
         servers = self("GET", f"{GROUP}/{SERVER}", DATABASES, what="list the database servers").get("value") or []
         names = [server.get("name") for server in servers if re.fullmatch("psql-live-[0-9a-f]{8}", str(server.get("name")))]
@@ -254,38 +242,12 @@ def has_state(token, env, send):
     return headers.get("Content-Length") != "0"
 
 
-def public_ipv4(text):
-    """One public IPv4 address: none of the ranges that are private, shared, local or the address of all of them."""
-    found = re.fullmatch(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})", str(text))
-    if not found or any(int(part) > 255 or (len(part) > 1 and part[0] == "0") for part in found.groups()):
-        return False
-    a, b = int(found.group(1)), int(found.group(2))
-    return not (a in (0, 10, 127) or a >= 224 or (a, b) == (169, 254) or (a == 172 and 16 <= b <= 31) or (a, b) == (192, 168) or (a == 100 and 64 <= b <= 127))
-
-
-def rule_name(address):
-    return RULE + address.replace(".", "-")
-
-
-def firewall_wanted(addresses):
-    return {rule_name(address): (address, address) for address in addresses or []}
-
-
-def unusable(addresses):
-    """Why these addresses cannot be let in, or None. A list that Azure gives while nothing runs may be empty."""
-    if len(addresses) > MOST_ADDRESSES:
-        return f"Azure names {len(addresses)} addresses for the app, more than the firewall should hold"
-    if not all(public_ipv4(address) for address in addresses):
-        return "Azure names addresses for the app that are not single public addresses"
-    return None
-
-
 def firewall_state(azure):
-    """"none" while there is no app, no database or no address yet; else "fits", "differs", or why it cannot."""
-    server, addresses = azure.server(), azure.addresses()
-    if server is None or not addresses:
+    """"none" while there is no database; else "fits" when its firewall holds the one rule and nothing else, or "differs"."""
+    server = azure.server()
+    if server is None:
         return "none"
-    return unusable(addresses) or ("fits" if azure.rules(server) == firewall_wanted(addresses) else "differs")
+    return "fits" if azure.rules(server) == FIREWALL else "differs"
 
 
 def settle(azure, sleep, method, path, body, what, done):
@@ -308,26 +270,22 @@ def settle(azure, sleep, method, path, body, what, done):
 
 
 def fit_firewall(azure, sleep):
-    """Makes the database's firewall hold exactly one rule per address of the app and its jobs, and no other. Never a range,
-    never all of Azure. While Azure names no address, nothing is changed."""
-    server, addresses = azure.server(), azure.addresses()
-    if server is None or not addresses:
-        print("The database's firewall: nothing to let in yet, nothing changed.")
+    """Makes the database's firewall hold the one rule for Azure's services and no other, whatever its name, also one that a
+    person gave it by hand. While there is no database, nothing is changed."""
+    server = azure.server()
+    if server is None:
+        print("The database's firewall: no database yet, nothing changed.")
         return
-    problem = unusable(addresses)
-    if problem:
-        raise Stop(problem + ". Nothing was changed.")
-    wanted, there = firewall_wanted(addresses), azure.rules(server)
+    there = azure.rules(server)
     base = f"{GROUP}/{SERVER}/{server}/firewallRules"
-    for name, (first, last) in wanted.items():
+    for name, (first, last) in FIREWALL.items():
         if there.get(name) != (first, last):
-            settle(azure, sleep, "PUT", f"{base}/{name}", {"properties": {"startIpAddress": first, "endIpAddress": last}}, "let the app's address in",
-                   lambda name=name: azure.rules(server).get(name) == wanted[name])
-    for name in sorted(set(there) - set(wanted), key=str):
-        # Whatever its name, also one that a person gave it by hand.
-        settle(azure, sleep, "DELETE", f"{base}/{urllib.parse.quote(str(name), safe='')}", None, "take an old address out",
+            settle(azure, sleep, "PUT", f"{base}/{name}", {"properties": {"startIpAddress": first, "endIpAddress": last}}, "let Azure's services in",
+                   lambda name=name: azure.rules(server).get(name) == FIREWALL[name])
+    for name in sorted(set(there) - set(FIREWALL), key=str):
+        settle(azure, sleep, "DELETE", f"{base}/{urllib.parse.quote(str(name), safe='')}", None, "take another rule out",
                lambda name=name: name not in azure.rules(server))
-    print(f"The database's firewall: the app's {len(wanted)} addresses, {len(set(there) - set(wanted))} taken out.")
+    print(f"The database's firewall: Azure's services only, {len(set(there) - set(FIREWALL))} other rules taken out.")
 
 
 def switch(azure, wanted, sleep, tries=40):
@@ -523,7 +481,7 @@ def prepare(token, env, run, send, work, settings, lock):
     for name, state in azure.standing().items():
         print(f"{name} now: {describe(state)}")
     state = firewall_state(azure)
-    print("The database's firewall: " + {"none": "nothing to let in yet", "fits": "exactly the app's addresses", "differs": "not the app's addresses; the deploy fits it"}.get(state, state))
+    print("The database's firewall: " + {"none": "no database yet", "fits": "Azure's services only", "differs": "not Azure's services only; the deploy puts it right"}[state])
     print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
     return azure, terraform, plan, terraform.mark(plan, settings, env)
 
@@ -580,19 +538,19 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 azure = Azure(token, env, send)
                 switch(azure, OFF if args.step == "stop" else ON, sleep)
                 if args.step == "start":
-                    # The app's addresses may have changed while it was off.
+                    # Also puts the firewall right, if someone changed it while the app was off.
                     fit_firewall(azure, sleep)
                 return 0
             check_image(settings["image"], env, run, work)
             azure, terraform, plan, mark = prepare(token, env, run, send, work, settings, lock=args.step == "apply")
             if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
-                # Each morning: red if what is live is not what main says (also when it was switched off), or if the database
-                # no longer lets the app in, because Azure gave it other addresses. Nobody deploys what the clock started.
+                # Each morning: red if what is live is not what main says (also when it was switched off), or if the database's
+                # firewall holds anything but its one rule. Nobody deploys what the clock started.
                 if any(moves(plan)):
                     raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
                 if firewall_state(azure) not in ("none", "fits"):
-                    raise Stop("The database does not let the app in: run the workflow live, step start.")
-                print("What is live is what main says, and the database lets the app in.")
+                    raise Stop("The database's firewall is not Azure's services only: run the workflow live, step start.")
+                print("What is live is what main says, and the database's firewall is its one rule.")
                 return 0
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -604,7 +562,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             try:
                 terraform.apply()
             except Stop:
-                # Also when the apply broke off: the next attempt finds the database open to the app.
+                # Also when the apply broke off: the jobs find the database's firewall right.
                 try:
                     fit_firewall(azure, sleep)
                 except Stop as problem:

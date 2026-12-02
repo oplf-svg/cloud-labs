@@ -380,58 +380,71 @@ class Firewall(unittest.TestCase):
             deploy.fit_firewall(self.azure(world), lambda _: None)
         return out.getvalue()
 
-    def test_it_lets_in_exactly_the_app_and_takes_out_the_rest(self):
-        world = World("x", rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1"), "app-9-9-9-9": ("9.9.9.9", "9.9.9.9"), "AllowAllAzureServicesAndResourcesWithinAzureIps": ("0.0.0.0", "0.0.0.0"), "a name, by hand": ("1.1.1.1", "1.1.1.1")})
+    ONE = {"azure-services": ("0.0.0.0", "0.0.0.0")}
+
+    def test_it_holds_the_one_rule_and_takes_out_every_other(self):
+        world = World("x", rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1"), "AllowAllAzureServicesAndResourcesWithinAzureIps": ("0.0.0.0", "0.0.0.0"),
+                                  "a name, by hand": ("1.1.1.1", "1.1.1.1"), "wide": ("0.0.0.0", "255.255.255.255")})
         out = self.fit(world)
-        self.assertEqual(world.rules, {"app-20-0-0-1": ("20.0.0.1", "20.0.0.1"), "app-20-0-0-2": ("20.0.0.2", "20.0.0.2")})
+        self.assertEqual(world.rules, self.ONE)
+        self.assertEqual(deploy.FIREWALL, self.ONE)
         self.assertEqual(deploy.firewall_state(self.azure(world)), "fits")
+        self.assertIn("4 other rules taken out", out)
         # Counts only: the log is public.
         self.assertNotRegex(out, r"\d+\.\d+\.\d+\.\d+")
 
-    def test_the_jobs_addresses_are_let_in_too(self):
-        world = World("x", jobs={"job-live-migrate": ["20.0.0.1", "20.0.0.3"], "job-live-roles": None})
+    def test_the_rule_is_put_right_whatever_it_was(self):
+        for there in ({}, {"azure-services": ("0.0.0.0", "255.255.255.255")}, {"azure-services": ("20.0.0.1", "20.0.0.1")}):
+            world = World("x", rules=there)
+            with self.subTest(there=there):
+                self.fit(world)
+                self.assertEqual(world.rules, self.ONE)
+
+    def test_the_app_and_its_addresses_play_no_part(self):
+        # Azure shares the app's outbound addresses among its customers; the rule is the same before and after the app exists.
+        for world in (World("x", apps={}, addresses=(), jobs={}), World("x", addresses=[f"20.0.{n // 250}.{n % 250 + 1}" for n in range(161)])):
+            self.fit(world)
+            self.assertEqual(world.rules, self.ONE)
+            self.assertFalse([path for _, path, _ in world.sent if "/containerApps/" in path or "/jobs/" in path])
+
+    def test_nothing_but_the_rule_is_ever_put(self):
+        world = World("x", rules={"other": ("9.9.9.9", "9.9.9.9")})
         self.fit(world)
-        self.assertEqual(set(world.rules), {"app-20-0-0-1", "app-20-0-0-2", "app-20-0-0-3"})
+        puts = [(path, json.loads(body)) for method, path, body in world.sent if method == "PUT"]
+        self.assertEqual(len(puts), 1)
+        self.assertTrue(puts[0][0].endswith("/firewallRules/azure-services?api-version=2024-08-01"), puts[0][0])
+        self.assertEqual(puts[0][1], {"properties": {"startIpAddress": "0.0.0.0", "endIpAddress": "0.0.0.0"}})
 
     def test_it_waits_while_azure_is_busy(self):
-        world = World("x", busy=3)
+        world = World("x", busy=3, rules={"other": ("9.9.9.9", "9.9.9.9")})
         self.fit(world)
-        self.assertEqual(len(world.rules), 2)
-        world = World("x", busy=1000)
+        self.assertEqual(world.rules, self.ONE)
         with self.assertRaises(deploy.Stop):
-            self.fit(world)
+            self.fit(World("x", busy=1000))
 
-    def test_the_look_says_when_it_does_not_fit(self):
-        self.assertEqual(deploy.firewall_state(self.azure(World("x", rules={"wide": ("0.0.0.0", "255.255.255.255")}))), "differs")
-        self.assertEqual(deploy.firewall_state(self.azure(World("x", apps={}))), "none")
+    def test_the_look_says_when_it_differs(self):
+        for there in ({}, {"wide": ("0.0.0.0", "255.255.255.255")}, self.ONE | {"another": ("0.0.0.0", "0.0.0.0")}, {"azure-services": ("0.0.0.0", "0.0.0.1")}, {"other-name": ("0.0.0.0", "0.0.0.0")}):
+            with self.subTest(there=there):
+                self.assertEqual(deploy.firewall_state(self.azure(World("x", rules=there))), "differs")
+        self.assertEqual(deploy.firewall_state(self.azure(World("x", rules=self.ONE, apps={}))), "fits")
         self.assertEqual(deploy.firewall_state(self.azure(World("x", servers=()))), "none")
-        self.assertEqual(deploy.firewall_state(self.azure(World("x", addresses=(), jobs={}))), "none")
-        self.assertIn("more than", deploy.firewall_state(self.azure(World("x", addresses=[f"20.0.{n // 250}.{n % 250 + 1}" for n in range(101)]))))
 
-    def test_no_address_yet_changes_nothing(self):
-        world = World("x", addresses=(), jobs={}, rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
-        self.fit(world)
-        self.assertEqual(world.rules, {"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
-        self.assertNotIn("DELETE", [method for method, _, _ in world.sent])
-
-    def test_only_single_public_addresses(self):
-        for addresses in (["0.0.0.0"], ["10.1.2.3"], ["172.16.0.1"], ["192.168.1.1"], ["127.0.0.1"], ["169.254.1.1"], ["100.64.0.1"], ["255.255.255.255"],
-                          ["20.0.0.0/24"], ["20.0.0.256"], ["020.0.0.1"], ["2001:db8::1"], [None], [f"20.0.{n // 250}.{n % 250 + 1}" for n in range(101)]):
-            world = World("x", addresses=addresses, jobs={})
-            with self.subTest(addresses=addresses[:2]), self.assertRaises(deploy.Stop):
-                self.fit(world)
-            self.assertNotIn("PUT", [method for method, _, _ in world.sent])
+    def test_no_database_yet_changes_nothing(self):
+        world = World("x", servers=())
+        out = self.fit(world)
+        self.assertEqual([method for method, _, _ in world.sent if method in ("PUT", "DELETE")], [])
+        self.assertIn("no database yet", out)
 
     def test_more_than_one_database_stops_it(self):
         with self.assertRaises(deploy.Stop):
             self.fit(World("x", servers=("psql-live-0a1b2c3d", "psql-live-11111111")))
 
-    def test_start_fits_it_again(self):
-        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live": {"external": False, "min": 0}}, addresses=("20.0.0.9",), jobs={}, rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
+    def test_start_puts_it_right_again(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live": {"external": False, "min": 0}}, rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
         out = io.StringIO()
         with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
             self.assertEqual(deploy.main(["start"], env=ENV, send=world.send, fetch=fine_rules, sleep=lambda _: None), 0, out.getvalue())
-        self.assertEqual(world.rules, {"app-20-0-0-9": ("20.0.0.9", "20.0.0.9")})
+        self.assertEqual(world.rules, self.ONE)
 
 
 class Morning(unittest.TestCase):
@@ -466,8 +479,6 @@ class Morning(unittest.TestCase):
     def test_before_there_is_an_app_it_is_green(self):
         self.assertEqual(self.look(plan(), "none")[0], 0)
 
-    def test_addresses_that_cannot_be_let_in_are_red(self):
-        self.assertEqual(self.look(plan(), "Azure names 101 addresses for the app, more than the firewall should hold")[0], 1)
 
 
 class Apply(unittest.TestCase):
