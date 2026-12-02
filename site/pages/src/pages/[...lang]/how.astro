@@ -107,6 +107,7 @@ const bands = [how.alone.table.cloud, how.alone.table.state, how.alone.table.sta
       <p id="alone-lead">{how.alone.lead}</p>
       <Bands id="alone-picture" plan={alone.plan} labelledby="alone" describedby="alone-lead" />
       {alone.orders.map((order) => <p>{order}</p>)}
+      {alone.waiting && <p>{alone.waiting}</p>}
       <table class="stack">
         <thead><tr>{bands.map((head) => <th scope="col">{head}</th>)}</tr></thead>
         <tbody>

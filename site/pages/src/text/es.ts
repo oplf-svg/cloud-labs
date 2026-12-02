@@ -172,6 +172,7 @@ export const es: SiteWords = {
       joined: (count) => `los ${count} archivos .tf, uno tras otro en el orden de sus rutas`,
     },
     alone: {
+      waiting: (stacks: string) => `Aún no los despliega ningún flujo de trabajo de este repositorio, así que no se dibuja ningún trabajo suyo: ${stacks}.`,
       title: "Cada nube por su cuenta",
       lead: "Lo que comprueba la construcción, para que en lo que declaran estos archivos nada vaya de una nube a otra. Cada trabajo llega a una sola nube como mucho: por sus secretos, sus variables, sus acciones de inicio de sesión o un comando de inicio de sesión de una nube. Ningún trabajo de una nube toma un resultado, una salida, un artefacto o una caché de un trabajo de otra, ni siquiera a través de otros trabajos, y ninguno se ejecuta solo si tuvo éxito un trabajo de otra nube. Cada stack nombra los proveedores de una sola nube y guarda allí su estado, y cada copia del sitio tiene su propio despliegue. La construcción se detiene si algo de esto deja de ser así.",
       limits: "Lo que esto no muestra: lo que hacen los scripts y programas una vez que un trabajo se ejecuta (el despliegue y la noche son Python propio), una nube alcanzada de otra forma que las de arriba, y lo que podría leer el token de GitHub de un trabajo: con permiso para leer Actions, los artefactos y registros de cualquier ejecución de este repositorio. El estado de los stacks del bootstrap se lee del bloque backend que cada uno escribe para sí mismo desde sus salidas.",

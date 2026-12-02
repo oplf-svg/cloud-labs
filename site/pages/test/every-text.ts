@@ -38,6 +38,7 @@ const ASKED: Record<string, unknown[][]> = {
   late: [[0], [5], [75]],
   started: [["X"]],
   change: [["X", "Y"]],
+  waiting: [["X"]],
 };
 
 const inEvery = <T>(from: (lang: Lang) => T) => Object.fromEntries(LANGS.map((lang) => [lang, from(lang)])) as Record<Lang, T>;

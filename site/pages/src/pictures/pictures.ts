@@ -46,12 +46,13 @@ export function run(lang: Lang, gate = GATED): Picture<Plan> & { rows: string[][
 
 export const ALONE = alone(WORKFLOWS, TERRAFORM, DECLARED, IDS);
 
-export function stands(lang: Lang): Picture<AlonePlan> & { rows: string[][]; orders: string[] } {
+export function stands(lang: Lang): Picture<AlonePlan> & { rows: string[][]; orders: string[]; waiting: string | null } {
   const { alone: words } = WORDS[lang].how;
   const title = (id: string) => (id === "" ? words.none : name(id));
   const plan = alonePlan(ALONE.bands.map((band) => ({ ...band, title: title(band.id) })), { none: words.none, state: words.state });
   const rows = ALONE.bands.map((band) => [title(band.id), band.state.join(", ") || "—", band.stacks.join(", ") || "—", band.jobs.join(", ")]);
   const orders = ALONE.orders.map(({ later, earlier }) => words.order(later, earlier));
   const files = PRINTS.alone.map((one) => (one.tf === undefined ? { file: one.file, print: one.print } : { file: WORDS[lang].how.run.joined(one.tf), print: one.print, words: true }));
-  return { plan, files, rows, orders };
+  const waiting = ALONE.waiting.length > 0 ? words.waiting(new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(ALONE.waiting)) : null;
+  return { plan, files, rows, orders, waiting };
 }

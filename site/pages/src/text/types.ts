@@ -113,6 +113,8 @@ export interface SiteWords {
     /** A5: each cloud stands alone, drawn from the workflows, the stacks and stacks.json. */
     alone: {
       title: string; lead: string; limits: string; none: string; state: (backend: string) => string; order: (later: string, earlier: string) => string;
+      /** The stacks whose deploy is in none of this repo's workflows yet. */
+      waiting: (stacks: string) => string;
       table: { cloud: string; state: string; stacks: string; jobs: string };
     };
     rules: { title: string; list: string[] };
