@@ -21,8 +21,16 @@ export interface Workflow {
   jobs: Job[];
 }
 
-/** Every workflow of the repo, by its file's name. A new file has to be named here, which a test asks for. */
-export const FILES: Record<string, string> = { "site.yml": SITE, "nightly-destroy.yml": NIGHT, "sign-in.yml": SIGN_IN, "cost.yml": COSTS, "ci.yml": CI };
+/** Every workflow of the repo, by its file's name: these five first, in this order, and any other after them in the order of
+ * their names, so that one that the owner adds (a stack's own deploy) is read without a change here. */
+const KNOWN: Record<string, string> = { "site.yml": SITE, "nightly-destroy.yml": NIGHT, "sign-in.yml": SIGN_IN, "cost.yml": COSTS, "ci.yml": CI };
+const ALL_FLOWS = import.meta.glob("../../../../.github/workflows/*.yml", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+/** The workflows by their file's name: the known ones first, in their order, then every other one found, by its name. */
+export function workflowFiles(found: Record<string, string>, known = KNOWN): Record<string, string> {
+  const others = Object.entries(found).map(([path, text]) => [path.split("/").at(-1)!, text] as const).filter(([file]) => !(file in known)).toSorted(([a], [b]) => (a < b ? -1 : 1));
+  return { ...known, ...Object.fromEntries(others) };
+}
+export const FILES: Record<string, string> = workflowFiles(ALL_FLOWS);
 export const WORKFLOWS: Workflow[] = Object.entries(FILES).map(([file, text]) => ({ file, jobs: readJobs(text, file, IDS) }));
 export const workflow = (file: string): Workflow => WORKFLOWS.find((one) => one.file === file)!;
 

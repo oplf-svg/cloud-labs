@@ -1,4 +1,8 @@
+import { readdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+
+// Every workflow of the repo is read, so A5 lists each of them, then stacks.json and the .tf files.
+const WORKFLOW_FILES = readdirSync(new URL("../../.github/workflows/", import.meta.url)).filter((name) => name.endsWith(".yml")).length;
 
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
 
@@ -56,7 +60,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     expect(bands).toEqual(await alone.locator("table tbody th").allTextContents());
     // Nothing joins two bands: the picture has no line at all.
     await expect(alone.locator("svg path, svg line, svg polyline")).toHaveCount(0);
-    await expect(alone.locator("ul.files li")).toHaveCount(7);
+    await expect(alone.locator("ul.files li")).toHaveCount(WORKFLOW_FILES + 2);
     await expect(run.locator("ul.files li")).toHaveCount(4);
   });
 }
