@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { alone } from "../src/pictures/alone.ts";
 import { crosses, runPlan, wrap, WIDTH, CHAR, type Plan } from "../src/pictures/draw.ts";
-import { DECLARED, ENVIRONMENTS, environments, FILES, fromRoot, gated, gateHours, HOURS, NIGHT_TIMES, PRINTS, print, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
+import { DECLARED, ENVIRONMENTS, environments, FILES, fromRoot, workflowFiles, gated, gateHours, HOURS, NIGHT_TIMES, PRINTS, print, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
 import { ALONE, approves, run, stands } from "../src/pictures/pictures.ts";
 import { readStack } from "../src/pictures/stacks.ts";
 import { depths, readJobs, type Job } from "../src/pictures/workflows.ts";
@@ -26,6 +26,11 @@ describe("the workflows, as the pictures read them", () => {
   it("reads every workflow of the repo, and the repo has no other", () => {
     const files = import.meta.glob("../../../.github/workflows/*.yml", { query: "?raw", import: "default", eager: true });
     expect(Object.keys(files).map((path) => path.split("/").at(-1)).toSorted()).toEqual(Object.keys(FILES).toSorted());
+    // The five that the pictures were drawn from first, in their order; any other after them.
+    expect(Object.keys(FILES).slice(0, 5)).toEqual(["site.yml", "nightly-destroy.yml", "sign-in.yml", "cost.yml", "ci.yml"]);
+    // A workflow that the owner adds is read, after them, without a change in the code.
+    const found = { ...Object.fromEntries(Object.entries(FILES).map(([file, text]) => [`../../../../.github/workflows/${file}`, text])), "../../../../.github/workflows/zz-test-added.yml": "x", "../../../../.github/workflows/aa-test-added.yml": "y" };
+    expect(Object.keys(workflowFiles(found))).toEqual([...Object.keys(FILES).slice(0, 5), ...[...Object.keys(FILES).slice(5), "aa-test-added.yml", "zz-test-added.yml"].toSorted()]);
   });
 
   it("finds in site.yml and nightly-destroy.yml exactly these jobs, needs, environments and clouds", () => {
@@ -265,13 +270,16 @@ describe("A5, each cloud stands alone", () => {
     const jobs = ALONE.bands.flatMap((band) => band.jobs);
     expect(jobs.toSorted()).toEqual(WORKFLOWS.flatMap(({ file, jobs: own }) => own.map((one) => `${file.replace(".yml", "")} / ${one.id}`)).toSorted());
     expect(ALONE.bands.flatMap((band) => band.stacks).toSorted()).toEqual(TERRAFORM.map((stack) => stack.folder));
-    expect(ALONE.bands.find((band) => band.id === "aws")!.jobs).toEqual(["site / look-aws", "site / deploy-aws", "nightly-destroy / aws", "sign-in / aws", "cost / aws"]);
+    // The five workflows' AWS jobs first, as read by a person; then those of any workflow the owner has added since.
+    const AWS_JOBS = ["site / look-aws", "site / deploy-aws", "nightly-destroy / aws", "sign-in / aws", "cost / aws"];
+    const added = WORKFLOWS.slice(5).flatMap(({ file, jobs: own }) => own.filter((one) => one.clouds[0] === "aws").map((one) => `${file.replace(".yml", "")} / ${one.id}`));
+    expect(ALONE.bands.find((band) => band.id === "aws")!.jobs).toEqual([...AWS_JOBS, ...added]);
     expect(ALONE.orders).toEqual([{ file: "site.yml", later: "deploy-azure", earlier: "look-aws" }, { file: "site.yml", later: "deploy-aws", earlier: "deploy-azure" }]);
     for (const lang of LANGS) {
       const { plan, rows, orders } = stands(lang);
       expect(plan.bands.map((band) => band.chips.length), lang).toEqual(ALONE.bands.map((band) => band.state.length + band.stacks.length + band.jobs.length));
       expect(rows.length, lang).toBe(4);
-      expect(rows[0], lang).toEqual(["AWS", "s3", TERRAFORM.filter((stack) => stack.clouds[0] === "aws").map((stack) => stack.folder).join(", "), "site / look-aws, site / deploy-aws, nightly-destroy / aws, sign-in / aws, cost / aws"]);
+      expect(rows[0], lang).toEqual(["AWS", "s3", TERRAFORM.filter((stack) => stack.clouds[0] === "aws").map((stack) => stack.folder).join(", "), [...AWS_JOBS, ...added].join(", ")]);
       expect(rows[3]!.slice(1, 3), lang).toEqual(["—", "—"]);
       expect(plan.bands.map((band) => band.title), lang).toEqual(["AWS", "Azure", "Google Cloud", WORDS[lang].how.alone.none]);
       expect(rows.map((row) => row[0]), lang).toEqual(["AWS", "Azure", "Google Cloud", WORDS[lang].how.alone.none]);
