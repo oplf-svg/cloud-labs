@@ -42,9 +42,10 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
   lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items.
 - The workload boundary, which every role that a pipeline makes carries, denies everything on the receiver to every role but the
   receiver's three. So no pipeline can make a role of another name that reaches it. To fit AWS's limit, the boundary names the
-  receiver by pattern: **in London, any resource whose ARN has a part (after a `:` or a `/`) that starts with `live-`, and the
-  DynamoDB table `live`, are the receiver's** (for example a log group `/aws/ecs/live-orders` too). Other stacks must not use
-  such names. Only the function's role may open the secret, whatever call or path reaches it.
+  receiver by pattern: **in CloudWatch, Lambda, EventBridge, CloudWatch Logs, Systems Manager, SNS and IAM roles under
+  `/workload/`, any resource whose ARN has a part (after a `:` or a `/`) that starts with `live-`, in any region, and the
+  DynamoDB table `live` in London, are the receiver's** (for example a log group `/aws/ecs/live-orders` too). Other stacks must
+  not use such names. IAM takes no wildcard in an ARN's service, so each service is named. Only the function's role may open the secret, whatever call or path reaches it.
 - No other role of the pipelines may ask SSM for the parameters under `/` or `/live-receiver`. A role that a pipeline makes may,
   and so learns that the secret exists and when it changed, but it cannot open it. Nobody else may change
   the default event bus, which carries the alarms to the stop; set a log policy for the whole account; or point a queue or a

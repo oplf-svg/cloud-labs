@@ -607,9 +607,10 @@ run "live_aws" {
         Effect = "Deny"
         Action = "*"
         Resource = [
-          "arn:aws:*:eu-west-2:111122223333:*:live-*", "arn:aws:*:eu-west-2:111122223333:*/live-*", "arn:aws:*:eu-west-2:111122223333:live-*",
-          "arn:aws:dynamodb:eu-west-2:111122223333:table/live", "arn:aws:dynamodb:eu-west-2:111122223333:table/live/*",
-          "arn:aws:iam::111122223333:role/workload/live-*",
+          "arn:aws:events:*:*:*/live-*", "arn:aws:logs:*:*:*/live-*", "arn:aws:ssm:*:*:*/live-*",
+          "arn:aws:cloudwatch:*:*:*:live-*", "arn:aws:lambda:*:*:*:live-*", "arn:aws:sns:*:*:live-*",
+          "arn:aws:dynamodb:eu-west-2:*:table/live", "arn:aws:dynamodb:eu-west-2:*:table/live/*",
+          "arn:aws:iam::*:role/workload/live-*",
         ]
         Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
       }
@@ -643,6 +644,23 @@ run "live_aws" {
       && one([for s in jsondecode(aws_iam_role_policy.live_receiver["function"].policy).Statement : s.Condition.StringEquals["kms:EncryptionContext:PARAMETER_ARN"] if s.Sid == "OpenItsSecret"]) == "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver/github-secret"
     )
     error_message = "Every role that a pipeline makes carries the same deny, except the receiver's own three, and only the function's role may open the secret."
+  }
+
+  # IAM refuses an ARN whose service holds a wildcard ("Resource vendor must be fully qualified and cannot contain regexes"), and
+  # the refusal comes only at the apply, after other parts are made. Every ARN in every policy here names its service.
+  assert {
+    condition = alltrue(flatten([
+      for policy in concat(
+        [for p in [aws_iam_policy.workload_boundary, aws_iam_policy.live_aws_apart, aws_iam_policy.site_apart, aws_iam_policy.guardrails, aws_iam_policy.workload_iam, aws_iam_policy.delete, aws_iam_policy.read_extras] : p.policy],
+        [aws_iam_role_policy.live_aws.policy, aws_iam_role_policy.live_aws_look.policy, aws_s3_bucket_policy.state.policy, aws_sns_topic_policy.live_aws_mail.policy],
+        [for p in aws_iam_role_policy.live_receiver : p.policy],
+        ) : [
+        for s in jsondecode(policy).Statement : [
+          for r in flatten([try(s.Resource, []), try(s.NotResource, [])]) : !startswith(r, "arn:") || can(regex("^arn:aws:[a-z0-9-]+:[^:]*:[^:]*:", r))
+        ]
+      ]
+    ]))
+    error_message = "An ARN in a policy has no fully named service, which IAM refuses."
   }
 
   # The boundary names the receiver by pattern: every one of its resources has to match one.

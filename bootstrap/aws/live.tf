@@ -93,17 +93,20 @@ locals {
   # even a look (no workload needs one, and AWS takes only so many characters). Else an apply role could make a role of another
   # name, with rights on the receiver, and use it through a service.
   #
-  # AWS takes at most 6,144 characters in the boundary, so here the receiver's resources are named by pattern: in London, a name
-  # that starts with "live-", and the table "live", are the receiver's (README; a test checks that every one of live_aws_all
-  # matches, and that names such as "livestock" or a stage "live" do not).
-  live_aws_boundary_arns = [
-    "arn:aws:*:${local.live_aws}:*:live-*",
-    "arn:aws:*:${local.live_aws}:*/live-*",
-    "arn:aws:*:${local.live_aws}:live-*",
-    "arn:aws:dynamodb:${local.live_aws}:table/live",
-    "arn:aws:dynamodb:${local.live_aws}:table/live/*",
-    "${local.iam}:role${local.workload_path}live-*",
-  ]
+  # AWS takes at most 6,144 characters in the boundary, so here the receiver's resources are named by pattern: in the services
+  # that it is made of, a name that starts with "live-", and the table "live" in London, are the receiver's (README; a test checks
+  # that every one of live_aws_all matches, and that names such as "livestock" or a stage "live" do not). IAM takes no wildcard in
+  # an ARN's service ("Resource vendor must be fully qualified"), so each service is named; region and account are left open,
+  # which only reserves the names more widely, because the boundary acts in this account alone.
+  live_aws_boundary_services = { "*:live-*" = ["cloudwatch", "lambda"], "*/live-*" = ["events", "logs", "ssm"], "live-*" = ["sns"] }
+  live_aws_boundary_arns = concat(
+    flatten([for form, services in local.live_aws_boundary_services : [for service in services : "arn:aws:${service}:*:*:${form}"]]),
+    [
+      "arn:aws:dynamodb:${var.region}:*:table/live",
+      "arn:aws:dynamodb:${var.region}:*:table/live/*",
+      "arn:aws:iam::*:role${local.workload_path}live-*",
+    ],
+  )
   # Without their names: AWS takes at most 6,144 characters. The statements are the same as in live-aws-apart and site-apart.
   live_aws_boundary_denies = [for statement in [
     {
