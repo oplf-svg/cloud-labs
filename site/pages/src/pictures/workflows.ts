@@ -12,6 +12,8 @@ export interface Job {
   clouds: string[];
   /** It deploys the site: it runs the deploy script's step that changes a cloud. */
   deploys: boolean;
+  /** Which stack's deploy script it runs, by the stack's folder at the root (site for site/deploy/deploy.py), if it deploys. */
+  deployed?: string;
   /** The jobs that it takes something from: a result or output (needs.<job>.…), or an artifact. In the order of the alphabet. */
   reads: string[];
   /** Its condition, as written, or null: then it runs only if every job it waits for succeeded. */
@@ -125,11 +127,12 @@ export function readJobs(text: string, file: string, clouds: string[]): Job[] {
     if (own.some((line) => /uses:\s*["']?\.\//.test(line))) fail(file, `an action of the repo in ${id}`);
     if (own.some((line) => /\bgh\s+(?:run\s+download|api\b[^\n]*artifacts)/.test(line))) fail(file, `artifacts fetched by a command in ${id}`);
     const deploys = own.some((line) => /\bdeploy\.py\s+apply\b/.test(line));
+    const deployed = own.map((line) => /(?:^|[\s/])([a-z0-9-]+)\/deploy\/deploy\.py\s+apply\b/.exec(line)?.[1]).find(Boolean);
     // What it takes from the jobs that it waits for. needs[…], toJSON(needs) and the like take everything.
     const plain = [...all.matchAll(/\bneeds\s*\.\s*([a-z0-9_-]+)/gi)].map((hit) => hit[1]!.toLowerCase());
     const mentions = (code(own).filter((line) => !line.startsWith("    needs:")).join("\n").match(/\bneeds\b/gi) ?? []).length;
     const reads = mentions > plain.length ? [...needs] : [...new Set(plain)];
-    return { id, needs, environment, secrets: unique, clouds: used, deploys, reads, condition, uploads: artifacts(file, id, own, "upload"), downloads: artifacts(file, id, own, "download") };
+    return { id, needs, environment, secrets: unique, clouds: used, deploys, ...(deployed ? { deployed } : {}), reads, condition, uploads: artifacts(file, id, own, "upload"), downloads: artifacts(file, id, own, "download") };
   });
   return read.map(({ uploads: _, downloads, ...job }) => {
     for (const need of job.needs) if (!read.some(({ id }) => id === need)) fail(file, `${job.id} needs ${need}, which is not there`);

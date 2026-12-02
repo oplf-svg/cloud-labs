@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { alone } from "../src/pictures/alone.ts";
 import { crosses, runPlan, wrap, WIDTH, CHAR, type Plan } from "../src/pictures/draw.ts";
@@ -10,6 +10,13 @@ import { WORDS } from "../src/text/recordings.ts";
 import { LANGS } from "../src/text/types.ts";
 
 const CLOUDS = ["aws", "azure", "gcp"];
+/** Every .tf file of the repo, read from the disk here, by its path from the root: not what installs or caches put there. */
+const TF_ON_DISK = readdirSync(new URL("../../../", import.meta.url), { recursive: true, encoding: "utf8" })
+  .filter((path) => path.endsWith(".tf") && !/(?:^|\/)(?:node_modules|\.terraform|\.git)\//.test(path))
+  .toSorted();
+/** The stacks on the disk: each folder with .tf files, but not a stack's tests. */
+const STACKS_ON_DISK = [...new Set(TF_ON_DISK.map((path) => path.slice(0, path.lastIndexOf("/"))))].toSorted();
+const BACKEND: Record<string, string> = { aws: "s3", azure: "azurerm", gcp: "gcs" };
 const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
 const job = (id: string, more: Partial<Job> = {}): Job => ({ id, needs: [], environment: null, secrets: [], clouds: [], deploys: false, reads: [], condition: null, ...more });
 /** A workflow with the given jobs, each a list of lines under its name. */
@@ -229,14 +236,17 @@ describe("A5, each cloud stands alone", () => {
   const declared = DECLARED.map(({ name, clouds }) => ({ name, clouds }));
 
   it("finds every stack of one cloud, with its state on that cloud", () => {
-    expect(TERRAFORM).toEqual([
+    // These five at least, and every other folder of .tf files on the disk: each of one cloud, its state on that cloud.
+    expect(TERRAFORM).toEqual(expect.arrayContaining([
       { folder: "bootstrap/aws", clouds: ["aws"], state: "s3" },
       { folder: "bootstrap/azure", clouds: ["azure"], state: "azurerm" },
       { folder: "bootstrap/gcp", clouds: ["gcp"], state: "gcs" },
       { folder: "site/infra/aws", clouds: ["aws"], state: "s3" },
       { folder: "site/infra/azure", clouds: ["azure"], state: "azurerm" },
-    ]);
-    expect(Object.keys(STACK_FILES).length).toBe(31);
+    ]));
+    expect(TERRAFORM.map((stack) => stack.folder).toSorted()).toEqual(STACKS_ON_DISK);
+    for (const stack of TERRAFORM) expect(stack.state, stack.folder).toBe(BACKEND[stack.clouds[0]!]);
+    expect(Object.keys(STACK_FILES).toSorted()).toEqual(TF_ON_DISK);
     // Terraform reads a stack's backend.tf and its overrides too, so they are read as well. The bootstrap writes its backend.tf
     // from a block in its outputs; where both are there, they have to agree.
     const template = 'output "backend_tf" {\n  value = <<-EOT\n    terraform {\n      backend "s3" {}\n    }\n  EOT\n}\n';
@@ -261,7 +271,7 @@ describe("A5, each cloud stands alone", () => {
       const { plan, rows, orders } = stands(lang);
       expect(plan.bands.map((band) => band.chips.length), lang).toEqual(ALONE.bands.map((band) => band.state.length + band.stacks.length + band.jobs.length));
       expect(rows.length, lang).toBe(4);
-      expect(rows[0], lang).toEqual(["AWS", "s3", "bootstrap/aws, site/infra/aws", "site / look-aws, site / deploy-aws, nightly-destroy / aws, sign-in / aws, cost / aws"]);
+      expect(rows[0], lang).toEqual(["AWS", "s3", TERRAFORM.filter((stack) => stack.clouds[0] === "aws").map((stack) => stack.folder).join(", "), "site / look-aws, site / deploy-aws, nightly-destroy / aws, sign-in / aws, cost / aws"]);
       expect(rows[3]!.slice(1, 3), lang).toEqual(["—", "—"]);
       expect(plan.bands.map((band) => band.title), lang).toEqual(["AWS", "Azure", "Google Cloud", WORDS[lang].how.alone.none]);
       expect(rows.map((row) => row[0]), lang).toEqual(["AWS", "Azure", "Google Cloud", WORDS[lang].how.alone.none]);
@@ -330,6 +340,28 @@ describe("A5, each cloud stands alone", () => {
     expect(readStack("s", { "a.tf": '# provider "oci" {}\n// source = "hashicorp/oci"\n  backend "s3" {}' }, CLOUDS)).toEqual({ folder: "s", clouds: ["aws"], state: "s3" });
   });
 
+  it("takes a stack of one cloud at <name>/infra, and lists one whose deploy is in none of the workflows yet", () => {
+    const one = (folder: string, cloud: string) => ({ folder, clouds: [cloud], state: BACKEND[cloud]! });
+    const feed = [...declared, { name: "feed", clouds: ["azure"] }];
+    expect(alone(flows, [...TERRAFORM, one("feed/infra", "azure")], feed, CLOUDS).waiting).toEqual([...ALONE.waiting, "feed"]);
+    expect(() => alone(flows, [...TERRAFORM, one("feed/infra", "aws")], feed, CLOUDS)).toThrow(/feed\/infra names another cloud than its own/);
+    expect(() => alone(flows, [...TERRAFORM, one("feed/infra", "azure"), one("feed/infra/azure", "azure")], feed, CLOUDS)).toThrow(/feed: the folders are not one for each of its clouds/);
+    expect(() => alone(flows, TERRAFORM, feed, CLOUDS)).toThrow(/feed: the folders/);
+    // Once a workflow runs its deploy, it is held to one deploy on its cloud, as the site is.
+    const deploys = [...flows, { file: "feed.yml", jobs: [job("deploy", { clouds: ["azure"], deploys: true, deployed: "feed" })] }];
+    expect(alone(deploys, [...TERRAFORM, one("feed/infra", "azure")], feed, CLOUDS).waiting).toEqual(ALONE.waiting);
+    const elsewhere = [...flows, { file: "feed.yml", jobs: [job("deploy", { clouds: ["aws"], deploys: true, deployed: "feed" })] }];
+    expect(() => alone(elsewhere, [...TERRAFORM, one("feed/infra", "azure")], feed, CLOUDS)).toThrow(/feed: not one deploy of its own on azure/);
+    // A deploy of the site's own script is the site's, and of no other stack.
+    expect(workflow("site.yml").jobs.filter((one) => one.deploys).map((one) => one.deployed)).toEqual(["site", "site"]);
+  });
+
+  it("lists, on this tree, exactly the stacks of stacks.json whose deploy is in none of the workflows", () => {
+    const run = Object.values(FILES).join("\n");
+    expect(ALONE.waiting).toEqual(DECLARED.map((one) => one.name).filter((name) => !new RegExp(`\\b${name}/deploy/deploy\\.py\\s+apply\\b`).test(run)));
+    for (const lang of LANGS) expect(stands(lang).waiting, lang).toBe(ALONE.waiting.length === 0 ? null : WORDS[lang].how.alone.waiting(new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(ALONE.waiting)));
+  });
+
   it("stops when a copy of the site has no folder, no deploy, or two, of its own", () => {
     expect(() => alone(flows, TERRAFORM.filter((stack) => stack.folder !== "site/infra/azure"), declared, CLOUDS)).toThrow(/folders/);
     expect(() => alone(flows, TERRAFORM, [{ name: "site", clouds: ["aws", "azure", "gcp"] }], CLOUDS)).toThrow(/folders/);
@@ -346,8 +378,8 @@ describe("A5, each cloud stands alone", () => {
 
   it("names each file it is drawn from with the start of its SHA-256", () => {
     expect(PRINTS.alone.map(({ file }) => file)).toEqual([...Object.keys(FILES), "stacks.json", ".tf"]);
-    expect(PRINTS.alone.at(-1)!.tf).toBe(31);
-    for (const lang of LANGS) expect(stands(lang).files.at(-1), lang).toEqual({ file: WORDS[lang].how.run.joined(31), print: PRINTS.alone.at(-1)!.print, words: true });
+    expect(PRINTS.alone.at(-1)!.tf).toBe(TF_ON_DISK.length);
+    for (const lang of LANGS) expect(stands(lang).files.at(-1), lang).toEqual({ file: WORDS[lang].how.run.joined(TF_ON_DISK.length), print: PRINTS.alone.at(-1)!.print, words: true });
     expect(PRINTS.alone.find(({ file }) => file === "stacks.json")!.print).toBe(print(read("stacks.json")));
     for (const { file, print: said } of PRINTS.alone.filter((one) => one.file.endsWith(".yml"))) expect(said, file).toBe(print(read(`.github/workflows/${file}`)));
     // The .tf files, read from the disk here, one after the other in the order of their paths.

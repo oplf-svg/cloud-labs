@@ -172,6 +172,7 @@ export const en: SiteWords = {
       joined: (count) => `the ${count} .tf files, one after the other in the order of their paths`,
     },
     alone: {
+      waiting: (stacks: string) => `Not deployed by any of this repo's workflows yet, so no job of theirs is drawn: ${stacks}.`,
       title: "Each cloud stands alone",
       lead: "What the build checks, so that in what these files declare nothing goes from one cloud to another. Each job reaches one cloud at most: by its secrets, its variables, its sign-in actions or a cloud's sign-in command. No job of one cloud takes a result, an output, an artifact or a cache from a job of another, not even through jobs in between, and none runs only if another cloud's job succeeded. Each stack names the providers of one cloud and keeps its state there, and each copy of the site has its own deploy. The build stops if one of these is no longer so.",
       limits: "What this does not show: what scripts and programs do once a job runs (the deploy and the night are Python of their own), a cloud reached in another way than those above, and what a job's GitHub token could read: with the right to read Actions, the artifacts and logs of any run of this repository. The state of the bootstrap's stacks is read from the backend block that each one writes for itself from its outputs.",

@@ -172,6 +172,7 @@ export const fr: SiteWords = {
       joined: (count) => `les ${count} fichiers .tf, l'un après l'autre dans l'ordre de leurs chemins`,
     },
     alone: {
+      waiting: (stacks: string) => `Aucun workflow de ce dépôt ne les déploie encore, donc aucune de leurs tâches n'est dessinée : ${stacks}.`,
       title: "Chaque cloud reste à part",
       lead: "Ce que la construction contrôle, pour que dans ce que déclarent ces fichiers rien n'aille d'un cloud à un autre. Chaque tâche atteint un seul cloud au plus : par ses secrets, ses variables, ses actions de connexion ou une commande de connexion d'un cloud. Aucune tâche d'un cloud ne prend un résultat, une sortie, un artefact ou un cache d'une tâche d'un autre, pas même par des tâches intermédiaires, et aucune ne tourne seulement si la tâche d'un autre cloud a réussi. Chaque stack nomme les fournisseurs d'un seul cloud et y garde son état, et chaque copie du site a son propre déploiement. La construction s'arrête si l'une de ces choses n'est plus vraie.",
       limits: "Ce que cela ne montre pas : ce que font les scripts et programmes une fois qu'une tâche tourne (le déploiement et la nuit sont du Python à part), un cloud atteint autrement que par les moyens ci-dessus, et ce que le jeton GitHub d'une tâche pourrait lire : avec le droit de lire Actions, les artefacts et les journaux de toute exécution de ce dépôt. L'état des stacks du bootstrap est lu dans le bloc backend que chacune écrit pour elle-même depuis ses sorties.",

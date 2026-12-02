@@ -21,6 +21,8 @@ export interface Alone {
   bands: { id: string; state: string[]; stacks: string[]; jobs: string[] }[];
   /** Where a job of one cloud waits for a job of another, only for the order: it reads nothing of it. */
   orders: Order[];
+  /** The stacks that stacks.json names whose deploy is in none of this repo's workflows yet. */
+  waiting: string[];
 }
 
 const label = (file: string, job: string) => `${file.replace(/\.yml$/, "")} / ${job}`;
@@ -58,13 +60,21 @@ export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clou
     if (stack.clouds.length !== 1) throw new Error(`${stack.folder} names ${stack.clouds.length === 0 ? "no cloud" : `the providers of ${stack.clouds.join(" and ")}`}`);
     if (!stack.state) throw new Error(`${stack.folder} says nowhere where its state is`);
   }
-  // Every stack that the night knows of has one folder for each of its clouds, of that cloud alone, and a deploy of its own.
+  // Every stack that the night knows of has one folder for each of its clouds, of that cloud alone: <name>/infra/<cloud>, or
+  // <name>/infra for a stack of one cloud. And a deploy of its own on each, where its deploy is in this repo's workflows.
+  const waiting: string[] = [];
   for (const { name, clouds: on } of declared) {
-    const folders = stacks.filter((stack) => stack.folder.startsWith(`${name}/infra/`));
-    const wanted = on.map((cloud) => `${name}/infra/${cloud}`).toSorted();
+    const folders = stacks.filter((stack) => stack.folder === `${name}/infra` || stack.folder.startsWith(`${name}/infra/`));
+    const single = on.length === 1 && folders.length === 1 && folders[0]!.folder === `${name}/infra`;
+    const wanted = single ? [`${name}/infra`] : on.map((cloud) => `${name}/infra/${cloud}`).toSorted();
     if (folders.map((stack) => stack.folder).toSorted().join() !== wanted.join()) throw new Error(`${name}: the folders are not one for each of its clouds`);
-    for (const stack of folders) if (stack.clouds[0] !== stack.folder.split("/").at(-1)) throw new Error(`${stack.folder} names another cloud than its own`);
-    const deploys = flows.flatMap(({ jobs }) => jobs.filter((job) => job.deploys));
+    for (const stack of folders) if (stack.clouds[0] !== (single ? on[0] : stack.folder.split("/").at(-1))) throw new Error(`${stack.folder} names another cloud than its own`);
+    // A deploy belongs to the stack whose script it runs.
+    const deploys = flows.flatMap(({ jobs }) => jobs.filter((job) => job.deploys && (job.deployed === undefined || job.deployed === name)));
+    if (deploys.length === 0 && !flows.some(({ jobs }) => jobs.some((job) => job.deployed === name))) {
+      waiting.push(name);
+      continue;
+    }
     for (const cloud of on) if (deploys.filter((job) => job.clouds[0] === cloud).length !== 1) throw new Error(`${name}: not one deploy of its own on ${cloud}`);
     if (deploys.length !== on.length) throw new Error(`${name}: a deploy of no cloud`);
   }
@@ -74,5 +84,5 @@ export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clou
     stacks: stacks.filter((stack) => stack.clouds[0] === id).map((stack) => stack.folder),
     jobs: flows.flatMap(({ file, jobs }) => jobs.filter((job) => (job.clouds[0] ?? "") === id).map((job) => label(file, job.id))),
   }));
-  return { bands: bands.filter((band) => band.id === "" || band.jobs.length + band.stacks.length > 0), orders };
+  return { bands: bands.filter((band) => band.id === "" || band.jobs.length + band.stacks.length > 0), orders, waiting };
 }
