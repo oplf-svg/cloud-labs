@@ -110,3 +110,15 @@ describe("A1's boxes", () => {
     }
   });
 });
+
+describe("A1's files", () => {
+  it("are each named with the start of its SHA-256", async () => {
+    const { createHash } = await import("node:crypto");
+    const { readFileSync } = await import("node:fs");
+    const { STACK_FILES } = await import("../src/pictures/lab.ts");
+    const { WORDS } = await import("../src/text/recordings.ts");
+    const sha = (path: string) => createHash("sha256").update(readFileSync(new URL(path, import.meta.url), "utf8")).digest("hex").slice(0, 12);
+    for (const lang of LANGS) expect(keys(lang).files.map(({ file }) => file), lang).toEqual(["subjects.json", "cost.json", WORDS[lang].how.run.joined(Object.keys(STACK_FILES).length)]);
+    expect(keys("en").files.slice(0, 2).map(({ print }) => print)).toEqual([sha("../../../bootstrap/subjects.json"), sha("../../../bootstrap/cost.json")]);
+  });
+});

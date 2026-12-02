@@ -83,3 +83,12 @@ describe("B1 and B2, the nights by GitHub's clock", () => {
     expect(plan.bars[0]!.labelY).toBeGreaterThan(plan.bars[0]!.y + 14);
   });
 });
+
+describe("the nights' files", () => {
+  it("are each named with the start of its SHA-256", async () => {
+    const { createHash } = await import("node:crypto");
+    const { readFileSync } = await import("node:fs");
+    const sha = (path: string) => createHash("sha256").update(readFileSync(new URL(path, import.meta.url), "utf8")).digest("hex").slice(0, 12);
+    expect(nights("en").files).toEqual([{ file: "nights.json", print: sha("../../packages/core/data/nights.json") }, { file: "nightly-destroy.yml", print: sha("../../../.github/workflows/nightly-destroy.yml") }]);
+  });
+});
