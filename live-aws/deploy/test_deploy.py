@@ -446,6 +446,8 @@ class NothingElse(unittest.TestCase):
     def test_this_stacks_own_is_fine(self):
         self.check(World("x"))
         self.check(World("x", statements=[]))
+        # Lambda may give a Bool as JSON true.
+        self.check(World("x", statements=[STATEMENTS[0], {**STATEMENTS[1], "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": True}}}]))
         # No function yet: Lambda may answer that it knows none.
         self.check(World("x", mappings=None))
 
@@ -458,6 +460,8 @@ class NothingElse(unittest.TestCase):
             World("x", statements=[{**through, "Condition": {}}]),
             World("x", statements=[{**through, "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "false"}}}]),
             World("x", statements=[{**public, "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "AWS_IAM"}}}]),
+            World("x", statements=[{**public, "Condition": {"StringNotEquals": {"lambda:FunctionUrlAuthType": "NONE"}}}]),
+            World("x", statements=[{**public, "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "NONE"}, "Bool": {"aws:SecureTransport": "false"}}}]),
             World("x", mappings=[{"UUID": "u"}]),
             World("x", targets=2),
             World("x", targets={"live-stop-failed": 2}),
@@ -469,6 +473,11 @@ class NothingElse(unittest.TestCase):
         self.assertIn("    nothing_else_reaches_it(aws)\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
         main = (deploy.LIVE / "infra/main.tf").read_text()
         self.assertEqual(set(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), set(deploy.POLICY))
+        # The condition that each permission of main.tf makes Lambda write.
+        self.assertRegex(main, r'statement_id\s*=\s*"public-address"[^}]*function_url_auth_type\s*=\s*"NONE"')
+        self.assertRegex(main, r'statement_id\s*=\s*"through-the-public-address"[^}]*invoked_via_function_url\s*=\s*true')
+        self.assertEqual({sid: held[1:] for sid, (_, held) in deploy.POLICY.items()},
+                         {"public-address": ("lambda:FunctionUrlAuthType", "NONE"), "through-the-public-address": ("lambda:InvokedViaFunctionUrl", "true")})
         for sid, (action, _) in deploy.POLICY.items():
             self.assertRegex(main, rf'statement_id\s*=\s*"{sid}"\s*action\s*=\s*"{action}"')
 

@@ -44,7 +44,8 @@ locals {
   live_aws_role_names = { function = "live-receiver", stop = "live-stop", start_stop = "live-start-stop" }
   live_aws_roles      = { for key, name in local.live_aws_role_names : key => "${local.iam}:role${local.workload_path}${name}" }
 
-  # Calls that reach the receiver but that AWS checks against no resource of it, so the denies by name miss them:
+  # Calls that reach the receiver but that AWS checks against no resource of it, so the denies by name miss them (for the 15
+  # roles; in the boundary only the bus, see below):
   # - every parameter under a path: it is authorised on the path, so the secret could be read from "/" or "/live-receiver";
   # - the default event bus, which carries the alarms to the stop: a key of one's own on it, then switched off, would hold the stop.
   # Other stacks keep their own paths and buses. (AWS checks a call from "/" against "parameter/"; not checked against AWS.)
@@ -114,7 +115,8 @@ locals {
     },
     # The site (site.tf), to every role that a pipeline makes, the receiver's too.
     { Sid = "NotTheSite", Effect = "Deny", Action = "*", Resource = local.site_named },
-    # The bus only: here the deny on opening the secret holds whatever path a workload asks for.
+    # The bus only: a workload may list "/live-receiver" by path and see that the secret exists, encrypted, and when it changed,
+    # but not open it: the deny on opening the secret holds whatever path it asks for.
     { Effect = "Deny", Action = "events:UpdateEventBus", Resource = local.live_aws_no_path_reads.Resource[0] },
     local.live_aws_no_secret,
     local.live_aws_no_account_logs,

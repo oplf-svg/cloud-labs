@@ -257,9 +257,15 @@ def quiet_enough(aws, settings, now):
 # What may point at the function besides this stack: nothing. Terraform reads only what it made, so these would not show. Each
 # statement of the function's policy that main.tf makes: what it grants, to whom, and the condition that holds it to the address.
 POLICY = {
-    "public-address": ("lambda:InvokeFunctionUrl", '"lambda:FunctionUrlAuthType": "NONE"'),
-    "through-the-public-address": ("lambda:InvokeFunction", '"lambda:InvokedViaFunctionUrl": "true"'),
+    "public-address": ("lambda:InvokeFunctionUrl", ("StringEquals", "lambda:FunctionUrlAuthType", "NONE")),
+    "through-the-public-address": ("lambda:InvokeFunction", ("Bool", "lambda:InvokedViaFunctionUrl", "true")),
 }
+
+
+def held(condition, operator, key, value):
+    """The condition holds exactly this: that operator, that key, that value (a Bool also as JSON true), and nothing else."""
+    found = (condition or {}).get(operator, {}).get(key)
+    return set(condition or {}) == {operator} and set(condition[operator]) == {key} and (found is True and value == "true" or found == value)
 
 
 def nothing_else_reaches_it(aws):
@@ -268,10 +274,10 @@ def nothing_else_reaches_it(aws):
     found = aws("lambda", "get-policy", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
     if found is not None:
         for statement in json.loads(found.get("Policy", "{}")).get("Statement", []):
-            action, held_by = POLICY.get(statement.get("Sid"), (None, None))
+            action, held_by = POLICY.get(statement.get("Sid"), (None, ("", "", "")))
             # The same name with another right, another principal, or without its condition and its value, is something more too.
             if (action is None or statement.get("Effect") != "Allow" or statement.get("Principal") not in ("*", {"AWS": "*"})
-                    or statement.get("Action") != action or held_by not in json.dumps(statement.get("Condition", {}))):
+                    or statement.get("Action") != action or not held(statement.get("Condition"), *held_by)):
                 raise Stop("The function's policy lets something more call it or reach it than this stack says.")
     mappings = aws("lambda", "list-event-source-mappings", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
     if mappings is not None and mappings.get("EventSourceMappings"):

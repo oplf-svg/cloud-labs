@@ -20,7 +20,13 @@ def without_comments(source):
 
 SITE = without_comments(text("bootstrap/aws/site.tf"))
 # Every file of the site's AWS stack: a resource in a file of its own counts too.
-INFRA = "".join(without_comments(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "site/infra/aws").glob("*.tf")))
+INFRA = "".join(without_comments(path.read_text(encoding="utf-8")) for path in sorted((ROOT / "site/infra/aws").rglob("*.tf"))
+                if ".terraform" not in path.parts)
+
+
+def test_no_json_configuration():
+    """Terraform also reads .tf.json; the site has none, and the test below reads only .tf."""
+    return [path for path in (ROOT / "site/infra/aws").rglob("*.tf.json") if ".terraform" not in path.parts]
 
 
 class SiteApart(unittest.TestCase):
@@ -51,6 +57,9 @@ class SiteApart(unittest.TestCase):
         self.assertNotIn("aws:ResourceTag", SITE)
         # The free plan's firewall, which stands in CloudFront's global scope.
         self.assertIn('"arn:aws:wafv2:us-east-1:${var.account_id}:global/*"', SITE)
+
+    def test_the_site_has_only_tf_files(self):
+        self.assertEqual(test_no_json_configuration(), [])
 
     def test_every_kind_of_thing_the_site_makes_is_named(self):
         kinds = set(re.findall(r'resource "(aws_[a-z0-9_]+)"', INFRA))

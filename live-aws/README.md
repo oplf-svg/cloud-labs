@@ -43,7 +43,8 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
   receiver by pattern: **in London, any resource whose ARN has a part (after a `:` or a `/`) that starts with `live-`, and the
   DynamoDB table `live`, are the receiver's** (for example a log group `/aws/ecs/live-orders` too). Other stacks must not use
   such names. Only the function's role may open the secret, whatever call or path reaches it.
-- Nobody else may ask SSM for the parameters under `/` or `/live-receiver`, so the secret cannot be read that way either; change
+- No other role of the pipelines may ask SSM for the parameters under `/` or `/live-receiver`. A role that a pipeline makes may,
+  and so learns that the secret exists and when it changed, but it cannot open it. Nobody else may change
   the default event bus, which carries the alarms to the stop; set a log policy for the whole account; or point a queue or a
   stream at the function.
 - Its state is under `cloud-labs-live/` in the state bucket. The bucket's policy keeps the night and the apply of cloud-labs out
