@@ -6,7 +6,8 @@ import Blueprint from "../../components/Blueprint.astro";
 import Sheet from "../../components/Sheet.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
-import { blueprints, keys, mapFiles, maps, run, stands } from "../../pictures/pictures.ts";
+import { blueprints, keys, mapFiles, maps, nights, run, stands } from "../../pictures/pictures.ts";
+import Nights from "../../components/Nights.astro";
 import { OFFICIAL } from "../../pictures/icons.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { RULES } from "../../text/claims.ts";
@@ -29,6 +30,8 @@ const bands = [how.alone.table.cloud, how.alone.table.state, how.alone.table.sta
 const clouds = maps(lang);
 const plans = blueprints(lang);
 const keyless = keys(lang);
+const clock = nights(lang);
+const nightHeads = [how.nights.table.day, how.nights.table.due, how.nights.table.came, how.nights.table.late, how.nights.table.result];
 const keyHeads = [how.keys.picture.table.repo, how.keys.picture.table.environment, how.keys.picture.table.aws, how.keys.picture.table.azure, how.keys.picture.table.gcp];
 const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind, how.map.table.settings, how.map.table.part];
 ---
@@ -132,6 +135,24 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
       </table>
       <p class="files">{how.run.files}</p>
       <ul class="files">{drawn.files.map(({ file, print }) => <li><code>{file}</code> <code>{print}</code></li>)}</ul>
+    </div>
+  </Part>
+  <Part id="nights" title={how.nights.title}>
+    <div class="prose">
+      <p id="nights-lead">{how.nights.lead}</p>
+      <Nights id="nights-picture" plan={clock.plan} labelledby="nights" describedby="nights-lead" />
+      <p class="files">{clock.asOf}</p>
+      <table class="stack">
+        <thead><tr>{nightHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+        <tbody>
+          {clock.rows.map(([when, ...rest]) => (
+            <tr><th scope="row">{when}</th>{rest.map((cell, i) => <td data-label={nightHeads[i + 1]}>{cell}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="files">{how.run.files}</p>
+      <ul class="files">{clock.files.map(({ file, print }) => <li><code>{file}</code> <code>{print}</code></li>)}</ul>
+      <p>{how.nights.limits}</p>
     </div>
   </Part>
   <Part id="alone" title={how.alone.title}>

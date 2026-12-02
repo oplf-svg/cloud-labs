@@ -46,6 +46,9 @@ const ASKED: Record<string, unknown[][]> = {
   change: [["X", "Y"]],
   waiting: [["X"]],
   repos: [[5]],
+  asOf: [["X"]],
+  red: [[1], [2]],
+  result: [["success", ""], ["failure", "X, Y"]],
   identities: [["aws", 16], ["azure", 16], ["gcp", 16]],
 };
 

@@ -12,6 +12,7 @@ import NIGHT from "../../../../.github/workflows/nightly-destroy.yml?raw";
 import SIGN_IN from "../../../../.github/workflows/sign-in.yml?raw";
 import SITE from "../../../../.github/workflows/site.yml?raw";
 import DEPLOY from "../../../deploy/deploy.py?raw";
+import NIGHTS_FILE from "../../../packages/core/data/nights.json?raw";
 import { cronTimes } from "../live/feed.ts";
 import { CLOUDS } from "../text/clouds.ts";
 import { loadResources, type Resource } from "./resources.ts";
@@ -102,6 +103,9 @@ export const RESOURCES: Resource[] = loadResources(STACK_FILES);
 /** Who may sign in to the clouds: one subject for each repo and kind of work, and the cost identity's. */
 export { SUBJECTS, COST };
 
+/** The nights that GitHub's clock started, as the importer wrote them. */
+export const NIGHTS = JSON.parse(NIGHTS_FILE);
+
 /** How old the night may be at most, in hours, before a deploy stops. */
 export function gateHours(checks = CHECKS): number {
   const hits = [...checks.matchAll(/^MAX_HOURS_SINCE_DESTROY = (\d+)$/gm)];
@@ -134,6 +138,7 @@ export const PRINTS = {
     // The .tf files of every stack, one after the other in the order of their paths.
     { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },
   ],
+  nights: [["nights.json", NIGHTS_FILE], ["nightly-destroy.yml", NIGHT]].map(([file, text]) => ({ file: file!, print: print(text!) })),
   keys: [
     ...[["subjects.json", SUBJECTS_FILE], ["cost.json", COST_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
     { file: ".tf", tf: Object.keys(STACK_FILES).length, print: print(Object.keys(STACK_FILES).toSorted().map((path) => STACK_FILES[path]).join("")) },

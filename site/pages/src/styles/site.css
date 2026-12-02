@@ -232,3 +232,11 @@ svg.blueprint .step circle { fill: var(--ink); }
 svg.blueprint .step text { fill: var(--paper); font-weight: 700; font-size: 12px; }
 ol.steps { padding-left: 1.5rem; }
 ol.steps li { margin-bottom: 0.5rem; }
+svg.nights text { fill: var(--ink); font-size: 12px; }
+svg.nights text.time { font-family: var(--mono); fill: var(--ink-2); }
+svg.nights text.day { font-weight: 600; }
+svg.nights .tick line { stroke: var(--grid-strong); stroke-width: 1; }
+svg.nights .tick text, svg.nights text.axis { fill: var(--ink-2); }
+svg.nights .bar.ok rect { fill: var(--pen-green); }
+svg.nights .bar.red rect { fill: var(--pen-red); }
+svg.nights .bar.none rect.empty { fill: none; stroke: var(--ink-2); stroke-dasharray: 3 2; }

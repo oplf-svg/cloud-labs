@@ -117,6 +117,13 @@ export interface SiteWords {
       table: { job: string; workflow: string; needs: string; environment: string; approval: string; cloud: string; gate: string };
       yes: string; no: string; files: string; joined: (count: number) => string;
     };
+    /** B1 and B2: the nights by GitHub's clock, from nights.json and the start times in nightly-destroy.yml. */
+    nights: {
+      title: string; lead: string; asOf: (day: string) => string; late: (minutes: number) => string; ok: string; red: (jobs: number) => string;
+      none: string; unknown: string; axis: string; limits: string;
+      table: { day: string; due: string; came: string; late: string; result: string };
+      result: (conclusion: string, jobs: string) => string;
+    };
     /** A5: each cloud stands alone, drawn from the workflows, the stacks and stacks.json. */
     alone: {
       title: string; lead: string; limits: string; none: string; state: (backend: string) => string; order: (later: string, earlier: string) => string;

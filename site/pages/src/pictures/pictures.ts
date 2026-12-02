@@ -7,7 +7,9 @@ import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
 import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
 import { OFFICIAL } from "./icons.ts";
 import { checkEnvironments, keyless, subjectsOf, trustOf } from "./keyless.ts";
-import { COST, SUBJECTS } from "./lab.ts";
+import { COST, NIGHTS, SUBJECTS } from "./lab.ts";
+import { matched, nightsPlan, type Nights } from "./nights.ts";
+import { day } from "../text/paths.ts";
 import { blueprint, linksOf, nodesOf, PLATFORM, stagesOf, type Blueprint, type Platform, type Region } from "./blueprint.ts";
 import { mapSheet, type Sheet } from "./map.ts";
 import { kindOf, type Resource } from "./resources.ts";
@@ -180,4 +182,15 @@ export function keys(lang: Lang, resources = RESOURCES, official = OFFICIAL) {
   const rows = subjects.map((subject) => [subject.repo, subject.environment, ...trusts.map((trust) => trust.name(subject))]);
   const files = PRINTS.keys.map((one) => (one.tf === undefined ? { file: one.file, print: one.print } : { file: WORDS[lang].how.run.joined(one.tf), print: one.print, words: true }));
   return { plan, steps, rows, files };
+}
+
+/** B1 and B2, the nights by GitHub's clock: the chart, the table that says the same, and up to which day. */
+export function nights(lang: Lang, file: Nights = NIGHTS) {
+  const { nights: words } = WORDS[lang].how;
+  if (file.workflow !== "nightly-destroy.yml") throw new Error("nights.json is not of the night's workflow");
+  const starts = matched(NIGHT_TIMES, file);
+  const plan = nightsPlan(starts, { day: (iso) => day(lang, iso), late: words.late, ok: words.ok, red: words.red, none: words.none, unknown: words.unknown, axis: words.axis });
+  const rows = starts.map((one) => [day(lang, one.due), one.due.slice(11, 16), one.run ? one.run.created.slice(11, 16) : "—", one.late === null ? "—" : words.late(one.late), one.run ? words.result(one.run.conclusion, one.run.red.join(", ")) : one.known ? words.none : `${words.none} (${words.unknown})`]);
+  const last = new Date(Date.parse(file.until) - 1).toISOString();
+  return { plan, rows, asOf: words.asOf(day(lang, last)), files: PRINTS.nights };
 }
