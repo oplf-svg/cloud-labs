@@ -13,7 +13,7 @@ on:
       # times on /live/. A change to any of them changes the site, so it is built, looked at and deployed like any other.
       # site/pages/test/triggers.test.ts fails while a page reads a file that is not on both lists.
       - .github/workflows/**
-      - bootstrap/cost.json
+      - bootstrap/*.json
       - bootstrap/scripts/github_checks.py
       - stacks.json
       - "**/*.tf"
@@ -26,7 +26,7 @@ on:
       # times on /live/. A change to any of them changes the site, so it is built, looked at and deployed like any other.
       # site/pages/test/triggers.test.ts fails while a page reads a file that is not on both lists.
       - .github/workflows/**
-      - bootstrap/cost.json
+      - bootstrap/*.json
       - bootstrap/scripts/github_checks.py
       - stacks.json
       - "**/*.tf"
