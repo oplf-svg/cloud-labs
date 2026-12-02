@@ -432,7 +432,7 @@ resource "aws_iam_policy" "workload_boundary" {
         Action   = local.other_model_actions
         Resource = "*"
       },
-    ], local.shared_denies)
+    ], local.shared_denies, local.live_aws_boundary_denies)
   })
 }
 

@@ -15,8 +15,11 @@ from unittest import mock
 
 import deploy
 
+# Where a runner keeps a job's files. Each job's folder in it is removed at its end.
+RUNNER = tempfile.mkdtemp()
 ENV = {
     "PATH": "/usr/bin:/bin",
+    "RUNNER_TEMP": RUNNER,
     "GITHUB_REPOSITORY": "oplf-svg/cloud-labs",
     "GITHUB_SHA": "a" * 40,
     "GITHUB_RUN_ID": "7",
@@ -63,6 +66,8 @@ class World:
             answer = {"ReservedConcurrentExecutions": self.concurrency}
         elif command[1:3] == ["lambda", "put-function-concurrency"]:
             self.concurrency = int(command[command.index("--reserved-concurrent-executions") + 1])
+        elif command[1:3] == ["cloudwatch", "set-alarm-state"]:
+            assert command[command.index("--state-value") + 1] == "OK"
         return subprocess.CompletedProcess(command, 0, json.dumps(answer), "")
 
 
@@ -190,6 +195,13 @@ class Plans(unittest.TestCase):
         declared = {f"{kind}.{name}" for kind, name in re.findall(r'^resource "([a-z_0-9]+)" "([a-z_]+)"', infra, re.M)}
         self.assertEqual(declared, {re.sub(r"\[.*\]$", "", address) for address in deploy.STACK})
 
+    def test_no_role_or_right_in_the_stack(self):
+        text = "".join(path.read_text() for path in (deploy.LIVE / "infra").glob("*.tf"))
+        self.assertNotRegex(text, r'(?m)^(resource|data) "aws_iam_')
+        self.assertFalse([address for address in deploy.STACK if address.startswith("aws_iam_")])
+        with self.assertRaises(deploy.Stop):
+            deploy.changes(plan(('aws_iam_role_policy.function', ["update"], {"policy": "a"}, {"policy": "b"})))
+
     def test_apply_says_the_address(self):
         seen = []
 
@@ -214,12 +226,43 @@ class Plans(unittest.TestCase):
         self.assertNotEqual(one, terraform.mark(plan(), {"image": None}, ENV | {"GITHUB_RUN_ATTEMPT": "2"}))
 
 
+ON = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
+
+
 class Switch(unittest.TestCase):
-    def go(self, step, world):
+    def go(self, step, world, settings=ON):
         out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "read_settings", lambda: settings):
             code = deploy.main([step], env=ENV, run=world.run, send=world.send, fetch=lambda path: None, sleep=lambda _: None)
         return code, out.getvalue()
+
+    def test_start_only_while_live_aws_json_says_on(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0)
+        code, out = self.go("start", world, settings=ON | {"on": False})
+        self.assertEqual((code, world.commands, world.concurrency), (1, [], 0))
+        self.assertIn("says on false", out)
+
+    def test_start_arms_the_automatic_stop_again_first(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0)
+        code, out = self.go("start", world)
+        self.assertEqual(code, 0, out)
+        armed = [c[c.index("--alarm-name") + 1] for c in world.commands if c[2] == "set-alarm-state"]
+        self.assertEqual(armed, ["live-requests-five-minutes", "live-requests-day"])
+        self.assertEqual(sorted(armed), sorted(deploy.ALARMS))
+        order = [c[2] for c in world.commands]
+        self.assertLess(max(i for i, c in enumerate(order) if c == "set-alarm-state"), order.index("put-function-concurrency"))
+        self.assertIn("armed again", out)
+
+    def test_the_alarms_are_the_ones_infra_makes(self):
+        text = (deploy.LIVE / "infra/stop.tf").read_text()
+        self.assertIn('alarm_name          = "live-requests-${each.key}"', text)
+        self.assertEqual(set(re.findall(r"(?m)^    ([a-z-]+) += \{ period", text)), {name.removeprefix("live-requests-") for name in deploy.ALARMS})
+
+    def test_stop_leaves_the_alarms(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])
+        self.assertEqual(self.go("stop", world)[0], 0)
+        self.assertNotIn("set-alarm-state", [c[2] for c in world.commands])
 
     def test_stop_sets_the_concurrency_to_0_and_start_back(self):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])
@@ -284,10 +327,78 @@ class Apply(unittest.TestCase):
         self.assertIn("not what was looked at", out.getvalue())
         terraform.apply.assert_not_called()
 
+    def test_an_apply_that_is_on_arms_the_stop_again(self):
+        for on, armed in ((True, 2), (False, 0)):
+            with self.subTest(on=on):
+                calls = []
+                terraform = mock.Mock()
+                out = io.StringIO()
+                with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                        mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on}), \
+                        mock.patch.object(deploy, "check_image", lambda *a: None), \
+                        mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
+                        mock.patch.object(deploy, "prepare", lambda *a, **k: (lambda *c, **o: calls.append(c) or {}, terraform, plan(), "a" * 64)):
+                    code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}])
+                self.assertEqual(code, 0, out.getvalue())
+                terraform.apply.assert_called_once()
+                self.assertEqual(len([c for c in calls if c[:2] == ("cloudwatch", "set-alarm-state")]), armed)
+
     def test_each_step_has_its_identity(self):
         self.assertEqual(deploy.SUBJECT["look"], deploy.SUBJECTS["cloud-labs"]["plan"])
         self.assertEqual({deploy.SUBJECT[step] for step in ("apply", "stop", "start")}, {deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"]})
         self.assertTrue(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"].endswith(":environment:live-aws:ref:refs/heads/main"))
+
+
+class Workplace(unittest.TestCase):
+    """The zip's path is in the plan and in the state. A folder of another name in each job would make the apply refuse what
+    was looked at, and the morning look red."""
+
+    def test_the_same_folder_in_every_job(self):
+        seen = []
+        for _ in range(2):
+            with deploy.workplace(ENV) as work:
+                seen.append(work)
+                self.assertTrue(work.is_dir())
+            self.assertFalse(work.exists())
+        self.assertEqual(seen, [pathlib.Path(RUNNER) / "live-aws"] * 2)
+
+    def test_the_zip_is_named_by_the_folder_alone(self):
+        with deploy.workplace(ENV) as work:
+            (work / "lambda").mkdir()
+            (work / "lambda" / "a.dll").write_bytes(b"x")
+            run = lambda command, **_: subprocess.CompletedProcess(command, 0, "", "")
+            with redirect_stdout(io.StringIO()):
+                zipped = deploy.package({"digest": DIGEST, "commit": COMMIT}, ENV, run, work)
+            self.assertEqual(zipped, pathlib.Path(RUNNER) / "live-aws" / "live-receiver.zip")
+
+    def test_no_runner_folder_or_one_already_there_stops(self):
+        with self.assertRaises(deploy.Stop):
+            with deploy.workplace({k: v for k, v in ENV.items() if k != "RUNNER_TEMP"}):
+                pass
+        with deploy.workplace(ENV):
+            with self.assertRaises(deploy.Stop):
+                with deploy.workplace(ENV):
+                    pass
+
+
+class State(unittest.TestCase):
+    def aws(self, code, stderr):
+        def run(command, **_):
+            if command[1] == "sts":
+                return subprocess.CompletedProcess(command, 0, json.dumps({"Credentials": {"AccessKeyId": "a", "SecretAccessKey": "b", "SessionToken": "c"}}), "")
+            return subprocess.CompletedProcess(command, code, "", stderr)
+
+        with deploy.workplace(ENV) as work:
+            return deploy.sign_in_to_aws("token", ENV, run, work)[1]
+
+    def test_no_state_yet_is_a_404(self):
+        aws = self.aws(254, "\nAn error occurred (404) when calling the HeadObject operation: Not Found\n")
+        self.assertFalse(deploy.has_state(aws, ENV))
+
+    def test_a_refusal_is_not_taken_for_no_state(self):
+        aws = self.aws(254, "\nAn error occurred (403) when calling the HeadObject operation: Forbidden\n")
+        with self.assertRaises(deploy.Refused):
+            deploy.has_state(aws, ENV)
 
 
 class Morning(unittest.TestCase):

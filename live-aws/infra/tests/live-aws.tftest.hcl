@@ -12,11 +12,6 @@ override_resource {
 }
 
 override_resource {
-  target = aws_iam_role.function
-  values = { arn = "arn:aws:iam::111122223333:role/workload/live-receiver" }
-}
-
-override_resource {
   target = aws_lambda_function.live
   values = { arn = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver", function_name = "live-receiver" }
 }
@@ -24,16 +19,6 @@ override_resource {
 override_resource {
   target = aws_lambda_function_url.live
   values = { function_url = "https://example.lambda-url.eu-west-2.on.aws/" }
-}
-
-override_resource {
-  target = aws_iam_role.stop
-  values = { arn = "arn:aws:iam::111122223333:role/workload/live-stop" }
-}
-
-override_resource {
-  target = aws_iam_role.start_stop
-  values = { arn = "arn:aws:iam::111122223333:role/workload/live-start-stop" }
 }
 
 override_resource {
@@ -129,18 +114,8 @@ run "with_an_image" {
   }
 
   assert {
-    condition = (
-      aws_iam_role.function.path == "/workload/" && aws_iam_role.function.permissions_boundary == "arn:aws:iam::111122223333:policy/github-actions/workload-boundary"
-      && jsonencode({ for s in jsondecode(aws_iam_role_policy.function.policy).Statement : s.Sid => [sort(s.Action), s.Resource] }) == jsonencode({
-        ItsTable      = [["dynamodb:ConditionCheckItem", "dynamodb:PutItem", "dynamodb:TransactWriteItems", "dynamodb:UpdateItem"], "arn:aws:dynamodb:eu-west-2:111122223333:table/live"]
-        ItsIndex      = [["dynamodb:Query"], "arn:aws:dynamodb:eu-west-2:111122223333:table/live/index/newest"]
-        ItsSecret     = [["ssm:GetParameter"], "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver/github-secret"]
-        OpenItsSecret = [["kms:Decrypt"], "arn:aws:kms:eu-west-2:111122223333:key/*"]
-        ItsLogs       = [["logs:CreateLogStream", "logs:PutLogEvents"], "arn:aws:logs:eu-west-2:111122223333:log-group:/aws/lambda/live-receiver:*"]
-      })
-      && one([for s in jsondecode(aws_iam_role_policy.function.policy).Statement : s.Condition if s.Sid == "OpenItsSecret"]).StringEquals["kms:ViaService"] == "ssm.eu-west-2.amazonaws.com"
-    )
-    error_message = "The function may use its table, its index, its one secret and its logs, and nothing else: no other call, no Scan, no GetItem."
+    condition     = aws_lambda_function.live["one"].role == "arn:aws:iam::111122223333:role/workload/live-receiver"
+    error_message = "The function acts as its role, which the bootstrap makes with its rights: its table, its index, its one secret and its logs."
   }
 }
 
@@ -188,12 +163,9 @@ run "the_automatic_stop" {
     condition = (
       one(jsondecode(aws_ssm_document.stop["one"].content).mainSteps).inputs == { Service = "lambda", Api = "PutFunctionConcurrency", FunctionName = "live-receiver", ReservedConcurrentExecutions = 0 }
       && length(jsondecode(aws_ssm_document.stop["one"].content).mainSteps) == 1
-      && jsondecode(aws_iam_role_policy.stop["one"].policy).Statement == [{ Sid = "OnlyItsConcurrency", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver" }]
-      && length(jsondecode(aws_iam_role_policy.start_stop["one"].policy).Statement) == 2
-      && one([for s in jsondecode(aws_iam_role_policy.start_stop["one"].policy).Statement : s.Resource if s.Sid == "StartTheRunbook"]) == "arn:aws:ssm:eu-west-2:111122223333:automation-definition/live-stop:*"
-      && alltrue([for r in [aws_iam_role.stop["one"], aws_iam_role.start_stop["one"]] : r.path == "/workload/" && r.permissions_boundary == "arn:aws:iam::111122223333:policy/github-actions/workload-boundary"])
+      && aws_cloudwatch_event_target.stop["one"].role_arn == "arn:aws:iam::111122223333:role/workload/live-start-stop"
     )
-    error_message = "The runbook only sets the function's concurrency to 0, as a role that may do that and nothing else."
+    error_message = "The runbook only sets the function's concurrency to 0; EventBridge starts it as its role (both roles are the bootstrap's)."
   }
 
   assert {

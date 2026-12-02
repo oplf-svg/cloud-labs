@@ -1,7 +1,9 @@
 # The AWS receiver of the live feed (live-aws/ in cloud-labs) stays through the night. It has a role of its own, which only a job
 # of cloud-labs in the environment live-aws on main can use, after a person has approved it, and which may manage the receiver's
 # own resources and nothing else. Every other role of the pipelines, the night's among them, may only look at those resources:
-# AWS gives the night's role delete rights in the whole account, so a deny keeps it off them.
+# AWS gives the night's role delete rights in the whole account, so a deny keeps it off them, and the boundary of every role that
+# a pipeline makes carries the same deny. The receiver's three roles and their rights are made here, where the owner reads them
+# in the plan: its own role may hand them to Lambda, EventBridge and SSM, and change none of them.
 
 locals {
   live_aws_subject = jsondecode(file("${path.module}/../live-aws.json"))["cloud-labs"]["live-aws"]
@@ -22,17 +24,47 @@ locals {
   }
   live_aws_all = flatten(values(local.live_aws_arns))
 
-  # What may be read of them by those that only look. Neither the secret nor the table's items, nor a call of the function.
+  # What may be read of them by those that only look: the configuration, whatever Terraform's provider asks for to read it. Not
+  # the secret (ssm:GetParameter*), the table's items (dynamodb:GetItem, Query, Scan), the logs' lines (logs:GetLogEvents,
+  # FilterLogEvents) or a call of the function (lambda:Invoke*).
   live_aws_reads = [
-    "cloudwatch:Describe*", "cloudwatch:ListTagsForResource",
-    "dynamodb:Describe*", "dynamodb:ListTagsOfResource",
-    "events:Describe*", "events:ListTagsForResource", "events:ListTargetsByRule",
-    "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:ListRoleTags",
-    "lambda:GetFunction", "lambda:GetFunctionCodeSigningConfig", "lambda:GetFunctionConcurrency", "lambda:GetFunctionConfiguration",
-    "lambda:GetFunctionUrlConfig", "lambda:GetPolicy", "lambda:GetRuntimeManagementConfig", "lambda:ListTags", "lambda:ListVersionsByFunction",
-    "logs:DescribeLogGroups", "logs:ListTagsForResource", "logs:ListTagsLogGroup",
+    "cloudwatch:Describe*", "cloudwatch:List*",
+    "dynamodb:Describe*", "dynamodb:GetResourcePolicy", "dynamodb:List*",
+    "events:Describe*", "events:List*",
+    "iam:GetRole", "iam:GetRolePolicy", "iam:List*",
+    "lambda:GetAlias", "lambda:GetEventSourceMapping", "lambda:GetFunction", "lambda:GetFunctionCodeSigningConfig", "lambda:GetFunctionConcurrency",
+    "lambda:GetFunctionConfiguration", "lambda:GetFunctionEventInvokeConfig", "lambda:GetFunctionRecursionConfig", "lambda:GetFunctionScalingConfig",
+    "lambda:GetFunctionUrlConfig", "lambda:GetPolicy", "lambda:GetProvisionedConcurrencyConfig", "lambda:GetRuntimeManagementConfig", "lambda:List*",
+    "logs:Describe*", "logs:GetDataProtectionPolicy", "logs:ListTagsForResource", "logs:ListTagsLogGroup",
     "sns:GetTopicAttributes", "sns:ListTagsForResource",
-    "ssm:DescribeDocument", "ssm:DescribeDocumentPermission", "ssm:GetDocument", "ssm:ListTagsForResource",
+    "ssm:DescribeDocument", "ssm:DescribeDocumentPermission", "ssm:GetDocument", "ssm:ListDocumentVersions", "ssm:ListTagsForResource",
+  ]
+
+  # The roles that act for the receiver: the function, the stop's runbook, and EventBridge starting that runbook.
+  live_aws_role_names = { function = "live-receiver", stop = "live-stop", start_stop = "live-start-stop" }
+  live_aws_roles      = { for key, name in local.live_aws_role_names : key => "${local.iam}:role${local.workload_path}${name}" }
+
+  # Asking SSM for every parameter under a path is authorised on the path, not on each parameter. No pipeline and nothing a
+  # pipeline makes needs it, so nobody may, and the secret cannot be read that way.
+  live_aws_no_path_reads = {
+    Sid      = "NoParametersByPath"
+    Effect   = "Deny"
+    Action   = ["ssm:GetParametersByPath"]
+    Resource = "*"
+  }
+
+  # In the boundary of every role that a pipeline makes, but for the receiver's own three roles: nothing at all on the receiver, not
+  # even a look (no workload needs one, and AWS takes only so many characters). Else an apply role could make a role of another
+  # name, with rights on the receiver, and use it through a service.
+  live_aws_boundary_denies = [
+    {
+      Sid       = "OnlyTheReceiversRolesReachIt"
+      Effect    = "Deny"
+      Action    = "*"
+      Resource  = local.live_aws_all
+      Condition = { ArnNotLike = { "aws:PrincipalArn" = values(local.live_aws_roles) } }
+    },
+    local.live_aws_no_path_reads,
   ]
 
   # For the environment of the same name in cloud-labs.
@@ -134,28 +166,19 @@ resource "aws_iam_role_policy" "live_aws" {
         Resource = local.live_aws_arns.documents
       },
       {
-        # Roles for the function and the stop, always under the boundary that every role of a workload carries.
-        Sid       = "ItsRolesUnderTheBoundary"
-        Effect    = "Allow"
-        Action    = ["iam:CreateRole", "iam:PutRolePermissionsBoundary"]
-        Resource  = local.live_aws_arns.roles
-        Condition = { StringEquals = { "iam:PermissionsBoundary" = local.workload_boundary } }
-      },
-      {
-        Sid    = "ItsRoles"
-        Effect = "Allow"
-        Action = [
-          "iam:DeleteRole", "iam:DeleteRolePolicy", "iam:GetRole", "iam:GetRolePolicy", "iam:ListAttachedRolePolicies", "iam:ListInstanceProfilesForRole",
-          "iam:ListRolePolicies", "iam:ListRoleTags", "iam:PutRolePolicy", "iam:TagRole", "iam:UntagRole", "iam:UpdateAssumeRolePolicy", "iam:UpdateRole",
-        ]
-        Resource = local.live_aws_arns.roles
-      },
-      {
+        # Its roles are made here, in the bootstrap. It may only hand each to the service that acts as it, and change none.
         Sid       = "PassItsRolesToItsServices"
         Effect    = "Allow"
         Action    = ["iam:PassRole"]
-        Resource  = local.live_aws_arns.roles
+        Resource  = values(local.live_aws_roles)
         Condition = { StringEquals = { "iam:PassedToService" = ["events.amazonaws.com", "lambda.amazonaws.com", "ssm.amazonaws.com"] } }
+      },
+      {
+        # After a start or a deploy that switches it on: the alarms of the automatic stop back to OK, so that they can start it again.
+        Sid      = "ArmTheStopAgain"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:SetAlarmState"]
+        Resource = ["arn:aws:cloudwatch:${local.live_aws}:alarm:live-requests-*"]
       },
       {
         Sid      = "FindItsState"
@@ -212,12 +235,15 @@ resource "aws_iam_policy" "live_aws_apart" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Sid       = "OnlyLookAtTheReceiver"
-      Effect    = "Deny"
-      NotAction = local.live_aws_reads
-      Resource  = local.live_aws_all
-    }]
+    Statement = [
+      {
+        Sid       = "OnlyLookAtTheReceiver"
+        Effect    = "Deny"
+        NotAction = local.live_aws_reads
+        Resource  = local.live_aws_all
+      },
+      local.live_aws_no_path_reads,
+    ]
   })
 }
 
@@ -226,6 +252,92 @@ resource "aws_iam_role_policy_attachment" "live_aws_apart" {
 
   role       = aws_iam_role.ci[each.key].name
   policy_arn = aws_iam_policy.live_aws_apart.arn
+}
+
+# The receiver's roles. Under the boundary of every workload's role, like any role that acts in the account for a project.
+resource "aws_iam_role" "live_receiver" {
+  for_each = local.live_aws_role_names
+
+  name                 = each.value
+  path                 = local.workload_path
+  description          = "The live feed's receiver on AWS: ${replace(each.key, "_", " ")}"
+  permissions_boundary = aws_iam_policy.workload_boundary.arn
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = local.live_aws_role_services[each.key] }
+      Action    = "sts:AssumeRole"
+      Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "live_receiver" {
+  for_each = local.live_aws_role_names
+
+  name   = each.value
+  role   = aws_iam_role.live_receiver[each.key].name
+  policy = jsonencode({ Version = "2012-10-17", Statement = local.live_aws_role_rights[each.key] })
+}
+
+locals {
+  live_aws_role_services = { function = "lambda.amazonaws.com", stop = "ssm.amazonaws.com", start_stop = "events.amazonaws.com" }
+  live_aws_parameter     = "arn:aws:ssm:${local.live_aws}:parameter/live-receiver/github-secret"
+
+  live_aws_role_rights = {
+    # Its own table and index, its one parameter, its own logs. No reads of single items, no scans.
+    function = [
+      {
+        # IAM checks each part of a transaction as its own action.
+        Sid      = "ItsTable"
+        Effect   = "Allow"
+        Action   = ["dynamodb:ConditionCheckItem", "dynamodb:PutItem", "dynamodb:TransactWriteItems", "dynamodb:UpdateItem"]
+        Resource = "arn:aws:dynamodb:${local.live_aws}:table/live"
+      },
+      {
+        Sid      = "ItsIndex"
+        Effect   = "Allow"
+        Action   = ["dynamodb:Query"]
+        Resource = "arn:aws:dynamodb:${local.live_aws}:table/live/index/newest"
+      },
+      {
+        Sid      = "ItsSecret"
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter"]
+        Resource = local.live_aws_parameter
+      },
+      {
+        # The key that AWS keeps for SSM, and only to read that parameter through SSM.
+        Sid      = "OpenItsSecret"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt"]
+        Resource = "arn:aws:kms:${local.live_aws}:key/*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService"                      = "ssm.${var.region}.amazonaws.com"
+            "kms:EncryptionContext:PARAMETER_ARN" = local.live_aws_parameter
+          }
+        }
+      },
+      {
+        Sid      = "ItsLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "arn:aws:logs:${local.live_aws}:log-group:/aws/lambda/live-receiver:*"
+      },
+    ]
+    # What the runbook acts as: the function's concurrency, and nothing else.
+    stop = [
+      { Sid = "OnlyItsConcurrency", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = "arn:aws:lambda:${local.live_aws}:function:live-receiver" },
+    ]
+    # What EventBridge acts as: start the runbook, and hand it its role.
+    start_stop = [
+      { Sid = "StartTheRunbook", Effect = "Allow", Action = ["ssm:StartAutomationExecution"], Resource = "arn:aws:ssm:${local.live_aws}:automation-definition/live-stop:*" },
+      { Sid = "HandItItsRole", Effect = "Allow", Action = ["iam:PassRole"], Resource = local.live_aws_roles.stop, Condition = { StringEquals = { "iam:PassedToService" = "ssm.amazonaws.com" } } },
+    ]
+  }
 }
 
 # The second net, after the automatic stop: costs reach AWS hours late. It mails through a topic, to which the owner subscribes

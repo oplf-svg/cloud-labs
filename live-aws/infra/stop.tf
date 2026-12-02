@@ -68,61 +68,6 @@ resource "aws_ssm_document" "stop" {
   })
 }
 
-# What the runbook acts as: it may set this function's concurrency, and nothing else.
-resource "aws_iam_role" "stop" {
-  for_each = local.function
-
-  name                 = "live-stop"
-  path                 = "/workload/"
-  permissions_boundary = local.boundary
-
-  assume_role_policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Principal = { Service = "ssm.amazonaws.com" }, Action = "sts:AssumeRole", Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } } }]
-  })
-}
-
-resource "aws_iam_role_policy" "stop" {
-  for_each = local.function
-
-  name = "live-stop"
-  role = aws_iam_role.stop[each.key].id
-
-  policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Sid = "OnlyItsConcurrency", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = aws_lambda_function.live[each.key].arn }]
-  })
-}
-
-# What EventBridge acts as to start the runbook: start it, and hand it its role, nothing else.
-resource "aws_iam_role" "start_stop" {
-  for_each = local.function
-
-  name                 = "live-start-stop"
-  path                 = "/workload/"
-  permissions_boundary = local.boundary
-
-  assume_role_policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Principal = { Service = "events.amazonaws.com" }, Action = "sts:AssumeRole", Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } } }]
-  })
-}
-
-resource "aws_iam_role_policy" "start_stop" {
-  for_each = local.function
-
-  name = "live-start-stop"
-  role = aws_iam_role.start_stop[each.key].id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      { Sid = "StartTheRunbook", Effect = "Allow", Action = ["ssm:StartAutomationExecution"], Resource = "arn:aws:ssm:${local.arn}:automation-definition/live-stop:*" },
-      { Sid = "HandItItsRole", Effect = "Allow", Action = ["iam:PassRole"], Resource = aws_iam_role.stop[each.key].arn, Condition = { StringEquals = { "iam:PassedToService" = "ssm.amazonaws.com" } } },
-    ]
-  })
-}
-
 resource "aws_cloudwatch_event_rule" "stop" {
   for_each = local.function
 
@@ -142,6 +87,6 @@ resource "aws_cloudwatch_event_target" "stop" {
 
   rule     = aws_cloudwatch_event_rule.stop[each.key].name
   arn      = "arn:aws:ssm:${local.arn}:automation-definition/${aws_ssm_document.stop[each.key].name}:$DEFAULT"
-  role_arn = aws_iam_role.start_stop[each.key].arn
-  input    = jsonencode({ AutomationAssumeRole = [aws_iam_role.stop[each.key].arn] })
+  role_arn = local.roles.start_stop
+  input    = jsonencode({ AutomationAssumeRole = [local.roles.stop] })
 }

@@ -100,8 +100,18 @@ class LiveApart(unittest.TestCase):
         for action in re.findall(r'"([a-z0-9]+:[A-Za-z*]+)"', reads):
             with self.subTest(action):
                 self.assertRegex(action.partition(":")[2], r"\A(?:Get|List|Describe)")
-        # Neither the secret nor an item nor a call is a read here.
-        self.assertNotRegex(reads, r"ssm:GetParameter|dynamodb:(?:Get|Query|Scan)|lambda:Invoke")
+        # Neither the secret nor an item, a log line or a call is a read here, also not through a wildcard.
+        patterns = [re.compile(re.escape(found).replace(r"\*", ".*") + r"\Z") for found in re.findall(r'"([a-z0-9]+:[A-Za-z*]+)"', reads)]
+        for action in (
+            "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory",
+            "dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:GetRecords", "dynamodb:PartiQLSelect",
+            "lambda:InvokeFunction", "lambda:InvokeFunctionUrl", "logs:GetLogEvents", "logs:FilterLogEvents", "logs:StartQuery",
+        ):
+            with self.subTest(forbidden=action):
+                self.assertFalse([p.pattern for p in patterns if p.match(action)])
+        # Nobody else may ask for the parameters under a path: it is authorised on the path, not on the secret.
+        self.assertRegex(live, r'live_aws_no_path_reads = \{\s*Sid\s*=\s*"NoParametersByPath"\s*Effect\s*=\s*"Deny"\s*Action\s*=\s*\["ssm:GetParametersByPath"\]\s*Resource\s*=\s*"\*"')
+        self.assertRegex(apart, r"local\.live_aws_no_path_reads")
 
     def test_the_night_workflow_does_not_name_it(self):
         self.assertNotRegex(text(".github/workflows/nightly-destroy.yml").lower(), "live")

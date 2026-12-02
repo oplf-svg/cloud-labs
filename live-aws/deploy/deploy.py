@@ -4,7 +4,7 @@
   deploy.py look     says what would change, and changes nothing
   deploy.py apply    does that if it is still the same
   deploy.py stop     sets the function's concurrency to 0, as the automatic stop does
-  deploy.py start    puts it back as live-aws/infra declares it
+  deploy.py start    puts it back as live-aws/infra declares it, only while live-aws.json says on, and arms the automatic stop again
 
 Runs in GitHub Actions on main, in the workflow live-aws (live-aws/deploy/workflow.yml, which the owner adds to
 .github/workflows). A look runs in the environment plan, as cloud-labs' role that can only look. The others run in the
@@ -14,6 +14,7 @@ resources, and short error codes.
 """
 
 import argparse
+import contextlib
 import hashlib
 import hmac
 import json
@@ -23,7 +24,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import time
 import zipfile
 
@@ -40,6 +40,7 @@ STATE = "cloud-labs-live/live-aws/terraform.tfstate"
 REGION = "eu-west-2"
 FUNCTION = "live-receiver"
 CONCURRENCY = 5
+ALARMS = ("live-requests-five-minutes", "live-requests-day")
 
 # Whose rights each step has.
 SUBJECT = {
@@ -49,7 +50,7 @@ SUBJECT = {
     "start": LIVE_SUBJECTS[REPO]["live-aws"],
 }
 
-# Everything the stack may consist of. Anything else in a plan stops the deploy.
+# Everything the stack may consist of. Anything else in a plan stops the deploy: no role and no right, which are the bootstrap's.
 STACK = {
     "aws_cloudwatch_event_rule.stop[\"one\"]",
     "aws_cloudwatch_event_target.stop[\"one\"]",
@@ -58,12 +59,6 @@ STACK = {
     "aws_cloudwatch_metric_alarm.requests[\"day\"]",
     "aws_cloudwatch_metric_alarm.requests[\"five-minutes\"]",
     "aws_dynamodb_table.live",
-    "aws_iam_role.function",
-    "aws_iam_role.start_stop[\"one\"]",
-    "aws_iam_role.stop[\"one\"]",
-    "aws_iam_role_policy.function",
-    "aws_iam_role_policy.start_stop[\"one\"]",
-    "aws_iam_role_policy.stop[\"one\"]",
     "aws_lambda_function.live[\"one\"]",
     "aws_lambda_function_url.live[\"one\"]",
     "aws_lambda_permission.through_url[\"one\"]",
@@ -75,7 +70,7 @@ STACK = {
 # function's address (GitHub's webhook and the site know it).
 REMADE = {
     "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.requests",
-    "aws_iam_role_policy.start_stop", "aws_iam_role_policy.stop", "aws_lambda_permission.through_url", "aws_lambda_permission.url", "aws_ssm_document.stop",
+    "aws_lambda_permission.through_url", "aws_lambda_permission.url", "aws_ssm_document.stop",
 }
 
 # The owner's rule: no process goes from one cloud to another. A plan that names another cloud is not carried out.
@@ -198,7 +193,8 @@ def sign_in_to_aws(token, env, run, work):
     def aws(*arguments, keys=bare, missing=None):
         done = call(run, ["aws", *arguments, "--region", REGION, "--output", "json"], keys, timeout=600)
         if done.returncode:
-            found = re.search(r"An error occurred \(([A-Za-z][A-Za-z0-9._]{1,63})\)", done.stderr)
+            # S3 answers a missing object with its HTTP status only: "An error occurred (404)".
+            found = re.search(r"An error occurred \(([A-Za-z0-9][A-Za-z0-9._]{1,63})\)", done.stderr)
             code = found.group(1) if found else "no error code"
             if missing and code in missing:
                 return None
@@ -242,10 +238,37 @@ def switch(aws, on, sleep, tries=20):
     print(f"{FUNCTION}: {describe(wanted)}")
 
 
+def rearm(aws):
+    """Puts the alarms of the automatic stop back to OK. EventBridge starts the stop only when an alarm turns to ALARM, so one that
+    stayed in ALARM after a stop would not stop the function again. If the calls are still too many, the alarm turns again within
+    its period and the stop runs again."""
+    for alarm in ALARMS:
+        aws("cloudwatch", "set-alarm-state", "--alarm-name", alarm, "--state-value", "OK", "--state-reason", "Switched on by the workflow live-aws",
+            missing={"ResourceNotFound", "ResourceNotFoundException"})
+    print("The automatic stop is armed again.")
+
+
 def has_state(aws, env):
     """Whether there is a state yet. Terraform takes an empty file for none."""
     found = aws("s3api", "head-object", "--bucket", env["AWS_STATE_BUCKET"], "--key", STATE, missing={"404", "NotFound", "NoSuchKey"})
     return found is not None and found.get("ContentLength", 0) > 0
+
+
+@contextlib.contextmanager
+def workplace(env):
+    """The job's folder for the zip, the plan and Terraform. Always the same path, because the zip's path is part of the plan that
+    the look shows and the apply has to match, and part of the state that the morning look compares with."""
+    if not env.get("RUNNER_TEMP"):
+        raise Stop("RUNNER_TEMP is not set.")
+    folder = pathlib.Path(env["RUNNER_TEMP"]) / "live-aws"
+    try:
+        folder.mkdir(mode=0o700)
+    except FileExistsError:
+        raise Stop("The job's folder is there already.") from None
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 # Terraform
@@ -417,12 +440,15 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 newest, this = (fetch(f"/repos/{OWNER}/{REPO}/commits?path={path}&sha={at}&per_page=1") or [{}] for at in ("main", env["GITHUB_SHA"]))
                 if not newest[0].get("sha") or newest[0]["sha"] != this[0].get("sha"):
                     raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
+        if args.step == "start" and not settings["on"]:
+            raise Stop("live-aws.json says on false. A pull request that sets it to true, then deploy.")
         token = sign_in_with_github(args.step, env, send)
 
-        with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
-            work = pathlib.Path(work)
+        with workplace(env) as work:
             if args.step in ("stop", "start"):
                 _, aws = sign_in_to_aws(token, env, run, work)
+                if args.step == "start" and standing(aws) is not None:
+                    rearm(aws)
                 switch(aws, args.step == "start", sleep)
                 return 0
             check_image(settings["image"], env, run, work)
@@ -441,6 +467,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if not hmac.compare_digest(mark, env["FINGERPRINT"]):
                 raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
             terraform.apply()
+            if settings["on"]:
+                rearm(aws)
             print(f"{FUNCTION}: {describe(standing(aws))}")
     except (Stop, Unusable) as problem:
         print(f"Stopped. {problem}")

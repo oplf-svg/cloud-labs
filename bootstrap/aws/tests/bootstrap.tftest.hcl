@@ -499,24 +499,89 @@ run "live_aws" {
       alltrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s.Effect == "Allow" && !contains(flatten([s.Resource]), "*") if s.Sid != "FindLogGroups"])
       && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "FindLogGroups"]).Action == ["logs:DescribeLogGroups"]
       && alltrue([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : alltrue([for r in flatten([s.Resource]) : strcontains(r, "live") || r == "*" || r == "arn:aws:s3:::tfstate-0a1b2c3d"])])
-      # A role it makes always carries the workload boundary, which it can neither take off nor make without.
-      && length([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if length(setintersection(flatten([s.Action]), ["iam:CreateRole", "iam:PutRolePermissionsBoundary", "iam:DeleteRolePermissionsBoundary", "iam:*"])) > 0]) == 1
-      && endswith(one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if contains(flatten([s.Action]), "iam:CreateRole")]).Condition.StringEquals["iam:PermissionsBoundary"], ":policy/github-actions/workload-boundary")
     )
     error_message = "The live feed's role may act on its own resources by name, and nowhere else."
+  }
+
+  # Its roles are the bootstrap's: it may hand them over, and change nothing of any role.
+  assert {
+    condition = (
+      flatten([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : [for a in flatten([s.Action]) : a if startswith(a, "iam:")]]) == ["iam:PassRole"]
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s.Resource if contains(flatten([s.Action]), "iam:PassRole")]) == [
+        "arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop",
+      ]
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "ArmTheStopAgain"]).Action == ["cloudwatch:SetAlarmState"]
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s if s.Sid == "ArmTheStopAgain"]).Resource == ["arn:aws:cloudwatch:eu-west-2:111122223333:alarm:live-requests-*"]
+    )
+    error_message = "The live feed's role may pass its three roles to their services and arm its stop again; it may make, change or delete no role and no right."
+  }
+
+  assert {
+    condition = (
+      { for k, r in aws_iam_role.live_receiver : k => [r.name, r.path, r.permissions_boundary, jsondecode(r.assume_role_policy).Statement[0].Principal.Service] } == {
+        function   = ["live-receiver", "/workload/", "arn:aws:iam::111122223333:policy/github-actions/workload-boundary", "lambda.amazonaws.com"]
+        stop       = ["live-stop", "/workload/", "arn:aws:iam::111122223333:policy/github-actions/workload-boundary", "ssm.amazonaws.com"]
+        start_stop = ["live-start-stop", "/workload/", "arn:aws:iam::111122223333:policy/github-actions/workload-boundary", "events.amazonaws.com"]
+      }
+      && alltrue([for r in aws_iam_role.live_receiver : jsondecode(r.assume_role_policy).Statement[0].Condition == { StringEquals = { "aws:SourceAccount" = "111122223333" } }])
+    )
+    error_message = "The receiver's three roles: one service each, of this account only, under the workload boundary."
+  }
+
+  assert {
+    condition = (
+      jsonencode({ for s in jsondecode(aws_iam_role_policy.live_receiver["function"].policy).Statement : s.Sid => [sort(s.Action), s.Resource] }) == jsonencode({
+        ItsTable      = [["dynamodb:ConditionCheckItem", "dynamodb:PutItem", "dynamodb:TransactWriteItems", "dynamodb:UpdateItem"], "arn:aws:dynamodb:eu-west-2:111122223333:table/live"]
+        ItsIndex      = [["dynamodb:Query"], "arn:aws:dynamodb:eu-west-2:111122223333:table/live/index/newest"]
+        ItsSecret     = [["ssm:GetParameter"], "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver/github-secret"]
+        OpenItsSecret = [["kms:Decrypt"], "arn:aws:kms:eu-west-2:111122223333:key/*"]
+        ItsLogs       = [["logs:CreateLogStream", "logs:PutLogEvents"], "arn:aws:logs:eu-west-2:111122223333:log-group:/aws/lambda/live-receiver:*"]
+      })
+      && one([for s in jsondecode(aws_iam_role_policy.live_receiver["function"].policy).Statement : s.Condition if s.Sid == "OpenItsSecret"]).StringEquals == {
+        "kms:ViaService"                      = "ssm.eu-west-2.amazonaws.com"
+        "kms:EncryptionContext:PARAMETER_ARN" = "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver/github-secret"
+      }
+      && jsondecode(aws_iam_role_policy.live_receiver["stop"].policy).Statement == [{ Sid = "OnlyItsConcurrency", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver" }]
+      && length(jsondecode(aws_iam_role_policy.live_receiver["start_stop"].policy).Statement) == 2
+      && one([for s in jsondecode(aws_iam_role_policy.live_receiver["start_stop"].policy).Statement : s.Resource if s.Sid == "StartTheRunbook"]) == "arn:aws:ssm:eu-west-2:111122223333:automation-definition/live-stop:*"
+      && one([for s in jsondecode(aws_iam_role_policy.live_receiver["start_stop"].policy).Statement : s.Resource if s.Sid == "HandItItsRole"]) == "arn:aws:iam::111122223333:role/workload/live-stop"
+    )
+    error_message = "The function may use its table, its index, its one secret and its logs; the stop its concurrency; EventBridge start the stop. Nothing else."
   }
 
   assert {
     condition = (
       toset([for a in aws_iam_role_policy_attachment.live_aws_apart : a.role]) == toset([for r in aws_iam_role.ci : r.name])
       && length(aws_iam_role_policy_attachment.live_aws_apart) == 15
-      && one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).Effect == "Deny"
-      && contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).Resource, "arn:aws:dynamodb:eu-west-2:111122223333:table/live")
-      && !contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).NotAction, "dynamodb:DeleteTable")
-      && !contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).NotAction, "ssm:GetParameter")
-      && !contains(one(jsondecode(aws_iam_policy.live_aws_apart.policy).Statement).NotAction, "lambda:InvokeFunction")
+      && alltrue([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Effect == "Deny"])
+      && contains(one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"]), "arn:aws:dynamodb:eu-west-2:111122223333:table/live")
+      && alltrue([for a in ["dynamodb:DeleteTable", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory", "lambda:InvokeFunction", "lambda:UpdateFunctionCode", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "logs:GetLogEvents", "logs:FilterLogEvents", "cloudwatch:SetAlarmState"] :
+        !anytrue([for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
+      ])
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoParametersByPath"]) == { Sid = "NoParametersByPath", Effect = "Deny", Action = ["ssm:GetParametersByPath"], Resource = "*" }
     )
-    error_message = "Every other role of the pipelines, the night's too, may only look at the receiver: never delete it, call it or read its secret."
+    error_message = "Every other role of the pipelines, the night's too, may only look at the receiver: never delete it, call it, read its items or its secret, also not by path."
+  }
+
+  # Else an apply role could make a workload role of another name, with rights on the receiver.
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if s.Sid == "OnlyTheReceiversRolesReachIt"]) == {
+        Sid       = "OnlyTheReceiversRolesReachIt"
+        Effect    = "Deny"
+        Action    = "*"
+        Resource  = one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"])
+        Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
+      }
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Sid = "NoParametersByPath", Effect = "Deny", Action = ["ssm:GetParametersByPath"], Resource = "*" })
+    )
+    error_message = "Every role that a pipeline makes carries the same deny, except the receiver's own three, and none may read parameters by path."
+  }
+
+  # AWS takes at most 6,144 characters in a managed policy, without spaces.
+  assert {
+    condition     = alltrue([for p in [aws_iam_policy.workload_boundary, aws_iam_policy.live_aws_apart, aws_iam_policy.guardrails] : length(p.policy) <= 6144])
+    error_message = "A managed policy is longer than AWS takes."
   }
 
   assert {

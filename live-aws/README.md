@@ -16,15 +16,15 @@ the tests say so.
 | its function URL | The address on the internet, HTTPS only, no sign-in of AWS's: GitHub's signature is the wall. No CORS of the URL's own: the function answers only the AWS site's origin | |
 | `live` | DynamoDB table: key `pk`, index `newest` (`shown_pk`, `shown_sk`), projection ALL. Nothing expires: a forgotten delivery could be sent again as new. Deletion protection on | 10 read and 10 write units, the index 5 and 5 |
 | `/aws/lambda/live-receiver` | The function's logs, JSON, kept 7 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
-| role `live-receiver` | The function's role, under the workload boundary: write and check items of its table, query its index, read its one parameter (and decrypt it through SSM only), write its logs. Nothing else, no reads of single items, no scans | |
-| `live-requests-five-minutes`, `live-requests-day`, `live-stop`, roles `live-stop` and `live-start-stop` | The automatic stop | |
+| role `live-receiver` | The function's role, made by the bootstrap, under the workload boundary: write and check items of its table, query its index, read its one parameter (and decrypt it through SSM only), write its logs. Nothing else, no reads of single items, no scans | |
+| `live-requests-five-minutes`, `live-requests-day`, `live-stop` | The automatic stop. Its roles `live-stop` and `live-start-stop` are the bootstrap's too | |
 | `live-errors` | A mail when the function fails more than twice in 15 minutes | |
 
 The function's files come from webhook-platform's signed image, `ghcr.io/oplf-svg/webhook-platform`, by the fingerprint and
 commit named in [live-aws.json](live-aws.json). Before each look and deploy, `gh attestation verify` has to show that
 webhook-platform's `image.yml` built and signed it from `main` at that commit. `deploy.py` takes `/app/lambda/` out of it and
-zips it the same way byte for byte each time. Until such an image is named, `image` is `null` and only the table, the logs, the
-roles and the stop exist. With an image, `on` decides whether the function takes requests: it is made switched off (0 at once,
+zips it the same way byte for byte each time, at the same path in every job, because the path is part of what the look shows
+and the apply must match. Until such an image is named, `image` is `null` and only the table and the logs exist. With an image, `on` decides whether the function takes requests: it is made switched off (0 at once,
 the URL answers 429).
 
 The secret for GitHub's signature is an SSM parameter, `/live-receiver/github-secret` (SecureString, AWS's own key for SSM). The
@@ -34,9 +34,13 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
 
 - Its own role, `gha-cloud-labs-live-aws`, which trusts one subject: a job of this repo in the environment `live-aws`, on
   `main`. A person approves every job there. It may manage the resources above, by name, and nothing else
-  ([bootstrap/aws/live.tf](../bootstrap/aws/live.tf)).
+  ([bootstrap/aws/live.tf](../bootstrap/aws/live.tf)). It makes and changes no role and no right: the receiver's three roles
+  and what they may do are the bootstrap's, where the owner reads them in the plan. It may only hand each to its service.
 - AWS gives the night's role delete rights in the whole account. So a deny, `live-aws-apart`, on all 15 roles of the three tiers
   lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items.
+- The workload boundary, which every role that a pipeline makes carries, denies everything on the receiver to every role but the
+  receiver's three. So no pipeline can make a role of another name that reaches it.
+- Nobody may ask SSM for the parameters under a path, so the secret cannot be read that way either.
 - Its state is under `cloud-labs-live/` in the state bucket. The bucket's policy keeps the night and the apply of cloud-labs out
   of it and lets cloud-labs' plan role only read; the night lists `cloud-labs/` only.
 - [stacks.json](../stacks.json) declares it as staying, on AWS only.
@@ -49,7 +53,10 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
    function's concurrency to 0: the URL answers 429. The alarm mails through the topic
    `live-aws-mail`.
 2. **By hand:** the workflow `live-aws`, step `stop`, after the owner's approval: the same.
-3. **On again:** the workflow `live-aws`, step `start`, or any deploy with `on` true, after the owner's approval.
+3. **On again:** the workflow `live-aws`, step `start`, or any deploy with `on` true, after the owner's approval. `start` does
+   nothing while live-aws.json says `on` false. Both put the alarms of the stop back to OK first: EventBridge starts the stop
+   only when an alarm turns to ALARM, so one still in ALARM would not stop it again. If the calls are still too many, the
+   alarm turns again and the stop runs again.
    The URL is open (GitHub cannot sign in to AWS), so a flood of forged requests is refused by the signature but still billed per
    request until the stop: at most `stop_after_requests_in_5_minutes` and a few minutes more. While it lasts, GitHub's own deliveries
    may get 429. CloudFront with a rate rule of AWS WAF in front would stop a flood earlier, at a monthly price; not done.
@@ -82,8 +89,9 @@ They are written into the release's windows B to D.
 2. In this repo, Settings → Environments → New environment `live-aws`. Required reviewers: you. Allow administrators to bypass:
    off. Deployment branches: selected branches, `main` only.
 3. Run the AWS bootstrap with `run.sh` in AWS CloudShell as before, and `load_secrets.py` on the Mac. New: the role
-   `gha-cloud-labs-live-aws`, the deny `live-aws-apart` on the 15 roles, the bucket's statements, the topic `live-aws-mail` and
-   the budget `live-aws`.
+   `gha-cloud-labs-live-aws`, the receiver's three roles (`live-receiver`, `live-stop`, `live-start-stop`) with their rights,
+   the deny `live-aws-apart` on the 15 roles, two new denies in the workload boundary, the bucket's statements, the topic
+   `live-aws-mail` and the budget `live-aws`.
 4. In the console, SNS → Topics → `live-aws-mail` → Create subscription → Email, your address; confirm from the mail. Billing →
    Cost allocation tags → activate `stack` (AWS takes up to a day).
 5. Merge. Add the workflow: copy [deploy/workflow.yml](deploy/workflow.yml) unchanged to `.github/workflows/live-aws.yml` and
