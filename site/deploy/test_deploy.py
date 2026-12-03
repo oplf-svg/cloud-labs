@@ -793,8 +793,16 @@ class Consistent(unittest.TestCase):
     def test_only_the_deploys_wait_for_an_approval_and_the_clock_starts_none(self):
         text = (deploy.SITE.parent / ".github/workflows/site.yml").read_text()
         jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*)?\n)+)", text.partition("\njobs:\n")[2] + "\n", re.M))
-        self.assertEqual(set(jobs), {"build", "look-azure", "look-aws", "deploy-azure", "deploy-aws"})
+        self.assertEqual(set(jobs), {"supersede", "build", "look-azure", "look-aws", "deploy-azure", "deploy-aws"})
         self.assertNotIn("environment:", jobs.pop("build"))
+        # A newer push ends the older runs that wait; it needs no environment, no token of a cloud and no line of its own.
+        supersede = jobs.pop("supersede")
+        self.assertIn("    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}\n", supersede)
+        self.assertIn("    permissions:\n      actions: write\n      contents: read\n    env:\n", supersede)
+        self.assertNotRegex(supersede, "environment:|id-token|concurrency:|secrets\\.|needs:")
+        self.assertEqual(re.findall("run: (.*)$", supersede, re.M), ["python3 .github/scripts/superseded.py cancel"])
+        self.assertEqual(text.count("actions: write"), 1)
+        self.assertEqual([text.count(one) for one in ("superseded.py check", "superseded.py look", ".outputs.newer != 'true'")], [2, 2, 2])
         for name, job in jobs.items():
             step, _, cloud = name.partition("-")
             self.assertEqual(re.findall("^    environment: (.*)$", job, re.M), ["plan" if step == "look" else "production"], name)
@@ -804,12 +812,28 @@ class Consistent(unittest.TestCase):
             self.assertEqual(sorted(used), sorted((secret, secret) for secret in deploy.CLOUDS[cloud][0]), name)
             self.assertEqual(job.count("secrets."), len(used), name)
         # What the clock starts has a lane of its own, so it never stands in front of a deploy, or pushes one out that waits.
-        self.assertIn("\nconcurrency:\n  group: site-${{ github.event.pull_request.number || github.event_name == 'schedule' && 'morning' || 'main' }}\n", text)
+        # A run on main has no line of its own, so one that waits never holds back the next, nor its job supersede.
+        self.assertIn("\nconcurrency:\n  group: site-${{ github.event.pull_request.number || github.event_name == 'schedule' && 'morning' || github.run_id }}\n", text)
         # A deploy does only what its own look has shown, and the two never wait for an approval together.
         for cloud, needs in (("azure", "[look-azure, look-aws]"), ("aws", "[look-aws, deploy-azure]")):
-            self.assertIn(f"    if: ${{{{ !cancelled() && github.event_name != 'schedule' && needs.look-{cloud}.result == 'success' }}}}\n    needs: {needs}\n", jobs[f"deploy-{cloud}"])
+            # Each deploy reads its own look: deploy-aws runs even when deploy-azure was skipped.
+            self.assertIn(f"    if: ${{{{ !cancelled() && github.event_name != 'schedule' && needs.look-{cloud}.result == 'success' && needs.look-{cloud}.outputs.newer != 'true' }}}}\n    needs: {needs}\n", jobs[f"deploy-{cloud}"])
             self.assertIn(f"      FINGERPRINT: ${{{{ needs.look-{cloud}.outputs.fingerprint }}}}\n", jobs[f"deploy-{cloud}"])
+            # One deploy of each cloud at a time, never cancelled by the next one.
+            self.assertIn(f"    concurrency:\n      group: site-deploy-{cloud}\n      cancel-in-progress: false\n", jobs[f"deploy-{cloud}"])
+            # An older run stops before any sign-in once a newer one exists: the first thing it runs.
+            self.assertEqual(re.findall("run: (.*)$", jobs[f"deploy-{cloud}"], re.M)[0], "python3 .github/scripts/superseded.py check")
+            self.assertLess(jobs[f"deploy-{cloud}"].index("superseded.py check"), jobs[f"deploy-{cloud}"].index("download-artifact"))
             self.assertIn("    if: ${{ github.event_name != 'pull_request' }}\n    needs: build\n", jobs[f"look-{cloud}"])
+            # Its last step: whether a newer push on main exists. Then the look stays green and its deploys are skipped, so they never
+            # wait for an approval. The look may read runs, nothing more.
+            look = jobs[f"look-{cloud}"]
+            self.assertTrue(look.endswith("      - id: newer\n        run: python3 .github/scripts/superseded.py look\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n\n"), cloud)
+            self.assertIn("    outputs:\n      fingerprint: ${{ steps.look.outputs.fingerprint }}\n      newer: ${{ steps.newer.outputs.newer }}\n", look)
+            # Only that step holds GitHub's token: deploy.py look does not need it.
+            self.assertEqual(look.count("GITHUB_TOKEN"), 1, cloud)
+            self.assertIn("    permissions:\n      actions: read\n      contents: read\n      id-token: write\n", look)
+            self.assertNotRegex(look, "concurrency:")
 
     def test_the_night_run_knows_the_stack(self):
         sys.path.insert(0, str(deploy.SCRIPTS))

@@ -35,6 +35,8 @@ firewall, its tables and its roles exist before it starts.
   person approves every job there. It may do in its own group what the apply identities may do in theirs, and nothing elsewhere.
 - [stacks.json](../stacks.json) declares it as staying, on Azure only.
 - [test_live_apart.py](../bootstrap/scripts/test_live_apart.py) fails if the night could ever see or touch it.
+- A newer push to `main` ends the older runs of `live.yml` that still wait for an approval, and an older run stops before any
+  sign-in once a newer one exists ([superseded.py](../.github/scripts/superseded.py)). So a waiting run never holds up the next.
 
 ## The stop
 

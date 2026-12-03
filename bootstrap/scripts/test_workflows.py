@@ -25,6 +25,22 @@ TRIGGERS = {"pull_request", "push", "schedule", "workflow_dispatch"}
 
 RIGHTS = {"actions: read", "attestations: read", "contents: read", "id-token: write", "pull-requests: read"}
 
+# A push to main cancels the older runs that still wait for an approval (.github/scripts/superseded.py), and every deploy of those
+# runs first checks that no newer push started one. The job supersede alone may cancel runs, and nothing else.
+DEPLOYS = {"live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws"}}
+# And every look ends by saying whether a newer push exists; each deploy is skipped on its own look's yes, so that an older run's
+# deploy is never queued once a newer push exists.
+LOOKS = {"live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws"}}
+CHECKOUT = "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n  with:\n    persist-credentials: false\n"
+SUPERSEDE = {
+    "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "5",
+    "permissions": "actions: write\ncontents: read",
+    "env": "GITHUB_TOKEN: ${{ github.token }}",
+    "steps": CHECKOUT + "- run: python3 .github/scripts/superseded.py cancel",
+}
+
 
 def block(text):
     """The keys of a block and what belongs to each, two columns further to the left."""
@@ -140,9 +156,56 @@ class Workflows(unittest.TestCase):
             self.assertNotRegex(self.texts[file], "write-all|read-all")
         for file, name, job, _ in self.each_job():
             tells = (file, name) == ("nightly-destroy.yml", "tell")
+            if (file, name) in {(one, "supersede") for one in DEPLOYS}:
+                continue  # Held word for word in test_a_newer_push_cancels_what_waits_and_nothing_else.
             self.assertLessEqual(set(filter(None, job.get("permissions", "").split("\n"))), {"issues: write"} if tells else RIGHTS)
             # What another workflow would ask for cannot be seen here.
             self.assertNotIn("uses", job)
+
+    def test_a_newer_push_cancels_what_waits_and_nothing_else(self):
+        for file in self.workflows:
+            jobs = {name: block(text) for name, text in block(self.workflows[file]["jobs"]).items()}
+            with self.subTest(file=file):
+                if file not in DEPLOYS:
+                    self.assertNotIn("supersede", jobs)
+                    self.assertNotIn("superseded.py", self.texts[file])
+                    self.assertNotIn("actions: write", self.texts[file])
+                    continue
+                # Word for word: a push to main only, the right to cancel runs and to read the repo, no environment, no
+                # identity, no secret, no concurrency group, and one step after the checkout.
+                self.assertEqual(jobs["supersede"], SUPERSEDE)
+                self.assertNotIn("needs", jobs["supersede"])
+                self.assertEqual(self.texts[file].count("actions: write"), 1)
+                self.assertEqual(self.texts[file].count("superseded.py cancel"), 1)
+                # Every job that deploys checks first, right after the checkout and before anything else; a job that a person
+                # starts (stop, start) never does, so that a merge never stops it.
+                deploying = {name for name, job in jobs.items() if environment(job) in LIVE | {"production"} and name != "switch"}
+                self.assertEqual(deploying, DEPLOYS[file])
+                for name in deploying:
+                    self.assertTrue(jobs[name]["steps"].startswith(CHECKOUT + "- run: python3 .github/scripts/superseded.py check\n"), name)
+                    self.assertIn("actions: read", jobs[name]["permissions"])
+                    self.assertIn("GITHUB_TOKEN: ${{ github.token }}", jobs[name]["env"])
+                looking = {name for name, job in jobs.items() if environment(job) == "plan"}
+                self.assertEqual(looking, set(LOOKS[file]))
+                for name, deploy in LOOKS[file].items():
+                    # The token on the job, or on this step alone, so that the look's own program never holds it.
+                    last = "\n- id: newer\n  run: python3 .github/scripts/superseded.py look"
+                    on_step = jobs[name]["steps"].endswith(last + "\n  env:\n    GITHUB_TOKEN: ${{ github.token }}")
+                    self.assertTrue(on_step or jobs[name]["steps"].endswith(last), name)
+                    self.assertTrue(on_step or "GITHUB_TOKEN: ${{ github.token }}" in jobs[name].get("env", ""), name)
+                    self.assertIn("\nnewer: ${{ steps.newer.outputs.newer }}", "\n" + jobs[name]["outputs"])
+                    self.assertIn("actions: read", jobs[name]["permissions"])
+                    # Skipped on its own look's yes only: an empty or missing answer deploys, and check is the second net.
+                    self.assertTrue(jobs[deploy]["if"].endswith(f" && needs.{name}.outputs.newer != 'true' }}}}"), deploy)
+                    self.assertRegex(jobs[deploy]["if"], r"\A\$\{\{ !cancelled\(\) && ")
+                self.assertEqual(self.texts[file].count("superseded.py check"), len(deploying))
+                self.assertEqual(self.texts[file].count("superseded.py look"), len(looking))
+                self.assertEqual(self.texts[file].count(".outputs.newer != 'true'"), len(looking))
+                # A group for the whole run holds the job supersede back behind the run it cancels, unless each run that a push
+                # starts has one of its own. And supersede is in none.
+                if "concurrency" in self.workflows[file]:
+                    self.assertIn("github.run_id", block(self.workflows[file]["concurrency"])["group"])
+                self.assertNotIn("concurrency", jobs["supersede"])
 
     def test_a_token_is_only_for_jobs_in_an_environment(self):
         found = {file: set() for file in self.workflows}

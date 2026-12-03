@@ -38,11 +38,31 @@ on:
 
 permissions: {}
 
+# A run on main has no line of its own: one that waited for its approval held back every newer run, the job supersede too. The
+# deploys have a line each instead, below.
 concurrency:
-  group: site-${{ github.event.pull_request.number || github.event_name == 'schedule' && 'morning' || 'main' }}
+  group: site-${{ github.event.pull_request.number || github.event_name == 'schedule' && 'morning' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A newer push on main ends the older runs that still wait for an approval. None of them could deploy any more: each deploy
+  # job first asks whether a newer run exists, and stops before any sign-in. So a cancel that meets an approval at the same
+  # second lands in a job that stops anyway. A deploy that is already applying is not waiting, and is left alone.
+  supersede:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/superseded.py cancel
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -75,10 +95,12 @@ jobs:
     timeout-minutes: 15
     environment: plan
     permissions:
+      actions: read
       contents: read
       id-token: write
     outputs:
       fingerprint: ${{ steps.look.outputs.fingerprint }}
+      newer: ${{ steps.newer.outputs.newer }}
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_STATE_ACCOUNT: ${{ secrets.AZURE_STATE_ACCOUNT }}
@@ -94,6 +116,11 @@ jobs:
           path: site/out
       - id: look
         run: python3 site/deploy/deploy.py look azure
+      # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
+      - id: newer
+        run: python3 .github/scripts/superseded.py look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   look-aws:
     if: ${{ github.event_name != 'pull_request' }}
@@ -102,10 +129,12 @@ jobs:
     timeout-minutes: 15
     environment: plan
     permissions:
+      actions: read
       contents: read
       id-token: write
     outputs:
       fingerprint: ${{ steps.look.outputs.fingerprint }}
+      newer: ${{ steps.newer.outputs.newer }}
     env:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
       AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
@@ -120,11 +149,20 @@ jobs:
           path: site/out
       - id: look
         run: python3 site/deploy/deploy.py look aws
+      # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
+      - id: newer
+        run: python3 .github/scripts/superseded.py look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   # GitHub approves everything that waits for an environment at once. So the deploys never wait together.
   deploy-azure:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-azure.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-azure.result == 'success' && needs.look-azure.outputs.newer != 'true' }}
     needs: [look-azure, look-aws]
+    # One deploy of each cloud at a time, and one that applies is never cancelled.
+    concurrency:
+      group: site-deploy-azure
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: production
@@ -143,6 +181,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before any sign-in: an older run stops here once a newer one exists.
+      - run: python3 .github/scripts/superseded.py check
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site
@@ -150,8 +190,12 @@ jobs:
       - run: python3 site/deploy/deploy.py apply azure
 
   deploy-aws:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-aws.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-aws.result == 'success' && needs.look-aws.outputs.newer != 'true' }}
     needs: [look-aws, deploy-azure]
+    # One deploy of each cloud at a time, and one that applies is never cancelled.
+    concurrency:
+      group: site-deploy-aws
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: production
@@ -169,6 +213,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before any sign-in: an older run stops here once a newer one exists.
+      - run: python3 .github/scripts/superseded.py check
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: site

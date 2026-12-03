@@ -56,8 +56,9 @@ const fits = (text: string, width: number, char = CHAR) => text.length * char + 
 /** Where each job of one workflow stands: a row for each depth of needs, a column for each cloud where a row has more than one job. */
 function place(jobs: Job[], depth: Map<string, number>, clouds: string[], top: number, left: number, inner: number, note: (job: Job) => string | undefined, strong: (job: Job) => boolean): Box[] {
   const rows = Math.max(...depth.values()) + 1;
-  // Lanes: the clouds that the jobs use, and one for jobs of no cloud if such a job shares a row with others.
-  const shared = (lane: string) => jobs.some((job) => (job.clouds[0] ?? "") === lane && jobs.filter((other) => depth.get(other.id) === depth.get(job.id)).length > 1);
+  // Lanes: the clouds that the jobs use, and one for jobs of no cloud if such a job shares a row with a job of a cloud. Jobs of no
+  // cloud alone in a row (site.yml's build and supersede) stand side by side, and take no lane from the clouds below them.
+  const shared = (lane: string) => jobs.some((job) => (job.clouds[0] ?? "") === lane && jobs.some((other) => depth.get(other.id) === depth.get(job.id) && other.clouds.length > 0));
   const lanes = ["", ...clouds].filter((lane) => (lane === "" ? shared("") : jobs.some((job) => job.clouds.includes(lane))));
   const boxes: Box[] = [];
   for (let row = 0; row < rows; row += 1) {
