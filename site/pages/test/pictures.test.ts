@@ -34,9 +34,10 @@ describe("the workflows, as the pictures read them", () => {
   });
 
   it("finds in site.yml and nightly-destroy.yml exactly these jobs, needs, environments and clouds", () => {
-    // Read by a person from the files on main 9fc1d94, not by the code under test.
+    // Read by a person from the files on main 9fc1d94, and site.yml again on the branch supersede at 476a91a, not by the code under test.
     const said = (file: string) => workflow(file).jobs.map((one) => [one.id, one.needs.join("+"), one.environment, one.clouds.join("+"), one.deploys]);
     expect(said("site.yml")).toEqual([
+      ["supersede", "", null, "", false],
       ["build", "", null, "", false],
       ["look-azure", "build", "plan", "azure", false],
       ["look-aws", "build", "plan", "aws", false],
@@ -190,6 +191,26 @@ describe("A2, the site's run and the night", () => {
       // No two boxes on top of each other.
       for (const a of plan.boxes) for (const b of plan.boxes) if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} ${b.id}`).toBe(true);
     }
+  });
+
+  it("puts supersede beside build, and leaves the clouds' boxes as wide as without it", () => {
+    for (const [lang, { plan }] of plans) {
+      const box = (id: string) => plan.boxes.find((one) => one.id === id)!;
+      expect(box("supersede").y, lang).toBe(box("build").y);
+      expect(box("supersede").x + box("supersede").w, lang).toBeLessThan(box("build").x);
+      expect(plan.edges.some((edge) => edge.from === "supersede" || edge.to === "supersede"), lang).toBe(false);
+    }
+    // Two jobs of no cloud in a row take no lane from the clouds below them, so each cloud keeps half the row.
+    const words = { night: "N", site: "S", approval: "a", gate: "g" };
+    const looks = [job("look-azure", { needs: ["build"], clouds: ["azure"] }), job("look-aws", { needs: ["build"], clouds: ["aws"] })];
+    const alone = [job("build"), ...looks];
+    const beside = [job("supersede"), ...alone];
+    const width = (site: Job[]) => runPlan([job("n")], depths([job("n")]), site, depths(site), CLOUDS, () => false, words).boxes.find((one) => one.id === "look-azure")!.w;
+    expect(width(beside)).toBe(width(alone));
+    // A job of no cloud that shares its row with a cloud's job still has a lane of its own: the night's github beside aws.
+    const night = [job("github"), job("aws", { clouds: ["aws"] }), job("azure", { clouds: ["azure"] })];
+    const lanes = runPlan(night, depths(night), [job("s")], depths([job("s")]), CLOUDS, () => false, words).boxes;
+    expect(new Set(lanes.filter((one) => one.id !== "s").map((one) => one.x)).size).toBe(3);
   });
 
   it("says the gate with the hours and the clock's times from the files", () => {

@@ -51,7 +51,12 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     const boxes = await run.locator("svg g.job").evaluateAll((all) => all.map((one) => one.getAttribute("data-job")).toSorted());
     const rows = await run.locator("table tbody th code").allTextContents();
     expect(boxes).toEqual(rows.toSorted());
-    expect(boxes).toHaveLength(10);
+    // The night's five jobs and site.yml's six, supersede among them: it needs no job, so it has no line.
+    expect(boxes).toHaveLength(11);
+    const top = async (id: string) => (await run.locator(`svg g.job[data-job="${id}"] rect`).first().boundingBox())!;
+    const [supersede, build] = [await top("supersede"), await top("build")];
+    expect(supersede.y).toBe(build.y);
+    expect(supersede.x + supersede.width).toBeLessThan(build.x);
     await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(10);
     await expect(run.locator("svg path.line.dashed")).toHaveCount(2);
     await expect(run.locator("svg g.job.strong")).toHaveCount(2);
