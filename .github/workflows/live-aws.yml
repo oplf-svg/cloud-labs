@@ -26,6 +26,24 @@ on:
 permissions: {}
 
 jobs:
+  # A push to main makes every older run that still waits for its approval pointless: this cancels those, and only those. It
+  # runs in no concurrency group, so it never waits behind the run that it cancels. Why that is safe stands in
+  # .github/scripts/superseded.py: an older run's deploy stops itself at its first step once this run exists.
+  supersede:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/superseded.py cancel
+
   # Deploys one at a time, and none cut off: a cut-off apply leaves a lock on the state. The switch is not in their line, so that
   # a deploy that waits for its approval never holds it up, and a newer push never takes its place.
   look:
@@ -38,11 +56,13 @@ jobs:
     timeout-minutes: 30
     environment: plan
     permissions:
+      actions: read
       attestations: read
       contents: read
       id-token: write
     outputs:
       fingerprint: ${{ steps.look.outputs.fingerprint }}
+      newer: ${{ steps.newer.outputs.newer }}
     env:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
       AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
@@ -54,10 +74,15 @@ jobs:
           persist-credentials: false
       - id: look
         run: python3 live-aws/deploy/deploy.py look
+      # Last: once a newer push to main exists, newer is true and this run's deploy is skipped, never queued. Queued, it would wait
+      # for an approval in front of the newer run, or push the newer run's waiting look out of the group. Green: a run that rightly
+      # does nothing is no failure.
+      - id: newer
+        run: python3 .github/scripts/superseded.py look
 
   # The environment live-aws holds the identity of the receiver on AWS, and a person approves every job in it.
   deploy:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look.result == 'success' && needs.look.outputs.newer != 'true' }}
     concurrency:
       group: live-aws-deploy
       cancel-in-progress: false
@@ -80,6 +105,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Before any sign-in: a newer run that a push to main started deploys at least as much, so this one does nothing. The look
+      # has said so already, and this job is skipped then; red here means that something unexpected happened in between.
+      - run: python3 .github/scripts/superseded.py check
       - run: python3 live-aws/deploy/deploy.py apply
 
   switch:
