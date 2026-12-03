@@ -54,6 +54,11 @@ STATEMENTS = [
     {"Sid": "through-the-public-address", "Effect": "Allow", "Principal": "*", "Action": "lambda:InvokeFunction",
      "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "true"}}},
 ]
+# And the two that Terraform's AWS provider adds by itself to a public address: the same rights under the console's names.
+PROVIDER_STATEMENTS = [
+    {**STATEMENTS[0], "Sid": "FunctionURLAllowPublicAccess"},
+    {**STATEMENTS[1], "Sid": "FunctionURLAllowInvokeAction"},
+]
 
 
 class World:
@@ -505,6 +510,8 @@ class NothingElse(unittest.TestCase):
     def test_this_stacks_own_is_fine(self):
         self.check(World("x"))
         self.check(World("x", statements=[]))
+        # As Lambda gave it back on 2 December: ours and the provider's copies.
+        self.check(World("x", statements=STATEMENTS + PROVIDER_STATEMENTS))
         # Lambda may give a Bool as JSON true.
         self.check(World("x", statements=[STATEMENTS[0], {**STATEMENTS[1], "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": True}}}]))
         # No function yet: Lambda may answer that it knows none.
@@ -521,6 +528,12 @@ class NothingElse(unittest.TestCase):
             World("x", statements=[{**public, "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "AWS_IAM"}}}]),
             World("x", statements=[{**public, "Condition": {"StringNotEquals": {"lambda:FunctionUrlAuthType": "NONE"}}}]),
             World("x", statements=[{**public, "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "NONE"}, "Bool": {"aws:SecureTransport": "false"}}}]),
+            # The provider's names hold no more than ours.
+            World("x", statements=[{**PROVIDER_STATEMENTS[0], "Action": "lambda:UpdateFunctionCode"}]),
+            World("x", statements=[{**PROVIDER_STATEMENTS[0], "Principal": {"AWS": "arn:aws:iam::444455556666:root"}}]),
+            World("x", statements=[{**PROVIDER_STATEMENTS[1], "Condition": {}}]),
+            World("x", statements=[{**PROVIDER_STATEMENTS[0], "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "AWS_IAM"}}}]),
+            World("x", statements=[{**PROVIDER_STATEMENTS[1], "Action": "lambda:InvokeFunctionUrl"}]),
             World("x", mappings=[{"UUID": "u"}]),
             World("x", targets=2),
             World("x", targets={"live-stop-failed": 2}),
@@ -537,6 +550,8 @@ class NothingElse(unittest.TestCase):
         self.assertRegex(main, r'statement_id\s*=\s*"through-the-public-address"[^}]*invoked_via_function_url\s*=\s*true')
         self.assertEqual({sid: held[1:] for sid, (_, held) in deploy.POLICY.items()},
                          {"public-address": ("lambda:FunctionUrlAuthType", "NONE"), "through-the-public-address": ("lambda:InvokedViaFunctionUrl", "true")})
+        self.assertEqual(deploy.PROVIDER, {"FunctionURLAllowPublicAccess": deploy.POLICY["public-address"],
+                                           "FunctionURLAllowInvokeAction": deploy.POLICY["through-the-public-address"]})
         for sid, (action, _) in deploy.POLICY.items():
             self.assertRegex(main, rf'statement_id\s*=\s*"{sid}"\s*action\s*=\s*"{action}"')
 
