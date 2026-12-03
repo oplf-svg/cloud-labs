@@ -102,7 +102,8 @@ The free amounts are per account. US East prices where the page shows no London 
 They are written into the release's windows B to D.
 
 1. **Before the merge:** check in Service Quotas → AWS Lambda → "Concurrent executions" (London) that the account has at least
-   1,000. A new account may have 10, and then AWS refuses to reserve 5; ask for 1,000 (free).
+   105. AWS always keeps 100 unreserved, so reserving 5 needs 105 or more. A new account may have 10, and then AWS refuses to
+   reserve 5; ask for more (free). This account had 400 on 2 December.
 2. In this repo, Settings → Environments → New environment `live-aws`. Required reviewers: you. Allow administrators to bypass:
    off. Deployment branches: selected branches, `main` only.
 3. Run the AWS bootstrap with `run.sh` in AWS CloudShell as before, and `load_secrets.py` on the Mac. New: the role
