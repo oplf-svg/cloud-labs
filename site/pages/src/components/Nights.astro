@@ -1,0 +1,32 @@
+---
+// B1 and B2: the nights by GitHub's clock, from a plan of nights.ts. Static SVG, no script. A bar is as long as the clock was
+// late, from 0 on one axis; its words say how late and how the run ended, so the colour is never the only sign.
+import type { NightsPlan } from "../pictures/nights.ts";
+
+interface Props {
+  id: string;
+  plan: NightsPlan;
+  labelledby: string;
+  describedby: string;
+}
+const { id, plan, labelledby, describedby } = Astro.props;
+const bottom = plan.ticks.length > 0 ? plan.axis.y - 28 : 0;
+---
+
+<svg class="drawing nights" id={id} viewBox={`0 0 ${plan.width} ${plan.height}`} role="img" aria-labelledby={labelledby} aria-describedby={describedby}>
+  {plan.ticks.map((tick) => (
+    <g class="tick">
+      <line x1={tick.x} x2={tick.x} y1="4" y2={bottom} />
+      <text x={tick.x} y={bottom + 14} text-anchor="middle">{tick.label}</text>
+    </g>
+  ))}
+  <text class="axis" x={plan.x0 + plan.plotWidth / 2} y={plan.axis.y} text-anchor="middle">{plan.axis.label}</text>
+  {plan.days.map((one) => <text class="day" x="4" y={one.y}>{one.label}</text>)}
+  {plan.times.map((one) => <text class="time" x="4" y={one.y} lang="en">{one.label}</text>)}
+  {plan.bars.map((bar) => (
+    <g class={`bar ${bar.kind}`} data-due={bar.due}>
+      {bar.kind === "none" ? <rect x={plan.x0} y={bar.y + 1} width="12" height="12" class="empty" /> : <rect x={plan.x0} y={bar.y} width={bar.w} height="14" />}
+      <text x={bar.labelX} y={bar.labelY}>{bar.label}</text>
+    </g>
+  ))}
+</svg>

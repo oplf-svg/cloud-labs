@@ -89,6 +89,12 @@ describe("whose portfolio it is", () => {
     expect(readme.join("\n").split(/\n{2,}/).map((paragraph) => paragraph.replace(/\n/g, " "))).toContain(WORDS.en.who.line(OWNER.name));
   });
 
+  it("says in the README that the service icons are not under the repo's licence, where they are", () => {
+    const paragraphs = read("../README.md").split(/\n{2,}/).map((paragraph) => paragraph.replace(/\n/g, " ").trim());
+    expect(paragraphs).toContain("The service icons in the blueprints are Amazon Web Services', Microsoft's and Google's, unchanged in `site/pages/public/icons/`, and stay under their owners' terms, also listed in `/builds/third-party.txt`.");
+    expect(readdirSync(SITE + "pages/public/icons").toSorted()).toEqual(["aws", "azure", "gcp"]);
+  });
+
   it("names a licence only if the repo has it", () => {
     for (const lang of LANGS) expect(WORDS[lang].who.code.licence, lang).toMatch(/Apache(?: License)? 2\.0\.$/);
     const licence = read(`../${OWNER.licence.split("/blob/main/")[1]}`);

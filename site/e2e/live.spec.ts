@@ -207,3 +207,133 @@ test("names the clock's times of the workflow files", async ({ page }) => {
   expect([...new Set(times)].toSorted()).toEqual(["02:17 UTC", "04:17 UTC", "06:41 UTC"]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("En direct de GitHub");
 });
+
+// L1: the page as each copy serves it, at the copy's own address, with GitHub and both receivers stood in.
+const PLACES = JSON.parse(readFileSync(new URL("../packages/core/data/places.json", import.meta.url), "utf8")) as Record<"aws" | "azure", string>;
+const RECEIVERS = JSON.parse(readFileSync(new URL("../packages/core/data/receivers.json", import.meta.url), "utf8")) as Record<"aws" | "azure", string>;
+const LIVE = JSON.parse(readFileSync(new URL("../pages/fixtures/receiver/live.json", import.meta.url), "utf8"));
+
+const BUILT = new URL("../pages/dist/", import.meta.url);
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain; charset=utf-8" };
+/** This build's file for an address, from the disk, as a copy would send it, with the copy's own headers. */
+async function serve(page: Page, cloud: "aws" | "azure", headers: Record<string, string> = {}): Promise<void> {
+  await page.route(`https://${PLACES[cloud]}/**`, async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const file = path.endsWith("/") ? `${path}index.html` : path;
+    try {
+      const body = readFileSync(new URL(`.${file}`, BUILT));
+      await route.fulfill({ status: 200, headers: { "content-type": TYPES[file.slice(file.lastIndexOf("."))] ?? "application/octet-stream", ...headers }, body });
+    } catch {
+      await route.fulfill({ status: 404, body: "" });
+    }
+  });
+}
+
+/** Serves this build at a copy's address, and stands in for both receivers. Each question to a receiver takes the next answer. */
+async function copy(page: Page, cloud: "aws" | "azure", answers: Answer[]): Promise<string[]> {
+  const asked: string[] = [];
+  await serve(page, cloud);
+  for (const other of ["aws", "azure"] as const) {
+    await page.route(`${RECEIVERS[other]}/**`, async (route) => {
+      asked.push(`${other} ${new URL(route.request().url()).pathname}`);
+      const answer = answers[Math.min(asked.filter((one) => one.startsWith(other)).length - 1, answers.length - 1)] ?? {};
+      await route.fulfill({ status: answer.status ?? 200, headers: { "access-control-allow-origin": `https://${PLACES[other]}`, "content-type": "application/json", ...answer.headers }, body: answer.status === 503 ? "" : JSON.stringify(answer.body ?? {}) });
+    });
+  }
+  return asked;
+}
+
+for (const cloud of ["azure", "aws"] as const) {
+  test(`on the copy on ${cloud}, reads its own receiver every ten seconds, and never the other`, async ({ page }) => {
+    await page.clock.install({ time: NOW });
+    const gh = await github(page, [{ body: RUNS }]);
+    const asked = await copy(page, cloud, [{ body: LIVE }]);
+    await page.goto(`https://${PLACES[cloud]}/live/`);
+    // The receiver's own time, not the browser's.
+    await expect(page.locator("#live-when")).toHaveText("This copy's receiver's answer, as it stood at December 1, 2026, 15:22 UTC.");
+    await expect(page.locator("#live-source")).toHaveText(`From this copy's own receiver, ${RECEIVERS[cloud].slice(8)}.`);
+    await expect(page.locator("#live-rows tr").first().locator("th")).toHaveText("site");
+    await page.clock.runFor(10 * 1000);
+    await expect.poll(() => asked.length).toBe(2);
+    expect(asked).toEqual([`${cloud} /live.json`, `${cloud} /live.json`]);
+    // GitHub only for whether the workflows are on, once.
+    expect(gh).toEqual(["/repos/oplf-svg/cloud-labs/actions/workflows"]);
+  });
+}
+
+test("falls back to GitHub at its own pace when the receiver does not answer, and says so", async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  const gh = await github(page, [{ body: runs(NEW) }]);
+  const asked = await copy(page, "azure", [{ status: 503, headers: { "retry-after": "10" } }, { body: LIVE }]);
+  await page.goto(`https://${PLACES.azure}/live/`);
+  await expect(page.locator("#live-source")).toHaveText("From GitHub's API, because this copy's receiver did not answer: an answer that the page cannot read.");
+  await expect(page.locator("#live-when")).toHaveText("GitHub's answer at December 1, 2026, 15:40 UTC.");
+  await expect.poll(() => gh.filter((one) => one.includes("/runs")).length).toBe(1);
+  // Resting: ten seconds later nobody is asked.
+  await page.clock.runFor(10 * 1000);
+  expect(asked).toEqual(["azure /live.json"]);
+  // At GitHub's two minutes from the first question, the receiver again, and GitHub's runs not.
+  await page.clock.runFor(2 * 60 * 1000 - 10 * 1000);
+  await expect(page.locator("#live-source")).toHaveText(/^From this copy's own receiver/);
+  await expect.poll(() => asked).toEqual(["azure /live.json", "azure /live.json"]);
+  expect(gh.filter((one) => one.includes("/runs"))).toHaveLength(1);
+});
+
+test("shows the receiver's answer when GitHub does not answer, and does not ask GitHub every ten seconds for it", async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  const gh = await github(page, [{ status: 502 }]);
+  await page.unroute("https://api.github.com/**");
+  await page.route("https://api.github.com/**", (route) => {
+    gh.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 502, headers: CORS, body: "" });
+  });
+  const asked = await copy(page, "azure", [{ body: LIVE }]);
+  await page.goto(`https://${PLACES.azure}/live/`);
+  await expect(page.locator("#live-source")).toHaveText(/^From this copy's own receiver/);
+  await expect(page.locator("#live-rows tr").first().locator("th")).toHaveText("site");
+  await expect(page.locator("#live-trouble")).toBeHidden();
+  // Ten seconds at a time, each ask answered before the next: a longer jump would end a question that is still open.
+  for (const n of [2, 3, 4]) {
+    await page.clock.runFor(10 * 1000);
+    await expect.poll(() => asked.length).toBe(n);
+  }
+  // GitHub was asked which workflows are on, once per ask at most, and never for the runs.
+  expect(gh.filter((one) => one.endsWith("/runs"))).toEqual([]);
+});
+
+test("builds a policy that names GitHub and both receivers, and nothing else, for the page's calls", async ({ page }) => {
+  await github(page, [{ body: RUNS }]);
+  await page.goto("/live/");
+  const policy = await page.locator('meta[http-equiv="content-security-policy"]').getAttribute("content");
+  const connect = policy!.split(";").map((one) => one.trim()).find((one) => one.startsWith("connect-src"));
+  expect(connect).toBe(`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws}`);
+});
+
+test("sets a receiver's hostile answer as text", async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  await github(page, [{ body: RUNS }]);
+  const hostile = { ...LIVE, runs: LIVE.runs.map((run: Record<string, unknown>, i: number) => (i === 0 ? { ...run, workflow: "<img src=x onerror=alert(1)>", event: "<b>x</b>" } : run)) };
+  await copy(page, "aws", [{ body: hostile }]);
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => dialogs.push(dialog.message()));
+  await page.goto(`https://${PLACES.aws}/live/`);
+  await expect(page.locator("#live-rows tr")).toHaveCount(3);
+  await expect(page.locator("#live-rows img, #live-rows script, #live-rows b")).toHaveCount(0);
+  expect(dialogs).toEqual([]);
+});
+
+test("cannot reach the other cloud's receiver from a copy, by the copy's own header", async ({ page }) => {
+  // The page's policy names both receivers; the copy on Azure adds its header, which names only its own.
+  const azure = JSON.parse(readFileSync(new URL("../deploy/staticwebapp.config.json", import.meta.url), "utf8")).globalHeaders["content-security-policy"];
+  await serve(page, "azure", { "content-security-policy": azure });
+  const reached: string[] = [];
+  await page.route(`${RECEIVERS.aws}/**`, (route) => {
+    reached.push(route.request().url());
+    return route.fulfill({ status: 200, body: "{}" });
+  });
+  const blocked = page.waitForEvent("console", (message) => message.text().includes("Content Security Policy") && message.text().includes(RECEIVERS.aws));
+  await page.goto(`https://${PLACES.azure}/live/`);
+  await page.evaluate((to) => fetch(`${to}/live.json`).catch(() => null), RECEIVERS.aws);
+  await blocked;
+  expect(reached).toEqual([]);
+});

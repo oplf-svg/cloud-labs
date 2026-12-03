@@ -11,6 +11,12 @@ const ASKED: Record<string, unknown[][]> = {
   state: [["s3"]],
   order: [["X", "Y"]],
   joined: [[31]],
+  tier: [["plan", "plan", false], ["apply", "production", true]],
+  summary: [["X"]],
+  trust: [["main"]],
+  region: [["eu-west-2"]],
+  settingsIn: [["centralus"]],
+  resources: [[1], [2]],
   firstAbout: [["X"]],
   latestAbout: [["X", "Y", "Z"]],
   runs: [[1, 5]],
@@ -39,6 +45,15 @@ const ASKED: Record<string, unknown[][]> = {
   started: [["X"]],
   change: [["X", "Y"]],
   waiting: [["X"]],
+  repos: [[5]],
+  privacy: [["X"]],
+  heard: [["X"]],
+  receiver: [["X"]],
+  fallback: [["X"]],
+  asOf: [["X"]],
+  red: [[1], [2]],
+  result: [["X", ""], ["X", "Y, Z"]],
+  identities: [["aws", 16], ["azure", 16], ["gcp", 16]],
 };
 
 const inEvery = <T>(from: (lang: Lang) => T) => Object.fromEntries(LANGS.map((lang) => [lang, from(lang)])) as Record<Lang, T>;

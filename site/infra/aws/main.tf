@@ -103,6 +103,26 @@ resource "aws_cloudfront_origin_access_control" "site" {
 locals {
   # With its brackets, because Terraform takes text between two slashes for a pattern.
   edge = replace(file("${path.module}/edge.js"), "[/* addresses */]", "[${join(", ", [for address in sort(var.addresses) : jsonencode(address)])}]")
+
+  # The receiver on AWS, from the same file that the page reads. With the quote after it, for the same reason.
+  receiver = jsondecode(file("${path.module}/../../packages/core/data/receivers.json")).aws
+  headers  = replace(file("${path.module}/headers.js"), "/* receiver */\"", "${local.receiver}\"")
+}
+
+# L1: the one header that no policy that AWS provides can set. Only this copy's own receiver may be called from its pages.
+resource "aws_cloudfront_function" "headers" {
+  name    = "cloud-labs-site-headers"
+  comment = "Lets the pages call GitHub and the receiver on AWS, and nothing else."
+  runtime = "cloudfront-js-2.0"
+  code    = local.headers
+  publish = true
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^https://[a-z0-9]+([.-][a-z0-9]+)*\\.[a-z]{2,}$", local.receiver))
+      error_message = "receivers.json: the receiver on AWS is not an address of the form https://name."
+    }
+  }
 }
 
 resource "aws_cloudfront_function" "edge" {
@@ -146,6 +166,11 @@ resource "aws_cloudfront_distribution" "site" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.edge.arn
+    }
+
+    function_association {
+      event_type   = "viewer-response"
+      function_arn = aws_cloudfront_function.headers.arn
     }
   }
 

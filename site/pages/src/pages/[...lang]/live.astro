@@ -2,6 +2,8 @@
 import Page from "../../layouts/Page.astro";
 import { EXPECTED } from "../../live/clock.ts";
 import COPY from "../../live/copy.json";
+import { CLOUDS as RECEIVING, RECEIVER } from "../../live/receiver.ts";
+import { named } from "../../text/clouds.ts";
 import { stamp, view, type Answer } from "../../live/view.ts";
 import { everyLang } from "../../text/paths.ts";
 import { WORDS } from "../../text/recordings.ts";
@@ -22,11 +24,12 @@ const data = JSON.stringify({ expected: EXPECTED, copy }).replaceAll("<", "\\u00
   <div class="wide page-head">
     <h1>{live.title}</h1>
     <p class="lead">{live.lead}</p>
-    <p class="after quiet-text">{live.privacy}</p>
+    <p class="after quiet-text hosts">{live.privacy(new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(RECEIVING.map((cloud) => `${named([cloud], lang)} ${RECEIVER[cloud].slice("https://".length)}`)))}</p>
   </div>
   <div class="wide live">
     <div class="state">
       <p class="when" id="live-when">{live.copy(stamp(lang, copy.asked, words))}</p>
+      <p class="source hosts" id="live-source" hidden></p>
       <p class="trouble" id="live-trouble" role="status" hidden></p>
       <noscript><p>{live.noscript}</p></noscript>
       <p class="change" id="live-change" role="status" aria-live="polite"></p>

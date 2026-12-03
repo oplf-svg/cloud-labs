@@ -64,3 +64,152 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     await expect(run.locator("ul.files li")).toHaveCount(4);
   });
 }
+
+for (const [lang, prefix] of Object.entries(PREFIXES)) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`${prefix}/how/: each cloud's map fits 320 pixels, every word inside its box, in ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 320, height: 800 });
+      await page.goto(`${prefix}/how/`);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      // The detailed maps stand in closed details: open them, as a person would.
+      for (const summary of await page.locator("details:has(svg.map) > summary").all()) await summary.click();
+      const maps = page.locator("svg.map");
+      await expect(maps).toHaveCount(3);
+      for (const svg of await maps.all()) {
+        for (const attribute of ["aria-labelledby", "aria-describedby"]) await expect(page.locator(`#${await svg.getAttribute(attribute)}`)).toBeVisible();
+        const wrong = await svg.evaluate((root) => {
+          const rects = [...root.querySelectorAll("rect")].map((one) => (one as SVGRectElement).getBBox());
+          const out: string[] = [];
+          for (const text of root.querySelectorAll("text")) {
+            const a = (text as SVGTextElement).getBBox();
+            const inside = rects.filter((b) => a.x > b.x && a.x < b.x + b.width && a.y + a.height / 2 > b.y && a.y + a.height / 2 < b.y + b.height).sort((p, q) => p.width * p.height - q.width * q.height)[0];
+            if (!inside || a.x + a.width > inside.x + inside.width - 2) out.push(`${text.textContent} (${Math.round(a.x + a.width)} > ${inside ? Math.round(inside.x + inside.width) : "none"})`);
+          }
+          const smallest = Math.min(...[...root.querySelectorAll("text")].map((text) => text.getBoundingClientRect().height));
+          if (smallest < 12) out.push(`a text of ${smallest} pixels`);
+          return out;
+        });
+        expect(wrong, await svg.getAttribute("id")).toEqual([]);
+        expect(await svg.locator("script, foreignObject, a, image").count()).toBe(0);
+      }
+    });
+  }
+
+  test(`${prefix}/how/: each map and its table name the same resources`, async ({ page }) => {
+    await page.goto(`${prefix}/how/`);
+    for (const cloud of ["aws", "azure", "gcp"]) {
+      const svg = page.locator(`#map-${cloud}-picture`);
+      const drawn = await svg.locator("rect[data-resource]").evaluateAll((all) => all.flatMap((one) => [one.getAttribute("data-resource")!, ...(one.getAttribute("data-parts") ?? "").split(" ").filter(Boolean)]).toSorted());
+      const table = page.locator(`details:has(#map-${cloud})`);
+      const rows = await table.locator("tbody tr").evaluateAll((all) => all.map((row) => `${row.children[1]!.textContent}/${row.children[0]!.textContent}`).toSorted());
+      expect(drawn, cloud).toEqual(rows);
+      expect(drawn.length, cloud).toBeGreaterThan(0);
+    }
+  });
+}
+
+for (const [lang, prefix] of Object.entries(PREFIXES)) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`${prefix}/how/: A1 and each cloud's blueprint fit 320 pixels, every word inside its box, in ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 320, height: 800 });
+      await page.goto(`${prefix}/how/`);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      // A1, how GitHub reaches each cloud without a key, and the blueprint of each of the three clouds.
+      const plans = page.locator("svg.blueprint");
+      await expect(plans).toHaveCount(4);
+      await expect(page.locator("#keys svg.blueprint, #keys ~ * svg.blueprint").first()).toHaveAttribute("id", "keys-picture");
+      for (const svg of await plans.all()) {
+        for (const attribute of ["aria-labelledby", "aria-describedby"]) await expect(page.locator(`#${await svg.getAttribute(attribute)}`)).toBeVisible();
+        const wrong = await svg.evaluate((root) => {
+          const out: string[] = [];
+          for (const text of root.querySelectorAll("g.box text, g.area text")) {
+            const shape = text.parentElement!.querySelector(":scope > rect") as SVGRectElement;
+            const a = (text as SVGTextElement).getBBox();
+            const b = shape.getBBox();
+            if (a.x < b.x || a.x + a.width > b.x + b.width - 2 || a.y < b.y || a.y + a.height > b.y + b.height) out.push(`${text.textContent} (${Math.round(a.x + a.width)} > ${Math.round(b.x + b.width)})`);
+          }
+          const smallest = Math.min(...[...root.querySelectorAll("text")].map((text) => text.getBoundingClientRect().height));
+          if (smallest < 12) out.push(`a text of ${smallest} pixels`);
+          return out;
+        });
+        expect(wrong, await svg.getAttribute("id")).toEqual([]);
+        expect(await svg.locator("script, foreignObject, a").count()).toBe(0);
+        // The only images are the owners' service icons, from this site's own /icons/, each there as an SVG.
+        for (const image of await svg.locator("image").all()) {
+          const href = (await image.getAttribute("href"))!;
+          expect(href).toMatch(/^\/icons\/(?:aws|azure|gcp)\/[A-Za-z0-9_.-]+\.svg$/);
+          const answer = await page.request.get(href);
+          expect(answer.status(), href).toBe(200);
+          expect(answer.headers()["content-type"], href).toContain("image/svg+xml");
+        }
+        // One marker for each link, and one step below for each.
+        const links = await svg.locator("path.line").count();
+        await expect(svg.locator("g.step")).toHaveCount(links);
+        await expect(page.locator(`:is(section.blueprint, div.keyless):has(#${await svg.getAttribute("id")}) ol.steps > li`)).toHaveCount(links);
+      }
+    });
+  }
+
+  test(`${prefix}/how/: AWS and Azure side by side on a wide screen, with no line between them`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`${prefix}/how/`);
+    const aws = await page.locator("#blueprint-aws-picture").boundingBox();
+    const azure = await page.locator("#blueprint-azure-picture").boundingBox();
+    expect(Math.abs(aws!.y - azure!.y)).toBeLessThan(2);
+    expect(aws!.x + aws!.width).toBeLessThan(azure!.x);
+    // Each picture's links start and end in that picture: no link has an end in another cloud's.
+    for (const cloud of ["aws", "azure", "gcp"]) {
+      const svg = page.locator(`#blueprint-${cloud}-picture`);
+      const ends = await svg.locator("path.line").evaluateAll((all) => all.flatMap((one) => [one.getAttribute("data-from"), one.getAttribute("data-to")]));
+      const known = await svg.locator("g.box").evaluateAll((all) => all.map((one) => one.getAttribute("data-node")));
+      for (const end of ends) expect(known, `${cloud} ${end}`).toContain(end);
+    }
+  });
+}
+
+for (const [lang, prefix] of Object.entries(PREFIXES)) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`${prefix}/how/: the nights by the clock fit 320 pixels, with a bar for each row of the table, in ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 320, height: 800 });
+      await page.goto(`${prefix}/how/`);
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      const svg = page.locator("svg.nights");
+      await expect(svg).toHaveCount(1);
+      const rows = await page.locator("section.part:has(#nights) table tbody tr").count();
+      expect(rows).toBeGreaterThan(0);
+      await expect(svg.locator("g.bar")).toHaveCount(rows);
+      const wrong = await svg.evaluate((root) => {
+        const out: string[] = [];
+        const view = (root as SVGSVGElement).viewBox.baseVal;
+        for (const text of root.querySelectorAll("text")) {
+          const box = (text as SVGTextElement).getBBox();
+          if (box.x < 0 || box.x + box.width > view.width || box.y < 0 || box.y + box.height > view.height) out.push(`${text.textContent} outside`);
+          if (text.getBoundingClientRect().height < 12) out.push(`${text.textContent} under 12 pixels`);
+        }
+        // No two texts on top of each other.
+        const all = [...root.querySelectorAll("text")].map((text) => ({ said: text.textContent, box: (text as SVGTextElement).getBBox() }));
+        for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) if (a.box.x < b.box.x + b.box.width && b.box.x < a.box.x + a.box.width && a.box.y < b.box.y + b.box.height - 2 && b.box.y < a.box.y + a.box.height - 2) out.push(`${a.said} on ${b.said}`);
+        return out;
+      });
+      expect(wrong).toEqual([]);
+      expect(await svg.locator("script, foreignObject, a, image").count()).toBe(0);
+    });
+  }
+}
+
+// Under Azure's blueprint, and no other, the page says who the live feed's database lets in (test/database.test.ts).
+const ALL_OF_AZURE = { "": "not only from our app", "/es": "no solo desde nuestra app", "/fr": "pas seulement depuis notre app" };
+for (const [prefix, said] of Object.entries(ALL_OF_AZURE)) {
+  test(`${prefix}/how/: says under Azure's blueprint that all of Azure may reach the live feed's database`, async ({ page }) => {
+    await page.goto(`${prefix}/how/`);
+    const own = page.locator("section.blueprint:has(> h3#blueprint-azure) > p", { hasText: said });
+    await expect(own).toHaveCount(1);
+    await expect(page.locator("section.blueprint:not(:has(> h3#blueprint-azure))", { hasText: said })).toHaveCount(0);
+  });
+}

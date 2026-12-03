@@ -1,3 +1,4 @@
+import type { Cloud, KeylessWords } from "../pictures/keyless.ts";
 import type { Words } from "@recorder/core";
 import type { Event, Result, SlotState, State } from "../live/feed.ts";
 import type { Holds, Stage } from "./stage.ts";
@@ -53,9 +54,11 @@ export interface SiteWords {
   home: string;
   nav: { proof: string; notes: string; how: string; live: string };
   live: {
-    title: string; lead: string; privacy: string; noscript: string; full: string; unknownWorkflow: string; utc: string;
+    title: string; lead: string; privacy: (receivers: string) => string; noscript: string; full: string; unknownWorkflow: string; utc: string;
     /** A copy kept with the site, and GitHub's own answer, each with its time. */
     copy: (time: string) => string; asked: (time: string) => string;
+    /** L1: an answer of this copy's own receiver, and which of the two the page shows. */
+    heard: (time: string) => string; source: { receiver: (host: string) => string; github: string; fallback: (why: string) => string };
     refused: (why: string, next: string) => string; why: { limit: string; network: string; answer: string };
     feed: { title: string; lead: string; workflow: string; how: string; result: string; started: string; took: string; open: string };
     events: Record<Event, string>; results: Record<Result, string>; states: Record<State, string>;
@@ -99,7 +102,13 @@ export interface SiteWords {
   };
   how: {
     title: string; lead: string;
-    keys: { title: string; text: string[]; tiers: { name: string; who: string; can: string; state: "tested" | "used" }[]; tested: string; used: string };
+    keys: {
+      title: string; text: string[]; tiers: { name: string; who: string; can: string; state: "tested" | "used" }[]; tested: string; used: string;
+      /** A1: how GitHub reaches each cloud without a key, drawn from the subjects and the bootstrap's code. */
+      picture: KeylessWords & {
+        lead: string; label: Record<Cloud, string>; table: { repo: string; environment: string } & Record<Cloud, string>; limits: string;
+      };
+    };
     agents: { title: string; text: string[]; rules: string[] };
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
@@ -110,12 +119,39 @@ export interface SiteWords {
       table: { job: string; workflow: string; needs: string; environment: string; approval: string; cloud: string; gate: string };
       yes: string; no: string; files: string; joined: (count: number) => string;
     };
+    /** B1 and B2: the nights by GitHub's clock, from nights.json and the start times in nightly-destroy.yml. */
+    nights: {
+      title: string; lead: string; asOf: (day: string) => string; late: (minutes: number) => string; ok: string; red: (jobs: number) => string;
+      none: string; notYet: string; unknown: string; axis: string; limits: string;
+      table: { day: string; due: string; came: string; late: string; result: string };
+      result: (said: string, jobs: string) => string;
+    };
     /** A5: each cloud stands alone, drawn from the workflows, the stacks and stacks.json. */
     alone: {
       title: string; lead: string; limits: string; none: string; state: (backend: string) => string; order: (later: string, earlier: string) => string;
       /** The stacks whose deploy is in none of this repo's workflows yet. */
       waiting: (stacks: string) => string;
       table: { cloud: string; state: string; stacks: string; jobs: string };
+    };
+    /** A3: what lives on each cloud, drawn from the Terraform code. */
+    map: {
+      title: string; lead: string; kind: { storage: string; site: string; app: string; access: string; watch: string; other: string };
+      stays: string; destroyed: string; unlisted: string; byHand: string; trust: (branch: string) => string; tier: (tier: string, environment: string, approved: boolean) => string;
+      money: string; limits: string;
+      table: { summary: (cloud: string) => string; resource: string; stack: string; kind: string; settings: string; part: string };
+      /** The blueprint of each cloud: actors, stages, layers, platform and numbered links. */
+      actor: { visitor: string; github: string; owner: string };
+      account: { aws: string; azure: string; gcp: string };
+      region: (where: string) => string; settingsIn: (where: string) => string;
+      layer: { delivery: string; compute: string; data: string };
+      platform: { identity: string; state: string; cost: string; monitoring: string; other: string };
+      platformTitle: string; approval: string; resources: (n: number) => string;
+      label: { tls: string; viewer: string; origin: string; oidc: string; approves: string; uploads: string; state: (algorithm: string) => string; entra: string };
+      steps: string; evidence: string; noLabel: string;
+      /** Under the blueprints, before a link to third-party.txt. */
+      icons: string;
+      /** Under the blueprint that draws the live feed's database on Azure: who its firewall lets in (live/deploy/deploy.py, FIREWALL). */
+      database: string;
     };
     rules: { title: string; list: string[] };
   };

@@ -48,3 +48,6 @@ under an identity of its own.
 
 [Apache 2.0](LICENSE). Whoever passes it on must include [NOTICE](NOTICE). The code and fonts of others that the site
 serves come with their own licences, at `/builds/third-party.txt` on both addresses.
+
+The service icons in the blueprints are Amazon Web Services', Microsoft's and Google's, unchanged in
+`site/pages/public/icons/`, and stay under their owners' terms, also listed in `/builds/third-party.txt`.

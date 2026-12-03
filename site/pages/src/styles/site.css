@@ -39,6 +39,8 @@ a { color: inherit; text-decoration-color: var(--pen-blue); text-decoration-thic
 a:hover { color: var(--pen-blue); }
 :focus-visible { outline: 3px solid var(--pen-blue); outline-offset: 2px; border-radius: 2px; }
 code { font-family: var(--mono); font-size: 0.94em; overflow-wrap: anywhere; }
+/* The receivers' addresses are long names without a place to break; on a narrow screen they break anywhere. */
+.hosts { overflow-wrap: anywhere; }
 .wide { max-width: 76rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
 .skip { position: absolute; left: -999px; top: 0; z-index: 2; background: var(--ink); color: var(--paper); padding: 0.75rem 1rem; }
 .skip:focus { left: 0; }
@@ -212,3 +214,32 @@ svg.drawing .chip > rect { fill: var(--paper); stroke: var(--grid-strong); }
 svg.drawing .chip.state > rect { stroke: var(--ink-2); }
 ul.files { list-style: none; padding: 0; }
 p.files { margin-bottom: 0.25rem; color: var(--ink-2); }
+svg.drawing.map rect.stack { fill: var(--panel); stroke: var(--ink-2); }
+svg.drawing.map rect.band { fill: var(--paper); stroke: var(--hair); }
+svg.drawing.map rect.box { fill: var(--panel); stroke: var(--grid-strong); }
+svg.drawing.map rect.trust { fill: var(--panel); stroke: var(--pen-blue); stroke-dasharray: 5 3; }
+svg.drawing .code, svg.drawing .setting, svg.drawing .part { font-family: var(--mono); }
+svg.drawing .setting, svg.drawing .note { fill: var(--ink-2); }
+.blueprints { display: grid; gap: 1.5rem; grid-template-columns: 1fr; }
+@media (min-width: 60rem) { .blueprints { grid-template-columns: 1fr 1fr; } }
+.blueprints svg.drawing { margin: 0.75rem 0; }
+svg.blueprint .area.cloud > rect { fill: var(--panel); stroke: var(--ink-2); }
+svg.blueprint .area.boundary > rect, svg.blueprint .area.lane > rect { fill: none; stroke: var(--grid-strong); }
+svg.blueprint rect.dashed { stroke-dasharray: 5 3; }
+svg.blueprint .box > rect { fill: var(--paper); stroke: var(--ink-2); }
+svg.blueprint .box.actor > rect { fill: var(--panel); stroke: var(--pen-blue); }
+svg.blueprint .box.stage > rect { fill: var(--panel); stroke: var(--pen-green); }
+svg.blueprint .glyph { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+svg.blueprint .step circle { fill: var(--ink); }
+svg.blueprint .step text { fill: var(--paper); font-weight: 700; font-size: 12px; }
+ol.steps { padding-left: 1.5rem; }
+ol.steps li { margin-bottom: 0.5rem; }
+svg.nights text { fill: var(--ink); font-size: 12px; }
+svg.nights text.time { font-family: var(--mono); fill: var(--ink-2); }
+svg.nights text.day { font-weight: 600; }
+svg.nights .tick line { stroke: var(--grid-strong); stroke-width: 1; }
+svg.nights .tick text, svg.nights text.axis { fill: var(--ink-2); }
+svg.nights .bar.ok rect { fill: var(--pen-green); }
+svg.nights .bar.red rect { fill: var(--pen-red); }
+svg.nights .bar.none rect.empty { fill: none; stroke: var(--ink-2); stroke-dasharray: 3 2; }
+svg.nights .bar.other rect { fill: var(--ink-2); }

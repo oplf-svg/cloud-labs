@@ -1,0 +1,19 @@
+---
+// A3: one cloud's map, from a plan of map.ts. Static SVG: no script, the site's colours in light and dark. Each box names
+// its resource as the code does, so colour is never the only sign of anything.
+import type { Sheet } from "../pictures/map.ts";
+
+interface Props {
+  id: string;
+  sheet: Sheet;
+  /** The visible heading and lead that name and describe it: nothing in it is hidden from a person. */
+  labelledby: string;
+  describedby: string;
+}
+const { id, sheet, labelledby, describedby } = Astro.props;
+---
+
+<svg class="drawing map" id={id} viewBox={`0 0 ${sheet.width} ${sheet.height}`} role="img" aria-labelledby={labelledby} aria-describedby={describedby}>
+  {sheet.rects.map((rect) => <rect class={rect.kind} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx="5" data-resource={rect.key} data-parts={rect.parts?.join(" ")} />)}
+  {sheet.lines.map((line) => <text class={line.style} x={line.x} y={line.y} lang={line.style === "title" || line.style === "note" ? undefined : "en"}>{line.text}</text>)}
+</svg>

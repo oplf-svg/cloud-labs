@@ -42,6 +42,7 @@ STACK = {
     "aws": {
         "aws_cloudfront_distribution.site",
         "aws_cloudfront_function.edge",
+        "aws_cloudfront_function.headers",
         "aws_cloudfront_origin_access_control.site",
         "aws_s3_bucket.site",
         "aws_s3_bucket_lifecycle_configuration.site",
