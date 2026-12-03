@@ -15,10 +15,8 @@ locals {
   # site's other copy never asks this receiver.
   live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net"
 
-  # Azure bills a replica, not a container. It refused 0.125 vCPU for a container (HTTP 400, at the first deploy on
-  # 2 December 2026), so each of the two takes 0.25 vCPU and 0.5 GiB, and the replica 0.5 and 1.0, the smallest valid
-  # size for two containers. One process doing both would halve it again (README, "What it costs").
-  half = { cpu = 0.25, memory = "0.5Gi" }
+  # Azure bills a replica, not a container, and refuses less than 0.25 vCPU for a container (HTTP 400, at the first deploy on
+  # 2 December 2026). One container is the smallest replica Azure takes: 0.25 vCPU and 0.5 GiB (README, "What it costs").
   size = { cpu = 0.25, memory = "0.5Gi" }
 
   # A replica costs the idle rate only while it receives less than 1,000 bytes a second and uses less than 0.01 vCPU (Microsoft's
@@ -30,8 +28,9 @@ locals {
   ]
 }
 
-# One app, one replica, two containers: the API and the worker. A container that breaks is started again alone, so a worker that
-# dies does not take the API with it.
+# One app, one replica, one container: the API runs the worker (PLATFORM_WORKER=inside). A worker that breaks stops the whole
+# process, with exit 1, and Container Apps starts it again. A stop takes at most 25 seconds, under Azure's default of 30, so the
+# template sets no terminationGracePeriodSeconds. Going back to two containers needs only this file: the image still runs both.
 resource "azapi_resource" "app" {
   count = length(local.apps)
 
@@ -68,25 +67,19 @@ resource "azapi_resource" "app" {
           {
             name      = "api"
             image     = local.apps.one
-            resources = local.half
+            resources = local.size
             env = concat(local.signs_in.app, [
               { name = "PLATFORM_FEEDS", value = "/feeds/feeds.json" },
               { name = "PLATFORM_LIVE_REPOSITORY", value = "oplf-svg/cloud-labs" },
               { name = "PLATFORM_LIVE_ORIGINS", value = local.live_origins },
+              ], local.worker_settings, [
+              { name = "PLATFORM_WORKER", value = "inside" },
             ])
             volumeMounts = [{ volumeName = "feeds", mountPath = "/feeds" }]
             probes = [
               { type = "Liveness", httpGet = { path = "/health/live", port = 8080 }, periodSeconds = 60, failureThreshold = 3 },
               { type = "Readiness", httpGet = { path = "/health/ready", port = 8080 }, periodSeconds = 60, failureThreshold = 3 },
             ]
-          },
-          {
-            name      = "worker"
-            image     = local.apps.one
-            command   = ["/usr/bin/dotnet"]
-            args      = ["/app/worker/Platform.Worker.dll"]
-            resources = local.half
-            env       = concat(local.signs_in.app, local.worker_settings)
           },
         ]
         volumes = [{ name = "feeds", storageType = "Secret", secrets = [{ secretRef = "feeds-json", path = "feeds.json" }] }]

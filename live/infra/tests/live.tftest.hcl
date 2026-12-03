@@ -286,10 +286,11 @@ run "with_an_image" {
   assert {
     condition = (
       azapi_resource.app[0].body.properties.template.scale == { minReplicas = 1, maxReplicas = 1 }
-      && [for container in azapi_resource.app[0].body.properties.template.containers : container.name] == ["api", "worker"]
-      && alltrue([for container in azapi_resource.app[0].body.properties.template.containers : container.resources == { cpu = 0.25, memory = "0.5Gi" }])
+      && [for container in azapi_resource.app[0].body.properties.template.containers : container.name] == ["api"]
+      && azapi_resource.app[0].body.properties.template.containers[0].resources == { cpu = 0.25, memory = "0.5Gi" }
+      && !can(azapi_resource.app[0].body.properties.template.terminationGracePeriodSeconds)
     )
-    error_message = "One app, one replica, the smallest size Azure takes for two containers: 0.25 vCPU and 0.5 GiB each."
+    error_message = "One app, one replica, one container at the smallest size Azure takes: 0.25 vCPU and 0.5 GiB. Its stop fits Azure's default 30 seconds."
   }
 
   # Azure refuses a container below 0.25 vCPU, and a replica whose containers do not add up to 0.25 vCPU steps with 2 GiB per vCPU.
@@ -313,12 +314,10 @@ run "with_an_image" {
 
   assert {
     condition = (
-      [for setting in azapi_resource.app[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS"]
-      && [for setting in azapi_resource.app[0].body.properties.template.containers[1].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_LOOPS", "PLATFORM_PAUSE_MS"]
-      && azapi_resource.app[0].body.properties.template.containers[1].env[3] == { name = "PLATFORM_PAUSE_MS", value = "5000" }
-      && !can(azapi_resource.app[0].body.properties.template.containers[1].volumeMounts)
+      [for setting in azapi_resource.app[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS", "PLATFORM_LOOPS", "PLATFORM_PAUSE_MS", "PLATFORM_WORKER"]
+      && slice(azapi_resource.app[0].body.properties.template.containers[0].env, 5, 8) == [{ name = "PLATFORM_LOOPS", value = "1" }, { name = "PLATFORM_PAUSE_MS", value = "5000" }, { name = "PLATFORM_WORKER", value = "inside" }]
     )
-    error_message = "Each program gets the settings that it reads, and the worker asks the database seldom enough to be billed as idle."
+    error_message = "The API gets the settings that it reads, runs the worker inside, and the worker asks the database seldom enough to be billed as idle."
   }
 
   assert {
@@ -334,7 +333,7 @@ run "with_an_image" {
       && container.env[1].name == "PLATFORM_DATABASE_IDENTITY"
       ]) && [
       for container in concat(azapi_resource.app[0].body.properties.template.containers, azapi_resource.migrate[0].body.properties.template.containers) : container.env[1].value
-    ] == ["00000000-0000-0000-0000-00000000aaaaaa", "00000000-0000-0000-0000-00000000aaaaaa", "00000000-0000-0000-0000-00000000bbbbbb"]
+    ] == ["00000000-0000-0000-0000-00000000aaaaaa", "00000000-0000-0000-0000-00000000bbbbbb"]
     error_message = "Each program reaches the database with TLS and without any password: its token comes from the identity that it names."
   }
 
@@ -356,12 +355,13 @@ run "with_an_image" {
 
   assert {
     condition = (
-      azapi_resource.app[0].body.properties.template.containers[1].args == ["/app/worker/Platform.Worker.dll"]
+      !can(azapi_resource.app[0].body.properties.template.containers[0].command)
+      && !can(azapi_resource.app[0].body.properties.template.containers[0].args)
       && azapi_resource.migrate[0].body.properties.template.containers[0].args == ["/app/worker/Platform.Worker.dll", "migrate"]
       && azapi_resource.migrate[0].body.properties.configuration.triggerType == "Manual"
       && azapi_resource.roles[0].body.properties.configuration.triggerType == "Manual"
     )
-    error_message = "One program per container; the migration and the roles run only by hand."
+    error_message = "The app runs the image's own program, the API; the migration and the roles run only by hand, as the worker's program."
   }
 
   assert {

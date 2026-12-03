@@ -79,7 +79,7 @@ REMADE = {
 # What Azure has to have turned on for it. Registering is free, and only these may be.
 PROVIDERS = ["Microsoft.App", "Microsoft.DBforPostgreSQL", "Microsoft.Insights", "Microsoft.KeyVault", "Microsoft.Logic", "Microsoft.ManagedIdentity", "Microsoft.OperationalInsights"]
 
-# How the app (the API and the worker) stands when it is on, and when it is off. `stop` and the Logic App in stop.tf make the
+# How the app (the API, which runs the worker) stands when it is on, and when it is off. `stop` and the Logic App in stop.tf make the
 # same change.
 ON = {"ca-live": (True, 1)}
 OFF = {"ca-live": (False, 0)}
