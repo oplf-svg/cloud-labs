@@ -319,9 +319,9 @@ export const CLAIMS = typeset<Claim[]>([
       fr: "Aussi nombreux que soient les attaquants, ils ne peuvent pas faire monter la facture : chaque copie de ce site est sur une offre gratuite sans frais de dépassement.",
     },
     limit: {
-      en: "Checked at each deploy and not in between. Shown by the plans and by tests, not by a flood. The few requests that reach the storage on AWS are not part of its plan.",
-      es: "Se comprueba en cada despliegue y no entre uno y otro. Lo muestran los planes y unas pruebas, no una avalancha de peticiones. Las pocas peticiones que llegan al almacenamiento en AWS no entran en su plan.",
-      fr: "Contrôlée à chaque déploiement, pas entre deux. Montrée par les offres et par des tests, pas par un déluge de requêtes. Les quelques requêtes qui atteignent le stockage sur AWS ne font pas partie de son offre.",
+      en: "Checked at each deploy and not in between. Shown by the plans and by tests, not by a flood. The few requests that reach the storage on AWS are not part of its plan. Nor are the live feed's two receivers, which /live/ asks: they are paid for each request.",
+      es: "Se comprueba en cada despliegue y no entre uno y otro. Lo muestran los planes y unas pruebas, no una avalancha de peticiones. Las pocas peticiones que llegan al almacenamiento en AWS no entran en su plan. Tampoco los dos receptores del feed en directo, a los que pregunta /live/: se pagan por petición.",
+      fr: "Contrôlée à chaque déploiement, pas entre deux. Montrée par les offres et par des tests, pas par un déluge de requêtes. Les quelques requêtes qui atteignent le stockage sur AWS ne font pas partie de son offre. Ni les deux récepteurs du flux en direct, qu'interroge /live/ : ils sont payés à la requête.",
     },
     evidence: [DEPLOYS, path("deploy/test_deploy.py"), path("deploy/edge.test.mjs"), path("infra/aws/tests/site.tftest.hcl"), path("infra/azure/tests/site.tftest.hcl")],
   },
