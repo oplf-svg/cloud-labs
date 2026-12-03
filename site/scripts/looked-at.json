@@ -7,6 +7,7 @@
   { "id": "GHSA-72fp-85cc-g945", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-7c32-79xj-j3jp", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-98v3-7xjr-fg83", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-9hmx-4f52-v64x", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-c859-jr93-m5j4", "package": "minimatch", "version": "10.2.6", "until": "2026-12-31", "why": "About minimatch.escape, which nothing that the build runs calls. Only @angular/cli brings it. Goes with Angular 22" },
   { "id": "GHSA-ffhw-4r4q-5cwv", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-g3hv-75wg-m249", "package": "minimatch", "version": "10.2.6", "until": "2026-12-31", "why": "The same" },
@@ -21,5 +22,6 @@
   { "id": "GHSA-qv2w-fc3h-pm27", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
   { "id": "GHSA-qxr8-q827-836c", "package": "glob", "version": "13.0.7", "until": "2026-12-31", "why": "Only ng update loads it, and this site never runs that. Goes with Angular 22" },
   { "id": "GHSA-rgjp-p5j7-w36x", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
-  { "id": "GHSA-wpwg-r92p-fjjh", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" }
+  { "id": "GHSA-wpwg-r92p-fjjh", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" },
+  { "id": "GHSA-xm6h-2993-3ch9", "package": "tar", "version": "7.5.23", "until": "2026-12-31", "why": "The same" }
 ]
