@@ -10,11 +10,13 @@ export interface Answer {
   states: Partial<Record<Workflow, State>>;
   /** Whether GitHub's answer was as long as one answer can be. */
   full: boolean;
+  /** Whether it is a receiver's answer, which knows only what its cloud heard from its oldest run on. */
+  heard?: boolean;
 }
 export interface Row { id: string; workflow: string; how: string; result: string; kind: Result; started: string; took: string; url: string }
 export interface SlotRow { workflow: string; due: string; what: string; kind: SlotState; url: string | null }
 export interface DayRows { date: string; slots: SlotRow[] }
-export interface View { rows: Row[]; days: DayRows[]; off: string[]; full: boolean }
+export interface View { rows: Row[]; days: DayRows[]; off: string[]; full: boolean; since: string | null }
 
 /** As many rows as the page shows. */
 export const ROWS = 30;
@@ -31,7 +33,7 @@ export function view(answer: Answer, expected: Expected[], lang: Lang, words: Si
     const result = live.results[run.result] + (run.attempt > 1 ? `, ${live.attempt(run.attempt)}` : "");
     return { id: run.id, workflow: name(run.workflow, words), how: live.events[run.event], result, kind: run.result, started: stamp(lang, run.started ?? run.created, words), took: took === null ? "–" : live.took(took), url: runUrl(run) };
   });
-  const days = matchDays(expected, answer.runs, answer.asked, answer.full).map(({ date, slots }) => ({
+  const days = matchDays(expected, answer.runs, answer.asked, answer.full, 7, answer.heard === true).map(({ date, slots }) => ({
     date: day(lang, `${date}T12:00:00Z`),
     slots: slots.map((slot) => ({
       workflow: name(slot.workflow, words),
@@ -45,7 +47,9 @@ export function view(answer: Answer, expected: Expected[], lang: Lang, words: Si
     .map(({ workflow }) => workflow)
     .filter((workflow) => (answer.states[workflow] ?? "unknown") !== "active")
     .map((workflow) => live.off(name(workflow, words), live.states[answer.states[workflow] ?? "unknown"]));
-  return { rows, days, off, full: answer.full };
+  const oldest = answer.runs.reduce<string | null>((first, run) => (first === null || run.created < first ? run.created : first), null);
+  const since = answer.heard ? live.since(oldest ? stamp(lang, oldest, words) : null) : null;
+  return { rows, days, off, full: answer.full && !answer.heard, since };
 }
 
 /** What a reader of the page is told when it changes: the run that began first in GitHub's order, if its colour is new. */

@@ -130,6 +130,8 @@ function show(answer: Answer): void {
   // Hidden text is text that only machines read, so what is not shown is not there either.
   $("live-full").textContent = shown.full ? live.full : "";
   $("live-full").hidden = !shown.full;
+  $("live-since").textContent = shown.since ?? "";
+  $("live-since").hidden = shown.since === null;
 }
 
 /** This copy's own receiver, by the address that the page is served from, or none. */
@@ -184,7 +186,7 @@ async function ask(): Promise<void> {
         states = filterWorkflows(workflows);
         statesAsked = true;
       }
-      answer = heard ? { asked: heard.read, runs: heard.runs, states, full: heard.full } : { asked: iso(at), runs: filterRuns(runs), states, full: isFull(runs) };
+      answer = heard ? { asked: heard.read, runs: heard.runs, states, full: heard.full, heard: true } : { asked: iso(at), runs: filterRuns(runs), states, full: isFull(runs) };
     } catch {
       throw new Refused("answer");
     }

@@ -48,6 +48,7 @@ const ASKED: Record<string, unknown[][]> = {
   repos: [[5]],
   privacy: [["X"]],
   heard: [["X"]],
+  since: [["X"], [null]],
   receiver: [["X"]],
   fallback: [["X"]],
   asOf: [["X"]],

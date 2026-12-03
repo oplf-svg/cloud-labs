@@ -58,7 +58,9 @@ export interface SiteWords {
     /** A copy kept with the site, and GitHub's own answer, each with its time. */
     copy: (time: string) => string; asked: (time: string) => string;
     /** L1: an answer of this copy's own receiver, and which of the two the page shows. */
-    heard: (time: string) => string; source: { receiver: (host: string) => string; github: string; fallback: (why: string) => string };
+    heard: (time: string) => string;
+    /** Under a receiver's answer: it knows only what its own cloud heard while it was on, from its oldest run (null: none yet). */
+    since: (oldest: string | null) => string; source: { receiver: (host: string) => string; github: string; fallback: (why: string) => string };
     refused: (why: string, next: string) => string; why: { limit: string; network: string; answer: string };
     feed: { title: string; lead: string; workflow: string; how: string; result: string; started: string; took: string; open: string };
     events: Record<Event, string>; results: Record<Result, string>; states: Record<State, string>;
