@@ -427,9 +427,10 @@ locals {
     stop = [
       { Sid = "OnlyItsConcurrency", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = "arn:aws:lambda:${local.live_aws}:function:live-receiver" },
     ]
-    # What EventBridge acts as: start the runbook, and hand it its role.
+    # What EventBridge acts as: start the runbook, and hand it its role. AWS checks the start on the document itself as well as on
+    # its automation definition: with the definition alone, the rehearsal of 3 December was refused, and the stop did not start.
     start_stop = [
-      { Sid = "StartTheRunbook", Effect = "Allow", Action = ["ssm:StartAutomationExecution"], Resource = "arn:aws:ssm:${local.live_aws}:automation-definition/live-stop:*" },
+      { Sid = "StartTheRunbook", Effect = "Allow", Action = ["ssm:StartAutomationExecution"], Resource = ["arn:aws:ssm:${local.live_aws}:automation-definition/live-stop:*", "arn:aws:ssm:${local.live_aws}:document/live-stop"] },
       { Sid = "HandItItsRole", Effect = "Allow", Action = ["iam:PassRole"], Resource = local.live_aws_roles.stop, Condition = { StringEquals = { "iam:PassedToService" = "ssm.amazonaws.com" } } },
     ]
   }
