@@ -4,7 +4,7 @@
   "type": "module",
   "version": "0.0.0",
   "scripts": {
-    "build": "NG_CLI_ANALYTICS=false ng build"
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@angular/common": "21.2.26",
@@ -16,8 +16,9 @@
     "tslib": "2.9.1"
   },
   "devDependencies": {
+    "@angular-devkit/architect": "0.2102.31",
+    "@angular-devkit/core": "21.2.31",
     "@angular/build": "21.2.31",
-    "@angular/cli": "21.2.31",
     "@angular/compiler-cli": "21.2.26",
     "typescript": "5.9.3"
   }
