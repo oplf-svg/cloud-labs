@@ -1,5 +1,6 @@
 # The programs. They exist only once live.json names an image: webhook-platform's, by its fingerprint, which the deploy has
 # checked against GitHub's signature of how it was built.
+# Since 3 December one container runs the API and the worker together (PLATFORM_WORKER=inside).
 
 locals {
   apps     = local.image == null ? {} : { one = "ghcr.io/oplf-svg/webhook-platform@${local.image.digest}" }
