@@ -53,10 +53,11 @@ resource "azapi_resource" "app" {
         activeRevisionsMode = "Single"
         # The automatic stop and the switch change only these two, and scale below. It is made switched off ("on" in
         # live.json), so that its firewall, its tables and its roles can be made before it starts.
+        # transport is in Azure's own spelling, which it gives back: "http" would show as a change in every look.
         ingress = {
           external      = local.live.on
           targetPort    = 8080
-          transport     = "http"
+          transport     = "Http"
           allowInsecure = false
           traffic       = [{ latestRevision = true, weight = 100 }]
         }
