@@ -282,6 +282,13 @@ POLICY = {
     "public-address": ("lambda:InvokeFunctionUrl", ("StringEquals", "lambda:FunctionUrlAuthType", "NONE")),
     "through-the-public-address": ("lambda:InvokeFunction", ("Bool", "lambda:InvokedViaFunctionUrl", "true")),
 }
+# What Terraform's AWS provider adds by itself when it makes a public address (aws_lambda_function_url with NONE): the same two
+# rights, under the names the console gives them. Seen on 2 December, all four written by the deploy in the same second.
+# Allowed only exactly like ours: the same right, to anyone, with the same condition and nothing more.
+PROVIDER = {
+    "FunctionURLAllowPublicAccess": POLICY["public-address"],
+    "FunctionURLAllowInvokeAction": POLICY["through-the-public-address"],
+}
 
 
 def held(condition, operator, key, value):
@@ -291,12 +298,12 @@ def held(condition, operator, key, value):
 
 
 def nothing_else_reaches_it(aws):
-    """The function's own policy holds only this stack's two statements, nothing makes Lambda call it, and the stop's rule has
+    """The function's own policy holds only this stack's two statements (and the provider's copies of them), nothing makes Lambda call it, and the stop's rule has
     one target."""
     found = aws("lambda", "get-policy", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
     if found is not None:
         for statement in json.loads(found.get("Policy", "{}")).get("Statement", []):
-            action, held_by = POLICY.get(statement.get("Sid"), (None, ("", "", "")))
+            action, held_by = {**POLICY, **PROVIDER}.get(statement.get("Sid"), (None, ("", "", "")))
             # The same name with another right, another principal, or without its condition and its value, is something more too.
             if (action is None or statement.get("Effect") != "Allow" or statement.get("Principal") not in ("*", {"AWS": "*"})
                     or statement.get("Action") != action or not held(statement.get("Condition"), *held_by)):
