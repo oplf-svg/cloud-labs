@@ -427,10 +427,11 @@ locals {
     stop = [
       { Sid = "OnlyItsConcurrency", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = "arn:aws:lambda:${local.live_aws}:function:live-receiver" },
     ]
-    # What EventBridge acts as: start the runbook, and hand it its role. AWS checks the start on the document itself as well as on
-    # its automation definition: with the definition alone, the rehearsal of 3 December was refused, and the stop did not start.
+    # What EventBridge acts as: start the runbook, and hand it its role. AWS checks the start on the document and on the execution
+    # that it makes (Service Authorization Reference: both required), and EventBridge names the automation definition. The
+    # rehearsals of 3 December were refused twice, first on the document and then on the execution, and the stop did not start.
     start_stop = [
-      { Sid = "StartTheRunbook", Effect = "Allow", Action = ["ssm:StartAutomationExecution"], Resource = ["arn:aws:ssm:${local.live_aws}:automation-definition/live-stop:*", "arn:aws:ssm:${local.live_aws}:document/live-stop"] },
+      { Sid = "StartTheRunbook", Effect = "Allow", Action = ["ssm:StartAutomationExecution"], Resource = ["arn:aws:ssm:${local.live_aws}:automation-definition/live-stop:*", "arn:aws:ssm:${local.live_aws}:document/live-stop", "arn:aws:ssm:${local.live_aws}:automation-execution/*"] },
       { Sid = "HandItItsRole", Effect = "Allow", Action = ["iam:PassRole"], Resource = local.live_aws_roles.stop, Condition = { StringEquals = { "iam:PassedToService" = "ssm.amazonaws.com" } } },
     ]
   }

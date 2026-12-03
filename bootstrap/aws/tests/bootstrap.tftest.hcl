@@ -572,7 +572,7 @@ run "live_aws" {
       }
       && jsondecode(aws_iam_role_policy.live_receiver["stop"].policy).Statement == [{ Sid = "OnlyItsConcurrency", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver" }]
       && length(jsondecode(aws_iam_role_policy.live_receiver["start_stop"].policy).Statement) == 2
-      && one([for s in jsondecode(aws_iam_role_policy.live_receiver["start_stop"].policy).Statement : s.Resource if s.Sid == "StartTheRunbook"]) == ["arn:aws:ssm:eu-west-2:111122223333:automation-definition/live-stop:*", "arn:aws:ssm:eu-west-2:111122223333:document/live-stop"]
+      && one([for s in jsondecode(aws_iam_role_policy.live_receiver["start_stop"].policy).Statement : s.Resource if s.Sid == "StartTheRunbook"]) == ["arn:aws:ssm:eu-west-2:111122223333:automation-definition/live-stop:*", "arn:aws:ssm:eu-west-2:111122223333:document/live-stop", "arn:aws:ssm:eu-west-2:111122223333:automation-execution/*"]
       && one([for s in jsondecode(aws_iam_role_policy.live_receiver["start_stop"].policy).Statement : s.Resource if s.Sid == "HandItItsRole"]) == "arn:aws:iam::111122223333:role/workload/live-stop"
     )
     error_message = "The function may use its table, its index, its one secret and its logs; the stop its concurrency; EventBridge start the stop. Nothing else."
