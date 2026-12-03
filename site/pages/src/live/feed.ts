@@ -9,7 +9,8 @@ export const WORKFLOWS_URL = `${API}/workflows`;
 /** As many runs as one answer can hold. An answer this long may not reach back over the whole window. */
 export const PAGE = 100;
 
-export const WORKFLOWS = ["ci", "site", "sign-in", "nightly-destroy", "cost"] as const;
+// live and live-aws deploy the live feed: the receivers that /live/ asks (.github/workflows/live.yml and live-aws.yml).
+export const WORKFLOWS = ["ci", "site", "sign-in", "nightly-destroy", "cost", "live", "live-aws"] as const;
 export const EVENTS = ["schedule", "push", "workflow_dispatch", "pull_request"] as const;
 export const RESULTS = ["success", "failure", "cancelled", "skipped", "timed_out", "action_required", "startup_failure", "neutral", "stale", "running", "waiting"] as const;
 export const STATES = ["active", "disabled_manually", "disabled_inactivity"] as const;
@@ -103,7 +104,9 @@ export interface Expected {
   times: string[];
 }
 
-export type SlotState = "started" | "not-yet" | "not-started" | "outside";
+/** outside: before the oldest run of a full answer from GitHub. unheard: before the oldest run that a receiver holds, which knows
+ * only what came after the webhook was added and while its cloud was on. Neither is judged. */
+export type SlotState = "started" | "not-yet" | "not-started" | "outside" | "unheard";
 export interface Slot {
   workflow: Workflow;
   /** When the clock should have started it, ISO in UTC. */
@@ -126,20 +129,23 @@ const DAY = 24 * 60 * 60 * 1000;
  * so each scheduled run, in the order they came, takes the first free time of its workflow on its own day (UTC), or else the
  * latest free time before it, at most two days earlier. So a start that GitHub dropped stays free and is seen, and the runs
  * after it do not move. A time counts as not started only when its day is over and 24 hours more have passed, because GitHub
- * has started runs more than ten hours late. When GitHub's answer was full, a time before its oldest run is outside it.
+ * has started runs more than ten hours late. When GitHub's answer was full, a time before its oldest run is outside it. A
+ * receiver's answer (`heard`) knows nothing from before its oldest run, full or not, so a time before it that no run took is
+ * unheard, never not started; with no run at all, every time is.
  */
-export function matchDays(expected: Expected[], runs: Run[], now: string, full = false, days = 7): Day[] {
+export function matchDays(expected: Expected[], runs: Run[], now: string, full = false, days = 7, heard = false): Day[] {
   const at = Date.parse(now);
   const dayOf = (moment: number) => Date.UTC(new Date(moment).getUTCFullYear(), new Date(moment).getUTCMonth(), new Date(moment).getUTCDate());
   const today = dayOf(at);
-  const seenFrom = full && runs.length > 0 ? Math.min(...runs.map((run) => Date.parse(run.created))) : -Infinity;
+  const oldest = runs.length > 0 ? Math.min(...runs.map((run) => Date.parse(run.created))) : at;
+  const seenFrom = heard || (full && runs.length > 0) ? oldest : -Infinity;
   const all: Array<Slot & { at: number; day: number }> = [];
   for (let i = days - 1; i >= 0; i -= 1) {
     const date = today - i * DAY;
     for (const { workflow, times } of expected) {
       for (const hhmm of times) {
         const due = date + (Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3))) * 60000;
-        if (due <= at) all.push({ workflow, due: new Date(due).toISOString().replace(".000Z", "Z"), state: due < seenFrom ? "outside" : "not-yet", at: due, day: date });
+        if (due <= at) all.push({ workflow, due: new Date(due).toISOString().replace(".000Z", "Z"), state: "not-yet", at: due, day: date });
       }
     }
   }
@@ -151,6 +157,8 @@ export function matchDays(expected: Expected[], runs: Run[], now: string, full =
     const slot = free.find((one) => one.day === dayOf(came)) ?? free[free.length - 1];
     if (slot) Object.assign(slot, { state: "started", run, late: Math.floor((came - slot.at) / 60000) });
   }
+  // Only after the runs took their times, so that the oldest run still takes its own, which came before it.
+  for (const slot of all) if (slot.state === "not-yet" && slot.at < seenFrom) slot.state = heard ? "unheard" : "outside";
   for (const slot of all) if (slot.state === "not-yet" && at >= slot.day + 2 * DAY) slot.state = "not-started";
   const result: Day[] = [];
   for (let i = 0; i < days; i += 1) {

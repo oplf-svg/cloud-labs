@@ -153,6 +153,28 @@ describe("the times next to the runs", () => {
     expect(seen.find((one) => one.date === "2026-11-28")!.slots.every((one) => one.state === "outside")).toBe(true);
     expect(seen.find((one) => one.date === "2026-11-29")!.slots.map((one) => one.state)).toEqual(["not-started", "not-started", "not-started"]);
   });
+
+  // A receiver holds only the runs that came after its webhook was added, and while its cloud was on: on 3 December 2026 its
+  // first was a run of ci at 14:56, while the clock's nights before it did run.
+  it("never say not started for a time before the oldest run that a receiver holds, full or not", () => {
+    const now = "2026-12-03T17:05:00Z";
+    const first = run({ id: "47132467901", workflow: "ci", event: "pull_request", created: "2026-12-03T14:56:00Z" });
+    const days = matchDays(EXPECTED, [first], now, false, 7, true);
+    const before = days.flatMap((one) => one.slots).filter((slot) => slot.due < first.created);
+    expect(before.length).toBeGreaterThan(10);
+    expect(new Set(before.map((slot) => slot.state))).toEqual(new Set(["unheard"]));
+    // The same runs from GitHub, which holds all of them: there those times were not started.
+    expect(matchDays(EXPECTED, [first], now, false, 7).flatMap((one) => one.slots).some((slot) => slot.state === "not-started")).toBe(true);
+    // With no run at all, a receiver knows no time.
+    expect(new Set(matchDays(EXPECTED, [], now, false, 7, true).flatMap((one) => one.slots.map((slot) => slot.state)))).toEqual(new Set(["unheard"]));
+  });
+
+  it("let the oldest run that a receiver holds still take its own time, and judge the times after it", () => {
+    const night = [{ workflow: "nightly-destroy" as const, times: ["02:17"] }];
+    const late = run({ id: "7", created: "2026-11-29T03:00:00Z" });
+    const days = matchDays(night, [late], "2026-12-02T12:00:00Z", false, 5, true).map((one) => `${one.date} ${one.slots[0]!.state}`);
+    expect(days).toEqual(["2026-12-02 not-yet", "2026-12-01 not-yet", "2026-11-30 not-started", "2026-11-29 started", "2026-11-28 unheard"]);
+  });
 });
 
 describe("what the page says", () => {
@@ -166,6 +188,25 @@ describe("what the page says", () => {
     expect(shown.full).toBe(false);
     expect(shown.days[1]!.slots[2]!.what).toBe(`${words.live.slots.started(words.live.late(13 * 60))}, ${words.live.results.success}`);
     expect(shown.rows[0]!.url).toBe("https://github.com/oplf-svg/cloud-labs/actions/runs/46497946362");
+  });
+
+  it.each(LANGS)("says under a receiver's answer from when it knows, and not that GitHub's answer was full (%s)", (lang) => {
+    const words = WORDS[lang];
+    const runs = [run({ id: "2", created: "2026-12-01T15:10:00Z", event: "push" })];
+    const shown = view({ asked: AT, runs, states: {}, full: true, heard: true }, EXPECTED, lang, words);
+    expect(shown.since).toBe(words.live.since(stamp(lang, "2026-12-01T15:10:00Z", words)));
+    expect(shown.full).toBe(false);
+    expect(shown.days.flatMap((one) => one.slots).filter((slot) => slot.kind === "unheard").every((slot) => slot.what === words.live.slots.unheard)).toBe(true);
+    expect(view({ asked: AT, runs: [], states: {}, full: false, heard: true }, EXPECTED, lang, words).since).toBe(words.live.since(null));
+    expect(view({ asked: AT, runs, states: {}, full: false }, EXPECTED, lang, words).since).toBeNull();
+  });
+
+  it("knows the live feed's own two workflows by the names in their files", () => {
+    for (const name of ["live", "live-aws"]) {
+      expect(read(`.github/workflows/${name}.yml`).split("\n")[0]).toBe(`name: ${name}`);
+      const [shown] = filterRuns({ workflow_runs: [{ id: 5, path: `.github/workflows/${name}.yml`, event: "push", status: "completed", conclusion: "success", created_at: AT, updated_at: AT }] });
+      expect(view({ asked: AT, runs: [shown!], states: {}, full: false }, EXPECTED, "en", WORDS.en).rows[0]!.workflow).toBe(name);
+    }
   });
 
   it("names a run that was tried twice, and a workflow that is off", () => {

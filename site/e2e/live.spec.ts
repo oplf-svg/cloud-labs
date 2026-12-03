@@ -261,6 +261,27 @@ for (const cloud of ["azure", "aws"] as const) {
   });
 }
 
+// On 3 December 2026 the receivers held only the runs from after their webhooks were added; the nights before had run.
+test("says no time before the receiver's oldest run was not started, and judges them again from GitHub when it falls back", async ({ page }) => {
+  await page.clock.install({ time: NOW });
+  await github(page, [{ body: RUNS }]);
+  const body = { ...LIVE, runs: [{ ...LIVE.runs[0], run: 46147271999, workflow: "live-aws", event: "push", status: "completed", conclusion: "success" }, ...LIVE.runs] };
+  await copy(page, "aws", [{ body }, { status: 503 }]);
+  await page.goto(`https://${PLACES.aws}/live/`);
+  await expect(page.locator("#live-source")).toHaveText(/^From this copy's own receiver/);
+  await expect(page.locator("#live-since")).toHaveText("This copy's receiver knows only the runs that its own cloud heard while it was on; the oldest it holds is from December 1, 2026, 02:17 UTC. The times before that are not judged.");
+  await expect(page.locator('#live-days tr[data-kind="not-started"]')).toHaveCount(0);
+  await expect(page.locator('#live-days tr[data-kind="unheard"]').first()).toContainText("before the oldest run that this copy's receiver holds");
+  await expect(page.locator("#live-rows")).toContainText("live-aws");
+  await expect(page.locator("#live-rows")).not.toContainText("a workflow that the page does not know");
+  // GitHub holds every run, so from its answer the times are judged as before, and the line about the receiver goes.
+  await page.clock.runFor(10 * 1000);
+  await expect(page.locator("#live-source")).toHaveText(/^From GitHub's API, because/);
+  await expect(page.locator("#live-since")).toBeHidden();
+  await expect(page.locator('#live-days tr[data-kind="unheard"]')).toHaveCount(0);
+  await expect(page.locator('#live-days tr[data-kind="not-started"]').first()).toBeVisible();
+});
+
 test("falls back to GitHub at its own pace when the receiver does not answer, and says so", async ({ page }) => {
   await page.clock.install({ time: NOW });
   const gh = await github(page, [{ body: runs(NEW) }]);

@@ -40,6 +40,7 @@ const data = JSON.stringify({ expected: EXPECTED, copy }).replaceAll("<", "\\u00
       <h2 id="expected-title">{live.expected.title}</h2>
       <p class="lead after">{live.expected.lead}</p>
       <p class="after quiet-text" id="live-full" hidden={!shown.full}>{shown.full ? live.full : ""}</p>
+      <p class="after quiet-text" id="live-since" hidden={shown.since === null}>{shown.since ?? ""}</p>
       <div id="live-days">
         {shown.days.map((one) => (
           <div class="day">
