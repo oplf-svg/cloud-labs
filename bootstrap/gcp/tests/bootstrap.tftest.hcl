@@ -567,6 +567,9 @@ run "showcase" {
       && google_monitoring_notification_channel.stop.type == "pubsub"
       && google_monitoring_notification_channel.stop.display_name == "live-stop"
       && google_monitoring_notification_channel.stop.project == "example-live-1"
+      && google_monitoring_notification_channel.stop.labels == tomap({ topic = google_pubsub_topic.live_stop.id })
+      # live-gcp's stack finds both channels by these names and types, and makes none.
+      && { for c in [google_monitoring_notification_channel.stop, google_monitoring_notification_channel.mail] : c.display_name => c.type } == { "live-stop" = "pubsub", "live-mail" = "email" }
       # Google makes its account with the first Pub/Sub channel, so the grant waits for that channel.
       && strcontains(regex("(?s)resource \"google_pubsub_topic_iam_member\" \"monitoring\" \\{.*?\\n\\}\\n", file("showcase.tf")), "depends_on = [google_monitoring_notification_channel.stop]")
     )
