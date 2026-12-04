@@ -16,6 +16,18 @@ from unittest import mock
 
 import deploy
 
+
+# The real sender, for the tests of it alone.
+REAL_POST = deploy.post
+
+
+def setUpModule():
+    """No test sends anything to a real receiver: one that forgets to pretend one is stopped here."""
+    patcher = mock.patch.object(deploy, "post", side_effect=AssertionError("a test reached the real sender"))
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
 # Where a runner keeps a job's files. Each job's folder in it is removed at its end.
 RUNNER = tempfile.mkdtemp()
 ENV = {
@@ -461,12 +473,14 @@ class Apply(unittest.TestCase):
                 world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing, calls={300: 0, 86400: calls})
                 aws = lambda *c, **o: json.loads(world.run(["aws", *c]).stdout or "{}")
                 terraform = mock.Mock()
+                terraform.apply.return_value = URL
                 out = io.StringIO()
                 with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
                         mock.patch.object(deploy, "read_settings", lambda: ON), mock.patch.object(deploy, "check_image", lambda *a: None), \
                         mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
                         mock.patch.object(deploy, "prepare", lambda *a, **k: (aws, terraform, plan(), "a" * 64)):
-                    result = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}], now=lambda: 1_800_000_000)
+                    result = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}], now=lambda: 1_800_000_000,
+                                         deliver=Receiver(), sleep=lambda _: None)
                 self.assertEqual(result, code, out.getvalue())
                 self.assertEqual(terraform.apply.called, not code)
 
@@ -475,13 +489,14 @@ class Apply(unittest.TestCase):
             with self.subTest(on=on):
                 calls = []
                 terraform = mock.Mock()
+                terraform.apply.return_value = URL
                 out = io.StringIO()
                 with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
                         mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on}), \
                         mock.patch.object(deploy, "check_image", lambda *a: None), \
                         mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
                         mock.patch.object(deploy, "prepare", lambda *a, **k: (lambda *c, **o: calls.append(c) or {}, terraform, plan(), "a" * 64)):
-                    code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}])
+                    code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}], deliver=Receiver(), sleep=lambda _: None)
                 self.assertEqual(code, 0, out.getvalue())
                 terraform.apply.assert_called_once()
                 self.assertEqual(len([c for c in calls if c[:2] == ("cloudwatch", "set-alarm-state")]), armed)
@@ -490,6 +505,245 @@ class Apply(unittest.TestCase):
         self.assertEqual(deploy.SUBJECT["look"], deploy.SUBJECTS["cloud-labs"]["plan"])
         self.assertEqual({deploy.SUBJECT[step] for step in ("apply", "stop", "start")}, {deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"]})
         self.assertTrue(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"].endswith(":environment:live-aws:ref:refs/heads/main"))
+
+
+URL = "https://abcdefghijklmnopqrstuvwxyz012345.lambda-url.eu-west-2.on.aws/"
+
+
+class Receiver:
+    """A pretended receiver: by default it answers as webhook-platform's does. answers: a list per request kind, taken in turn,
+    of (status, body) or None for no answer."""
+
+    def __init__(self, signed=None, unsigned=None):
+        self.seen = []
+        self.answers = {True: list(signed or [(401, b'{"result":"refused"}')]), False: list(unsigned or [(400, b'{"result":"malformed"}')])}
+
+    def __call__(self, url, body, headers):
+        self.seen.append((url, body, dict(headers)))
+        queue = self.answers["X-Hub-Signature-256" in headers]
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+
+class Stranger(unittest.TestCase):
+    """The site's spec of the lines a receiver's deploy prints after asking its receiver as a stranger."""
+
+    def ask(self, receiver, state=5, address=URL):
+        naps = []
+        out = io.StringIO()
+        with redirect_stdout(out):
+            right = deploy.ask_as_stranger(address, state, receiver, naps.append)
+        return right, out.getvalue(), naps
+
+    def test_a_receiver_that_answers_right(self):
+        receiver = Receiver()
+        right, out, naps = self.ask(receiver)
+        self.assertTrue(right)
+        self.assertEqual(out, "The receiver, asked as a stranger:\n"
+                              "ok   a delivery with a wrong signature: refused\n"
+                              "ok   a delivery without a signature: malformed\n")
+        self.assertEqual(naps, [])
+        self.assertEqual([url for url, _, _ in receiver.seen], [URL + "hooks/github-cloud-labs"] * 2)
+
+    def test_the_two_deliveries_are_well_formed_and_signed_by_nobody(self):
+        receiver = Receiver()
+        self.ask(receiver)
+        self.ask(receiver)
+        (_, body, wrong), (_, same, unsigned), (_, _, again), _ = receiver.seen
+        self.assertEqual(body, same)
+        event = json.loads(body)
+        self.assertEqual((event["repository"]["full_name"], event["workflow_run"]["id"]), ("oplf-svg/cloud-labs", 1))
+        for headers in (wrong, unsigned):
+            self.assertEqual((headers["Content-Type"], headers["X-GitHub-Event"]), ("application/json", "workflow_run"))
+            self.assertRegex(headers["X-GitHub-Delivery"], r"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
+        self.assertRegex(wrong["X-Hub-Signature-256"], r"\Asha256=[0-9a-f]{64}\Z")
+        self.assertNotIn("X-Hub-Signature-256", unsigned)
+        # A key made in each run and thrown away: never the same twice, and not one anybody could know.
+        self.assertNotEqual(wrong["X-Hub-Signature-256"], again["X-Hub-Signature-256"])
+        self.assertNotEqual(wrong["X-GitHub-Delivery"], unsigned["X-GitHub-Delivery"])
+        for known in (b"", *(value.encode() for value in ENV.values())):
+            self.assertNotEqual(wrong["X-Hub-Signature-256"][7:], deploy.hmac.new(known, body, "sha256").hexdigest())
+
+    def test_a_receiver_that_takes_what_nobody_signed_is_red(self):
+        right, out, _ = self.ask(Receiver(signed=[(202, b'{"result":"stored"}')], unsigned=[(202, b'{"result":"stored"}')]))
+        self.assertFalse(right)
+        self.assertEqual(out, "The receiver, asked as a stranger:\n"
+                              "FAIL a delivery with a wrong signature: HTTP 202, should be refused\n"
+                              "FAIL a delivery without a signature: HTTP 202, should be malformed\n")
+
+    def test_the_right_status_with_another_body(self):
+        for body in (b'{"result":"malformed"}', b'{"result":"refused","more":1}', b"refused", b"", b"[]", b'{"result":"refused"} x'):
+            with self.subTest(body=body):
+                right, out, _ = self.ask(Receiver(signed=[(401, body)]))
+                self.assertFalse(right)
+                self.assertIn("FAIL a delivery with a wrong signature: HTTP 401, another answer, should be refused\n", out)
+                self.assertIn("ok   a delivery without a signature: malformed\n", out)
+        # Any spacing is the same answer.
+        self.assertTrue(self.ask(Receiver(signed=[(401, b'{ "result" : "refused" }\n')]))[0])
+
+    def test_one_line_fails_the_other_is_still_asked_and_printed(self):
+        right, out, _ = self.ask(Receiver(unsigned=[(401, b'{"result":"refused"}')]))
+        self.assertFalse(right)
+        self.assertEqual(out.splitlines()[1:], ["ok   a delivery with a wrong signature: refused",
+                                                "FAIL a delivery without a signature: HTTP 401, should be malformed"])
+
+    def test_a_waking_function_is_asked_again_ten_seconds_apart(self):
+        receiver = Receiver(signed=[None, (503, b""), (502, b""), (401, b'{"result":"refused"}')])
+        right, out, naps = self.ask(receiver)
+        self.assertTrue(right, out)
+        self.assertEqual(naps, [10, 10, 10])
+        self.assertEqual(len(receiver.seen), 5)
+
+    def test_six_tries_without_an_answer(self):
+        receiver = Receiver(signed=[None], unsigned=[(504, b"")])
+        right, out, naps = self.ask(receiver)
+        self.assertFalse(right)
+        self.assertIn("FAIL a delivery with a wrong signature: no answer, should be refused\n", out)
+        # The last answer was one, only a waking one: said as its status.
+        self.assertIn("FAIL a delivery without a signature: HTTP 504, should be malformed\n", out)
+        self.assertEqual((len(receiver.seen), naps), (12, [10] * 10))
+
+    def test_no_answer_only_when_no_try_got_one(self):
+        right, out, _ = self.ask(Receiver(signed=[(504, b""), None]))
+        self.assertFalse(right)
+        self.assertIn("FAIL a delivery with a wrong signature: HTTP 504, should be refused\n", out)
+
+    def test_any_other_answer_is_final(self):
+        for status in (429, 500, 404, 200):
+            with self.subTest(status=status):
+                receiver = Receiver(signed=[(status, b""), (401, b'{"result":"refused"}')])
+                right, out, _ = self.ask(receiver)
+                self.assertFalse(right)
+                self.assertIn(f"FAIL a delivery with a wrong signature: HTTP {status}, should be refused\n", out)
+                self.assertEqual(len(receiver.seen), 2)
+
+    def test_off_is_not_asked(self):
+        for state in (0, None):
+            with self.subTest(state=state):
+                receiver = Receiver()
+                right, out, _ = self.ask(receiver, state=state)
+                self.assertTrue(right)
+                self.assertEqual(out, "The receiver is off, so it was not asked as a stranger.\n")
+                self.assertEqual(receiver.seen, [])
+        # Nothing reserved is on too.
+        self.assertIn("ok   a delivery without", self.ask(Receiver(), state=deploy.UNLIMITED)[1])
+
+    def test_only_the_functions_own_address_is_asked(self):
+        for address in (None, "", "https://example.com/", "http://abcdefghijklmnopqrstuvwxyz012345.lambda-url.eu-west-2.on.aws/",
+                        "https://abcdefghijklmnopqrstuvwxyz012345.lambda-url.us-east-1.on.aws/", URL + "x", URL.replace(".on.aws", ".on.aws.example.com")):
+            with self.subTest(address=address):
+                receiver = Receiver()
+                with self.assertRaises(deploy.Stop):
+                    self.ask(receiver, address=address)
+                self.assertEqual(receiver.seen, [])
+        self.assertTrue(self.ask(Receiver(), address=URL.rstrip("/"))[0])
+
+    def test_the_lines_say_nothing_of_the_address_or_the_answer(self):
+        _, out, _ = self.ask(Receiver(signed=[(401, b'{"result":"secret-looking"}')], unsigned=[(418, b"body")]))
+        for word in ("lambda-url", "abcdefghij", "secret-looking", "body", "github-cloud-labs"):
+            self.assertNotIn(word, out)
+
+    def apply(self, receiver, on=True, standing=5):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing)
+        aws = lambda *c, **o: json.loads(world.run(["aws", *c]).stdout or "{}")
+        terraform = mock.Mock()
+        terraform.apply.return_value = URL
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on}), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (aws, terraform, plan(), "a" * 64)):
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}],
+                               now=lambda: 1_800_000_000, sleep=lambda _: None, deliver=receiver)
+        return code, out.getvalue()
+
+    def test_a_deploy_asks_right_after_its_final_state(self):
+        code, out = self.apply(Receiver())
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        at = lines.index("live-receiver: on, at most 5 at once")
+        self.assertEqual(lines[at + 1:], ["The receiver, asked as a stranger:",
+                                          "ok   a delivery with a wrong signature: refused",
+                                          "ok   a delivery without a signature: malformed"])
+
+    def test_a_deploy_with_a_fail_line_is_red_after_both_lines(self):
+        code, out = self.apply(Receiver(signed=[(202, b'{"result":"stored"}')]))
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL a delivery with a wrong signature: HTTP 202, should be refused\n"
+                      "ok   a delivery without a signature: malformed\n"
+                      "Stopped. The receiver did not answer a stranger as it should.\n", out)
+
+    def test_a_deploy_that_leaves_it_off_says_so(self):
+        receiver = Receiver()
+        code, out = self.apply(receiver, on=False, standing=0)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.splitlines()[-2:], ["live-receiver: off: the address answers 429", "The receiver is off, so it was not asked as a stranger."])
+        self.assertEqual(receiver.seen, [])
+
+
+class Post(unittest.TestCase):
+    """post() against a real server on this machine: the answer of a refusal is read, and nothing is followed."""
+
+    def serve(self, status, body, location=None):
+        import http.server
+        import threading
+
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.path, dict(self.headers), self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(status)
+                if location:
+                    self.send_header("Location", location)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}", seen
+
+    def test_a_refusal_is_read_as_status_and_body(self):
+        base, seen = self.serve(401, b'{"result":"refused"}')
+        self.assertEqual(REAL_POST(base + "/hooks/github-cloud-labs", b"{}", {"X-GitHub-Event": "workflow_run"}), (401, b'{"result":"refused"}'))
+        self.assertEqual(seen[0][0], "/hooks/github-cloud-labs")
+        self.assertEqual(seen[0][2], b"{}")
+
+    def test_a_redirect_is_not_followed(self):
+        base, seen = self.serve(307, b"", location="/elsewhere")
+        self.assertEqual(REAL_POST(base + "/hooks/github-cloud-labs", b"{}", {})[0], 307)
+        self.assertEqual(len(seen), 1)
+
+    def test_a_broken_answer_is_no_answer(self):
+        import socket
+        import threading
+
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+
+        def garble():
+            connection, _ = listener.accept()
+            connection.recv(65536)
+            connection.sendall(b"HTTP/1.1 401 Unauthorized\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nab")
+            connection.close()
+
+        threading.Thread(target=garble, daemon=True).start()
+        self.assertIsNone(REAL_POST(f"http://127.0.0.1:{listener.getsockname()[1]}/hooks/github-cloud-labs", b"{}", {}, timeout=5))
+
+    def test_nobody_there_is_no_answer(self):
+        import socket
+
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        self.assertIsNone(REAL_POST(f"http://127.0.0.1:{port}/hooks/github-cloud-labs", b"{}", {}, timeout=2))
 
 
 class NothingElse(unittest.TestCase):
