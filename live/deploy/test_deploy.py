@@ -485,8 +485,273 @@ class Morning(unittest.TestCase):
 
 
 
+RIGHT = [
+    "The receiver, asked as a stranger:",
+    "ok   a delivery with a wrong signature: refused",
+    "ok   a delivery without a signature: malformed",
+]
+SIGNATURE = re.compile("sha256=[0-9a-f]{64}")
+GUID = re.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+class Receiver:
+    """A receiver as webhook-platform should be: 401 refused to a wrong signature, 400 malformed without one. `wrong` answers
+    everything with one (status, body) instead; `script` gives the answers in turn, None for no answer. Anything that is not a
+    delivery goes to the pretended GitHub and Azure."""
+
+    def __init__(self, wrong=None, script=None):
+        self.wrong, self.script, self.deliveries = wrong, list(script) if script is not None else None, []
+        self.world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
+
+    def send(self, method, url, headers=None, body=None):
+        if not url.endswith(deploy.HOOK):
+            return self.world.send(method, url, headers, body)
+        self.deliveries.append((method, url, dict(headers), body))
+        if self.script is not None:
+            answer = self.script.pop(0)
+            if answer is None:
+                raise OSError("no answer")
+            return answer[0], {}, answer[1]
+        if self.wrong is not None:
+            return self.wrong[0], {}, self.wrong[1]
+        if "X-Hub-Signature-256" in headers:
+            return 401, {}, b'{"result":"refused"}'
+        return 400, {}, b'{ "result" : "malformed" }'
+
+
+class Stranger(unittest.TestCase):
+    BASE = "https://ca-live.example.uksouth.azurecontainerapps.io"
+
+    def ask(self, receiver, key=b"k" * 32):
+        out, slept = io.StringIO(), []
+        with redirect_stdout(out):
+            try:
+                deploy.ask_as_stranger(self.BASE, receiver.send, slept.append, key=key)
+                stopped = False
+            except deploy.Stop:
+                stopped = True
+        return out.getvalue().splitlines(), stopped, slept
+
+    def test_a_receiver_that_turns_strangers_away(self):
+        lines, stopped, slept = self.ask(Receiver())
+        self.assertEqual((lines, stopped, slept), (RIGHT, False, []))
+
+    def test_what_is_sent(self):
+        receiver = Receiver()
+        self.ask(receiver, key=b"x" * 32)
+        (first, second) = receiver.deliveries
+        for method, url, headers, body in (first, second):
+            self.assertEqual((method, url), ("POST", self.BASE + "/hooks/github-cloud-labs"))
+            self.assertEqual((headers["Content-Type"], headers["X-GitHub-Event"]), ("application/json", "workflow_run"))
+            self.assertRegex(headers["X-GitHub-Delivery"], GUID)
+            self.assertEqual(len(headers["X-GitHub-Delivery"]), 36)
+            event = json.loads(body)
+            self.assertEqual((event["repository"]["full_name"], event["workflow_run"]["id"]), ("oplf-svg/cloud-labs", 1))
+        self.assertNotEqual(first[2]["X-GitHub-Delivery"], second[2]["X-GitHub-Delivery"])
+        self.assertTrue(SIGNATURE.fullmatch(first[2]["X-Hub-Signature-256"]))
+        # Signed with the key of this run, over exactly the body sent.
+        self.assertEqual(first[2]["X-Hub-Signature-256"], "sha256=" + deploy.hmac.new(b"x" * 32, first[3], "sha256").hexdigest())
+        self.assertNotIn("X-Hub-Signature-256", second[2])
+        self.assertEqual(first[3], second[3])
+
+    def test_each_run_signs_with_a_new_key(self):
+        signatures = []
+        for _ in range(2):
+            receiver = Receiver()
+            out = io.StringIO()
+            with redirect_stdout(out):
+                deploy.ask_as_stranger(self.BASE, receiver.send, lambda s: None)
+            signatures.append(receiver.deliveries[0][2]["X-Hub-Signature-256"])
+        self.assertNotEqual(*signatures)
+
+    def test_no_secret_is_read(self):
+        source = pathlib.Path(deploy.__file__).read_text()
+        part = source[source.index("# The receiver, asked as a stranger."):source.index("# Terraform")]
+        self.assertNotRegex(part, r"env\[|environ|SECRET|vault|token")
+
+    def test_a_receiver_that_takes_everything(self):
+        lines, stopped, _ = self.ask(Receiver(wrong=(202, b'{"result":"accepted"}')))
+        self.assertTrue(stopped)
+        self.assertEqual(lines, [RIGHT[0], "FAIL a delivery with a wrong signature: HTTP 202, should be refused",
+                                 "FAIL a delivery without a signature: HTTP 202, should be malformed"])
+
+    def test_the_right_status_with_another_answer(self):
+        lines, stopped, _ = self.ask(Receiver(script=[(401, b'{"result":"refused","why":"x"}'), (400, b"malformed")]))
+        self.assertTrue(stopped)
+        self.assertEqual(lines[1:], ["FAIL a delivery with a wrong signature: HTTP 401, another answer, should be refused",
+                                     "FAIL a delivery without a signature: HTTP 400, another answer, should be malformed"])
+
+    def test_the_answers_swapped(self):
+        lines, stopped, _ = self.ask(Receiver(script=[(400, b'{"result":"malformed"}'), (401, b'{"result":"refused"}')]))
+        self.assertTrue(stopped)
+        self.assertEqual(lines[1:], ["FAIL a delivery with a wrong signature: HTTP 400, should be refused",
+                                     "FAIL a delivery without a signature: HTTP 401, should be malformed"])
+
+    def test_one_wrong_is_enough_and_both_lines_are_printed(self):
+        lines, stopped, _ = self.ask(Receiver(script=[(401, b'{"result":"refused"}'), (200, b"")]))
+        self.assertTrue(stopped)
+        self.assertEqual(lines, [*RIGHT[:2], "FAIL a delivery without a signature: HTTP 200, should be malformed"])
+
+    def test_a_receiver_that_wakes(self):
+        script = [None, (503, b""), (502, b""), (401, b'{"result":"refused"}'), (504, b""), (400, b'{"result":"malformed"}')]
+        lines, stopped, slept = self.ask(Receiver(script=script))
+        self.assertEqual((lines, stopped), (RIGHT, False))
+        self.assertEqual(slept, [10, 10, 10, 10])
+
+    def test_a_receiver_that_never_answers(self):
+        lines, stopped, slept = self.ask(Receiver(script=[None] * 12))
+        self.assertTrue(stopped)
+        self.assertEqual(lines[1:], ["FAIL a delivery with a wrong signature: no answer, should be refused",
+                                     "FAIL a delivery without a signature: no answer, should be malformed"])
+        self.assertEqual(slept, [10] * 10)
+
+    def test_a_receiver_that_stays_asleep(self):
+        lines, stopped, _ = self.ask(Receiver(script=[(503, b"")] * 12))
+        self.assertTrue(stopped)
+        self.assertEqual(lines[1], "FAIL a delivery with a wrong signature: HTTP 503, should be refused")
+
+    def test_another_answer_is_final(self):
+        receiver = Receiver(script=[(500, b""), (401, b'{"result":"refused"}'), (400, b'{"result":"malformed"}')])
+        lines, stopped, slept = self.ask(receiver)
+        self.assertEqual((lines[1], stopped, slept), ("FAIL a delivery with a wrong signature: HTTP 500, should be refused", True, []))
+
+    def test_the_lines_hold_no_address_and_no_body(self):
+        lines, _, _ = self.ask(Receiver(wrong=(200, b'{"secret":"ca-live.example"}')))
+        self.assertFalse(any("example" in line or "secret" in line for line in lines))
+
+    def test_a_receiver_that_is_off(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            deploy.ask_as_stranger(None, self.fail, self.fail)
+        self.assertEqual(out.getvalue(), "The receiver is off, so it was not asked as a stranger.\n")
+
+
+class OverTheWire(unittest.TestCase):
+    """The real way of sending, against a receiver on this machine that answers wrongly, and against one that is not there."""
+
+    def test_a_wrong_receiver_over_http(self):
+        seen = []
+
+        class Wrong(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.path, self.headers.get("X-Hub-Signature-256"), self.rfile.read(int(self.headers["Content-Length"]))))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"result":"accepted"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Wrong)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            out = io.StringIO()
+            with redirect_stdout(out), self.assertRaises(deploy.Stop):
+                deploy.ask_as_stranger(f"http://127.0.0.1:{server.server_port}", deploy.direct, lambda s: None)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(out.getvalue().splitlines()[1:], ["FAIL a delivery with a wrong signature: HTTP 200, should be refused",
+                                                           "FAIL a delivery without a signature: HTTP 200, should be malformed"])
+        self.assertEqual([path for path, _, _ in seen], ["/hooks/github-cloud-labs"] * 2)
+        self.assertTrue(SIGNATURE.fullmatch(seen[0][1]))
+        self.assertIsNone(seen[1][1])
+
+    def test_nobody_there(self):
+        import socket
+        with socket.socket() as place:
+            place.bind(("127.0.0.1", 0))
+            port = place.getsockname()[1]
+        out, slept = io.StringIO(), []
+        with redirect_stdout(out), self.assertRaises(deploy.Stop):
+            deploy.ask_as_stranger(f"http://127.0.0.1:{port}", deploy.direct, slept.append)
+        self.assertIn("FAIL a delivery with a wrong signature: no answer, should be refused", out.getvalue())
+        self.assertEqual(len(slept), 10)
+
+    def test_a_redirect_is_not_followed(self):
+        seen = []
+
+        class Elsewhere(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append(self.path)
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(302)
+                self.send_header("Location", "/somewhere-that-says-refused")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_GET(self):
+                seen.append(self.path)
+                self.send_response(401)
+                self.end_headers()
+                self.wfile.write(b'{"result":"refused"}')
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Elsewhere)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            out = io.StringIO()
+            with redirect_stdout(out), self.assertRaises(deploy.Stop):
+                deploy.ask_as_stranger(f"http://127.0.0.1:{server.server_port}", deploy.direct, lambda s: None)
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(seen, ["/hooks/github-cloud-labs"] * 2)
+        self.assertIn("FAIL a delivery with a wrong signature: HTTP 302, should be refused", out.getvalue())
+
+    def test_no_proxy_is_taken(self):
+        with mock.patch.dict("os.environ", {"http_proxy": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}):
+            self.test_a_wrong_receiver_over_http()
+
+
+class Bodies(unittest.TestCase):
+    def test_only_exactly_the_word(self):
+        for body in (b'{"result":"refused","result":"refused"}', b'{"result":"x","result":"refused"}', b'"refused"', b'["refused"]',
+                     b'{"result":true}', b"\xff", b"", b"[" * 100000 + b"]" * 100000, b'{"result":"refused"} x'):
+            self.assertEqual(deploy.judged((401, body), 401, "refused"), "HTTP 401, another answer", body[:40])
+        for body in (b'{"result":"refused"}', b' { "result" :\n "refused" } '):
+            self.assertEqual(deploy.judged((401, body), 401, "refused"), "refused")
+
+
+class Address(unittest.TestCase):
+    def address(self, ingress):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
+        azure = deploy.Azure.__new__(deploy.Azure)
+        azure.key, azure.env = "key", ENV
+
+        def send(method, url, headers=None, body=None):
+            if "/containerApps/ca-live?" in url:
+                return 200, {}, json.dumps({"properties": {"configuration": {"ingress": ingress}}}).encode()
+            return world.send(method, url, headers, body)
+
+        azure.send = send
+        return azure.address()
+
+    def test_on_the_internet(self):
+        self.assertEqual(self.address({"external": True, "fqdn": "ca-live.blue-1.uksouth.azurecontainerapps.io"}), "https://ca-live.blue-1.uksouth.azurecontainerapps.io")
+
+    def test_off_the_internet(self):
+        self.assertIsNone(self.address({"external": False, "fqdn": "ca-live.internal.blue-1.uksouth.azurecontainerapps.io"}))
+        self.assertIsNone(self.address(None))
+
+    def test_an_app_that_is_not_there_is_not_called_off(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], apps={})
+        azure = deploy.Azure.__new__(deploy.Azure)
+        azure.key, azure.env, azure.send = "key", ENV, world.send
+        with self.assertRaises(deploy.Stop):
+            azure.address()
+
+    def test_an_address_that_is_not_azures_is_not_asked(self):
+        for host in ("evil.example.com", "ca-live.internal.blue-1.uksouth.azurecontainerapps.io", None, "x.azurecontainerapps.io/@evil"):
+            with self.assertRaises(deploy.Stop):
+                self.address({"external": True, "fqdn": host})
+
+
 class Apply(unittest.TestCase):
-    def apply(self, fails):
+    def apply(self, fails, receiver=None, send=None):
         fitted, terraform = [], mock.Mock()
         if fails:
             terraform.apply.side_effect = deploy.Stop("Terraform apply failed.")
@@ -496,12 +761,35 @@ class Apply(unittest.TestCase):
                 mock.patch.object(deploy, "prepare", lambda *a, **k: (deploy.Azure.__new__(deploy.Azure), terraform, plan(), "f" * 64)), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), mock.patch.object(deploy, "register", lambda *a: None), \
                 mock.patch.object(deploy, "fit_firewall", lambda azure, sleep: fitted.append(True)), \
-                mock.patch.object(deploy.Azure, "standing", lambda self: {}):
-            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64}, send=world.send, fetch=lambda path: [{"sha": "c" * 40}])
+                mock.patch.object(deploy.Azure, "standing", lambda self: {"ca-live": (receiver is not None, 1)}), \
+                mock.patch.object(deploy.Azure, "address", lambda self: receiver):
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64}, send=send or world.send, fetch=lambda path: [{"sha": "c" * 40}], sleep=lambda s: None)
         return code, fitted, out.getvalue()
 
     def test_the_firewall_is_fitted_after_an_apply(self):
         self.assertEqual(self.apply(fails=False)[:2], (0, [True]))
+
+    def test_an_apply_of_a_receiver_that_is_off_says_so_and_asks_nothing(self):
+        code, _, out = self.apply(fails=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[-2:], ["ca-live: off the internet, at least 1 replica", "The receiver is off, so it was not asked as a stranger."])
+
+    def test_the_lines_come_right_after_the_final_state(self):
+        code, _, out = self.apply(fails=False, receiver="https://ca-live.example.uksouth.azurecontainerapps.io", send=Receiver().send)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines()[-4:], ["ca-live: on the internet, at least 1 replica", *RIGHT])
+
+    def test_a_receiver_that_lets_a_stranger_in_makes_the_deploy_red(self):
+        code, _, out = self.apply(fails=False, receiver="https://ca-live.example.uksouth.azurecontainerapps.io", send=Receiver(wrong=(200, b"{}")).send)
+        self.assertEqual(code, 1)
+        lines = out.splitlines()
+        self.assertEqual(lines[-4:-1], ["The receiver, asked as a stranger:", "FAIL a delivery with a wrong signature: HTTP 200, should be refused",
+                                         "FAIL a delivery without a signature: HTTP 200, should be malformed"])
+        self.assertTrue(lines[-1].startswith("Stopped. "))
+
+    def test_no_lines_when_the_apply_broke_off(self):
+        out = self.apply(fails=True, receiver="https://ca-live.example.uksouth.azurecontainerapps.io", send=Receiver().send)[2]
+        self.assertNotIn("stranger", out)
 
     def test_and_also_when_the_apply_broke_off(self):
         code, fitted, out = self.apply(fails=True)
