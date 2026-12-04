@@ -1,4 +1,5 @@
 import deploys from "../../../packages/core/data/deploys.json";
+import receivers from "../../../packages/core/data/receiver-runs.json";
 import file from "../../../packages/core/data/runs.json";
 
 export type Run = (typeof file.runs)[number] & { attempt?: number };
@@ -26,5 +27,18 @@ export const UNSAID = { ended: "end with an answer", none: "0 addresses with the
 
 export const RUNS: Run[] = byTime(file.runs as Run[]);
 export const DEPLOYS: Deploy[] = byTime(deploys.runs as Deploy[]);
+/** What each receiver's deploy asked its receiver as a stranger (scripts/import-receivers.mjs). None until the deploys print it. */
+export interface ReceiverRun {
+  workflow: string;
+  number: number;
+  attempt: number;
+  url: string;
+  commit: string;
+  date: string;
+  /** Only once the importer has checked its attestation. */
+  image?: string;
+  checks: { at: number; lane: string; what: string; got: string; ok: boolean; wanted?: string }[];
+}
+export const RECEIVER_RUNS: ReceiverRun[] = byTime(receivers.runs as ReceiverRun[]);
 export const FIRST = RUNS[0]!;
 export const LATEST = RUNS.at(-1)!;

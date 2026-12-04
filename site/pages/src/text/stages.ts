@@ -2,18 +2,23 @@ import stacks from "../../../../stacks.json";
 import { CLAIMS } from "./claims.ts";
 import { CLOUDS, named } from "./clouds.ts";
 import { asOf, failed, linesOf, passed, stage, wanted, weakest, STAGES, type Check, type Recorded, type Stage, type Standing, type World } from "./stage.ts";
-import { DEPLOYS, RUNS } from "./runs.ts";
+import { DEPLOYS, RECEIVER_RUNS, RUNS } from "./runs.ts";
 import type { Claim, Lang } from "./types.ts";
 
 /** What the stages follow from: the clouds that count, those that serve this site, and the recorded runs. */
-type Seen = Pick<Recorded, "date" | "checks">;
-/** Both kinds of runs that are on file: the sign-in test, and what each deploy asked as a visitor. */
-export const recorded = (signIns: Seen[], deploys: Seen[]): Recorded[] => [...signIns.map(({ date, checks }) => ({ kind: "sign-in", date, checks })), ...deploys.map(({ date, checks }) => ({ kind: "deploy", date, checks }))];
+type Seen = Pick<Recorded, "date" | "checks" | "image">;
+/** The kinds of runs that are on file: the sign-in test, what each deploy of the site asked as a visitor, and what each deploy
+ * of a receiver asked it as a stranger (kind live, with the image that answered once the importer checked its attestation). */
+export const recorded = (signIns: Seen[], deploys: Seen[], receivers: Seen[] = []): Recorded[] => [
+  ...signIns.map(({ date, checks }) => ({ kind: "sign-in", date, checks })),
+  ...deploys.map(({ date, checks }) => ({ kind: "deploy", date, checks })),
+  ...receivers.map(({ date, checks, image }) => ({ kind: "live", date, checks, ...(image ? { image } : {}) })),
+];
 
 export const WORLD: World = {
   clouds: CLOUDS,
   site: stacks.stacks.find(({ name }) => name === "site")!.clouds,
-  runs: recorded(RUNS, DEPLOYS),
+  runs: recorded(RUNS, DEPLOYS, RECEIVER_RUNS),
 };
 
 export const standing = (claim: Claim): Standing => ({ ...claim, tests: claim.evidence.length });
