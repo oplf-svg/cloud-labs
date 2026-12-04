@@ -1,6 +1,7 @@
 """deploy.py of the Google receiver against a pretended GitHub, Google, gh and Terraform. Nothing real is called."""
 
 import base64
+import http.client
 import io
 import json
 import pathlib
@@ -52,12 +53,15 @@ class World:
     """GitHub's token, Google's answers, gh and terraform."""
 
     def __init__(self, subject, ingress=deploy.PUBLIC, calls=0, bindings=(), triggers=("live-stop",), signed=True,
-                 refuse_account=False, plan_json=None, state=True, refuse_policy=False):
+                 refuse_account=False, plan_json=None, state=True, refuse_policy=False, receiver=None):
         self.subject, self.ingress, self.calls = subject, ingress, calls if isinstance(calls, dict) else {300: calls, 86400: calls}
         self.bindings, self.triggers, self.signed, self.refuse_account, self.state = list(bindings), triggers, signed, refuse_account, state
         self.plan = plan_json or plan()
         self.refuse_policy = refuse_policy
         self.requests, self.commands, self.account = [], [], None
+        # The receiver's answers, as lists of what each try gets, for the wrongly signed and the unsigned delivery.
+        self.receiver = receiver or Receiver()
+        self.deliveries = []
 
     def send(self, method, url, headers=None, body=None):
         self.requests.append((method, url))
@@ -68,6 +72,11 @@ class World:
         if host == "sts.googleapis.com":
             assert json.loads(body)["subjectToken"] == jwt(self.subject)
             return reply({"access_token": "federated"})
+        if host == RECEIVER_HOST:
+            assert method == "POST" and urllib.parse.urlsplit(url).path == "/hooks/github-cloud-labs", url
+            assert "Authorization" not in headers, "a stranger has no token"
+            self.deliveries.append((dict(headers), body))
+            return self.receiver(headers, body)
         if host == "iamcredentials.googleapis.com":
             self.account = urllib.parse.unquote(url.split("/serviceAccounts/")[1].split(":")[0])
             return reply({"error": {"status": "PERMISSION_DENIED"}}, 403) if self.refuse_account else reply({"accessToken": "account"})
@@ -108,6 +117,27 @@ class World:
             out = {"show": json.dumps(self.plan), "output": json.dumps({"address": {"value": "https://live-receiver-abc-nw.a.run.app"}})}
             return subprocess.CompletedProcess(command, 0, out.get(command[2], ""), "")
         raise AssertionError(f"Not pretended: {command}")
+
+
+RECEIVER_HOST = "live-receiver-abc-nw.a.run.app"
+REFUSED, MALFORMED = (401, {}, b'{"result":"refused"}'), (400, {}, b'{"result": "malformed"}')
+
+
+class Receiver:
+    """Webhook-platform's receiver as orders made it: a wrong signature is refused, none is malformed. Or, given lists, answers each
+    try with the next answer of the list for that kind of delivery (an exception is no answer)."""
+
+    def __init__(self, wrong=None, unsigned=None):
+        self.answers = {True: list(wrong or []), False: list(unsigned or [])}
+
+    def __call__(self, headers, body):
+        signed = "X-Hub-Signature-256" in headers
+        if self.answers[signed]:
+            answer = self.answers[signed].pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return REFUSED if signed else MALFORMED
 
 
 def go(step, world, settings=GOOD, extra=None, **options):
@@ -376,6 +406,129 @@ class Steps(unittest.TestCase):
                     code = deploy.main(["stop"], env=ENV, run=world.run, send=world.send, fetch=lambda _: [], sleep=lambda _: None)
         self.assertEqual(code, 1)
         self.assertEqual(world.requests, [])
+
+
+class Stranger(unittest.TestCase):
+    """After an apply that leaves the receiver on, it is asked as a stranger, and the lines are exactly the spec's."""
+
+    HEAD = "The receiver, asked as a stranger:"
+    OK = ["ok   a delivery with a wrong signature: refused", "ok   a delivery without a signature: malformed"]
+
+    def apply(self, world):
+        with mock.patch.object(deploy.Terraform, "mark", return_value="c" * 64):
+            return go("apply", world, extra={"FINGERPRINT": "c" * 64})
+
+    def tail(self, out):
+        """The lines from the final state line on."""
+        lines = out.splitlines()
+        return lines[lines.index(f"{deploy.SERVICE}: on"):] if f"{deploy.SERVICE}: on" in lines else lines[-1:]
+
+    def test_right_answers_are_two_ok_lines_and_green(self):
+        world = World(LIVE)
+        code, out = self.apply(world)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.tail(out), [f"{deploy.SERVICE}: on", self.HEAD, *self.OK])
+
+    def test_the_deliveries_are_well_formed_and_carry_no_secret(self):
+        world = World(LIVE)
+        self.apply(world)
+        (wrong, first), (unsigned, second) = world.deliveries
+        self.assertEqual(first, second)
+        event = json.loads(first)
+        self.assertEqual(event["repository"]["full_name"], "oplf-svg/cloud-labs")
+        self.assertEqual(event["workflow_run"]["id"], 1)
+        for headers in (wrong, unsigned):
+            self.assertEqual(headers["Content-Type"], "application/json")
+            self.assertEqual(headers["X-GitHub-Event"], "workflow_run")
+            self.assertRegex(headers["X-GitHub-Delivery"], r"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
+        self.assertNotEqual(wrong["X-GitHub-Delivery"], unsigned["X-GitHub-Delivery"])
+        self.assertRegex(wrong["X-Hub-Signature-256"], r"\Asha256=[0-9a-f]{64}\Z")
+        self.assertNotIn("X-Hub-Signature-256", unsigned)
+        # The key is made in the run: two runs sign the same body differently.
+        again = World(LIVE)
+        self.apply(again)
+        self.assertNotEqual(wrong["X-Hub-Signature-256"], again.deliveries[0][0]["X-Hub-Signature-256"])
+
+    def test_a_receiver_that_answers_wrongly_makes_it_red_after_both_lines(self):
+        accepted = (200, {}, b'{"result":"done"}')
+        world = World(LIVE, receiver=Receiver(wrong=[accepted], unsigned=[accepted]))
+        code, out = self.apply(world)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.tail(out), [
+            f"{deploy.SERVICE}: on", self.HEAD,
+            "FAIL a delivery with a wrong signature: HTTP 200, should be refused",
+            "FAIL a delivery without a signature: HTTP 200, should be malformed",
+        ])
+        self.assertNotIn("Stopped", out)
+
+    def test_one_wrong_line_is_enough_for_red(self):
+        world = World(LIVE, receiver=Receiver(unsigned=[(401, {}, b'{"result":"refused"}')]))
+        code, out = self.apply(world)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.tail(out)[2:], [self.OK[0], "FAIL a delivery without a signature: HTTP 401, should be malformed"])
+
+    def test_the_right_status_with_another_body_is_another_answer(self):
+        for body in (b'{"result":"refused","id":"x"}', b'{"result":"malformed"}', b"refused", b""):
+            world = World(LIVE, receiver=Receiver(wrong=[(401, {}, body)]))
+            code, out = self.apply(world)
+            self.assertEqual(code, 1, body)
+            self.assertEqual(self.tail(out)[2], "FAIL a delivery with a wrong signature: HTTP 401, another answer, should be refused")
+
+    def test_waking_answers_are_tried_again_and_only_the_last_is_printed(self):
+        waking = [OSError("refused"), (503, {}, b"warming"), (502, {}, b""), http.client.RemoteDisconnected("gone")]
+        world = World(LIVE, receiver=Receiver(wrong=waking))
+        code, out = self.apply(world)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.tail(out)[1:], [self.HEAD, *self.OK])
+        self.assertEqual(len(world.deliveries), 5 + 1)
+
+    def test_six_tries_at_most_ten_seconds_apart(self):
+        waits, tries = [], []
+
+        def send(*request):
+            tries.append(request)
+            return 504, {}, b""
+
+        self.assertEqual(deploy.asked(send, "https://x/hooks/github-cloud-labs", {}, b"{}", waits.append), (504, b""))
+        self.assertEqual((len(tries), waits), (6, [10] * 5))
+
+    def test_no_answer_at_all_and_a_last_gateway_error(self):
+        world = World(LIVE, receiver=Receiver(wrong=[TimeoutError()] * 6, unsigned=[(503, {}, b"")] * 6))
+        code, out = self.apply(world)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.tail(out)[2:], [
+            "FAIL a delivery with a wrong signature: no answer, should be refused",
+            "FAIL a delivery without a signature: HTTP 503, should be malformed",
+        ])
+
+    def test_any_other_answer_is_final(self):
+        world = World(LIVE, receiver=Receiver(wrong=[(404, {}, b"no such address")]))
+        code, out = self.apply(world)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.tail(out)[2], "FAIL a delivery with a wrong signature: HTTP 404, should be refused")
+        self.assertEqual(len(world.deliveries), 2)
+
+    def test_off_it_is_not_asked(self):
+        world = World(LIVE, ingress=deploy.INTERNAL)
+        settings = GOOD | {"on": False}
+        with mock.patch.object(deploy.Terraform, "mark", return_value="c" * 64):
+            code, out = go("apply", world, settings=settings, extra={"FINGERPRINT": "c" * 64})
+        self.assertEqual(code, 0, out)
+        lines = out.splitlines()
+        self.assertEqual(lines[-2:], [f"{deploy.SERVICE}: off: from the internet it answers 404",
+                                      "The receiver is off, so it was not asked as a stranger."])
+        self.assertEqual(world.deliveries, [])
+        self.assertNotIn(self.HEAD, out)
+
+    def test_look_stop_and_start_ask_nothing(self):
+        for step in ("stop", "start"):
+            world = World(LIVE)
+            self.assertEqual(go(step, world)[0], 0)
+            self.assertEqual(world.deliveries, [])
+        with tempfile.NamedTemporaryFile("r") as output:
+            world = World(LOOK)
+            self.assertEqual(go("look", world, extra={"GITHUB_OUTPUT": output.name})[0], 0)
+        self.assertEqual(world.deliveries, [])
 
 
 class Morning(unittest.TestCase):
