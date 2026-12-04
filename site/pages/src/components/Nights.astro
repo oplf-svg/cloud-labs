@@ -27,6 +27,7 @@ const bottom = plan.ticks.length > 0 ? plan.axis.y - 28 : 0;
     <g class={`bar ${bar.kind}`} data-due={bar.due}>
       {bar.kind === "none" ? <rect x={plan.x0} y={bar.y + 1} width="12" height="12" class="empty" /> : <rect x={plan.x0} y={bar.y} width={bar.w} height="14" />}
       <text x={bar.labelX} y={bar.labelY}>{bar.label}</text>
+      {bar.more && <text x={plan.x0} y={bar.more.y}>{bar.more.label}</text>}
     </g>
   ))}
 </svg>

@@ -86,13 +86,21 @@ describe("B1 and B2, the nights by GitHub's clock", () => {
         // After its bar, or under it: never on it.
         expect(bar.labelY > bar.y + 14 || bar.labelX >= plan.x0 + bar.w, `${lang} ${bar.label}`).toBe(true);
       }
-      expect(plan.bars.filter((bar) => bar.kind === "none").map((bar) => bar.due)).toEqual(["2026-11-25T02:17:00Z", "2026-11-25T04:17:00Z"]);
+      expect(plan.bars.filter((bar) => bar.kind === "none").map((bar) => bar.due)).toEqual(["2026-11-25T02:17:00Z", "2026-11-25T04:17:00Z", "2026-12-02T02:17:00Z", "2026-12-03T04:17:00Z"]);
+      // Whose run it was, where that is not known and does not fit after the rest: on a line of its own, under it.
+      const more = plan.bars.filter((bar) => bar.more);
+      if (lang === "fr") expect(more.length).toBeGreaterThan(0);
+      for (const bar of more) {
+        expect(plan.x0 + bar.more!.label.length * 7.0, `${lang} ${bar.more!.label}`).toBeLessThanOrEqual(plan.width - 4);
+        expect(bar.more!.y).toBeGreaterThan(bar.labelY);
+        expect(bar.more!.label).toMatch(/^\(.+\)$/);
+      }
     }
   });
 
   it("says up to which day it goes", () => {
-    expect(nights("en").asOf).toContain("December 1, 2026");
-    expect(nights("fr").asOf).toContain("1er décembre 2026");
+    expect(nights("en").asOf).toContain("December 3, 2026");
+    expect(nights("fr").asOf).toContain("3 décembre 2026");
   });
 
   it("is of the night's workflow only", () => {

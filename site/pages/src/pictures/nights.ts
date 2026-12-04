@@ -106,6 +106,8 @@ export interface Bar {
   /** Where its words stand: after it where they fit, else on a line of their own under it. */
   labelX: number;
   labelY: number;
+  /** That whose run it was is not known, on a line of its own under the rest, where both do not fit on one line. */
+  more?: { label: string; y: number };
 }
 export interface NightsPlan {
   width: number;
@@ -138,12 +140,16 @@ export function nightsPlan(starts: Start[], words: NightWords, width = 288): Nig
       times.push({ label: one.due.slice(11, 16), y: y + 11 });
       const kind = one.run === null ? "none" : one.run.conclusion === "success" ? "ok" : RED.includes(one.run.conclusion) ? "red" : "other";
       const w = one.late === null ? 0 : Math.max(2, scale(one.late));
-      const said = label(one, words);
+      const whole = label(one, words);
+      const cut = whole.lastIndexOf(" (");
+      const wide = (text: string) => x0 + text.length * SANS > width - PAD;
+      const [said, more] = wide(whole) && !one.known && cut > 0 ? [whole.slice(0, cut), whole.slice(cut + 1)] : [whole, undefined];
+      for (const line of [said, more]) if (line !== undefined && wide(line)) throw new Error(`"${line}" is wider than the picture`);
       const after = x0 + (kind === "none" ? 12 : w) + 4;
-      if (x0 + said.length * SANS > width - PAD) throw new Error(`"${said}" is wider than the picture`);
       const fits = after + said.length * SANS <= width - PAD;
-      bars.push({ due: one.due, y, w, kind, label: said, labelX: fits ? after : x0, labelY: fits ? y + 11 : y + BAR + 13 });
-      y += BAR + 4 + (fits ? 0 : LINE);
+      const labelY = fits ? y + 11 : y + BAR + 13;
+      bars.push({ due: one.due, y, w, kind, label: said, labelX: fits ? after : x0, labelY, ...(more ? { more: { label: more, y: fits ? y + BAR + 13 : labelY + LINE } } : {}) });
+      y += BAR + 4 + (fits ? 0 : LINE) + (more ? LINE : 0);
     }
     y += 6;
   }

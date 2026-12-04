@@ -18,7 +18,7 @@ const platform = (path: string) => `${PLATFORM}/blob/${PLATFORM_AT}/${path}`;
 /** A name, the same in every language. */
 const same = (name: string): Text => ({ en: name, es: name, fr: name });
 const named = (href: string, name: string): Link => ({ href, text: same(name) });
-const claim = (id: string): Link => ({ href: `/proof/#${id}`, text: { en: `The claim, on the page of proof`, es: "La afirmación, en la página de pruebas", fr: "L'affirmation, sur la page des preuves" } });
+const claim = (id: string, text: Text = { en: "The claim, on the page of proof", es: "La afirmación, en la página de pruebas", fr: "L'affirmation, sur la page des preuves" }): Link => ({ href: `/proof/#${id}`, text });
 
 /** The newest deploy names the addresses of both copies. */
 const newest = deploys.runs.toSorted((a, b) => a.date.localeCompare(b.date)).at(-1)!;
@@ -122,6 +122,7 @@ export const SKILLS: Skill[] = typeset<Skill[]>([
       named(pull(52), "cloud-labs #52"),
       { href: `${LABS}/actions/runs/47215119264`, text: { en: "Run 87, which cancelled run 85", es: "La ejecución 87, que canceló la 85", fr: "L'exécution 87, qui a annulé la 85" } },
       claim("only-what-was-seen"),
+      claim("newer", { en: "The claim on newer pushes", es: "La afirmación sobre los push nuevos", fr: "L'affirmation sur les nouveaux push" }),
     ],
   },
   {
@@ -132,7 +133,7 @@ export const SKILLS: Skill[] = typeset<Skill[]>([
       es: "La imagen de webhook-platform se construye una vez por cada commit en main y se firma, con cómo se construyó (procedencia SLSA) y qué contiene (un SBOM). Los paquetes de este sitio están fijados y se consultan en OSV: los avisos aceptados como riesgo pasaron de 25 a 0.",
       fr: "L'image de webhook-platform est construite une fois pour chaque commit sur main et signée, avec la façon dont elle a été construite (provenance SLSA) et ce qu'elle contient (un SBOM). Les paquets de ce site sont épinglés et soumis à OSV : les avis acceptés comme risques sont passés de 25 à 0.",
     },
-    evidence: [named(platform(".github/workflows/image.yml"), "image.yml"), named(pull(49), "cloud-labs #49"), named(file("site/scripts/ask-osv.mjs"), "ask-osv.mjs"), claim("pinned")],
+    evidence: [named(platform(".github/workflows/image.yml"), "image.yml"), named(pull(49), "cloud-labs #49"), named(file("site/scripts/ask-osv.mjs"), "ask-osv.mjs"), claim("pinned"), claim("advisories", { en: "The claim on advisories", es: "La afirmación sobre los avisos", fr: "L'affirmation sur les alertes" })],
   },
   {
     id: "backend",
@@ -162,7 +163,7 @@ export const SKILLS: Skill[] = typeset<Skill[]>([
       es: "En AWS el primer ensayo encontró dos permisos que faltaban. Se corrigieron, y el siguiente se detuvo.",
       fr: "Sur AWS, le premier essai a trouvé deux permissions manquantes. Elles ont été corrigées, et le suivant s'est arrêté.",
     },
-    evidence: [named(pull(42), "cloud-labs #42"), named(pull(43), "cloud-labs #43"), named(pull(45), "cloud-labs #45"), named(pull(46), "cloud-labs #46")],
+    evidence: [named(pull(42), "cloud-labs #42"), named(pull(43), "cloud-labs #43"), named(pull(45), "cloud-labs #45"), named(pull(46), "cloud-labs #46"), claim("no-runaway-bill")],
   },
   {
     id: "cost",
