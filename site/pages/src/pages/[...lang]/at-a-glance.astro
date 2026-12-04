@@ -40,7 +40,7 @@ const go = (href: string) => (href.startsWith("/") ? to(lang, href) : href);
       {LIVE.map((item) => (
         <li id={item.id}>
           <p>{item.what[lang]}</p>
-          <ul class="inline hosts">{item.links.map((link) => <li><a href={go(link.href)}>{link.text[lang]}</a></li>)}</ul>
+          <ul class="inline hosts">{item.links.map((link) => <li><a href={go(link.href)} data-cloud={link.cloud}>{link.text[lang]}</a></li>)}</ul>
           <p class="quiet-text">{glance.live.check}{colon(lang)}{item.check[lang]}</p>
           {item.limit && <p class="limit">{proof.limit}{colon(lang)}{item.limit[lang]}</p>}
         </li>

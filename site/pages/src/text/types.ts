@@ -16,6 +16,8 @@ export type Door = (typeof DOORS)[number];
 export interface Link {
   href: string;
   text: Text;
+  /** The cloud that it leads to, which gives it that cloud's colour. */
+  cloud?: string;
 }
 
 export interface Claim {
