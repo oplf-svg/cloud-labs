@@ -204,11 +204,28 @@ def sign_in_to_google(step, token, env, send):
         if status == 404 and missing:
             return None
         if not 200 <= status < 300:
-            raise Refused(f"Google refused {method} {urllib.parse.urlsplit(url).netloc.split('.')[0]}: {code_of(status, answered)}.")
+            raise Refused(f"Google refused {method} {where(url)}: {code_of(status, answered)}.")
         return json.loads(answered or b"{}")
 
     print(f"Signed in to Google as {ACCOUNT[step]}.")
     return key, google
+
+
+# Path segments that follow these name an id (a project, a bucket, an object, an account), never shown.
+IDS_AFTER = {"projects", "b", "o", "serviceAccounts"}
+
+
+def where(url):
+    """Which call it was: the service and the path without the query and without any id, so that a red run names the call."""
+    parts = urllib.parse.urlsplit(url)
+    shown, hide = [], False
+    for segment in parts.path.strip("/").split("/"):
+        name, colon, verb = segment.partition(":")
+        if hide or re.search(r"[0-9]{6}", name):
+            name = "{id}"
+        hide = segment in IDS_AFTER
+        shown.append(name + colon + verb)
+    return f"{parts.netloc.split('.')[0]} /{'/'.join(shown)}"
 
 
 def service_url(env):
@@ -252,7 +269,8 @@ def nothing_else_reaches_it(google, env):
     """Cloud Run's own check of callers is off, so the service's policy must hold nothing: a grant there would be something this
     stack does not say. And the stop's topic starts nothing but the stop's trigger."""
     if standing(google, env) is not None:
-        policy = google("POST", f"{service_url(env)}:getIamPolicy")
+        # Cloud Run v2 reads a policy with GET (v1 and most other APIs use POST); a POST there answers 404.
+        policy = google("GET", f"{service_url(env)}:getIamPolicy")
         if policy.get("bindings"):
             raise Stop("The service's policy grants something that this stack does not say.")
     triggers = google("GET", f"https://eventarc.googleapis.com/v1/projects/{env['GCP_LIVE_PROJECT_ID']}/locations/{REGION}/triggers")

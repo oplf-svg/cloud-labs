@@ -52,10 +52,11 @@ class World:
     """GitHub's token, Google's answers, gh and terraform."""
 
     def __init__(self, subject, ingress=deploy.PUBLIC, calls=0, bindings=(), triggers=("live-stop",), signed=True,
-                 refuse_account=False, plan_json=None, state=True):
+                 refuse_account=False, plan_json=None, state=True, refuse_policy=False):
         self.subject, self.ingress, self.calls = subject, ingress, calls if isinstance(calls, dict) else {300: calls, 86400: calls}
         self.bindings, self.triggers, self.signed, self.refuse_account, self.state = list(bindings), triggers, signed, refuse_account, state
         self.plan = plan_json or plan()
+        self.refuse_policy = refuse_policy
         self.requests, self.commands, self.account = [], [], None
 
     def send(self, method, url, headers=None, body=None):
@@ -71,9 +72,16 @@ class World:
             self.account = urllib.parse.unquote(url.split("/serviceAccounts/")[1].split(":")[0])
             return reply({"error": {"status": "PERMISSION_DENIED"}}, 403) if self.refuse_account else reply({"accessToken": "account"})
         assert headers["Authorization"] == "Bearer account", url
+        # Each API answers only the methods that its discovery document gives (Cloud Run v2: getIamPolicy is GET), as Google does:
+        # any other method is 404.
+        allowed = {"run.googleapis.com": {"GET", "PATCH"}}.get(host, {"GET"})
+        if method not in allowed or (host == "run.googleapis.com" and method == "PATCH" and ":" in url.rsplit("/", 1)[-1]):
+            return reply({"error": {"code": 404}}, 404)
         if host == "run.googleapis.com":
             if self.ingress is None:
                 return reply({"error": {"status": "NOT_FOUND"}}, 404)
+            if url.endswith(":getIamPolicy") and self.refuse_policy:
+                return reply({"error": {"status": "PERMISSION_DENIED"}}, 403)
             if url.endswith(":getIamPolicy"):
                 return reply({"bindings": self.bindings} if self.bindings else {})
             if method == "PATCH":
@@ -335,6 +343,26 @@ class Steps(unittest.TestCase):
             code, out = go("look", world, extra={"GITHUB_OUTPUT": "/dev/null"})
             with self.subTest(out=out):
                 self.assertEqual(code, 1)
+
+    def test_the_service_policy_is_read_with_get(self):
+        world = World(LOOK, ingress=deploy.INTERNAL)
+        code, out = go("look", world, extra={"GITHUB_OUTPUT": "/dev/null"})
+        self.assertEqual(code, 0, out)
+        policy = [method for method, url in world.requests if url.endswith(":getIamPolicy")]
+        self.assertEqual(policy, ["GET"])
+
+    def test_a_refused_call_names_its_method_and_path_but_no_id(self):
+        code, out = go("look", World(LOOK, ingress=deploy.INTERNAL, refuse_policy=True), extra={"GITHUB_OUTPUT": "/dev/null"})
+        self.assertEqual(code, 1)
+        self.assertIn("Google refused GET run /v2/projects/{id}/locations/europe-west2/services/live-receiver:getIamPolicy: PERMISSION_DENIED.", out)
+        self.assertNotIn(ENV["GCP_LIVE_PROJECT_ID"], out)
+
+    def test_where_hides_every_id(self):
+        self.assertEqual(deploy.where("https://storage.googleapis.com/storage/v1/b/state-bucket/o/a%2Fb.tfstate?alt=json"),
+                         "storage /storage/v1/b/{id}/o/{id}")
+        self.assertEqual(deploy.where("https://monitoring.googleapis.com/v3/projects/123456789012/timeSeries?filter=x"),
+                         "monitoring /v3/projects/{id}/timeSeries")
+        self.assertEqual(deploy.where("https://x.googleapis.com/v1/things/123456789012:do"), "x /v1/things/{id}:do")
 
     def test_broken_rules_on_github_stop_it_before_any_token(self):
         world = World(LIVE)
