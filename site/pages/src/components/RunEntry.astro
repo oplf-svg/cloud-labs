@@ -1,0 +1,23 @@
+---
+// One run on /proof/, folded: its name, workflow, day and verdict, and when opened, its link and every check it made.
+import CheckList from "./CheckList.astro";
+import { day } from "../text/paths.ts";
+import { WORDS, entryName, wrongIn, type Run } from "../text/recordings.ts";
+import type { Lang } from "../text/types.ts";
+import { colon } from "../text/typeset.ts";
+
+const { lang, run, workflow } = Astro.props as { lang: Lang; run: Run; workflow: string };
+const words = WORDS[lang];
+const { proof, score } = words;
+const wrong = wrongIn(run.checks);
+---
+
+<details>
+  <summary>
+    <span>
+      {entryName(run, words)} <code>{workflow}</code>, {day(lang, run.date)}{colon(lang)}<span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
+    </span>
+  </summary>
+  <p class="before"><a href={run.url} aria-label={`${proof.runs.open}${colon(lang)}${entryName(run, words)}, ${workflow}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
+  <CheckList lang={lang} run={run} />
+</details>

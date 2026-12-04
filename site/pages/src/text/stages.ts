@@ -1,7 +1,7 @@
 import stacks from "../../../../stacks.json";
 import { CLAIMS } from "./claims.ts";
 import { CLOUDS, named } from "./clouds.ts";
-import { failed, passed, stage, wanted, weakest, STAGES, type Recorded, type Stage, type Standing, type World } from "./stage.ts";
+import { asOf, failed, linesOf, passed, stage, wanted, weakest, STAGES, type Check, type Recorded, type Stage, type Standing, type World } from "./stage.ts";
 import { DEPLOYS, RUNS } from "./runs.ts";
 import type { Claim, Lang } from "./types.ts";
 
@@ -63,4 +63,25 @@ export function whereSaid(claim: Claim, lang: Lang, words: { on: Said; failed: S
     pieces.push({ text: after! });
   }
   return pieces.filter((piece) => piece.text !== "");
+}
+
+/** /proof/ 1: on each cloud that a claim is wanted on, in the order of the clouds, the lines of the newest run that asked there. */
+export function quoted(claim: Claim, world = WORLD): { cloud: string; date: string; checks: Check[] }[] {
+  return wanted(standing(claim), world).flatMap((cloud) => {
+    const lines = linesOf(standing(claim), cloud, world);
+    return lines && lines.checks.length > 0 ? [{ cloud, ...lines }] : [];
+  });
+}
+
+/** How long back "changed" looks, from the newest run on file. */
+export const CHANGED_DAYS = 7;
+/** The time that "changed" counts from: CHANGED_DAYS before the newest run on file. */
+export const changedFrom = (world = WORLD): string => {
+  const newest = world.runs.map((run) => run.date).toSorted().at(-1)!;
+  return new Date(Date.parse(newest) - CHANGED_DAYS * 86_400_000).toISOString();
+};
+/** /proof/ 1: the claims whose stage is another now than with the runs recorded by then, in the order of the claims. */
+export function changedSince(claims: Claim[], time: string, world = WORLD): { claim: Claim; before: Stage; now: Stage }[] {
+  const then = asOf(world, time);
+  return claims.map((claim) => ({ claim, before: stage(standing(claim), then), now: stage(standing(claim), world) })).filter(({ before, now }) => before !== now);
 }

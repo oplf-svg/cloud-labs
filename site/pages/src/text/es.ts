@@ -115,6 +115,10 @@ export const es: SiteWords = {
     limit: "Límite", evidence: "Evidencia", project: "Proyecto", none: "Aún sin evidencia",
     machines: { before: "Lo mismo para máquinas:", after: "No dice nada que no esté en estas páginas." },
     runs: { title: (signIn) => `${signIn}, y los despliegues del sitio`, lead: "Las ejecuciones fallidas se quedan en la lista. Las palabras son las de la prueba y las del despliegue, en inglés; donde uno terminó antes de decir nada, el sitio lo dice con sus propias palabras.", newer: (last) => `Puede que las ejecuciones del inicio de sesión posteriores a la ${last}, y los despliegues siguientes, todavía no estén aquí.`, list: "La lista completa en GitHub", run: (n) => `Ejecución ${n}`, open: "Abrir en GitHub" },
+    tally: "Cuántas afirmaciones hay en cada etapa", link: "Un enlace a esta afirmación",
+    lines: (n) => `Lo que dijeron las ejecuciones: ${n} ${n === 1 ? "línea" : "líneas"}`, at: (cloud, date) => `${cloud}: la ejecución registrada del ${date}`,
+    changed: { title: (since) => `Cambios desde el ${since}`, lead: "Las afirmaciones cuya etapa han movido las ejecuciones registradas desde entonces.", none: "Ninguna afirmación ha cambiado de etapa desde entonces.", moved: (from, to) => `De ${from} a ${to}` },
+    older: (n) => `${n} ${n === 1 ? "ejecución anterior" : "ejecuciones anteriores"}`,
   },
   how: {
     title: "Cómo está hecho",

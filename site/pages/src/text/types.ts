@@ -101,6 +101,10 @@ export interface SiteWords {
     limit: string; evidence: string; project: string; none: string;
     machines: { before: string; after: string };
     runs: { title: (signIn: string) => string; lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
+    /** /proof/ 1: the count at each stage, a link to each claim, the lines that its stage stands on, what changed, the older runs. */
+    tally: string; link: string; lines: (n: number) => string; at: (cloud: string, date: string) => string;
+    changed: { title: (since: string) => string; lead: string; none: string; moved: (from: string, to: string) => string };
+    older: (n: number) => string;
   };
   how: {
     title: string; lead: string;

@@ -1,26 +1,54 @@
 ---
 import "@recorder/core/recorder.css";
-import CheckList from "../../components/CheckList.astro";
+import Run from "../../components/RunEntry.astro";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
 import { AS_OF, NIGHT } from "../../text/machines.ts";
 import { day, everyLang } from "../../text/paths.ts";
-import { ALL_RUNS, DEPLOYED, RUNS, WORDS, entryName, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
-import { stageOf, whereSaid } from "../../text/stages.ts";
+import { ALL_RUNS, DEPLOYED, RUNS, WORDS, asked, entryName, newerRuns, runsName, toMark, wrongIn } from "../../text/recordings.ts";
+import { CLOUDS } from "../../text/clouds.ts";
+import { changedFrom, changedSince, countOf, quoted, stageOf, whereSaid } from "../../text/stages.ts";
 import { DOORS, STAGES, type Lang } from "../../text/types.ts";
 import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
 const words = WORDS[lang];
-const { proof, doors, score } = words;
+const { proof, doors } = words;
 const all = [...RUNS.map((run) => ({ run, workflow: "sign-in.yml" })), ...DEPLOYED.map((run) => ({ run, workflow: "site.yml" }))].toSorted((a, b) => a.run.date.localeCompare(b.run.date));
+/** /proof/ 1: the newest runs stand open to view one by one; the older ones are folded into one. */
+const SHOWN_RUNS = 5;
+const [older, newest] = [all.slice(0, -SHOWN_RUNS), all.slice(-SHOWN_RUNS)];
+const counts = countOf(CLAIMS);
+const since = changedFrom();
+const moved = changedSince(CLAIMS, since);
+const cloudName = (id: string) => CLOUDS.find((cloud) => cloud.id === id)!.name;
+const lower = (text: string) => text.toLocaleLowerCase(lang);
+/** The bar: each stage as long as its count, one after the other. */
+const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce((sum, one) => sum + counts[one], 0), w: counts[stage] })).filter(({ w }) => w > 0);
 ---
 
 <Page lang={lang} path="/proof/" title={proof.title} description={proof.lead}>
   <div class="wide page-head">
     <h1>{proof.title}</h1>
     <p class="lead">{proof.lead}</p>
+  </div>
+  <div class="wide tally">
+    <svg class="tally-bar" viewBox={`0 0 ${CLAIMS.length} 1`} preserveAspectRatio="none" aria-hidden="true">
+      {segments.map(({ stage, x, w }) => <rect class={stage} x={x} y="0" width={w} height="1" />)}
+    </svg>
+    <ul class="inline tally-counts" aria-label={proof.tally}>
+      {STAGES.map((stage) => <li><a href={`#status-${stage}`}><span class={`status ${stage}`}>{proof.stages[stage]}</span> {counts[stage]}</a></li>)}
+    </ul>
+    <section class="changed" aria-labelledby="changed-title">
+      <h2 id="changed-title">{proof.changed.title(day(lang, since))}</h2>
+      {moved.length > 0 ? (
+        <>
+          <p class="quiet-text">{proof.changed.lead}</p>
+          <ul>{moved.map(({ claim, before, now }) => <li>{proof.changed.moved(lower(proof.stages[before]), lower(proof.stages[now]))}{colon(lang)}<a href={`#${claim.id}`}>{claim.claim[lang]}</a></li>)}</ul>
+        </>
+      ) : <p class="quiet-text">{proof.changed.none}</p>}
+    </section>
   </div>
   <div class="wide">
     <div class="chips" id="doors" role="group" aria-label={proof.filter} hidden>
@@ -40,8 +68,28 @@ const all = [...RUNS.map((run) => ({ run, workflow: "sign-in.yml" })), ...DEPLOY
               <div class="proof">
                 <code>{claim.project}</code>
                 {claim.evidence.length > 0 && <ul aria-label={proof.evidence}>{claim.evidence.map((link) => <li><a href={link.href}>{link.text[lang]}</a></li>)}</ul>}
+                <a class="anchor" href={`#${claim.id}`}>{proof.link}</a>
               </div>
               {claim.limit && <p class="limit">{proof.limit}{colon(lang)}{claim.limit[lang]}</p>}
+              {quoted(claim).length > 0 && (
+                <details class="lines">
+                  <summary>{proof.lines(quoted(claim).reduce((sum, { checks }) => sum + checks.length, 0))}</summary>
+                  {quoted(claim).map(({ cloud, date, checks }) => (
+                    <div>
+                      <p>{proof.at(cloudName(cloud), day(lang, date))}</p>
+                      <ul>
+                        {checks.map((one) => {
+                          // The world's runs are the imported ones, so each line is a check as recordings.ts reads it.
+                          const check = one as Parameters<typeof asked>[0];
+                          const said = asked(check, words);
+                          const mark = toMark(check, words);
+                          return <li>{said.own ? said.text : <code lang="en">{said.text}</code>}{colon(lang)}<span class={`k-${mark.kind}`}>{mark.result}</span></li>;
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </details>
+              )}
             </li>
           ))}
         </ul>
@@ -53,20 +101,13 @@ const all = [...RUNS.map((run) => ({ run, workflow: "sign-in.yml" })), ...DEPLOY
   <section class="wide" id="runs" aria-labelledby="runs-title">
     <h2 id="runs-title">{proof.runs.title(runsName(lang))}</h2>
     <p class="lead after">{proof.runs.lead} {newerRuns(lang)} <a href={ALL_RUNS}>{proof.runs.list}</a></p>
-    {all.map(({ run, workflow }) => {
-      const wrong = wrongIn(run.checks);
-      return (
-        <details>
-          <summary>
-            <span>
-              {entryName(run, words)} <code>{workflow}</code>, {day(lang, run.date)}{colon(lang)}<span class={wrong ? "k-wrong" : "k-refused"}>{score.verdict(run.checks.length, wrong)}</span>
-            </span>
-          </summary>
-          <p class="before"><a href={run.url} aria-label={`${proof.runs.open}${colon(lang)}${entryName(run, words)}, ${workflow}`}>{proof.runs.open}</a> <code>{run.commit}</code></p>
-          <CheckList lang={lang} run={run} />
-        </details>
-      );
-    })}
+    {older.length > 0 && (
+      <details class="older">
+        <summary>{proof.older(older.length)}</summary>
+        {older.map(({ run, workflow }) => <Run lang={lang} run={run} workflow={workflow} />)}
+      </details>
+    )}
+    {newest.map(({ run, workflow }) => <Run lang={lang} run={run} workflow={workflow} />)}
   </section>
 </Page>
 
