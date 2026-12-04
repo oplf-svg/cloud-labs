@@ -130,8 +130,11 @@ class Settings(unittest.TestCase):
             return deploy.read_settings(path)
 
     def test_the_one_in_the_repo_is_read(self):
+        # On, with orders' signed image and the site's own address: the receiver answers the internet, and the stop stands by.
         settings = deploy.read_settings()
-        self.assertFalse(settings["on"])
+        self.assertTrue(settings["on"])
+        self.assertEqual(settings["origin"], "https://oplf-cloud-labs.web.app")
+        self.assertIsNotNone(settings["image"])
 
     def test_good_ones_are_read(self):
         self.assertEqual(self.read(GOOD), GOOD)
