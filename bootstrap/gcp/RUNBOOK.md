@@ -8,8 +8,8 @@ Run once, as Owner of both projects, in Cloud Shell. Nothing here needs a key, a
 | | 1 Cloud Storage bucket for state: encrypted, versioned, public access blocked | bootstrap project | Under 0.05 USD a month |
 | | 1 empty BigQuery dataset for Google's billing export, 1 custom role on it | bootstrap project | Free until 10 GB |
 | | 6 custom roles, 41 project grants, 2 views of logs with 1 grant each | the project the repos deploy into | Free |
-| | 3 service accounts, 4 custom roles, 20 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
-| | 1 grant: cloud-labs' site deploy may publish to Firebase Hosting | `showcase-site` (no billing) | Free, and can never cost anything |
+| | 5 service accounts, 5 custom roles, 27 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
+| | 1 service account `site-deploy` that may publish to Firebase Hosting; cloud-labs' site deploy may become it | `showcase-site` (no billing) | Free, and can never cost anything |
 
 You need two projects: the one the repos deploy into, and one that holds only the trust and the state. Some of Google's
 own service agents can read every bucket in their project and run code for whoever asks, and a bucket cannot refuse
@@ -187,13 +187,18 @@ turns on their services from `services.json` (`site` and `live`). Then, by hand,
    both projects are deleted (console, **IAM & Admin**, **Settings**, **Shut down**) and the stack is taken out of
    `stacks.json`.
 
-What the live feed's identity (`live-gcp.json`) may do in `showcase-live`: manage Cloud Run services (`run.developer`),
-Firestore (`datastore.owner`), the secret's metadata (never its value), Monitoring's alerts (it reads the two channels, which are made here), Pub/Sub topics and
-subscriptions (`pubsub.editor`), Eventarc triggers (`eventarc.developer`) and workflows (`workflows.editor`), and hand each of
-the three service accounts to its part. None of its roles makes a role or a key, or turns a service on or off. One may set a policy: `run.services.setIamPolicy`, which
-Google asks for to switch Cloud Run's invoker check off (GitHub cannot sign in to Google, so its signature is the wall), on
-the project's one service.
-Its state is under `cloud-labs-live-gcp/`, which no repo's prefix covers. The three service accounts:
+Cloud Run and Firebase Hosting take no token of a federated identity directly (Google's list of services that support
+federation's direct access). So in the two projects GitHub's identities hold nothing themselves: each may only become one
+service account (`roles/iam.workloadIdentityUser`, through the IAM Credentials API, which `run.sh` turns on).
+
+| GitHub identity | Becomes | Which may |
+|---|---|---|
+| the live feed's deploy (`live-gcp.json`, environment `live-gcp`) | `live-deploy` | manage Cloud Run services (`run.developer`), Firestore (`datastore.owner`), the secret's metadata (never its value), Monitoring's alerts (it reads the two channels, which are made here), Pub/Sub (`pubsub.editor`), Eventarc (`eventarc.developer`) and Workflows (`workflows.editor`); hand each of the three accounts below to its part; set a policy on Cloud Run services only (`run.services.setIamPolicy`, which Google asks for to switch Cloud Run's invoker check off: GitHub cannot sign in to Google, so its signature is the wall); change its state under `cloud-labs-live-gcp/` |
+| cloud-labs' site deploy (environment `production`) | `site-deploy`, in `showcase-site` | publish to Firebase Hosting (`firebasehosting.admin`), and nothing else |
+| cloud-labs' plan (environment `plan`) | `live-look` | read the configuration only: Cloud Run, Firestore's databases and indexes, Monitoring, Eventarc, Workflows, the secret's metadata; read the state under `cloud-labs-live-gcp/` |
+
+None of these roles makes a role or a key, or turns a service on or off. No repo's own state prefix covers
+`cloud-labs-live-gcp/`. The three accounts of the receiver's parts:
 
 | Account | May |
 |---|---|

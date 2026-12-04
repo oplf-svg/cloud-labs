@@ -55,12 +55,22 @@ resource "google_storage_bucket_iam_policy" "state" {
         {
           # Lists object names. Reading an object needs one of the bindings below.
           role    = "roles/storage.legacyBucketReader"
-          members = concat([for tier in sort(keys(local.tier_principals)) : local.tier_principals[tier]], [local.live_principal])
+          members = concat([for tier in sort(keys(local.tier_principals)) : local.tier_principals[tier]], [local.deploy_member, local.look_member])
         },
         {
-          # The live feed on Google, under a prefix that no repo's own prefix covers: the night reads cloud-labs/ only.
+          # The live feed on Google, as live-deploy, under a prefix that no repo's own prefix covers: the night reads cloud-labs/
+          # only.
           role    = "roles/storage.objectUser"
-          members = [local.live_principal]
+          members = [local.deploy_member]
+          condition = {
+            title      = "own-state-only"
+            expression = "resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/${local.bucket}/objects/cloud-labs-live-gcp/\")"
+          }
+        },
+        {
+          # cloud-labs' plan, as live-look, reads it.
+          role    = "roles/storage.objectViewer"
+          members = [local.look_member]
           condition = {
             title      = "own-state-only"
             expression = "resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/${local.bucket}/objects/cloud-labs-live-gcp/\")"
@@ -80,5 +90,5 @@ resource "google_storage_bucket_iam_policy" "state" {
     )
   })
 
-  depends_on = [google_iam_workload_identity_pool_provider.github]
+  depends_on = [google_iam_workload_identity_pool_provider.github, google_service_account.github]
 }

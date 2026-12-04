@@ -21,7 +21,7 @@ cloud=${1:-}
 case "$cloud" in
   aws) expected=150 live=live-aws.json ;;
   azure) expected=111 live=live.json ;;
-  gcp) expected=93 live=live-gcp.json ;;
+  gcp) expected=105 live=live-gcp.json ;;
   *)
     echo "usage: run.sh aws | azure | gcp" >&2
     exit 2
@@ -262,7 +262,9 @@ gcp_setup() {
 
   confirm "This turns on the Google APIs in services.json in three projects, and takes away in $TF_VAR_project_id: the Editor role of the default service account, and three roles of apply that it no longer has." || stop "Nothing was changed."
   already="Terraform has changed nothing, but the services are on and the roles stay away."
-  gcloud services enable billingbudgets.googleapis.com bigquery.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com storage.googleapis.com sts.googleapis.com --project "$TF_VAR_bootstrap_project_id"
+  # iamcredentials: GitHub's identities become the showcase's service accounts (Cloud Run and Firebase Hosting take no token
+  # of theirs directly).
+  gcloud services enable billingbudgets.googleapis.com bigquery.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com storage.googleapis.com sts.googleapis.com --project "$TF_VAR_bootstrap_project_id"
   # All that a stack may use: apply can turn on nothing else. The same for the showcase's two projects, where no pipeline can.
   # shellcheck disable=SC2046
   gcloud services enable $(jq -r '.deploy[] + ".googleapis.com"' services.json) --project "$TF_VAR_project_id"

@@ -98,7 +98,8 @@ def read_input(text):
 
 def names_in(cloud, scope, repo):
     if scope == "repository":
-        return set(NAMES[cloud]) - OWN_PLACES
+        # cloud-labs' plan becomes live-look in the receiver's project, and the environment plan has the repository's secrets.
+        return set(NAMES[cloud]) - OWN_PLACES | ({"GCP_LIVE_PROJECT_ID"} if cloud == "gcp" and "live-gcp" in LIVE.get(repo, {}) else set())
     if cloud == "gcp" and scope in SHOWCASE:
         return SHOWCASE[scope]
     if cloud == "gcp" and scope == "production":

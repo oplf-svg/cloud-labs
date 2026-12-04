@@ -18,12 +18,15 @@
   ],
   "site": [
     "firebase",
-    "firebasehosting"
+    "firebasehosting",
+    "iam",
+    "iamcredentials"
   ],
   "live": [
     "eventarc",
     "firestore",
     "iam",
+    "iamcredentials",
     "logging",
     "monitoring",
     "pubsub",
