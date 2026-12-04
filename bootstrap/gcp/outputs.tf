@@ -34,14 +34,15 @@ output "github_secrets" {
           GCP_STATE_BUCKET               = google_storage_bucket.state.name
           GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github.name
         }
-        production      = {}
-        nightly-destroy = {}
-      }, { for name, secrets in local.cost_secrets : name => secrets if repo == "cloud-labs" })
+        production = repo == "cloud-labs" ? { GCP_SITE_PROJECT_ID = var.site_project_id } : {}
+        # The night of cloud-labs checks that it is refused there.
+        nightly-destroy = repo == "cloud-labs" ? { GCP_SHOWCASE_PROJECT_ID = var.live_project_id } : {}
+      }, { for name, secrets in merge(local.cost_secrets, local.live_secrets) : name => secrets if repo == "cloud-labs" })
     }
   }
 }
 
 output "trusted_subjects" {
   description = "Every subject the pool trusts."
-  value       = sort(concat([for id in local.identities : id.subject], [local.cost_subject]))
+  value       = sort(concat([for id in local.identities : id.subject], [local.cost_subject, local.live_subject]))
 }

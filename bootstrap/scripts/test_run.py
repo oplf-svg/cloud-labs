@@ -14,10 +14,10 @@ import time
 import unittest
 
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"aws": 150, "azure": 111, "gcp": 59}
+EXPECTED = {"aws": 150, "azure": 111, "gcp": 91}
 SUBJECTS = [s for file in ("subjects.json", "cost.json") for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()]
 # Each cloud also trusts its own identity of the live feed, from a file of its own; Google Cloud has none.
-LIVE = {cloud: [s for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()] for cloud, file in (("aws", "live-aws.json"), ("azure", "live.json"))}
+LIVE = {cloud: [s for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()] for cloud, file in (("aws", "live-aws.json"), ("azure", "live.json"), ("gcp", "live-gcp.json"))}
 TRUSTED = {cloud: SUBJECTS + LIVE.get(cloud, []) for cloud in EXPECTED}
 
 TERRAFORM = r"""#!/usr/bin/env python3
@@ -83,7 +83,9 @@ elif tool == "az":
     elif "federated-credential list" in line: say("\n".join(trusted))
     else: sys.exit("az? " + line)
 elif tool == "gcloud":
-    if "billing projects describe" in line: say(conf.get("billing", "True"))
+    if "billing projects describe" in line and "example-site-1" in line: say(conf.get("site_billing", ""))
+    elif "billing projects describe" in line: say(conf.get("billing", "True"))
+    elif "projects describe example-site-1" in line and conf.get("no_site"): sys.exit("NOT_FOUND")
     elif "services enable" in line or "service-accounts describe" in line: pass
     elif "projects describe" in line: say("123456789012" if "example-bootstrap-1" in line else "210987654321")
     elif "remove-iam-policy-binding" in line and "principalSet" in line:
@@ -112,7 +114,7 @@ print(json.loads((pathlib.Path(os.environ["BOX"]) / "conf.json").read_text()).ge
 """
 
 # What must not be in a file that others may read.
-PRIVATE = ["111122223333", "admin", "00000000-0000-0000-0000-000000000000", "Example", "someone", "example-project-1", "example-bootstrap-1", "210987654321", "tfstate-0a1b2c3d", "owner@example.com", "repo:", "/"]
+PRIVATE = ["111122223333", "admin", "00000000-0000-0000-0000-000000000000", "Example", "someone", "example-project-1", "example-bootstrap-1", "example-site-1", "example-live-1", "alerts@example.com", "210987654321", "tfstate-0a1b2c3d", "owner@example.com", "repo:", "/"]
 
 
 class Run(unittest.TestCase):
@@ -151,6 +153,9 @@ class Run(unittest.TestCase):
             "RUN_WAIT": "0",
             "TF_VAR_project_id": "example-project-1",
             "TF_VAR_bootstrap_project_id": "example-bootstrap-1",
+            "TF_VAR_site_project_id": "example-site-1",
+            "TF_VAR_live_project_id": "example-live-1",
+            "TF_VAR_alert_mail": "alerts@example.com",
         }
 
     def go(self, cloud, answer="yes", github=0, env=None, **conf):
@@ -185,7 +190,7 @@ class Run(unittest.TestCase):
             if not data:
                 break
             self.out += data.decode(errors="replace")
-            if len(re.findall("Type yes to go on: |Id of the [^:]*: ", self.out)) > given and given < len(answers):
+            if len(re.findall("Type yes to go on: |Id of the [^:]*: |Mail address for [^:]*: ", self.out)) > given and given < len(answers):
                 os.write(terminal, answers[given].encode())
                 given += 1
         else:
@@ -249,10 +254,10 @@ class Run(unittest.TestCase):
                 self.assertTrue(self.applied())
 
     def test_what_is_typed_early_is_no_project(self):
-        names = ("TF_VAR_project_id", "TF_VAR_bootstrap_project_id")
-        answers = ("example-project-1\n", "example-bootstrap-1\n", "yes\n", "no\n")
+        names = ("TF_VAR_project_id", "TF_VAR_bootstrap_project_id", "TF_VAR_site_project_id", "TF_VAR_live_project_id", "TF_VAR_alert_mail")
+        answers = ("example-project-1\n", "example-bootstrap-1\n", "example-site-1\n", "example-live-1\n", "alerts@example.com\n", "yes\n", "no\n")
         self.assertEqual(self.type("gcp", "another-project-1\n", *answers, without=names), 1, self.out)
-        self.assertIn("Google Cloud projects example-project-1 and example-bootstrap-1", self.out)
+        self.assertIn("Google Cloud projects example-project-1, example-bootstrap-1, example-site-1 and example-live-1", self.out)
 
     def test_github_side_comes_first(self):
         for cloud in self.each_cloud():
@@ -378,7 +383,7 @@ class Run(unittest.TestCase):
             self.assertIn(f"< {cost}", self.out)
 
     def test_each_cloud_trusts_its_own_live_identity_and_no_other(self):
-        files = {"aws": "live-aws.json", "azure": "live.json"}
+        files = {"aws": "live-aws.json", "azure": "live.json", "gcp": "live-gcp.json"}
         for cloud in self.each_cloud():
             (self.box / "remote").write_text(str(EXPECTED[cloud]))
             # The live identity of another cloud, next to the right ones; and, where there is one, this cloud's own missing.
@@ -398,11 +403,32 @@ class Run(unittest.TestCase):
     def test_google_gets_the_apis_that_it_needs(self):
         self.assertEqual(self.go("gcp"), 0, self.out)
         enabled = [line for line in self.log().splitlines() if "services enable" in line]
-        self.assertEqual(len(enabled), 2)
+        self.assertEqual(len(enabled), 4)
         self.assertIn("bigquery.googleapis.com", enabled[0])
+        # The budget of the showcase is asked for there.
+        self.assertIn("billingbudgets.googleapis.com", enabled[0])
         self.assertTrue(enabled[0].endswith("--project example-bootstrap-1"), enabled[0])
-        listed = json.loads((BOOTSTRAP / "gcp" / "services.json").read_text())["deploy"]
-        self.assertEqual(enabled[1].split(), ["gcloud", "services", "enable", *(f"{name}.googleapis.com" for name in listed), "--project", "example-project-1"])
+        lists = json.loads((BOOTSTRAP / "gcp" / "services.json").read_text())
+        for line, name, project in zip(enabled[1:], ("deploy", "site", "live"), ("example-project-1", "example-site-1", "example-live-1")):
+            self.assertEqual(line.split(), ["gcloud", "services", "enable", *(f"{one}.googleapis.com" for one in lists[name]), "--project", project])
+
+    def test_the_site_of_the_showcase_can_never_cost_anything(self):
+        for conf, words in (({"site_billing": "True"}, "is linked to billing"), ({"no_site": True}, "does not exist")):
+            with self.subTest(conf):
+                self.setUp()
+                self.assertEqual(self.go("gcp", **conf), 1)
+                self.assertIn(words, self.out)
+                self.assertNotIn("services enable", self.log())
+                self.assertFalse(self.applied())
+
+    def test_the_four_projects_of_google_are_four(self):
+        for name in ("TF_VAR_site_project_id", "TF_VAR_live_project_id"):
+            for same in ("example-project-1", "example-bootstrap-1"):
+                with self.subTest(name=name, same=same):
+                    self.setUp()
+                    self.assertEqual(self.go("gcp", env={name: same}), 1)
+                    self.assertIn("four different projects", self.out)
+                    self.assertEqual(self.log(), "")
 
     def test_google_takes_three_roles_from_apply(self):
         tiers = "principalSet://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/attribute.tier"

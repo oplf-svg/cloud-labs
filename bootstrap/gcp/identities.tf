@@ -7,8 +7,9 @@ locals {
 
   # Tokens with any other subject are refused before IAM looks at them.
   # They must also come from main, on top of the environment's own branch rule.
-  # The cost identity's subject is accepted but has no tier, because nothing that belongs to a tier is for it.
-  trust_condition = "assertion.sub in ${jsonencode(sort(concat([for id in local.identities : id.subject], [local.cost_subject])))} && assertion.ref == \"refs/heads/main\""
+  # The cost identity's subject and the live feed's are accepted but have no tier, because nothing that belongs to a tier is
+  # for them.
+  trust_condition = "assertion.sub in ${jsonencode(sort(concat([for id in local.identities : id.subject], [local.cost_subject, local.live_subject])))} && assertion.ref == \"refs/heads/main\""
 }
 
 resource "google_iam_workload_identity_pool" "github" {
@@ -32,6 +33,11 @@ resource "google_iam_workload_identity_pool" "github" {
       condition     = can(regex("^repo:oplf-svg@228823995/cloud-labs@[0-9]+:environment:cost:ref:refs/heads/main$", local.cost_subject))
       error_message = "The subject in cost.json is not the exact immutable form expected for the cost identity."
     }
+
+    precondition {
+      condition     = can(regex("^repo:oplf-svg@228823995/cloud-labs@[0-9]+:environment:live-gcp:ref:refs/heads/main$", local.live_subject))
+      error_message = "The subject in live-gcp.json is not the exact immutable form expected for the live feed on Google."
+    }
   }
 }
 
@@ -40,7 +46,7 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
   workload_identity_pool_provider_id = "github"
   display_name                       = "GitHub"
-  description                        = "Accepts 16 exact subjects and nothing else."
+  description                        = "Accepts 17 exact subjects and nothing else."
 
   attribute_condition = local.trust_condition
 

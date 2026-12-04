@@ -75,9 +75,9 @@ def gcp():
                     "GCP_STATE_BUCKET": "tfstate-0a1b2c3d",
                     "GCP_WORKLOAD_IDENTITY_PROVIDER": "projects/123456789012/locations/global/workloadIdentityPools/github-actions/providers/github",
                 },
-                "production": {},
-                "nightly-destroy": {},
-                **({"cost": {"GCP_COST_PROJECT_ID": "example-bootstrap-1"}} if repo == "cloud-labs" else {}),
+                "production": {"GCP_SITE_PROJECT_ID": "example-site-1"} if repo == "cloud-labs" else {},
+                "nightly-destroy": {"GCP_SHOWCASE_PROJECT_ID": "example-live-1"} if repo == "cloud-labs" else {},
+                **({"cost": {"GCP_COST_PROJECT_ID": "example-bootstrap-1"}, "live-gcp": {"GCP_LIVE_PROJECT_ID": "example-live-1", "GCP_LIVE_PROJECT_NUMBER": "310987654321"}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -141,7 +141,7 @@ class Load(unittest.TestCase):
         self.load(azure())
         self.assertEqual(len(self.gh.stored), 32)
         self.load(gcp())
-        self.assertEqual(len(self.gh.stored), 21)
+        self.assertEqual(len(self.gh.stored), 25)
 
     def test_the_cost_identity_is_only_for_one_repo(self):
         for make, name in ((aws, "AWS_ROLE_ARN"), (azure, "AZURE_CLIENT_ID"), (gcp, "GCP_COST_PROJECT_ID")):
@@ -158,8 +158,13 @@ class Load(unittest.TestCase):
         self.assertEqual([key for key in self.gh.stored if key[1].startswith("live")], [("oplf-svg/cloud-labs", "live-aws", "AWS_ROLE_ARN")])
         self.assertIn("  live-aws         live-aws AWS_ROLE_ARN (only in cloud-labs)\n", self.out)
         self.load(gcp())
-        self.assertFalse([key for key in self.gh.stored if key[1].startswith("live")])
-        self.assertNotIn("live", self.out)
+        self.assertEqual(sorted(key for key in self.gh.stored if key[1].startswith("live")), [("oplf-svg/cloud-labs", "live-gcp", "GCP_LIVE_PROJECT_ID"), ("oplf-svg/cloud-labs", "live-gcp", "GCP_LIVE_PROJECT_NUMBER")])
+        self.assertIn("  live-gcp         live-gcp GCP_LIVE_PROJECT_ID, GCP_LIVE_PROJECT_NUMBER (only in cloud-labs)\n", self.out)
+        # The site's project only for the site's deploy of cloud-labs, never for a whole repository.
+        self.assertEqual([key for key in self.gh.stored if key[2] == "GCP_SITE_PROJECT_ID"], [("oplf-svg/cloud-labs", "production", "GCP_SITE_PROJECT_ID")])
+        self.assertIn("  production       apply    GCP_SITE_PROJECT_ID (only in cloud-labs)\n", self.out)
+        self.assertIn("  nightly-destroy  destroy  GCP_SHOWCASE_PROJECT_ID (only in cloud-labs)\n", self.out)
+        self.assertEqual([key[1] for key in self.gh.stored if key[2] == "GCP_SHOWCASE_PROJECT_ID"], ["nightly-destroy"])
 
     def test_survives_a_terminal_copy(self):
         for text in (
@@ -231,6 +236,13 @@ class Load(unittest.TestCase):
             "apply identity given to live": edit(azure, lambda r: r["cloud-labs"]["live"].update(AZURE_CLIENT_ID=r["cloud-labs"]["production"]["AZURE_CLIENT_ID"])),
             "apply identity given to cost": edit(azure, lambda r: r["cloud-labs"]["cost"].update(AZURE_CLIENT_ID=r["cloud-labs"]["production"]["AZURE_CLIENT_ID"])),
             "the costs where the repos deploy": edit(gcp, lambda r: r["cloud-labs"]["cost"].update(GCP_COST_PROJECT_ID="example-project-1")),
+            "the receiver where the repos deploy": edit(gcp, lambda r: r["cloud-labs"]["live-gcp"].update(GCP_LIVE_PROJECT_ID="example-project-1")),
+            "the site and the receiver in one project": edit(gcp, lambda r: r["cloud-labs"]["production"].update(GCP_SITE_PROJECT_ID="example-live-1")),
+            "the site's project for another repo": edit(gcp, lambda r: r["webhook-platform"]["production"].update(GCP_SITE_PROJECT_ID="example-site-1")),
+            "the receiver's project in every job": edit(gcp, lambda r: r["cloud-labs"]["repository"].update(GCP_LIVE_PROJECT_ID="example-live-1")),
+            "no live-gcp identity": edit(gcp, lambda r: r["cloud-labs"].pop("live-gcp")),
+            "no number of the receiver's project": edit(gcp, lambda r: r["cloud-labs"]["live-gcp"].pop("GCP_LIVE_PROJECT_NUMBER")),
+            "another project for the night": edit(gcp, lambda r: r["cloud-labs"]["nightly-destroy"].update(GCP_SHOWCASE_PROJECT_ID="example-site-1")),
             "the place of the costs in every job": edit(gcp, lambda r: r["cloud-labs"]["repository"].update(GCP_COST_PROJECT_ID="example-bootstrap-1")),
             "two roles swapped": edit(aws, lambda r: r[repo].update({"production": r[repo]["nightly-destroy"], "nightly-destroy": r[repo]["production"]})),
             "the roles of costs and apply swapped": edit(aws, lambda r: r["cloud-labs"].update({"production": r["cloud-labs"]["cost"], "cost": r["cloud-labs"]["production"]})),

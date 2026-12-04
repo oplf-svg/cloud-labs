@@ -8,7 +8,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TRUSTED = [json.loads((ROOT / "bootstrap" / file).read_text()) for file in ("subjects.json", "cost.json", "live.json")]
 # The live feed's identities are in one file per cloud, read here as one.
-TRUSTED[2] = {"cloud-labs": TRUSTED[2]["cloud-labs"] | json.loads((ROOT / "bootstrap/live-aws.json").read_text())["cloud-labs"]}
+TRUSTED[2] = {"cloud-labs": TRUSTED[2]["cloud-labs"] | json.loads((ROOT / "bootstrap/live-aws.json").read_text())["cloud-labs"] | json.loads((ROOT / "bootstrap/live-gcp.json").read_text())["cloud-labs"]}
 
 # The only places where the clouds trust a job. GitHub lets only main into them, which github_checks.py checks.
 TIERS, COSTS, LIVE = ({subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in file.values() for subject in some.values()} for file in TRUSTED)
@@ -72,7 +72,7 @@ class Workflows(unittest.TestCase):
                     yield file, name, job, jobs
 
     def test_the_environments_are_the_five(self):
-        self.assertEqual((TIERS, COSTS, LIVE), ({"plan", "production", "nightly-destroy"}, {"cost"}, {"live", "live-aws"}))
+        self.assertEqual((TIERS, COSTS, LIVE), ({"plan", "production", "nightly-destroy"}, {"cost"}, {"live", "live-aws", "live-gcp"}))
 
     def test_the_owner_adds_the_proposals_unchanged(self):
         for name, proposed in PROPOSED.items():

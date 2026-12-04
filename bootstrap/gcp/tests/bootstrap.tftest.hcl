@@ -2,7 +2,7 @@
 
 mock_provider "google" {
   mock_data "google_project" {
-    defaults = { number = "210987654321" }
+    defaults = { number = "210987654321", billing_account = "000000-111111-222222" }
   }
 
   mock_resource "google_iam_workload_identity_pool" {
@@ -57,6 +57,9 @@ mock_provider "random" {
 variables {
   project_id           = "example-project-1"
   bootstrap_project_id = "example-bootstrap-1"
+  site_project_id      = "example-site-1"
+  live_project_id      = "example-live-1"
+  alert_mail           = "someone@example.com"
 
   # Written out again here on purpose, so that a change to subjects.json fails the test.
   repo_ids = {
@@ -72,16 +75,17 @@ variables {
     destroy = "environment:nightly-destroy:ref:refs/heads/main"
   }
   cost_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:cost:ref:refs/heads/main"
+  live_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live-gcp:ref:refs/heads/main"
 }
 
 run "trust" {
   command = apply
 
   assert {
-    condition = toset(flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition))) == toset(concat([var.cost_subject], flatten([
+    condition = toset(flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition))) == toset(concat([var.cost_subject, var.live_subject], flatten([
       for repo, id in var.repo_ids : [for suffix in values(var.suffixes) : "repo:oplf-svg@228823995/${repo}@${id}:${suffix}"]
     ])))
-    error_message = "The provider must accept exactly the 16 literal subjects."
+    error_message = "The provider must accept exactly the 17 literal subjects."
   }
 
   assert {
@@ -99,6 +103,7 @@ run "trust" {
   assert {
     condition = (
       !strcontains(google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.tier"], "environment:cost")
+      && !strcontains(google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.tier"], "environment:live-gcp")
       && toset(keys(local.tier_principals)) == toset(["plan", "apply", "destroy"])
       && alltrue([
         for m in concat(
@@ -113,7 +118,7 @@ run "trust" {
 
   assert {
     condition = google_iam_workload_identity_pool_provider.github.attribute_condition == join(" && ", [
-      "assertion.sub in ${jsonencode(sort(concat([var.cost_subject], flatten([
+      "assertion.sub in ${jsonencode(sort(concat([var.cost_subject, var.live_subject], flatten([
         for repo, id in var.repo_ids : [for suffix in values(var.suffixes) : "repo:oplf-svg@228823995/${repo}@${id}:${suffix}"]
       ]))))}",
       "assertion.ref == \"refs/heads/main\"",
@@ -123,9 +128,9 @@ run "trust" {
 
   assert {
     condition = alltrue([
-      for s in flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition)) : can(regex(":environment:(plan|production|nightly-destroy|cost):ref:refs/heads/main$", s))
+      for s in flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition)) : can(regex(":environment:(plan|production|nightly-destroy|cost|live-gcp):ref:refs/heads/main$", s))
     ])
-    error_message = "Only jobs in one of the four environments and on main may be trusted, so never a pull request."
+    error_message = "Only jobs in one of the five environments and on main may be trusted, so never a pull request."
   }
 
   assert {
@@ -388,8 +393,8 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 16
-    error_message = "cost.json holds one subject, and the pool trusts that one and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 17
+    error_message = "cost.json holds one subject, and the pool trusts that one, the live feed's and the 15."
   }
 }
 
@@ -416,7 +421,7 @@ run "state" {
   }
 
   assert {
-    condition = { for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : b.members[0] => "${b.role} ${b.condition.expression}" if can(b.condition) } == merge([
+    condition = { for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : b.members[0] => "${b.role} ${b.condition.expression}" if can(b.condition) && !strcontains(b.members[0], "live-gcp") } == merge([
       for repo, id in var.repo_ids : {
         for tier, suffix in var.suffixes :
         "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/${repo}@${id}:${suffix}" =>
@@ -424,6 +429,13 @@ run "state" {
       }
     ]...)
     error_message = "A subject may only reach its own repo's state, and plan may only read it."
+  }
+
+  assert {
+    condition = [for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : "${b.role} ${b.condition.expression}" if can(b.condition) && b.members == ["principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}"]] == [
+      "roles/storage.objectUser resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/tfstate-0a1b2c3d/objects/cloud-labs-live-gcp/\")"
+    ]
+    error_message = "The live feed on Google may reach its own state only, which no repo's prefix covers."
   }
 
   assert {
@@ -435,8 +447,8 @@ run "state" {
   }
 
   assert {
-    condition     = length(jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings) == 18
-    error_message = "Three shared bindings and one per subject."
+    condition     = length(jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings) == 19
+    error_message = "Three shared bindings, one per subject and one for the live feed on Google."
   }
 }
 
@@ -444,7 +456,8 @@ run "github_secrets" {
   command = apply
 
   assert {
-    condition = output.github_secrets == {
+    # As JSON, so that an empty object and an empty map count as the same.
+    condition = jsonencode(nonsensitive(output.github_secrets)) == jsonencode({
       cloud = "gcp"
       repos = {
         for repo, id in var.repo_ids : repo => merge({
@@ -454,12 +467,168 @@ run "github_secrets" {
             GCP_STATE_BUCKET               = "tfstate-0a1b2c3d"
             GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github.name
           }
-          production      = {}
-          nightly-destroy = {}
-        }, { for name in ["cost"] : name => { GCP_COST_PROJECT_ID = "example-bootstrap-1" } if repo == "cloud-labs" })
+          production      = repo == "cloud-labs" ? { GCP_SITE_PROJECT_ID = "example-site-1" } : {}
+          nightly-destroy = repo == "cloud-labs" ? { GCP_SHOWCASE_PROJECT_ID = "example-live-1" } : {}
+          }, repo == "cloud-labs" ? {
+          cost     = { GCP_COST_PROJECT_ID = "example-bootstrap-1" }
+          live-gcp = { GCP_LIVE_PROJECT_ID = "example-live-1", GCP_LIVE_PROJECT_NUMBER = "210987654321" }
+        } : {})
       }
-    }
-    error_message = "Every repo gets the provider, the project it deploys into and the state bucket, and only cloud-labs the place of the costs."
+    })
+    error_message = "Every repo gets the provider, the project it deploys into and the state bucket; only cloud-labs the place of the costs, the site's project and the receiver's."
+  }
+}
+
+run "showcase" {
+  command = apply
+
+  # In the two projects of the showcase, only the live feed, the site's deploy and the three service accounts have a role.
+  assert {
+    condition = alltrue([
+      for m in concat(values(google_project_iam_member.live), [google_project_iam_member.live_secret, google_project_iam_member.live_services, google_project_iam_member.receiver_database, google_project_iam_member.stop, google_project_iam_member.site], values(google_project_iam_member.trigger)) :
+      contains([
+        "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}",
+        "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.apply}",
+        "serviceAccount:live-receiver@example-live-1.iam.gserviceaccount.com",
+        "serviceAccount:live-stop@example-live-1.iam.gserviceaccount.com",
+        "serviceAccount:live-trigger@example-live-1.iam.gserviceaccount.com",
+      ], m.member) && contains(["example-live-1", "example-site-1"], m.project)
+    ])
+    error_message = "No tier of the night, and no other repo, may have a role in either project of the showcase."
+  }
+
+  # And nothing else of this stack grants anything there: every grant in those two projects is one of the above.
+  assert {
+    condition = alltrue([
+      for m in concat(values(google_project_iam_member.apply), values(google_project_iam_member.read), [google_project_iam_member.delete, google_project_iam_member.apply_service_accounts, google_project_iam_member.apply_grants, google_project_iam_member.apply_more_grants, google_project_iam_member.apply_services, google_project_iam_member.census]) :
+      m.project == "example-project-1" && !strcontains(m.member, "live-gcp")
+    ])
+    error_message = "The tiers' grants are in the stacks' project only, and the live feed has none there."
+  }
+
+  assert {
+    condition = (
+      [for m in values(google_project_iam_member.live) : m.role] == ["roles/datastore.owner", "roles/eventarc.developer", "roles/monitoring.alertPolicyEditor", "roles/monitoring.notificationChannelEditor", "roles/monitoring.viewer", "roles/pubsub.editor", "roles/run.developer", "roles/workflows.editor"]
+      && alltrue([for m in values(google_project_iam_member.live) : m.project == "example-live-1" && length(m.condition) == 0])
+    )
+    error_message = "The live feed manages the receiver's parts with these roles, none of which sets a policy, makes a key or turns a service on."
+  }
+
+  assert {
+    condition = (
+      google_project_iam_custom_role.live_secret.permissions == toset(["secretmanager.secrets.get", "secretmanager.secrets.getIamPolicy", "secretmanager.secrets.list", "secretmanager.secrets.update", "secretmanager.versions.get", "secretmanager.versions.list"])
+      && google_project_iam_custom_role.live_services.permissions == toset(["serviceusage.services.get", "serviceusage.services.list", "serviceusage.services.use"])
+      && alltrue([for p in concat(tolist(google_project_iam_custom_role.live_secret.permissions), tolist(google_project_iam_custom_role.live_services.permissions)) : !can(regex("(?i)access|setIamPolicy|enable|disable|create|delete|destroy", p))])
+    )
+    error_message = "The live feed sees the secret's metadata, never its value, and turns no service on or off."
+  }
+
+  assert {
+    condition = (
+      toset([for a in values(google_service_account.live) : a.account_id]) == toset(["live-receiver", "live-stop", "live-trigger"])
+      && alltrue([for a in values(google_service_account.live) : a.project == "example-live-1"])
+      && { for k, u in google_service_account_iam_member.live_uses : k => "${u.service_account_id} ${u.role} ${u.member}" } == {
+        for k in ["receiver", "stop", "trigger"] : k => "projects/example-live-1/serviceAccounts/live-${k}@example-live-1.iam.gserviceaccount.com roles/iam.serviceAccountUser principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}"
+      }
+    )
+    error_message = "Three service accounts, and the live feed may only hand each to its part."
+  }
+
+  assert {
+    condition = (
+      google_secret_manager_secret.live.secret_id == "live-receiver-github-secret"
+      && google_secret_manager_secret.live.project == "example-live-1"
+      && google_secret_manager_secret_iam_member.receiver.role == "roles/secretmanager.secretAccessor"
+      && google_secret_manager_secret_iam_member.receiver.member == "serviceAccount:live-receiver@example-live-1.iam.gserviceaccount.com"
+      && google_project_iam_member.receiver_database.role == "roles/datastore.user"
+      && alltrue([for file in fileset(".", "*.tf") : !can(regex("(?m)^[^#]*google_secret_manager_secret_version", file(file)))])
+    )
+    error_message = "The secret is made empty; only the receiver may read it, and the owner types its value in by hand."
+  }
+
+  assert {
+    condition = (
+      google_project_iam_custom_role.live_stop.permissions == toset(["run.operations.get", "run.services.get", "run.services.update"])
+      && google_project_iam_member.stop.condition[0].expression == "resource.name == \"projects/example-live-1/locations/europe-west2/services/live-receiver\" || resource.name.startsWith(\"projects/example-live-1/locations/europe-west2/operations/\")"
+      && toset([for m in values(google_project_iam_member.trigger) : m.role]) == toset(["roles/eventarc.eventReceiver", "roles/workflows.invoker"])
+      && google_service_account_iam_member.stop_as_receiver.service_account_id == "projects/example-live-1/serviceAccounts/live-receiver@example-live-1.iam.gserviceaccount.com"
+      && google_service_account_iam_member.stop_as_receiver.member == "serviceAccount:live-stop@example-live-1.iam.gserviceaccount.com"
+      && google_service_account_iam_member.stop_as_receiver.role == "roles/iam.serviceAccountUser"
+    )
+    error_message = "The stop may change the one service only, and the trigger may only start a workflow."
+  }
+
+  assert {
+    condition = (
+      google_pubsub_topic.live_stop.name == "live-stop"
+      && google_pubsub_topic_iam_member.monitoring.role == "roles/pubsub.publisher"
+      && google_pubsub_topic_iam_member.monitoring.member == "serviceAccount:service-210987654321@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+    )
+    error_message = "Only Monitoring's own account may publish the alert."
+  }
+
+  assert {
+    condition = (
+      google_billing_budget.live.billing_account == "000000-111111-222222"
+      && google_billing_budget.live.budget_filter[0].projects == toset(["projects/210987654321"])
+      && google_billing_budget.live.amount[0].specified_amount[0].units == "5"
+      && [for r in google_billing_budget.live.threshold_rules : r.threshold_percent] == [0.5, 1]
+    )
+    error_message = "A budget of 5 a month on the receiver's project, with mails at half and at all."
+  }
+
+  assert {
+    condition = (
+      google_monitoring_notification_channel.mail.project == "example-live-1"
+      && google_monitoring_notification_channel.mail.type == "email"
+      && google_monitoring_notification_channel.mail.display_name == "live-mail"
+      && alltrue([for file in fileset(".", "*.tf") : !can(regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+[.][a-z]{2,}", file(file)))])
+    )
+    error_message = "The receiver's alerts go to one mail channel, whose address is a variable and in no file of the stack."
+  }
+
+  assert {
+    condition = (
+      google_project_iam_member.site.project == "example-site-1"
+      && google_project_iam_member.site.role == "roles/firebasehosting.admin"
+      && google_project_iam_member.site.member == "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.apply}"
+      && length(google_project_iam_member.site.condition) == 0
+    )
+    error_message = "In the site's project, cloud-labs' deploy may publish to Firebase Hosting, and nothing else."
+  }
+
+  assert {
+    condition = (
+      jsondecode(file("../live-gcp.json")) == { cloud-labs = { live-gcp = var.live_subject } }
+      && contains(output.trusted_subjects, var.live_subject)
+    )
+    error_message = "live-gcp.json holds one subject, and the pool trusts it without a tier."
+  }
+
+  assert {
+    condition = (
+      local.site_services == ["firebase", "firebasehosting"]
+      && local.live_services == ["eventarc", "firestore", "iam", "logging", "monitoring", "pubsub", "run", "secretmanager", "workflowexecutions", "workflows"]
+    )
+    error_message = "The lists of services of the showcase are not the agreed ones."
+  }
+}
+
+run "rejects_the_showcase_in_a_project_of_the_night" {
+  command         = plan
+  expect_failures = [var.site_project_id]
+
+  variables {
+    live_project_id = "example-project-1"
+  }
+}
+
+run "rejects_one_project_for_the_site_and_the_receiver" {
+  command         = plan
+  expect_failures = [var.site_project_id]
+
+  variables {
+    live_project_id = "example-site-1"
   }
 }
 

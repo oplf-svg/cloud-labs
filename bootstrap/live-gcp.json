@@ -1,0 +1,5 @@
+{
+  "cloud-labs": {
+    "live-gcp": "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live-gcp:ref:refs/heads/main"
+  }
+}

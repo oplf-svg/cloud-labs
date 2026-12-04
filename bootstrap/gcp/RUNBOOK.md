@@ -8,6 +8,8 @@ Run once, as Owner of both projects, in Cloud Shell. Nothing here needs a key, a
 | | 1 Cloud Storage bucket for state: encrypted, versioned, public access blocked | bootstrap project | Under 0.05 USD a month |
 | | 1 empty BigQuery dataset for Google's billing export, 1 custom role on it | bootstrap project | Free until 10 GB |
 | | 6 custom roles, 41 project grants, 2 views of logs with 1 grant each | the project the repos deploy into | Free |
+| | 3 service accounts, 3 custom roles, 20 grants, 1 empty secret, 1 topic, 1 mail channel, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
+| | 1 grant: cloud-labs' site deploy may publish to Firebase Hosting | `showcase-site` (no billing) | Free, and can never cost anything |
 
 You need two projects: the one the repos deploy into, and one that holds only the trust and the state. Some of Google's
 own service agents can read every bucket in their project and run code for whoever asks, and a bucket cannot refuse
@@ -22,7 +24,8 @@ step below. It shows the plan and asks before it creates anything, and it can be
 [ -d ~/cloud-labs ] || git clone https://github.com/oplf-svg/cloud-labs.git ~/cloud-labs; git -C ~/cloud-labs pull --ff-only && ~/cloud-labs/bootstrap/scripts/run.sh gcp
 ```
 
-It asks for the two project ids.
+It asks for the four project ids: the two above, and the two of the Google showcase (`TF_VAR_site_project_id`,
+`TF_VAR_live_project_id`). It stops if the site's project is linked to billing, or if any two of the four are the same.
 
 Then follow [Hand it to GitHub](#hand-it-to-github). The rest of this page is for checking, changing and undoing it, or
 for doing it by hand.
@@ -163,6 +166,40 @@ pbpaste | python3 bootstrap/scripts/load_secrets.py
 ```
 
 It checks every value, lists the names it will set, never shows a value, and asks before it writes.
+
+## The Google showcase
+
+Two projects that the owner makes by hand, in which no tier of the night has any role: `showcase-site` (no billing account,
+so Firebase's free plan with its hard limits is all it can use) and `showcase-live` (the receiver, with billing). `run.sh`
+turns on their services from `services.json` (`site` and `live`). Then, by hand, once:
+
+1. **The secret's value.** It is made empty. In the second Mac user, with the value from the Keychain on standard input:
+   `gcloud secrets versions add live-receiver-github-secret --data-file=- --project "$TF_VAR_live_project_id"`. No deploy,
+   state or plan ever holds it.
+2. **The spend cap**, if Google offers one for the project: in the console, **Billing**, the project `showcase-live`, its cap
+   at 5 USD. Terraform's provider has no resource for it that has been read here. The budget of 5 a month only mails, at
+   half, at all and at twice; it is in the billing account's own currency.
+3. **The night.** cloud-labs' night on Google checks that it is refused the Cloud Run services of `showcase-live`. It reads
+   the project from `GCP_SHOWCASE_PROJECT_ID` (environment `nightly-destroy`; nothing of the night names the live feed),
+   which the workflow has to pass: one line by the owner in `.github/workflows/nightly-destroy.yml`, in the Google job's
+   `env`. Until then that night is red, and says why.
+4. **The end.** `stacks.json` gives `live-gcp` an end date (`until`). From the day after it, the night on Google is red until
+   both projects are deleted (console, **IAM & Admin**, **Settings**, **Shut down**) and the stack is taken out of
+   `stacks.json`.
+
+What the live feed's identity (`live-gcp.json`) may do in `showcase-live`: manage Cloud Run services (`run.developer`),
+Firestore (`datastore.owner`), the secret's metadata (never its value), Monitoring's alerts and channels, Pub/Sub topics and
+subscriptions (`pubsub.editor`), Eventarc triggers (`eventarc.developer`) and workflows (`workflows.editor`), and hand each of
+the three service accounts to its part. None of its roles sets a policy, makes a role or a key, or turns a service on or off.
+Its state is under `cloud-labs-live-gcp/`, which no repo's prefix covers. The three service accounts:
+
+| Account | May |
+|---|---|
+| `live-receiver` | read its one secret; use Firestore (`datastore.user`) |
+| `live-stop` | get and update the one service `live-receiver` in `europe-west2`, and see its operations; act as `live-receiver`, which Cloud Run asks of whoever updates it |
+| `live-trigger` | start workflows (`workflows.invoker`); take Eventarc's events |
+
+Monitoring's own account may publish to the topic `live-stop`, which the alert uses.
 
 ## Costs
 

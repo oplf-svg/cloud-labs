@@ -21,11 +21,11 @@ BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
 REPOS = list(json.loads((BOOTSTRAP / "subjects.json").read_text()))
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
 LIVE = {}
-for _file in ("live.json", "live-aws.json"):
+for _file in ("live.json", "live-aws.json", "live-gcp.json"):
     for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
         LIVE.setdefault(_repo, {}).update(_names)
 # Each environment of the live feed belongs to one cloud, and is given only there.
-LIVE_CLOUD = {"live": "azure", "live-aws": "aws"}
+LIVE_CLOUD = {"live": "azure", "live-aws": "aws", "live-gcp": "gcp"}
 
 # Where a secret goes, and whose identity a job gets there. The environment plan has no secrets of its own,
 # so its jobs get those of the repo.
@@ -55,8 +55,12 @@ NAMES = {
     },
     "gcp": {
         "GCP_COST_PROJECT_ID": "[a-z][a-z0-9-]{4,28}[a-z0-9]",
+        "GCP_LIVE_PROJECT_ID": "[a-z][a-z0-9-]{4,28}[a-z0-9]",
+        "GCP_LIVE_PROJECT_NUMBER": "[0-9]{6,20}",
         "GCP_PROJECT_ID": "[a-z][a-z0-9-]{4,28}[a-z0-9]",
         "GCP_PROJECT_NUMBER": "[0-9]{6,20}",
+        "GCP_SHOWCASE_PROJECT_ID": "[a-z][a-z0-9-]{4,28}[a-z0-9]",
+        "GCP_SITE_PROJECT_ID": "[a-z][a-z0-9-]{4,28}[a-z0-9]",
         "GCP_STATE_BUCKET": "tfstate-[0-9a-f]{8}",
         "GCP_WORKLOAD_IDENTITY_PROVIDER": "projects/[0-9]{6,20}/locations/global/workloadIdentityPools/[a-z0-9-]{4,32}/providers/github",
     },
@@ -67,6 +71,13 @@ PER_TIER = {"aws": "AWS_ROLE_ARN", "azure": "AZURE_CLIENT_ID", "gcp": None}
 
 # On Google Cloud the subject alone decides who it is. What the cost identity needs there is the place of the costs.
 PLACE_OF_COSTS = "GCP_COST_PROJECT_ID"
+# The Google showcase's two projects: the receiver's for its own environment, the site's for the site's deploy of the repo that
+# has the live feed. Never for the repository as a whole.
+SHOWCASE = {"live-gcp": {"GCP_LIVE_PROJECT_ID", "GCP_LIVE_PROJECT_NUMBER"}}
+SITE_PROJECT = "GCP_SITE_PROJECT_ID"
+# The night knows the receiver's project by another name: nothing of the night names the live feed.
+FENCED = "GCP_SHOWCASE_PROJECT_ID"
+OWN_PLACES = {PLACE_OF_COSTS, SITE_PROJECT, FENCED, *SHOWCASE["live-gcp"]}
 
 
 class Unusable(Exception):
@@ -85,9 +96,16 @@ def read_input(text):
         raise Unusable("Part of the output is missing. Copy everything between the two lines of dashes.") from None
 
 
-def names_in(cloud, scope):
+def names_in(cloud, scope, repo):
     if scope == "repository":
-        return set(NAMES[cloud]) - {PLACE_OF_COSTS}
+        return set(NAMES[cloud]) - OWN_PLACES
+    if cloud == "gcp" and scope in SHOWCASE:
+        return SHOWCASE[scope]
+    if cloud == "gcp" and scope == "production":
+        return {SITE_PROJECT} if "live-gcp" in LIVE.get(repo, {}) else set()
+    if cloud == "gcp" and scope == "nightly-destroy":
+        # Its night checks that it is refused in the receiver's project.
+        return {FENCED} if "live-gcp" in LIVE.get(repo, {}) else set()
     if scope not in TIERS and cloud == "gcp":
         return {PLACE_OF_COSTS}
     return {PER_TIER[cloud]} - {None}
@@ -108,7 +126,7 @@ def check(data):
             raise Unusable(f"{repo} does not list exactly {', '.join(scopes_of(repo, cloud))}.")
         for scope, tier in scopes_of(repo, cloud).items():
             values = scopes[scope]
-            if not isinstance(values, dict) or set(values) != names_in(cloud, scope):
+            if not isinstance(values, dict) or set(values) != names_in(cloud, scope, repo):
                 raise Unusable(f"{repo}, {scope}: the names are not the expected ones.")
             for name in sorted(values):
                 pattern = NAMES[cloud][name].replace("REPO", re.escape(repo)).replace("TIER", tier)
@@ -127,6 +145,12 @@ def check(data):
         raise Unusable("The role names belong to another AWS account.")
     if len({value for _, _, name, value in found if name in ("GCP_PROJECT_ID", PLACE_OF_COSTS)}) == 1:
         raise Unusable("The costs lie in the project that the repos deploy into.")
+    projects = {name: value for _, _, name, value in found if name in ("GCP_PROJECT_ID", PLACE_OF_COSTS, SITE_PROJECT, "GCP_LIVE_PROJECT_ID")}
+    if cloud == "gcp" and len(set(projects.values())) != len(projects):
+        raise Unusable("The showcase shares a project with the stacks, the costs or itself.")
+    fenced = {value for _, _, name, value in found if name == FENCED}
+    if cloud == "gcp" and fenced != {value for _, _, name, value in found if name == "GCP_LIVE_PROJECT_ID"}:
+        raise Unusable("The night is given another project than the receiver's.")
     return cloud, found
 
 
@@ -163,12 +187,17 @@ def main(argv=None, stdin=sys.stdin, run=gh, ask=confirm):
 
     print(f"{cloud}: {len(found)} secrets in {len(REPOS)} repos. In each repo:")
     for scope, tier in TIERS.items():
-        names = sorted(names_in(cloud, scope))
+        names = sorted(names_in(cloud, scope, None))
         if names:
             print(f"  {scope:16} {tier:8} {', '.join(names)}")
     for repo, others in [*COST.items(), *((repo, [name for name in names if LIVE_CLOUD[name] == cloud]) for repo, names in LIVE.items())]:
         for scope in others:
-            print(f"  {scope:16} {scope:8} {', '.join(sorted(names_in(cloud, scope)))} (only in {repo})")
+            print(f"  {scope:16} {scope:8} {', '.join(sorted(names_in(cloud, scope, repo)))} (only in {repo})")
+        # The site's deploy of that repo also gets the site's project of the Google showcase, and its night the receiver's.
+        for scope, tier in TIERS.items():
+            extra = names_in(cloud, scope, repo) - names_in(cloud, scope, None)
+            if extra and others:
+                print(f"  {scope:16} {tier:8} {', '.join(sorted(extra))} (only in {repo})")
     if args.check:
         print("Checked only. Nothing was written.")
         return 0
@@ -187,8 +216,8 @@ def main(argv=None, stdin=sys.stdin, run=gh, ask=confirm):
             counts = []
             for scope in scopes_of(repo, cloud):
                 listed = set(run("secret", "list", *place(repo, scope), "--json", "name", "--jq", ".[].name").split())
-                missing += len(names_in(cloud, scope) - listed)
-                counts.append(f"{scope} {len(names_in(cloud, scope) & listed)}")
+                missing += len(names_in(cloud, scope, repo) - listed)
+                counts.append(f"{scope} {len(names_in(cloud, scope, repo) & listed)}")
             print(f"  {repo:20} {', '.join(counts)}")
     except (subprocess.CalledProcessError, OSError) as problem:
         # Not the problem itself: it would name the command, and a value must never be in what is printed.

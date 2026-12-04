@@ -16,6 +16,9 @@ locals {
   # them may list its names.
   cost_subject = jsondecode(file("${path.module}/../cost.json"))["cloud-labs"]["cost"]
 
+  # The receiver's deploy, start and stop on Google. Not a tier either: it has rights in showcase-live only.
+  live_subject = jsondecode(file("${path.module}/../live-gcp.json"))["cloud-labs"]["live-gcp"]
+
   identities = merge([
     for repo, tiers in local.subjects : {
       for tier, subject in tiers : "${repo}/${tier}" => {

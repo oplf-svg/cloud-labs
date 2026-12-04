@@ -17,6 +17,13 @@
       "clouds": ["aws"],
       "night": "stays",
       "why": "The same receiver on AWS for the AWS copy of the site, with its own secret and nothing shared with another cloud; a Lambda function, a table and a state of its own that no night can reach, with an automatic stop"
+    },
+    {
+      "name": "live-gcp",
+      "clouds": ["gcp"],
+      "night": "stays",
+      "until": "2027-02-14",
+      "why": "The same receiver on Google for the Google copy of the site, with its own secret and nothing shared with another cloud; Cloud Run and Firestore in a project of its own where no tier of the night has any role, with an automatic stop. Both projects of the showcase are deleted by its end date"
     }
   ]
 }

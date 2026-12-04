@@ -15,5 +15,21 @@
     "serviceusage",
     "sqladmin",
     "storage"
+  ],
+  "site": [
+    "firebase",
+    "firebasehosting"
+  ],
+  "live": [
+    "eventarc",
+    "firestore",
+    "iam",
+    "logging",
+    "monitoring",
+    "pubsub",
+    "run",
+    "secretmanager",
+    "workflowexecutions",
+    "workflows"
   ]
 }
