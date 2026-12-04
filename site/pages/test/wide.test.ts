@@ -140,8 +140,8 @@ describe("A3 drawn wide, left to right in the order a request travels", () => {
     expect(css).toContain('.blueprints svg[id$="-wide"] { display: none; max-width: 1400px; }');
     expect(css).toContain(".blueprints { display: grid; gap: 2.5rem; grid-template-columns: minmax(0, 1fr); container: maps / inline-size; }");
     const page = readFileSync(new URL("../src/pages/[...lang]/how.astro", import.meta.url), "utf8");
-    expect(page).toContain("<Blueprint id={`blueprint-${cloud}-wide`} plan={wide} labelledby={`blueprint-${cloud}`} describedby=\"map-lead\" twin={`blueprint-${cloud}-picture`} />");
-    expect(page).toContain("<Blueprint id={`blueprint-${cloud}-picture`} plan={plan} labelledby={`blueprint-${cloud}`} describedby=\"map-lead\" twin={`blueprint-${cloud}-wide`} />");
+    expect(page).toContain("<Blueprint id={`blueprint-${cloud}-wide`} plan={wide} labelledby={`blueprint-${cloud}`} describedby=\"map-lead\" twin={`blueprint-${cloud}-picture`} cloud={cloud} />");
+    expect(page).toContain("<Blueprint id={`blueprint-${cloud}-picture`} plan={plan} labelledby={`blueprint-${cloud}`} describedby=\"map-lead\" twin={`blueprint-${cloud}-wide`} cloud={cloud} />");
   });
 });
 

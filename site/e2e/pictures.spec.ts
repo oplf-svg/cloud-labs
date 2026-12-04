@@ -198,7 +198,20 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
         });
         expect(wrong).toEqual([]);
         const ink = await page.evaluate(() => getComputedStyle(document.body).color);
-        expect(await svg.locator("text.title").first().evaluate((text) => getComputedStyle(text).fill)).toBe(ink);
+        // Colours A: a cloud's title, line and number in its own colour, every other title in the page's ink.
+        const accent = await page.evaluate(() => Object.fromEntries(["aws", "azure", "gcp"].map((cloud) => {
+          const probe = document.createElement("span");
+          probe.style.color = `var(--${cloud})`;
+          document.body.append(probe);
+          const value = getComputedStyle(probe).color;
+          probe.remove();
+          return [cloud, value];
+        })));
+        const titles = await svg.locator("text.title").evaluateAll((all) => all.map((one) => [one.closest("[data-cloud]")?.getAttribute("data-cloud") ?? "", getComputedStyle(one).fill]));
+        for (const [cloud, fill] of titles) expect(fill, cloud).toBe(cloud ? accent[cloud] : ink);
+        expect(titles.filter(([cloud]) => cloud).map(([cloud]) => cloud).toSorted()).toEqual(["aws", "azure", "gcp"]);
+        expect(await svg.locator("path.line").evaluateAll((all) => all.map((one) => getComputedStyle(one).stroke))).toEqual([accent["aws"], accent["azure"], accent["gcp"]]);
+        expect(await svg.locator("g.step circle").evaluateAll((all) => all.map((one) => getComputedStyle(one).fill))).toEqual([accent["aws"], accent["azure"], accent["gcp"]]);
         // Three numbered links, each from GitHub, and the three steps under the picture.
         await expect(svg.locator("path.line.dashed")).toHaveCount(3);
         expect(await svg.locator("path.line").evaluateAll((all) => all.map((one) => one.getAttribute("data-from")))).toEqual(["github", "github", "github"]);
@@ -311,5 +324,44 @@ for (const [prefix, said] of Object.entries(ALL_OF_AZURE)) {
     const own = page.locator("section.blueprint:has(> h3#blueprint-azure) > p", { hasText: said });
     await expect(own).toHaveCount(1);
     await expect(page.locator("section.blueprint:not(:has(> h3#blueprint-azure))", { hasText: said })).toHaveCount(0);
+  });
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`Colours A: each cloud's map, and its name on /proof/, in its own colour, in ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/how/");
+    const accent = await page.evaluate(() => Object.fromEntries(["aws", "azure", "gcp", "gcp-blue", "gcp-red", "gcp-yellow", "gcp-green", "aws-mark"].map((name) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(--${name})`;
+      document.body.append(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return [name, value];
+    })));
+    for (const cloud of ["aws", "azure", "gcp"]) {
+      for (const id of [`blueprint-${cloud}-wide`, `blueprint-${cloud}-picture`]) {
+        const svg = page.locator(`svg#${id}`);
+        await expect(svg).toHaveAttribute("data-cloud", cloud);
+        const frame = svg.locator(".area.cloud");
+        expect(await frame.locator("> rect").evaluate((one) => getComputedStyle(one).stroke), id).toBe(accent[cloud]);
+        expect(await frame.locator("> text.title").evaluate((one) => getComputedStyle(one).fill), id).toBe(accent[cloud]);
+        const marks = { aws: ["aws", "aws-mark"], azure: ["azure"], gcp: ["gcp-blue", "gcp-red", "gcp-yellow", "gcp-green"] }[cloud]!;
+        expect(await frame.locator(".brand rect").evaluateAll((all) => all.map((one) => getComputedStyle(one).fill)), id).toEqual(marks.map((one) => accent[one]));
+        // The links keep the colours of what they are, request or control; only the keyless picture colours its lines by cloud.
+        expect(await svg.locator("path.line[data-cloud], g.step[data-cloud]").count(), id).toBe(0);
+        // Google's projects of the showcase in its colour; nothing else in any map.
+        const projects = await svg.locator(".area.boundary[data-cloud] > rect").evaluateAll((all) => all.map((one) => getComputedStyle(one).stroke));
+        expect(projects, id).toEqual(cloud === "gcp" ? [accent["gcp"], accent["gcp"]] : []);
+      }
+    }
+    await page.goto("/proof/");
+    const names = await page.locator(".where .cloud-name").evaluateAll((all) => all.map((one) => [one.getAttribute("data-cloud"), one.textContent, getComputedStyle(one).color]));
+    expect(names.length).toBeGreaterThan(0);
+    for (const [cloud, text, color] of names) {
+      expect(color, `${cloud} ${text}`).toBe(accent[cloud!]);
+      expect(text).toBe({ aws: "AWS", azure: "Azure", gcp: "Google Cloud" }[cloud!]);
+    }
   });
 }

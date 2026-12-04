@@ -35,3 +35,32 @@ export function where(claim: Claim, lang: Lang, world = WORLD): { on: string; of
   const [on, off] = [passed(it, world), failed(it, world)];
   return { on: named(on, lang), off: named(off, lang), notYet: named(wanted(it, world).filter((cloud) => !on.includes(cloud) && !off.includes(cloud)), lang) };
 }
+
+/** A piece of a sentence: a cloud's name, apart, so that it can carry that cloud's colour, or the words between. */
+export interface Piece {
+  text: string;
+  cloud?: string;
+}
+type Said = (clouds: string) => string;
+const MARK = "\u0000";
+/** The sentence that where() and the page's words make, in pieces. Joined, it is that sentence, to the letter. */
+export function whereSaid(claim: Claim, lang: Lang, words: { on: Said; failed: Said; notYet: Said }, world = WORLD): Piece[] {
+  const it = standing(claim);
+  if (stage(it, world) === "planned") return [];
+  const [on, off] = [passed(it, world), failed(it, world)];
+  const lists: [string[], Said][] = [[on, words.on], [off, words.failed], [wanted(it, world).filter((cloud) => !on.includes(cloud) && !off.includes(cloud)), words.notYet]];
+  const pieces: Piece[] = [];
+  for (const [ids, say] of lists) {
+    const clouds = CLOUDS.filter((cloud) => ids.includes(cloud.id));
+    if (clouds.length === 0) continue;
+    const [before, after] = say(MARK).split(MARK);
+    if (pieces.length > 0) pieces.push({ text: " " });
+    pieces.push({ text: before! });
+    let element = 0;
+    for (const part of new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).formatToParts(clouds.map((cloud) => cloud.name))) {
+      pieces.push(part.type === "element" ? { text: part.value, cloud: clouds[element++]!.id } : { text: part.value });
+    }
+    pieces.push({ text: after! });
+  }
+  return pieces.filter((piece) => piece.text !== "");
+}
