@@ -17,7 +17,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(168);
+    expect(RESOURCES.length).toBe(175);
     expect(RESOURCES.filter((one) => one.stack === "site/infra/aws").map((one) => `${one.type}.${one.name}`).toSorted()).toEqual([
       "aws_cloudfront_distribution.site", "aws_cloudfront_function.edge", "aws_cloudfront_function.headers", "aws_cloudfront_origin_access_control.site", "aws_s3_bucket.site", "aws_s3_bucket_lifecycle_configuration.site",
       "aws_s3_bucket_ownership_controls.site", "aws_s3_bucket_policy.site", "aws_s3_bucket_public_access_block.site", "aws_s3_bucket_versioning.site",
@@ -138,6 +138,20 @@ describe("A3, what lives on each cloud", () => {
     for (const one of withMany) expect(aws.split(one.many!.replace(/ /g, "")).length - 1, `${one.type}.${one.name}`).toBe(withMany.filter((other) => other.many === one.many).length);
   });
 
+  it("gives the receiver on Google's types the kinds of the other receivers, and no other type of theirs", () => {
+    // As live-aws: the service an app, its table storage, its alarms and stop what watches it.
+    const kinds = Object.fromEntries(RESOURCES.filter((one) => one.stack === "live-gcp/infra").map((one) => [one.type, kindOf(one.type)]));
+    expect(kinds).toEqual({
+      google_cloud_run_v2_service: "app",
+      google_eventarc_trigger: "watch",
+      google_firestore_database: "storage",
+      google_firestore_index: "storage",
+      google_monitoring_alert_policy: "watch",
+      google_workflows_workflow: "watch",
+    });
+    for (const type of ["google_cloud_run_v2_job", "google_cloud_run_v2_service_iam_member", "google_firestore_document", "google_firestore_field", "google_workflows_workflow_iam_member", "google_eventarc_channel"]) expect(kindOf(type), type).toBeUndefined();
+  });
+
   it("puts every part under the resource it belongs to", () => {
     // Read by a person from the .tf files on main 8bfb012, and those that PR 25 brings (bfe7791).
     const parts = RESOURCES.filter((one) => one.parent).map((one) => `${one.stack}/${one.type}.${one.name} < ${one.parent}`).toSorted();
@@ -176,6 +190,7 @@ describe("A3, what lives on each cloud", () => {
       "live-aws/infra/aws_lambda_function_url.live < aws_lambda_function.live",
       "live-aws/infra/aws_lambda_permission.through_url < aws_lambda_function.live",
       "live-aws/infra/aws_lambda_permission.url < aws_lambda_function.live",
+      "live-gcp/infra/google_firestore_index.newest < google_firestore_database.live",
       "site/infra/aws/aws_s3_bucket_lifecycle_configuration.site < aws_s3_bucket.site",
       "site/infra/aws/aws_s3_bucket_ownership_controls.site < aws_s3_bucket.site",
       "site/infra/aws/aws_s3_bucket_policy.site < aws_s3_bucket.site",

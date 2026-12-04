@@ -41,7 +41,8 @@ describe("A3 drawn wide, left to right in the order a request travels", () => {
       const columns = [
         column(wide.shapes.filter((one) => one.kind === "actor").map((one) => one.id)),
         column(wide.shapes.filter((one) => one.kind === "stage").map((one) => one.id)),
-        ...LAYERS.map((layer) => column(nodes.filter((node) => node.place === layer).map((node) => node.id))),
+        // The account's own layers; a project of the showcase draws its layers as bands, under the account.
+        ...LAYERS.map((layer) => column(nodes.filter((node) => !node.project && node.place === layer).map((node) => node.id))),
       ].filter((one) => one.length > 0);
       for (const [i, here] of columns.entries()) {
         // One column: all its boxes at one x.
@@ -195,10 +196,21 @@ describe("the Google showcase, apart on Google's map", () => {
     expect(() => nodesOf([owner, part])).toThrow(/another project/);
   });
 
-  it("stops at a showcase that draws more than a platform, and at end days that are not one", () => {
-    const [node] = nodesOf(of("gcp")).filter((one) => one.project === "showcase-live");
-    expect(() => showcases([{ ...node!, place: "compute" }])).toThrow(/draws only its platform/);
-    expect(() => blueprint("gcp", [{ ...node!, place: "data" }], [], [], null, W)).toThrow(/draws only its platform/);
+  it("draws a project's layers before its platform, each in a lane of its own, and stops at end days that are not one", () => {
+    const live = nodesOf(of("gcp")).filter((one) => one.project === "showcase-live");
+    // The receiver on Google: Cloud Run in Compute, Firestore in Data, then the platform with its stop.
+    expect(showcases(live)[0]![1].map((one) => one.place)).toEqual(["compute", "data", ...live.filter((one) => !LAYERS.includes(one.place as never)).map((one) => one.place).toSorted((a, b) => PLATFORM.indexOf(a as never) - PLATFORM.indexOf(b as never))]);
+    for (const { lang, cloud, wide, plan } of ALL.filter((one) => one.cloud === "gcp")) {
+      for (const drawn of [wide, plan]) {
+        const at = (id: string) => drawn.shapes.find((one) => one.id === id)!;
+        const lanes = ["lane-showcase-live-compute", "lane-showcase-live-data", "lane-showcase-live"].map(at);
+        for (const [i, lane] of lanes.entries()) expect(lane, `${lang} ${cloud} ${i}`).toBeDefined();
+        for (let i = 1; i < lanes.length; i += 1) expect(lanes[i - 1]!.y + lanes[i - 1]!.h, lang).toBeLessThanOrEqual(lanes[i]!.y);
+        expect(inside(at("showcase-live-receiver"), lanes[0]!), lang).toBe(true);
+        expect(inside(at("showcase-live-feed"), lanes[1]!), lang).toBe(true);
+        for (const lane of lanes) expect(inside(lane, at("showcase-live")), lang).toBe(true);
+      }
+    }
     expect(showcaseUntil()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(() => showcaseUntil([{ name: "a", clouds: ["gcp"], night: "stays" }])).toThrow(/0 end days/);
     expect(() => showcaseUntil([{ name: "a", clouds: ["gcp"], night: "stays", until: "2027-01-01" }, { name: "b", clouds: ["gcp"], night: "stays", until: "2027-02-01" }])).toThrow(/2 end days/);

@@ -24,6 +24,12 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_(?:log_group|metric_alarm)$/, node: "watch", place: "monitoring", glyph: "chart", product: "Amazon CloudWatch", icon: "aws-cloudwatch" },
   { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_event_(?:rule|target)$/, node: "schedule", place: "monitoring", glyph: "pipeline", product: "Amazon EventBridge", icon: "aws-eventbridge" },
   { stack: /^live-aws\/infra$/, type: /^aws_ssm_document$/, node: "stop", place: "monitoring", glyph: "box", product: "AWS Systems Manager", icon: "aws-systems-manager" },
+  // The receiver on Google, in showcase-live: its alert policies join that project's channels (bootstrap/gcp) in one box.
+  { stack: /^live-gcp\/infra$/, type: /^google_cloud_run_v2_service$/, node: "receiver", place: "compute", glyph: "function", product: "Cloud Run" },
+  { stack: /^live-gcp\/infra$/, type: /^google_firestore_(?:database|index)$/, node: "feed", place: "data", glyph: "database", product: "Firestore" },
+  { stack: /^live-gcp\/infra$/, type: /^google_monitoring_alert_policy$/, node: "alerts", place: "monitoring", glyph: "chart", product: "Cloud Monitoring" },
+  { stack: /^live-gcp\/infra$/, type: /^google_workflows_workflow$/, node: "stop", place: "monitoring", glyph: "box", product: "Workflows" },
+  { stack: /^live-gcp\/infra$/, type: /^google_eventarc_trigger$/, node: "trigger", place: "monitoring", glyph: "pipeline", product: "Eventarc" },
   { stack: /^bootstrap\/aws$/, type: /^aws_sns_topic(?:_policy)?$/, node: "alerts", place: "monitoring", glyph: "chart", product: "Amazon SNS", icon: "aws-sns" },
   { stack: /^bootstrap\/aws$/, type: /^aws_budgets_budget$/, node: "cost", place: "cost", glyph: "coin", product: "AWS Budgets", icon: "aws-budgets" },
   { stack: /^live\/infra$/, type: /^azapi_resource$/, service: /^Microsoft\.App\//, node: "receiver", place: "compute", glyph: "function", product: "Azure Container Apps" },
@@ -64,9 +70,21 @@ export const PROJECTS: Record<string, Project | null> = {
   "var.live_project_id": "showcase-live",
   "data.google_project.live": "showcase-live",
 };
+/**
+ * Stacks whose provider is in one project of the showcase: every resource there is in it, whatever its lines name. In live-gcp,
+ * var.project_id is showcase-live: its deploy sets TF_VAR_project_id from GCP_LIVE_PROJECT_ID, which the bootstrap fills with
+ * var.live_project_id. Its lines may name no other project.
+ */
+export const STACK_PROJECTS: Record<string, Project> = { "live-gcp/infra": "showcase-live" };
 /** The project of a Google resource, by the projects that its lines name; none for a resource of another cloud. */
 export function projectOf(one: Resource): Project | null {
   if (!one.type.startsWith("google_")) return null;
+  const whole = STACK_PROJECTS[one.stack];
+  if (whole) {
+    const other = one.body.find((line) => [...line.matchAll(/\b(?:var\.[a-z_]*project[a-z_]*|data\.google_project\.[a-z_]+)\b/g)].some((hit) => hit[0] !== "var.project_id"));
+    if (other !== undefined) throw new Error(`${one.stack}/${one.type}.${one.name} names a project other than its stack's`);
+    return whole;
+  }
   const named = one.body.flatMap((line) => [...line.matchAll(/\b(?:var\.[a-z_]*project[a-z_]*|data\.google_project\.[a-z_]+)\b/g)].map((hit) => hit[0]));
   const found = [...new Set(named.map((said) => {
     if (!(said in PROJECTS)) throw new Error(`${one.stack}/${one.type}.${one.name} names a project that the blueprint does not know: ${said}`);
@@ -153,7 +171,8 @@ const TRUSTS = ["aws_iam_openid_connect_provider", "azurerm_federated_identity_c
 export function linksOf(cloud: string, resources: Resource[], jobs: Job[], approves: (job: Job) => boolean): Link[] {
   const links: Link[] = [];
   const nodes = new Set(nodesOf(resources).map((n) => n.id));
-  const deploy = jobs.find((job) => job.deploys && job.clouds.includes(cloud));
+  // The site's own deploy on this cloud: a receiver's deploy (live-gcp.yml and the like) is no stage of the site's run.
+  const deploy = jobs.find((job) => job.deploys && job.deployed === "site" && job.clouds.includes(cloud));
   // Every job that reaches this cloud, also one that would reach another as well.
   const reaching = jobs.filter((job) => job.clouds.includes(cloud));
   const noKey = reaching.length > 0 && reaching.every((job) => !job.secrets.some((name) => STORED.test(name)));
@@ -296,10 +315,14 @@ export interface Region {
 export const byPlatform = (nodes: Node[]) => nodes.filter((node) => (PLATFORM as string[]).includes(node.place)).toSorted((a, b) => PLATFORM.indexOf(a.place as Platform) - PLATFORM.indexOf(b.place as Platform));
 /** The nodes of no project of the showcase. */
 export const ownNodes = (nodes: Node[]) => nodes.filter((node) => !node.project);
-/** Each project of the showcase that has nodes, in order, with its nodes; a project draws only a platform, or the build stops. */
+/** The nodes of each layer that has any, in the order of the layers. */
+export const byLayer = (nodes: Node[]): [Layer, Node[]][] => LAYERS.map((layer) => [layer, nodes.filter((node) => node.place === layer)] as [Layer, Node[]]).filter(([, here]) => here.length > 0);
+/** Each project of the showcase that has nodes, in order, with its nodes: those of its layers in their order, then its platform. */
 export function showcases(nodes: Node[]): [Project, Node[]][] {
-  for (const node of nodes) if (node.project && !(PLATFORM as string[]).includes(node.place)) throw new Error(`${node.id}: a project of the showcase draws only its platform`);
-  return (["showcase-site", "showcase-live"] as const).map((project) => [project, byPlatform(nodes.filter((node) => node.project === project))] as [Project, Node[]]).filter(([, here]) => here.length > 0);
+  return (["showcase-site", "showcase-live"] as const).map((project) => {
+    const here = nodes.filter((node) => node.project === project);
+    return [project, [...byLayer(here).flatMap(([, list]) => list), ...byPlatform(here)]] as [Project, Node[]];
+  }).filter(([, here]) => here.length > 0);
 }
 
 /** One cloud's blueprint. `region`: the region of its site's stack, on the layer it belongs to, where the code writes it. */
@@ -389,7 +412,10 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
     const title = box(`${project}-title`, left + GAP, inner - 2 * GAP, "boundary", [{ text: words.showcase(project), style: "note" }]);
     shapes.splice(shapes.indexOf(title), 1);
     y += title.lines.length * LINE;
-    lane(words.platformTitle, here, `lane-${project}`);
+    // Its layers, as the account's are drawn, then its platform.
+    for (const [layer, list] of byLayer(here)) lane(words.layer[layer], list, `lane-${project}-${layer}`);
+    const platform = byPlatform(here);
+    if (platform.length > 0) lane(words.platformTitle, platform, `lane-${project}`);
     shapes.push({ id: project, x: left + GAP, y: top, w: inner - 2 * GAP, h: y - top, kind: "boundary", lines: title.lines, dashed: true });
     y += GAP;
   }

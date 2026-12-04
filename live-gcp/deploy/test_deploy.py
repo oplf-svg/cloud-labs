@@ -1,0 +1,370 @@
+"""deploy.py of the Google receiver against a pretended GitHub, Google, gh and Terraform. Nothing real is called."""
+
+import base64
+import io
+import json
+import pathlib
+import re
+import subprocess
+import tempfile
+import unittest
+import urllib.parse
+from contextlib import redirect_stdout
+from unittest import mock
+
+import deploy
+
+RUNNER = tempfile.mkdtemp()
+ENV = {
+    "PATH": "/usr/bin:/bin",
+    "RUNNER_TEMP": RUNNER,
+    "GITHUB_REPOSITORY": "oplf-svg/cloud-labs",
+    "GITHUB_SHA": "a" * 40,
+    "GITHUB_RUN_ID": "7",
+    "GITHUB_RUN_ATTEMPT": "1",
+    "GITHUB_TOKEN": "token-of-the-job",
+    "GCP_LIVE_PROJECT_ID": "example-live-1",
+    "GCP_STATE_BUCKET": "tfstate-0a1b2c3d",
+    "GCP_WORKLOAD_IDENTITY_PROVIDER": "projects/1/locations/global/workloadIdentityPools/github/providers/github",
+    "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid/token?x=1",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request",
+}
+DIGEST = "sha256:" + "1" * 64
+COMMIT = "2" * 40
+GOOD = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "origin": "https://example.web.app",
+        "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000, "tearing_down": False}
+LOOK, LIVE = deploy.SUBJECT["look"], deploy.SUBJECT["apply"]
+
+
+def jwt(subject):
+    part = base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode()).decode().rstrip("=")
+    return f"e30.{part}.c2ln"
+
+
+def plan(*changes, **extra):
+    return {"format_version": "1.2", "complete": True, "resource_changes": [
+        {"address": address, "mode": "managed", "change": {"actions": actions, "before": before, "after": after, "after_unknown": {}}}
+        for address, actions, before, after in changes
+    ], **extra}
+
+
+class World:
+    """GitHub's token, Google's answers, gh and terraform."""
+
+    def __init__(self, subject, ingress=deploy.PUBLIC, calls=0, bindings=(), triggers=("live-stop",), signed=True,
+                 refuse_account=False, plan_json=None, state=True):
+        self.subject, self.ingress, self.calls = subject, ingress, calls if isinstance(calls, dict) else {300: calls, 86400: calls}
+        self.bindings, self.triggers, self.signed, self.refuse_account, self.state = list(bindings), triggers, signed, refuse_account, state
+        self.plan = plan_json or plan()
+        self.requests, self.commands, self.account = [], [], None
+
+    def send(self, method, url, headers=None, body=None):
+        self.requests.append((method, url))
+        host = urllib.parse.urlsplit(url).netloc
+        reply = lambda value, status=200: (status, {}, json.dumps(value).encode())
+        if host == "example.invalid":
+            return reply({"value": jwt(self.subject)})
+        if host == "sts.googleapis.com":
+            assert json.loads(body)["subjectToken"] == jwt(self.subject)
+            return reply({"access_token": "federated"})
+        if host == "iamcredentials.googleapis.com":
+            self.account = urllib.parse.unquote(url.split("/serviceAccounts/")[1].split(":")[0])
+            return reply({"error": {"status": "PERMISSION_DENIED"}}, 403) if self.refuse_account else reply({"accessToken": "account"})
+        assert headers["Authorization"] == "Bearer account", url
+        if host == "run.googleapis.com":
+            if self.ingress is None:
+                return reply({"error": {"status": "NOT_FOUND"}}, 404)
+            if url.endswith(":getIamPolicy"):
+                return reply({"bindings": self.bindings} if self.bindings else {})
+            if method == "PATCH":
+                assert url.endswith("?updateMask=ingress")
+                self.ingress = json.loads(body)["ingress"]
+            return reply({"ingress": self.ingress, "reconciling": False})
+        if host == "monitoring.googleapis.com":
+            seconds = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["aggregation.alignmentPeriod"][0].rstrip("s"))
+            return reply({"timeSeries": [{"points": [{"value": {"int64Value": str(self.calls[seconds])}}]}]})
+        if host == "eventarc.googleapis.com":
+            return reply({"triggers": [{"name": f"projects/p/locations/l/triggers/{name}"} for name in self.triggers]})
+        if host == "storage.googleapis.com":
+            return reply({"size": "120"}) if self.state else reply({"error": {"status": "NOT_FOUND"}}, 404)
+        raise AssertionError(f"Not pretended: {url}")
+
+    def run(self, command, env=None, **_):
+        self.commands.append(command)
+        if command[:3] == ["gh", "attestation", "verify"]:
+            return subprocess.CompletedProcess(command, 0 if self.signed else 1, "", "")
+        if command[0] == "bash":
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if command[0] == "terraform":
+            assert "GITHUB_TOKEN" not in env and env["GOOGLE_OAUTH_ACCESS_TOKEN"] == "account"
+            out = {"show": json.dumps(self.plan), "output": json.dumps({"address": {"value": "https://live-receiver-abc-nw.a.run.app"}})}
+            return subprocess.CompletedProcess(command, 0, out.get(command[2], ""), "")
+        raise AssertionError(f"Not pretended: {command}")
+
+
+def go(step, world, settings=GOOD, extra=None, **options):
+    env = ENV | (extra or {})
+    with tempfile.TemporaryDirectory() as folder, mock.patch.object(deploy, "check_environments", return_value=[]), \
+            mock.patch.object(deploy, "SETTINGS", pathlib.Path(folder) / "live-gcp.json"):
+        deploy.SETTINGS.write_text(json.dumps(settings))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = deploy.main([step], env=env, run=world.run, send=world.send, fetch=options.get("fetch", lambda _: [{"sha": "b" * 40}]),
+                               sleep=lambda _: None, now=lambda: 1_800_000_000)
+    return code, out.getvalue()
+
+
+class Settings(unittest.TestCase):
+    def read(self, value):
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "live-gcp.json"
+            path.write_text(json.dumps(value))
+            return deploy.read_settings(path)
+
+    def test_the_one_in_the_repo_is_read(self):
+        settings = deploy.read_settings()
+        self.assertFalse(settings["on"])
+
+    def test_good_ones_are_read(self):
+        self.assertEqual(self.read(GOOD), GOOD)
+        self.assertEqual(self.read(GOOD | {"image": None, "on": False, "origin": None})["image"], None)
+
+    def test_wrong_ones_are_refused(self):
+        for wrong in (
+            GOOD | {"more": 1},
+            GOOD | {"image": {"digest": "latest", "commit": COMMIT}},
+            GOOD | {"image": {"digest": DIGEST, "commit": "2" * 12}},
+            GOOD | {"origin": "https://example.com"},
+            GOOD | {"origin": "http://example.web.app"},
+            GOOD | {"origin": None},
+            GOOD | {"image": None},
+            GOOD | {"on": "yes"},
+            GOOD | {"tearing_down": True},
+            GOOD | {"stop_after_requests_in_5_minutes": 0},
+            GOOD | {"stop_after_requests_in_a_day": 10_000_000},
+        ):
+            with self.subTest(wrong=wrong), self.assertRaises(deploy.Stop):
+                self.read(wrong)
+
+
+class Signature(unittest.TestCase):
+    def test_the_signature_is_checked_with_every_condition(self):
+        world = World(LIVE)
+        deploy.check_image(GOOD["image"], ENV, world.run, pathlib.Path(RUNNER))
+        (command,) = world.commands
+        self.assertEqual(command, ["gh", "attestation", "verify", f"oci://ghcr.io/oplf-svg/webhook-platform@{DIGEST}",
+                                   "--repo", "oplf-svg/webhook-platform", "--signer-workflow", "oplf-svg/webhook-platform/.github/workflows/image.yml",
+                                   "--source-ref", "refs/heads/main", "--source-digest", COMMIT])
+
+    def test_an_unsigned_image_is_never_planned_or_applied(self):
+        for step in ("look", "apply"):
+            world = World(LIVE if step == "apply" else LOOK, signed=False)
+            code, out = go(step, world, extra={"FINGERPRINT": "f" * 64})
+            with self.subTest(step=step):
+                self.assertEqual(code, 1)
+                self.assertIn("not the one that webhook-platform built and signed", out)
+                # Before any sign-in: neither GitHub's token nor Google was asked, and Terraform never ran.
+                self.assertEqual(world.requests, [])
+                self.assertFalse([c for c in world.commands if c[0] == "terraform"])
+
+    def test_no_image_needs_no_signature(self):
+        world = World(LOOK, ingress=None)
+        code, out = go("look", world, settings=GOOD | {"image": None, "on": False, "origin": None}, extra={"GITHUB_OUTPUT": "/dev/null"})
+        self.assertEqual(code, 0, out)
+        self.assertFalse([c for c in world.commands if c[0] == "gh"])
+
+
+class SignIn(unittest.TestCase):
+    def test_each_step_becomes_its_own_account(self):
+        for step, subject, account in (("look", LOOK, "live-look"), ("stop", LIVE, "live-deploy"), ("start", LIVE, "live-deploy")):
+            world = World(subject)
+            code, out = go(step, world, extra={"GITHUB_OUTPUT": "/dev/null"})
+            with self.subTest(step=step):
+                self.assertEqual(code, 0, out)
+                self.assertEqual(world.account, f"{account}@example-live-1.iam.gserviceaccount.com")
+
+    def test_a_wrong_subject_gets_nothing(self):
+        world = World(LOOK)
+        code, out = go("stop", world)
+        self.assertEqual(code, 1)
+        self.assertIn("subject is not the one", out)
+        self.assertFalse([url for _, url in world.requests if urllib.parse.urlsplit(url).netloc.endswith("googleapis.com")])
+
+    def test_a_refused_account_stops_and_names_no_value(self):
+        world = World(LIVE, refuse_account=True)
+        code, out = go("stop", world)
+        self.assertEqual(code, 1)
+        self.assertIn("act as live-deploy: PERMISSION_DENIED", out)
+        self.assertNotIn("example-live-1", out)
+
+    def test_missing_ids_stop_before_a_token(self):
+        world = World(LIVE)
+        code, out = go("stop", world, extra={"GCP_LIVE_PROJECT_ID": ""})
+        self.assertEqual(code, 1)
+        self.assertEqual(world.requests, [])
+
+
+class Plans(unittest.TestCase):
+    def test_creating_and_adjusting_is_shown_by_path(self):
+        lines = deploy.changes(plan(
+            ('google_cloud_run_v2_service.receiver["one"]', ["update"], {"ingress": "A"}, {"ingress": "B"}),
+            ("google_firestore_database.live", ["create"], None, {"name": "(default)"}),
+        ))
+        self.assertEqual(lines, ['update google_cloud_run_v2_service.receiver["one"]: ingress', "create google_firestore_database.live"])
+
+    def test_nothing_that_holds_data_or_an_address_is_deleted_or_replaced(self):
+        for address in ("google_firestore_database.live", 'google_cloud_run_v2_service.receiver["one"]'):
+            for actions in (["delete"], ["delete", "create"]):
+                with self.subTest(address=address, actions=actions), self.assertRaises(deploy.Stop):
+                    deploy.changes(plan((address, actions, {}, None)))
+
+    def test_what_holds_nothing_may_be_made_again(self):
+        self.assertEqual(deploy.changes(plan(('google_workflows_workflow.stop["one"]', ["delete", "create"], {}, {}))),
+                         ['replace google_workflows_workflow.stop["one"]'])
+
+    def test_nothing_outside_the_stack(self):
+        for address in ("google_project_iam_member.x", "google_service_account.x", 'google_cloud_run_v2_service_iam_member.x["one"]'):
+            with self.subTest(address=address), self.assertRaises(deploy.Stop):
+                deploy.changes(plan((address, ["create"], None, {})))
+
+    def test_nothing_that_names_another_cloud(self):
+        for value in ("https://abc.lambda-url.eu-west-2.on.aws/", "arn:aws:iam::1:role/x", "https://x.azurecontainerapps.io", "https://x.blob.core.windows.net"):
+            with self.subTest(value=value), self.assertRaises(deploy.Stop):
+                deploy.changes(plan(('google_cloud_run_v2_service.receiver["one"]', ["create"], None, {"x": value})))
+
+    def test_an_incomplete_plan_or_one_with_more_parts_stops(self):
+        for wrong in (plan(complete=False), plan(errored=True), plan(surprise={})):
+            with self.subTest(wrong=wrong), self.assertRaises(deploy.Stop):
+                deploy.changes(wrong)
+
+    def test_the_stack_lists_what_infra_declares(self):
+        declared = set()
+        for path in (deploy.LIVE / "infra").glob("*.tf"):
+            for kind, name in re.findall(r'^resource "([a-z0-9_]+)" "([a-z0-9_]+)"', path.read_text(), re.M):
+                declared.add(f"{kind}.{name}")
+        self.assertEqual({re.sub(r"\[.*\]$", "", address) for address in deploy.STACK}, declared)
+
+    def test_no_account_or_right_in_the_stack(self):
+        text = "".join(path.read_text() for path in (deploy.LIVE / "infra").glob("*.tf"))
+        self.assertNotRegex(text, r'resource "google_[a-z_]*(iam|service_account|custom_role|project_service)')
+
+    def test_the_mark_covers_the_settings_and_the_attempt(self):
+        terraform = object.__new__(deploy.Terraform)
+        terraform.secret = "s"
+        first = terraform.mark(plan(), GOOD, ENV)
+        self.assertNotEqual(first, terraform.mark(plan(), GOOD | {"on": False}, ENV))
+        self.assertNotEqual(first, terraform.mark(plan(), GOOD, ENV | {"GITHUB_RUN_ATTEMPT": "2"}))
+
+
+class Steps(unittest.TestCase):
+    def test_look_gives_a_fingerprint_and_apply_needs_the_same(self):
+        with tempfile.NamedTemporaryFile("r") as output:
+            code, out = go("look", World(LOOK), extra={"GITHUB_OUTPUT": output.name})
+            self.assertEqual(code, 0, out)
+            mark = re.fullmatch(r"fingerprint=([0-9a-f]{64})\n", output.read()).group(1)
+        # The same run's deploy, with the same plan: applied.
+        same = World(LIVE)
+        self.assertEqual(go("apply", same, extra={"FINGERPRINT": mark})[0], 0)
+        # Another attempt, or what changed since the look: not applied.
+        for world, extra in ((World(LIVE), {"GITHUB_RUN_ATTEMPT": "2"}),
+                             (World(LIVE, plan_json=plan(("google_firestore_database.live", ["create"], None, {}))), {})):
+            self.assertEqual(go("apply", world, extra={"FINGERPRINT": mark} | extra)[0], 1)
+            self.assertFalse([c for c in world.commands if c[0] == "terraform" and c[2] == "apply"])
+
+    def test_what_was_looked_at_is_applied(self):
+        world = World(LIVE)
+        with mock.patch.object(deploy.Terraform, "mark", return_value="c" * 64):
+            code, out = go("apply", world, extra={"FINGERPRINT": "c" * 64})
+        self.assertEqual(code, 0, out)
+        self.assertIn("https://live-receiver-abc-nw.a.run.app", out)
+        self.assertTrue([c for c in world.commands if c[0] == "terraform" and c[2] == "apply"])
+
+    def test_nobody_has_looked(self):
+        world = World(LIVE)
+        self.assertEqual(go("apply", world)[0], 1)
+        self.assertEqual(world.requests, [])
+
+    def test_an_older_commit_is_not_deployed(self):
+        newer = iter([[{"sha": "b" * 40}], [{"sha": "c" * 40}]])
+        world = World(LIVE)
+        code, out = go("apply", world, extra={"FINGERPRINT": "c" * 64}, fetch=lambda _: next(newer))
+        self.assertEqual(code, 1)
+        self.assertIn("newer version", out)
+
+    def test_a_deploy_that_switches_on_waits_like_a_start(self):
+        world = World(LIVE, ingress=deploy.INTERNAL, calls={300: 60000, 86400: 60000})
+        with mock.patch.object(deploy.Terraform, "mark", return_value="c" * 64):
+            code, out = go("apply", world, extra={"FINGERPRINT": "c" * 64})
+        self.assertEqual(code, 1)
+        self.assertIn("the stop would fire again", out)
+        self.assertFalse([c for c in world.commands if c[0] == "terraform" and c[2] == "apply"])
+
+    def test_stop_makes_the_ingress_internal_and_start_public(self):
+        world = World(LIVE)
+        self.assertEqual(go("stop", world)[0], 0)
+        self.assertEqual(world.ingress, deploy.INTERNAL)
+        self.assertEqual(go("start", world)[0], 0)
+        self.assertEqual(world.ingress, deploy.PUBLIC)
+
+    def test_stop_makes_the_same_change_as_the_automatic_stop(self):
+        workflow = (deploy.LIVE / "infra" / "stop.tf").read_text()
+        self.assertIn("updateMask: ingress", workflow)
+        self.assertIn(f"ingress: {deploy.INTERNAL}", workflow)
+
+    def test_start_only_while_live_gcp_json_says_on(self):
+        world = World(LIVE)
+        code, out = go("start", world, settings=GOOD | {"on": False})
+        self.assertEqual(code, 1)
+        self.assertEqual(world.requests, [])
+
+    def test_start_waits_while_the_old_requests_would_stop_it_again(self):
+        for calls in ({300: 50001, 86400: 50001}, {300: 0, 86400: 300001}):
+            world = World(LIVE, ingress=deploy.INTERNAL, calls=calls)
+            code, out = go("start", world)
+            with self.subTest(calls=calls):
+                self.assertEqual(code, 1)
+                self.assertEqual(world.ingress, deploy.INTERNAL)
+
+    def test_nothing_there_is_nothing_to_switch(self):
+        code, out = go("stop", World(LIVE, ingress=None))
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to switch", out)
+
+    def test_anything_more_stops(self):
+        for world in (World(LOOK, bindings=[{"role": "roles/run.invoker", "members": ["allUsers"]}]), World(LOOK, triggers=("live-stop", "other"))):
+            code, out = go("look", world, extra={"GITHUB_OUTPUT": "/dev/null"})
+            with self.subTest(out=out):
+                self.assertEqual(code, 1)
+
+    def test_broken_rules_on_github_stop_it_before_any_token(self):
+        world = World(LIVE)
+        with mock.patch.object(deploy, "check_environments", return_value=["no reviewer"]):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(deploy, "SETTINGS", pathlib.Path(folder) / "s.json"):
+                deploy.SETTINGS.write_text(json.dumps(GOOD))
+                with redirect_stdout(io.StringIO()):
+                    code = deploy.main(["stop"], env=ENV, run=world.run, send=world.send, fetch=lambda _: [], sleep=lambda _: None)
+        self.assertEqual(code, 1)
+        self.assertEqual(world.requests, [])
+
+
+class Morning(unittest.TestCase):
+    def test_all_well_is_green_and_gives_no_fingerprint(self):
+        code, out = go("look", World(LOOK), extra={"GITHUB_EVENT_NAME": "schedule"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("What is live is what main says.", out)
+
+    def test_switched_off_or_changed_is_red(self):
+        world = World(LOOK, plan_json=plan(('google_cloud_run_v2_service.receiver["one"]', ["update"], {"ingress": "A"}, {"ingress": "B"})))
+        code, out = go("look", world, extra={"GITHUB_EVENT_NAME": "schedule"})
+        self.assertEqual(code, 1)
+
+
+class Files(unittest.TestCase):
+    def test_nothing_of_the_stack_names_another_cloud(self):
+        for path in [*(deploy.LIVE / "infra").rglob("*.tf"), deploy.LIVE / "live-gcp.json", deploy.LIVE / "deploy" / "workflow.yml"]:
+            with self.subTest(path=path.name):
+                self.assertIsNone(deploy.OTHER_CLOUD.search(path.read_text()))
+
+
+if __name__ == "__main__":
+    unittest.main()
