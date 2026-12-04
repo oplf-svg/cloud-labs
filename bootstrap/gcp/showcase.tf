@@ -25,7 +25,6 @@ locals {
     "roles/datastore.owner",
     "roles/eventarc.developer",
     "roles/monitoring.alertPolicyEditor",
-    "roles/monitoring.notificationChannelEditor",
     "roles/monitoring.viewer",
     "roles/pubsub.editor",
     "roles/run.developer",
@@ -163,12 +162,14 @@ resource "google_project_iam_member" "receiver_database" {
   depends_on = [google_service_account.live]
 }
 
-# The stop may change the one service, and see it and its operations. Nothing else in the project.
+# The stop may change Cloud Run services, and see them and their operations. On the project: Cloud Run's permissions take no
+# condition on a resource's name (Google's page on IAM conditions does not list it), and a condition that is not honoured
+# would leave the stop without its right exactly when it is needed. The project holds one service, the receiver.
 resource "google_project_iam_custom_role" "live_stop" {
   project     = var.live_project_id
   role_id     = "liveStop"
   title       = "Live feed: the automatic stop"
-  description = "Changes one Cloud Run service. Granted under a condition that names it."
+  description = "Changes the project's one Cloud Run service, the receiver."
   permissions = ["run.operations.get", "run.services.get", "run.services.update"]
 }
 
@@ -176,12 +177,6 @@ resource "google_project_iam_member" "stop" {
   project = var.live_project_id
   role    = google_project_iam_custom_role.live_stop.id
   member  = local.live_members["stop"]
-
-  condition {
-    title       = "the-receiver-only"
-    description = "Only the receiver's service, and its operations."
-    expression  = "resource.name == \"projects/${var.live_project_id}/locations/${local.region_live}/services/${local.live_service}\" || resource.name.startsWith(\"projects/${var.live_project_id}/locations/${local.region_live}/operations/\")"
-  }
 
   depends_on = [google_service_account.live]
 }
@@ -213,11 +208,25 @@ resource "google_pubsub_topic" "live_stop" {
   name    = local.live_topic
 }
 
+# The alert's Pub/Sub channel. Google makes Monitoring's own account when the first Pub/Sub channel is made, so it comes
+# before the grant below. The live feed's stack only reads both channels (monitoring.viewer); it makes none.
+resource "google_monitoring_notification_channel" "stop" {
+  project      = var.live_project_id
+  display_name = "live-stop"
+  type         = "pubsub"
+  labels = {
+    topic = google_pubsub_topic.live_stop.id
+  }
+}
+
+# If Google is slower to make its account than this grant, the first run stops here, and run.sh run again carries on.
 resource "google_pubsub_topic_iam_member" "monitoring" {
   project = var.live_project_id
   topic   = google_pubsub_topic.live_stop.name
   role    = "roles/pubsub.publisher"
   member  = "serviceAccount:service-${data.google_project.live.number}@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+
+  depends_on = [google_monitoring_notification_channel.stop]
 }
 
 # A mail at half and at all of the amount, to the billing account's administrators. Google's budgets only tell; the

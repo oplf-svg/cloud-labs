@@ -8,7 +8,7 @@ Run once, as Owner of both projects, in Cloud Shell. Nothing here needs a key, a
 | | 1 Cloud Storage bucket for state: encrypted, versioned, public access blocked | bootstrap project | Under 0.05 USD a month |
 | | 1 empty BigQuery dataset for Google's billing export, 1 custom role on it | bootstrap project | Free until 10 GB |
 | | 6 custom roles, 41 project grants, 2 views of logs with 1 grant each | the project the repos deploy into | Free |
-| | 3 service accounts, 3 custom roles, 20 grants, 1 empty secret, 1 topic, 1 mail channel, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
+| | 3 service accounts, 3 custom roles, 19 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
 | | 1 grant: cloud-labs' site deploy may publish to Firebase Hosting | `showcase-site` (no billing) | Free, and can never cost anything |
 
 You need two projects: the one the repos deploy into, and one that holds only the trust and the state. Some of Google's
@@ -188,7 +188,7 @@ turns on their services from `services.json` (`site` and `live`). Then, by hand,
    `stacks.json`.
 
 What the live feed's identity (`live-gcp.json`) may do in `showcase-live`: manage Cloud Run services (`run.developer`),
-Firestore (`datastore.owner`), the secret's metadata (never its value), Monitoring's alerts and channels, Pub/Sub topics and
+Firestore (`datastore.owner`), the secret's metadata (never its value), Monitoring's alerts (it reads the two channels, which are made here), Pub/Sub topics and
 subscriptions (`pubsub.editor`), Eventarc triggers (`eventarc.developer`) and workflows (`workflows.editor`), and hand each of
 the three service accounts to its part. None of its roles sets a policy, makes a role or a key, or turns a service on or off.
 Its state is under `cloud-labs-live-gcp/`, which no repo's prefix covers. The three service accounts:
@@ -196,10 +196,12 @@ Its state is under `cloud-labs-live-gcp/`, which no repo's prefix covers. The th
 | Account | May |
 |---|---|
 | `live-receiver` | read its one secret; use Firestore (`datastore.user`) |
-| `live-stop` | get and update the one service `live-receiver` in `europe-west2`, and see its operations; act as `live-receiver`, which Cloud Run asks of whoever updates it |
+| `live-stop` | get and update Cloud Run services, and see their operations (the project holds one, `live-receiver`; Cloud Run takes no condition on a name); act as `live-receiver`, which Cloud Run asks of whoever updates it |
 | `live-trigger` | start workflows (`workflows.invoker`); take Eventarc's events |
 
-Monitoring's own account may publish to the topic `live-stop`, which the alert uses.
+Two notification channels: `live-mail` (the address asked at run time) and `live-stop` (Pub/Sub, to the topic `live-stop`).
+Google makes Monitoring's own account with the first Pub/Sub channel, and that account may publish to the topic. If Google is
+slower than the grant, the first run stops there: run `run.sh gcp` again.
 
 ## Costs
 

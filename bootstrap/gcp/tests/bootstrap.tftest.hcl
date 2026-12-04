@@ -508,7 +508,7 @@ run "showcase" {
 
   assert {
     condition = (
-      [for m in values(google_project_iam_member.live) : m.role] == ["roles/datastore.owner", "roles/eventarc.developer", "roles/monitoring.alertPolicyEditor", "roles/monitoring.notificationChannelEditor", "roles/monitoring.viewer", "roles/pubsub.editor", "roles/run.developer", "roles/workflows.editor"]
+      [for m in values(google_project_iam_member.live) : m.role] == ["roles/datastore.owner", "roles/eventarc.developer", "roles/monitoring.alertPolicyEditor", "roles/monitoring.viewer", "roles/pubsub.editor", "roles/run.developer", "roles/workflows.editor"]
       && alltrue([for m in values(google_project_iam_member.live) : m.project == "example-live-1" && length(m.condition) == 0])
     )
     error_message = "The live feed manages the receiver's parts with these roles, none of which sets a policy, makes a key or turns a service on."
@@ -549,13 +549,14 @@ run "showcase" {
   assert {
     condition = (
       google_project_iam_custom_role.live_stop.permissions == toset(["run.operations.get", "run.services.get", "run.services.update"])
-      && google_project_iam_member.stop.condition[0].expression == "resource.name == \"projects/example-live-1/locations/europe-west2/services/live-receiver\" || resource.name.startsWith(\"projects/example-live-1/locations/europe-west2/operations/\")"
+      # No condition: Cloud Run would not honour one on a name, and the stop would then have nothing.
+      && length(google_project_iam_member.stop.condition) == 0
       && toset([for m in values(google_project_iam_member.trigger) : m.role]) == toset(["roles/eventarc.eventReceiver", "roles/workflows.invoker"])
       && google_service_account_iam_member.stop_as_receiver.service_account_id == "projects/example-live-1/serviceAccounts/live-receiver@example-live-1.iam.gserviceaccount.com"
       && google_service_account_iam_member.stop_as_receiver.member == "serviceAccount:live-stop@example-live-1.iam.gserviceaccount.com"
       && google_service_account_iam_member.stop_as_receiver.role == "roles/iam.serviceAccountUser"
     )
-    error_message = "The stop may change the one service only, and the trigger may only start a workflow."
+    error_message = "The stop may only see and change Cloud Run services, and the trigger may only start a workflow."
   }
 
   assert {
@@ -563,6 +564,11 @@ run "showcase" {
       google_pubsub_topic.live_stop.name == "live-stop"
       && google_pubsub_topic_iam_member.monitoring.role == "roles/pubsub.publisher"
       && google_pubsub_topic_iam_member.monitoring.member == "serviceAccount:service-210987654321@gcp-sa-monitoring-notification.iam.gserviceaccount.com"
+      && google_monitoring_notification_channel.stop.type == "pubsub"
+      && google_monitoring_notification_channel.stop.display_name == "live-stop"
+      && google_monitoring_notification_channel.stop.project == "example-live-1"
+      # Google makes its account with the first Pub/Sub channel, so the grant waits for that channel.
+      && strcontains(regex("(?s)resource \"google_pubsub_topic_iam_member\" \"monitoring\" \\{.*?\\n\\}\\n", file("showcase.tf")), "depends_on = [google_monitoring_notification_channel.stop]")
     )
     error_message = "Only Monitoring's own account may publish the alert."
   }
