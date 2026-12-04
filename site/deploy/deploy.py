@@ -176,7 +176,7 @@ def settled(plan, files, there):
     return not any(moves(plan)) and there == {name: hashlib.md5(body, usedforsecurity=False).hexdigest() for name, body in files.items()}
 
 
-def look_like_visitors(host, files, ask):
+def look_like_visitors(host, files, ask, writes="refused"):
     """Yields what visitors should get, and what they do get."""
     base, wrong, kinds, cookies, weak = f"https://{host}", [], [], set(), set()
     pages = addresses(files)
@@ -212,8 +212,19 @@ def look_like_visitors(host, files, ask):
     status, headers, _ = ask(f"http://{host}/")
     safe = status in (301, 302, 307, 308) and (headers.get("location") or "").startswith(base + "/")
     yield "a visit without TLS", "moved to TLS", "moved to TLS" if safe else f"HTTP {status}"
-    status, _, _ = ask(base + "/", "POST")
-    yield "something sent to it", "refused", "refused" if 400 <= status < 500 else f"HTTP {status}"
+    if writes == "refused":
+        status, _, _ = ask(base + "/", "POST")
+        yield "something sent to it", "refused", "refused" if 400 <= status < 500 else f"HTTP {status}"
+        return
+    # Where a host cannot refuse, what is sent has to come to nothing: each method answered with exactly the bytes that were
+    # built, and no cookie, as if it had been a GET. The pages are asked again on the next try, after these.
+    wrong = []
+    for address, name in (("/", "index.html"), (f"/{LIST}", LIST)):
+        for method in IGNORED:
+            status, headers, body = ask(base + address, method)
+            if status != 200 or body != files[name] or headers.get("set-cookie"):
+                wrong.append(f"{method} {address} HTTP {status}" + ("" if body == files[name] else ", other bytes") + (", a cookie" if headers.get("set-cookie") else ""))
+    yield "something sent to it", "ignored", "ignored" if not wrong else "; ".join(wrong[:3])
 
 
 def kept_as_it_may_be(name, value):
@@ -238,10 +249,18 @@ HEADERS = {
 }
 
 
-def check_public(host, files, ask, sleep, tries=40):
-    """Asks until everything is as it should be, because a new version takes a while to be everywhere."""
+# What each copy does with what is sent to it. Firebase Hosting has no setting that refuses a method: its configuration has
+# headers, redirects, rewrites, trailing slashes and clean URLs, and names methods only for rewrites to a function or to Cloud
+# Run, which would cost money (firebase.google.com/docs/hosting/full-config, read 4 Dec 2026). It answers them as a GET.
+WRITES = {"aws": "refused", "azure": "refused", "gcp": "ignored"}
+IGNORED = ("POST", "PUT", "PATCH", "DELETE")
+
+
+def check_public(host, files, ask, sleep, tries=40, writes="refused"):
+    """Asks until everything is as it should be, because a new version takes a while to be everywhere. Each try after the first
+    waits 15 seconds, so a check that never passes keeps the step for about ten minutes before it fails."""
     for left in reversed(range(tries)):
-        found = list(look_like_visitors(host, files, ask))
+        found = list(look_like_visitors(host, files, ask, writes))
         if left == 0 or all(wanted == got for _, wanted, got in found):
             break
         sleep(15)
@@ -446,7 +465,7 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     made = aws("cloudfront", "create-invalidation", "--distribution-id", distribution, "--paths", "/*")["Invalidation"]["Id"]
     aws("cloudfront", "wait", "invalidation-completed", "--distribution-id", distribution, "--id", made)
     print(f"https://{host}/")
-    check_public(host, files, ask, sleep)
+    check_public(host, files, ask, sleep, writes=WRITES["aws"])
 
 
 # Azure
@@ -596,7 +615,7 @@ def apply_azure(token, env, run, send, ask, sleep, work, files, folder, agreed):
         # The key was used once, and it is of no use to anyone from here on.
         azure("POST", f"{AZURE_SITE}/resetapikey", "2024-11-01", {"properties": {"shouldUpdateRepository": False}}, what="replace the key for uploads")
     print(f"https://{host}/")
-    check_public(host, files, ask, sleep)
+    check_public(host, files, ask, sleep, writes=WRITES["azure"])
 
 
 # Google
@@ -757,7 +776,7 @@ def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed):
     version = upload_to_google(google, site, files)
     host = release_to_preview(google, site, version)
     print(f"https://{host}/")
-    check_public(host, files, ask, sleep)
+    check_public(host, files, ask, sleep, writes=WRITES["gcp"])
 
 
 LOOK = {"aws": look_aws, "azure": look_azure, "gcp": look_gcp}

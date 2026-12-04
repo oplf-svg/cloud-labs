@@ -35,7 +35,15 @@ class GoogleWorld(World):
         super().__init__("aws", **changes)
         self.cloud = "gcp"
         self.sites, self.taken, self.stored, self.versions = {PROJECT}, set(), set(), {}
-        self.channel, self.released, self.uploads, self.order = None, None, [], []
+        self.channel, self.released, self.uploads, self.order, self.ignored = None, None, [], [], []
+
+    def ask(self, url, method="GET"):
+        """As Firebase Hosting answers: any method like a GET, unless a test says otherwise."""
+        parts = urllib.parse.urlsplit(url)
+        if method != "GET" and (method, parts.path) not in self.extra:
+            self.ignored.append((method, parts.path))
+            return super().ask(url)
+        return super().ask(url, method)
 
     def send(self, method, url, headers=None, body=None):
         parts = urllib.parse.urlsplit(url)
@@ -277,6 +285,30 @@ class Google(unittest.TestCase):
         world = GoogleWorld(**{"populateFiles": (200, {}, json.dumps({"uploadRequiredHashes": [hashlib.sha256(gzip.compress(FILES["index.html"], mtime=0)).hexdigest()], "uploadUrl": "https://upload-firebasehosting.googleapis.com/upload/sites/other/versions/v1/files"}).encode())})
         code, output = self.go("apply", world, self.looked())
         self.assertEqual((code, output.splitlines()[-1], world.uploads), (1, "Stopped. Google gave an address for uploads that is not of this version.", []))
+
+    def test_what_is_sent_to_the_copy_on_google_comes_to_nothing(self):
+        # Firebase cannot refuse a method, so each one has to answer exactly as a GET does, on a page and on the list of files.
+        world, code, output = self.deployed()
+        self.assertEqual(code, 0, output)
+        self.assertIn("ok   something sent to it: ignored\n", output)
+        self.assertEqual(sorted(world.ignored), sorted((method, path) for method in deploy.IGNORED for path in ("/", "/files.txt")))
+        cookie = headers({"Content-Type": "text/html", "Set-Cookie": "a=b", "Cache-Control": kept("index.html")} | base.SAFE)
+        same = headers({"Content-Type": "text/html", "Cache-Control": kept("index.html")} | base.SAFE)
+        cases = {
+            "POST / HTTP 200, other bytes": {("POST", "/"): (200, same, b"stored")},
+            "PUT / HTTP 201": {("PUT", "/"): (201, same, FILES["index.html"])},
+            "DELETE /files.txt HTTP 200, a cookie": {("DELETE", "/files.txt"): (200, cookie, FILES["files.txt"])},
+            "PATCH / HTTP 405, other bytes": {("PATCH", "/"): (405, same, b"")},
+        }
+        for said, extra in cases.items():
+            with self.subTest(said):
+                world = GoogleWorld()
+                world.extra = extra
+                code, output = self.deployed(world)[1:]
+                self.assertEqual(code, 1)
+                self.assertIn(f"FAIL something sent to it: {said}, should be ignored\n", output)
+        # AWS and Azure still refuse.
+        self.assertEqual(deploy.WRITES, {"aws": "refused", "azure": "refused", "gcp": "ignored"})
 
     def test_what_visitors_get_on_the_channel_is_checked(self):
         world = GoogleWorld()
