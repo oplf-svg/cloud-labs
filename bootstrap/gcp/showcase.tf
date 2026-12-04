@@ -345,7 +345,9 @@ resource "google_billing_budget" "live" {
 
   amount {
     specified_amount {
-      units = tostring(var.live_budget)
+      # Google refuses the budget if this is not the billing account's own currency, so a wrong one never passes silently.
+      currency_code = var.live_budget_currency
+      units         = tostring(var.live_budget)
     }
   }
 

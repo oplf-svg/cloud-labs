@@ -8,7 +8,7 @@ Run once, as Owner of both projects, in Cloud Shell. Nothing here needs a key, a
 | | 1 Cloud Storage bucket for state: encrypted, versioned, public access blocked | bootstrap project | Under 0.05 USD a month |
 | | 1 empty BigQuery dataset for Google's billing export, 1 custom role on it | bootstrap project | Free until 10 GB |
 | | 6 custom roles, 41 project grants, 2 views of logs with 1 grant each | the project the repos deploy into | Free |
-| | 5 service accounts, 5 custom roles, 27 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
+| | 5 service accounts, 5 custom roles, 27 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget (about 5 USD a month, in the account's currency) | `showcase-live` (the receiver) | Free by itself |
 | | 1 service account `site-deploy` that may publish to Firebase Hosting; cloud-labs' site deploy may become it | `showcase-site` (no billing) | Free, and can never cost anything |
 
 You need two projects: the one the repos deploy into, and one that holds only the trust and the state. Some of Google's
@@ -177,8 +177,10 @@ turns on their services from `services.json` (`site` and `live`). Then, by hand,
    `gcloud secrets versions add live-receiver-github-secret --data-file=- --project "$TF_VAR_live_project_id"`. No deploy,
    state or plan ever holds it.
 2. **The spend cap**, if Google offers one for the project: in the console, **Billing**, the project `showcase-live`, its cap
-   at 5 USD. Terraform's provider has no resource for it that has been read here. The budget of 5 a month only mails, at
-   half, at all and at twice; it is in the billing account's own currency.
+   at about 5 USD in the account's currency. Terraform's provider has no resource for it that has been read here.
+   **The budget** only mails, at half and at all. It is in the billing account's own currency, which need not be USD:
+   `run.sh` reads that currency from the account, shows it, and asks for the amount in it (`TF_VAR_live_budget`, a whole
+   amount; for example about 18,000 in COP). Google refuses the budget in any other currency.
 3. **The night.** cloud-labs' night on Google checks that it is refused the Cloud Run services of `showcase-live`. It reads
    the project from `GCP_SHOWCASE_PROJECT_ID` (environment `nightly-destroy`; nothing of the night names the live feed),
    which the workflow has to pass: one line by the owner in `.github/workflows/nightly-destroy.yml`, in the Google job's
