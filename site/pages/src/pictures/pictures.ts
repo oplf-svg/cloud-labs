@@ -6,7 +6,7 @@ import { alone } from "./alone.ts";
 import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
 import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
 import { OFFICIAL } from "./icons.ts";
-import { checkEnvironments, keyless, trustOf } from "./keyless.ts";
+import { checkEnvironments, hub, keyless, trustOf } from "./keyless.ts";
 import { BOOTSTRAP_JSON, BOOTSTRAP_TEXT, NIGHTS, print } from "./lab.ts";
 import { matched, nightsPlan, type Nights } from "./nights.ts";
 import { RESULTS } from "../live/feed.ts";
@@ -186,13 +186,15 @@ export function keys(lang: Lang, resources = RESOURCES, official = OFFICIAL) {
   // Every job of this repo's workflows that reaches a cloud does so from an environment that has a subject.
   checkEnvironments("cloud-labs", WORKFLOWS.flatMap(({ jobs }) => jobs), subjects);
   const plan = keyless(subjects, trusts, words, official);
+  // The same, outwards, for a wide screen: the page shows one of the two.
+  const outwards = hub(subjects, trusts, words, official);
   const steps = trusts.map((trust, i) => ({ n: i + 1, from: words.github, to: `${words.cloud[trust.cloud]} (${words.product[trust.cloud]})`, label: words.label[trust.cloud], evidence: trust.evidence }));
   const rows = subjects.map((subject) => [subject.repo, subject.environment, ...trusts.map((trust) => trust.name(subject) ?? "—")]);
   const files = [
     ...read.map((file) => ({ file, print: print(BOOTSTRAP_TEXT[file]!), words: false })),
     ...PRINTS.keys.map((one) => ({ file: WORDS[lang].how.run.joined(one.tf), print: one.print, words: true })),
   ];
-  return { plan, steps, rows, files };
+  return { plan, outwards, steps, rows, files };
 }
 
 /** B1 and B2, the nights by GitHub's clock: the chart, the table that says the same, and up to which day. */

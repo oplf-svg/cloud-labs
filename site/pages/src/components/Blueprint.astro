@@ -10,8 +10,10 @@ interface Props {
   plan: Blueprint;
   labelledby: string;
   describedby: string;
+  /** The other drawing of the same picture, of which the page shows one by the room it has (A1): the same words, laid out otherwise. */
+  twin?: string;
 }
-const { id, plan, labelledby, describedby } = Astro.props;
+const { id, plan, labelledby, describedby, twin } = Astro.props;
 const path = (points: [number, number][]) => points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x} ${y}`).join(" ");
 /** Each glyph in a box of 20 by 20. */
 const GLYPHS: Record<Glyph, string> = {
@@ -29,7 +31,7 @@ const GLYPHS: Record<Glyph, string> = {
 };
 ---
 
-<svg class="drawing blueprint" id={id} viewBox={`0 0 ${plan.width} ${plan.height}`} role="img" aria-labelledby={labelledby} aria-describedby={describedby}>
+<svg class="drawing blueprint" id={id} viewBox={`0 0 ${plan.width} ${plan.height}`} role="img" aria-labelledby={labelledby} aria-describedby={describedby} data-twin={twin}>
   <defs>
     <marker id={`${id}-head`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path class="head" d="M0 0 L8 4 L0 8 z" />

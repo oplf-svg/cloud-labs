@@ -56,7 +56,8 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
       </ul>
       <p id="keys-lead">{how.keys.picture.lead}</p>
       <div class="keyless">
-        <Blueprint id="keys-picture" plan={keyless.plan} labelledby="keys" describedby="keys-lead" />
+        <Blueprint id="keys-outwards" plan={keyless.outwards} labelledby="keys" describedby="keys-lead" twin="keys-picture" />
+        <Blueprint id="keys-picture" plan={keyless.plan} labelledby="keys" describedby="keys-lead" twin="keys-outwards" />
         <p class="files">{how.map.steps}</p>
         <ol class="steps">
           {keyless.steps.map((step) => (

@@ -195,20 +195,34 @@ const LEFT = 3 * 4 + 10;
 const RIGHT = 6;
 const fit = (text: string, width: number, char: number) => text.length * char + 12 <= width;
 
+/** A box at a place, its lines broken to its width; a line that still does not fit stops the build. */
+function boxIn(shapes: Shape[], id: string, x: number, y: number, w: number, kind: Shape["kind"], given: Shape["lines"], extra: Partial<Shape> = {}): Shape {
+  const room = extra.glyph || extra.icon ? 24 : 0;
+  const lines = given.flatMap((one) => breakLines(one.text, Math.floor((w - room - 12) / (one.style === "code" ? MONO : SANS)), one.style === "code").map((text) => ({ text, style: one.style })));
+  for (const one of lines) if (!fit(one.text, w - room, one.style === "code" ? MONO : SANS)) throw new Error(`"${one.text}" does not fit its box`);
+  const shape: Shape = { id, x, y, w, h: Math.max(lines.length * LINE + 12, room ? 32 : 0), kind, lines, ...extra };
+  shapes.push(shape);
+  return shape;
+}
+
+/** A cloud's box of identities, with its icon where the owner's package has one. */
+const identityLines = (trust: Trust, words: KeylessWords): Shape["lines"] => [
+  { text: words.product[trust.cloud], style: "title" },
+  { text: words.identities(trust.cloud, trust.identities), style: "note" },
+  { text: trust.pattern, style: "code" },
+];
+const identityExtra = (trust: Trust, official: boolean): Partial<Shape> => {
+  const icon = official && trust.cloud === "aws" ? iconPath("aws-iam") : undefined;
+  return { glyph: "key", ...(icon ? { icon } : {}) };
+};
+
 /** The picture: the environments that GitHub signs in from, and under it each cloud's identities, one numbered link each. */
 export function keyless(subjects: Subject[], trusts: Trust[], words: KeylessWords, official = OFFICIAL): Blueprint {
   const shapes: Shape[] = [];
   const left = PAD + LEFT;
   const inner = WIDTH - PAD - RIGHT - left;
   let y = PAD;
-  const box = (id: string, x: number, w: number, kind: Shape["kind"], given: Shape["lines"], extra: Partial<Shape> = {}) => {
-    const room = extra.glyph || extra.icon ? 24 : 0;
-    const lines = given.flatMap((one) => breakLines(one.text, Math.floor((w - room - 12) / (one.style === "code" ? MONO : SANS)), one.style === "code").map((text) => ({ text, style: one.style })));
-    for (const one of lines) if (!fit(one.text, w - room, one.style === "code" ? MONO : SANS)) throw new Error(`"${one.text}" does not fit its box`);
-    const shape: Shape = { id, x, y, w, h: Math.max(lines.length * LINE + 12, room ? 32 : 0), kind, lines, ...extra };
-    shapes.push(shape);
-    return shape;
-  };
+  const box = (id: string, x: number, w: number, kind: Shape["kind"], given: Shape["lines"], extra: Partial<Shape> = {}) => boxIn(shapes, id, x, y, w, kind, given, extra);
   // GitHub, and in it each environment that signs in, with how many repos have a subject for it.
   const top = y;
   y += LINE + 10;
@@ -232,12 +246,7 @@ export function keyless(subjects: Subject[], trusts: Trust[], words: KeylessWord
   for (const trust of trusts) {
     const at = y;
     y += LINE + 10;
-    const icon = official && trust.cloud === "aws" ? iconPath("aws-iam") : undefined;
-    box(`identity-${trust.cloud}`, left + GAP, inner - 2 * GAP, "node", [
-      { text: words.product[trust.cloud], style: "title" },
-      { text: words.identities(trust.cloud, trust.identities), style: "note" },
-      { text: trust.pattern, style: "code" },
-    ], { glyph: "key", ...(icon ? { icon } : {}) });
+    box(`identity-${trust.cloud}`, left + GAP, inner - 2 * GAP, "node", identityLines(trust, words), identityExtra(trust, official));
     y = shapes.at(-1)!.y + shapes.at(-1)!.h + GAP;
     shapes.push({ id: `cloud-${trust.cloud}`, x: left, y: at, w: inner, h: y - at, kind: "cloud", lines: [{ text: words.cloud[trust.cloud], style: "title" }] });
     y += 3 * GAP;
@@ -255,6 +264,85 @@ export function keyless(subjects: Subject[], trusts: Trust[], words: KeylessWord
     return { n: i + 1, from: "github", to: target.id, kind: "control", points: [[sx, github.y + github.h], [sx, below], [x, below], [x, above], [tx, above], [tx, target.y]], marker: [Math.max(9, x), (below + above) / 2] };
   });
   const plan = { width: WIDTH, height: y, shapes, links };
+  const crossed = crossings(plan);
+  if (crossed.length > 0) throw new Error(crossed[0]);
+  return plan;
+}
+
+/**
+ * The same, drawn outwards for a screen that has room: GitHub in the middle with its environments, the first cloud at its left,
+ * the second at its right and the third below it, each reached by its numbered link straight from GitHub's edge. Exactly
+ * HUB_WIDTH wide, so that the page shows it only where it is drawn at its full size and no text is under 12 pixels; the page's
+ * style shows the picture above in its place on a narrower screen (site.css names the same width).
+ */
+export const HUB_WIDTH = 800;
+/** The width of a cloud at either side, and the room that a link crosses between GitHub and a cloud. */
+const SIDE = 212;
+const SPOKE = 40;
+
+export function hub(subjects: Subject[], trusts: Trust[], words: KeylessWords, official = OFFICIAL): Blueprint {
+  if (trusts.length !== 3) throw new Error(`the picture outwards has a place at each side of GitHub and one below it, and no room for a cloud more or less (${trusts.length} now)`);
+  const shapes: Shape[] = [];
+  const middle = HUB_WIDTH - 2 * PAD - 2 * SIDE - 2 * SPOKE;
+  const left = PAD + SIDE + SPOKE;
+  // GitHub, and in it each environment that signs in, two in a row where every name fits whole, else one.
+  const environments = [...new Set(subjects.map((one) => one.environment))];
+  const width = (per: number) => (middle - 2 * GAP - (per - 1) * GAP) / per;
+  const per = environments.every((one) => fit(one, width(2), MONO)) ? 2 : 1;
+  const w = width(per);
+  let y = PAD + LINE + 10;
+  for (let i = 0; i < environments.length; i += per) {
+    let tallest = 0;
+    environments.slice(i, i + per).forEach((environment, j) => {
+      const repos = subjects.filter((one) => one.environment === environment).map((one) => one.repo);
+      const note = repos.length === 1 ? { text: repos[0]!, style: "code" as const } : { text: words.repos(repos.length), style: "note" as const };
+      tallest = Math.max(tallest, boxIn(shapes, `env-${environment}`, left + GAP + j * (w + GAP), y, w, "actor", [{ text: environment, style: "code" }, note]).h);
+    });
+    y += tallest + GAP;
+  }
+  const github: Shape = { id: "github", x: left, y: PAD, w: middle, h: y - PAD, kind: "boundary", lines: [{ text: words.github, style: "title" }] };
+  shapes.push(github);
+  // Each cloud: its area, with its identities in it, laid out where it stands; `at` is the area's top.
+  const cloud = (trust: Trust, x: number, at: number, w: number) => {
+    const identity = boxIn(shapes, `identity-${trust.cloud}`, x + GAP, at + LINE + 10, w - 2 * GAP, "node", identityLines(trust, words), identityExtra(trust, official));
+    const area: Shape = { id: `cloud-${trust.cloud}`, x, y: at, w, h: identity.y + identity.h + GAP - at, kind: "cloud", lines: [{ text: words.cloud[trust.cloud], style: "title" }] };
+    shapes.push(area);
+    return { identity, area };
+  };
+  // The two at the sides, each centred on GitHub's height; the third under them all.
+  const [first, second, third] = trusts as [Trust, Trust, Trust];
+  const sides = [cloud(first, PAD, PAD, SIDE), cloud(second, HUB_WIDTH - PAD - SIDE, PAD, SIDE)];
+  const centre = PAD + Math.max(github.h, ...sides.map(({ area }) => area.h)) / 2;
+  const move = (shape: Shape, by: number) => Object.assign(shape, { y: shape.y + by });
+  move(github, centre - github.h / 2 - PAD);
+  for (const shape of shapes.filter((one) => one.id.startsWith("env-"))) move(shape, centre - github.h / 2 - PAD);
+  for (const { identity, area } of sides) {
+    const by = centre - area.h / 2 - PAD;
+    move(identity, by);
+    move(area, by);
+  }
+  const top = Math.max(github.y + github.h, ...sides.map(({ area }) => area.y + area.h)) + SPOKE;
+  const below = cloud(third, left, top, middle);
+  // The links: straight out of GitHub's edge into each cloud's identities, at the height of the identities' middle at the sides.
+  const links: Drawn[] = [];
+  sides.forEach(({ identity }, i) => {
+    const at = identity.y + identity.h / 2;
+    if (at < github.y + LINE + 10 || at > github.y + github.h) throw new Error(`the link to ${identity.id} leaves GitHub outside its side`);
+    const [from, to] = i === 0 ? [github.x, identity.x + identity.w] : [github.x + github.w, identity.x];
+    links.push({ n: i + 1, from: "github", to: identity.id, kind: "control", points: [[from, at], [to, at]], marker: [(from + to) / 2, at] });
+  });
+  const x = github.x + github.w / 2;
+  links.push({ n: 3, from: "github", to: below.identity.id, kind: "control", points: [[x, github.y + github.h], [x, below.identity.y]], marker: [x, github.y + github.h + SPOKE / 2] });
+  // No link passes over the title of an area that it does not start in.
+  for (const link of links) {
+    for (const area of shapes.filter((one) => one.kind === "cloud" || one.kind === "boundary")) {
+      if (area.id === link.from) continue;
+      const band = { x: area.x, y: area.y, w: 8 + area.lines[0]!.text.length * SANS + 12, h: LINE + 10 };
+      const [[x1, y1], [x2, y2]] = link.points as [[number, number], [number, number]];
+      if (Math.max(x1, x2) > band.x && Math.min(x1, x2) < band.x + band.w && Math.max(y1, y2) > band.y && Math.min(y1, y2) < band.y + band.h) throw new Error(`link ${link.n} passes over the title of ${area.id}`);
+    }
+  }
+  const plan = { width: HUB_WIDTH, height: below.area.y + below.area.h + PAD, shapes, links };
   const crossed = crossings(plan);
   if (crossed.length > 0) throw new Error(crossed[0]);
   return plan;

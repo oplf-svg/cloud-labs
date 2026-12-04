@@ -233,6 +233,14 @@ svg.blueprint .glyph { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke
 svg.blueprint .step circle { fill: var(--ink); }
 svg.blueprint .step text { fill: var(--paper); font-weight: 700; font-size: 12px; }
 ol.steps { padding-left: 1.5rem; }
+/* A1 is drawn twice, from the same data: outwards, with GitHub in the middle, where the page has room for all of its 800
+   pixels (HUB_WIDTH in keyless.ts), so that no text is drawn under 12 pixels; else as a stack, as on a phone. */
+.keyless { container: keyless / inline-size; }
+.keyless svg#keys-outwards { display: none; max-width: 800px; }
+@container keyless (min-width: 800px) {
+  .keyless svg#keys-outwards { display: block; }
+  .keyless svg#keys-picture { display: none; }
+}
 ol.steps li { margin-bottom: 0.5rem; }
 svg.nights text { fill: var(--ink); font-size: 12px; }
 svg.nights text.time { font-family: var(--mono); fill: var(--ink-2); }
