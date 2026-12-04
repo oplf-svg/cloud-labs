@@ -14,7 +14,7 @@ import time
 import unittest
 
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"aws": 150, "azure": 111, "gcp": 105}
+EXPECTED = {"aws": 150, "azure": 111, "gcp": 104}
 SUBJECTS = [s for file in ("subjects.json", "cost.json") for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()]
 # Each cloud also trusts its own identity of the live feed, from a file of its own; Google Cloud has none.
 LIVE = {cloud: [s for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()] for cloud, file in (("aws", "live-aws.json"), ("azure", "live.json"), ("gcp", "live-gcp.json"))}
@@ -405,8 +405,9 @@ class Run(unittest.TestCase):
         enabled = [line for line in self.log().splitlines() if "services enable" in line]
         self.assertEqual(len(enabled), 4)
         self.assertIn("bigquery.googleapis.com", enabled[0])
-        # The budget of the showcase is asked for there.
+        # The budget of the showcase is asked for there, and the receiver's billing account read through it.
         self.assertIn("billingbudgets.googleapis.com", enabled[0])
+        self.assertIn("cloudbilling.googleapis.com", enabled[0])
         self.assertTrue(enabled[0].endswith("--project example-bootstrap-1"), enabled[0])
         lists = json.loads((BOOTSTRAP / "gcp" / "services.json").read_text())
         for line, name, project in zip(enabled[1:], ("deploy", "site", "live"), ("example-project-1", "example-site-1", "example-live-1")):

@@ -57,6 +57,19 @@ resource "google_storage_bucket_iam_policy" "state" {
           role    = "roles/storage.legacyBucketReader"
           members = concat([for tier in sort(keys(local.tier_principals)) : local.tier_principals[tier]], [local.deploy_member, local.look_member])
         },
+      ],
+      [
+        for key, id in local.identities : {
+          role    = id.tier == "plan" ? "roles/storage.objectViewer" : "roles/storage.objectUser"
+          members = [local.principal[key]]
+          condition = {
+            title      = "own-state-only"
+            expression = "resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/${local.bucket}/objects/${id.repo}/\")"
+          }
+        }
+      ],
+      # Last, so that a plan of a bootstrap made before them shows them as added and moves nothing else.
+      [
         {
           # The live feed on Google, as live-deploy, under a prefix that no repo's own prefix covers: the night reads cloud-labs/
           # only.
@@ -76,16 +89,6 @@ resource "google_storage_bucket_iam_policy" "state" {
             expression = "resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/${local.bucket}/objects/cloud-labs-live-gcp/\")"
           }
         },
-      ],
-      [
-        for key, id in local.identities : {
-          role    = id.tier == "plan" ? "roles/storage.objectViewer" : "roles/storage.objectUser"
-          members = [local.principal[key]]
-          condition = {
-            title      = "own-state-only"
-            expression = "resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/${local.bucket}/objects/${id.repo}/\")"
-          }
-        }
       ],
     )
   })
