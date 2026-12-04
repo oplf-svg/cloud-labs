@@ -38,6 +38,7 @@ class GoogleWorld(World):
         self.channel, self.released, self.uploads, self.order, self.ignored = None, None, [], [], []
         # The step to the live channel, and what that channel shows.
         self.live, self.on_live = False, None
+        self.adds = deploy.FIREBASE_ADDS
 
     def ask(self, url, method="GET"):
         """As Firebase Hosting answers: any method like a GET, unless a test says otherwise."""
@@ -126,7 +127,8 @@ class GoogleWorld(World):
             return 200, {}, b"{}"
         if method == "GET" and tail.startswith("versions/") and tail.endswith("/files"):
             # A few at a time, so that every page is read.
-            listed = sorted(self.versions[rest.removesuffix("/files")]["files"].items())
+            # As Firebase lists them: with the two files that it adds to every version by itself (run 47434258561).
+            listed = sorted([*self.versions[rest.removesuffix("/files")]["files"].items(), *((path, "9" * 64) for path in self.adds)])
             start = int(query.get("pageToken", ["0"])[0])
             page = {"files": [{"path": path, "hash": digest, "status": "ACTIVE"} for path, digest in listed[start:start + 4]]}
             if start + 4 < len(listed):
@@ -368,7 +370,7 @@ class Live(unittest.TestCase):
         made = [line for line in world.order if line.startswith(("POST", "PATCH")) and not line.endswith("/channels/live/releases")]
         self.assertEqual((made, len(world.versions), world.channel), ([], 1, "86400s"))
         self.assertEqual([line for line in world.order if line.endswith("/files")], [f"GET /v1beta1/sites/{FIRST}/versions/v1/files"] * 3)
-        self.assertIn(f"The site: {FIRST}.\nFirebase lists each file by the SHA-256 of the packed bytes.\nThe version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
+        self.assertIn(f"The site: {FIRST}.\nFirebase lists each file by the SHA-256 of the packed bytes.\nSet aside: 2 of Firebase's own files, which it adds to every version (/__/firebase/init.js, /__/firebase/init.json).\nThe version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
         self.assertIn("ok   something sent to it: ignored\n", output)
         self.assertTrue(world.asked and all(url.startswith((f"https://{FIRST}.web.app/", f"http://{FIRST}.web.app/")) for url in world.asked), world.asked)
 
@@ -452,6 +454,39 @@ class Live(unittest.TestCase):
         code, output = self.go("apply", world, mark)
         self.assertEqual((code, world.on_live, output.splitlines()[-1]), (1, None, "Stopped. The version on the preview channel holds other files than were looked at: 0 missing, 1 more (/extra.html), 0 with other bytes. Run all jobs again."))
         self.assertNotRegex(last, "[0-9a-f]{32}")
+
+    def test_sets_aside_exactly_the_two_files_that_firebase_adds_and_nothing_else(self):
+        self.assertEqual(deploy.FIREBASE_ADDS, ("/__/firebase/init.js", "/__/firebase/init.json"))
+        # Without them, as a version may also be listed, it goes live as well, and says nothing about them.
+        world, mark = self.previewed()
+        world.adds = ()
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, world.on_live), (0, world.released), output)
+        self.assertNotIn("Set aside", output)
+        # Any other path under /__/, or anywhere, still stops it, also beside Firebase's two.
+        for other in ("/__/firebase/8.10.1/firebase-app.js", "/__/firebase/init.js.map", "/__/auth/handler", "/__/firebase/INIT.js", "/firebase/init.js", "/__/firebase/init.json/"):
+            with self.subTest(other):
+                world, mark = self.previewed()
+                world.adds = (*deploy.FIREBASE_ADDS, other)
+                code, output = self.go("apply", world, mark)
+                self.assertEqual((code, world.on_live), (1, None))
+                self.assertIn("0 missing, 1 more (", output.splitlines()[-1])
+
+    def test_a_file_of_the_site_under_firebases_own_addresses_stops_both_steps_before_any_sign_in(self):
+        for name in ("__/firebase/init.js", "__/firebase/init.json", "__/x.html"):
+            files = with_list(FILES | {name: b"mine"})
+            for live in (False, True):
+                with self.subTest(name=name, live=live):
+                    world = GoogleWorld()
+                    world.live = live
+                    code, output = self.go("apply", world, self.looked_at(files), files=files)
+                    self.assertEqual((code, output.splitlines()[-1]), (1, f"Stopped. Firebase keeps /__/ for its own files, and the site has 1 there (/{name})."))
+                    self.assertEqual((world.versions, world.on_live, [path for _, path in world.sent if path != "/"]), ({}, None, []))
+
+    def looked_at(self, files):
+        world = GoogleWorld()
+        self.assertEqual(self.go("look", world, files=files)[0], 0)
+        return self.mark
 
     def test_makes_no_site_and_takes_only_what_was_looked_at(self):
         world = GoogleWorld()

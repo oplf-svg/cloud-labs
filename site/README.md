@@ -75,7 +75,13 @@ the site through Firebase's own API.
   version carries this run's mark and holds exactly the files that were looked at. Firebase takes each file by the SHA-256
   of its packed (gzipped) bytes, and its list of a version's files may give that hash or the one of the bytes as built:
   either is taken, since both stand for exactly those bytes. When the files differ, the stop names how many are missing,
-  more or of other bytes, and the first few paths, never a hash. A preview that has ended, or that shows
+  more or of other bytes, and the first few paths, never a hash.
+- Firebase adds two files of its own to every version: `/__/firebase/init.js` and `/__/firebase/init.json`, the script and
+  the settings that would set up its JavaScript SDK ([reserved URLs](https://firebase.google.com/docs/hosting/reserved-urls)).
+  They are not part of the site and no page loads them, so the live step sets aside exactly these two, says so, and takes
+  nothing else under `/__/` or anywhere. They are served on every Firebase Hosting site; the settings are the project's
+  public web settings, the project's id among them. A file of the site under `/__/` stops both steps: Firebase keeps those
+  addresses for itself. A preview that has ended, or that shows
   another run's version, stops it before anything is released: then run all jobs again.
 - The pages name the copy's address once a deploy on file has put it there (`places.json`); until then they say it is built
   and not live yet. Its receiver is in `receivers.json`, and `hosting.json` lets the pages reach that one alone.

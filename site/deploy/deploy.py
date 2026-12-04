@@ -792,9 +792,13 @@ def to_live(google, site, files, mark):
         if not token:
             break
     missing, extra, other, forms = differences(files, held)
+    added = [path for path in extra if path in FIREBASE_ADDS]
+    extra = [path for path in extra if path not in FIREBASE_ADDS]
     if missing or extra or other:
         raise Stop(f"The version on the preview channel holds other files than were looked at: {said(missing, 'missing')}, {said(extra, 'more')}, {said(other, 'with other bytes')}. Run all jobs again.")
     print(f"Firebase lists each file by the SHA-256 of {' or '.join(forms)}.", flush=True)
+    if added:
+        print(f"Set aside: {len(added)} of Firebase's own files, which it adds to every version ({', '.join(added)}).", flush=True)
     host = f"{site}.web.app"
     if not re.fullmatch(GCP_HOST, host):
         raise Stop("The site's name makes no address of the form that the pages know.")
@@ -802,6 +806,15 @@ def to_live(google, site, files, mark):
     print(f"The version that was on the channel {CHANNEL} is live.", flush=True)
     return host
 
+
+# Firebase Hosting adds these two files to every version by itself, at reserved addresses: the script and the settings that
+# would set up its JavaScript SDK ("Load Firebase SDKs from reserved URLs", firebase.google.com/docs/hosting/reserved-urls).
+# They are not part of the site, no page of it loads them, and a deploy cannot leave them out; the live step sets aside
+# exactly these two, and nothing else under /__/ or anywhere. What the settings say is public by design: the project's web
+# settings (its id among them), which every Hosting site serves there.
+FIREBASE_ADDS = ("/__/firebase/init.js", "/__/firebase/init.json")
+# Firebase keeps every address under /__/ for itself, so a file of the site there would never be served.
+RESERVED = "__/"
 
 # How Firebase may list a file's hash. populateFiles takes the SHA-256 of the packed (gzipped) bytes; the list's own description
 # says only "the SHA256 content hash of the file". Either one stands for exactly the bytes that were built.
@@ -847,6 +860,9 @@ def look_gcp(token, env, run, send, ask, work, files):
 def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed, live=False):
     mark = mark_on_google(files, env)
     agreed(mark)
+    kept = sorted(path for path in files if path.startswith(RESERVED))
+    if kept:
+        raise Stop(f"Firebase keeps /__/ for its own files, and the site has {said(['/' + path for path in kept], 'there')}.")
     google = Google(sign_in_to_google(token, env, send), send)
     if live:
         site = found_site(google, env["GCP_SITE_PROJECT_ID"])
