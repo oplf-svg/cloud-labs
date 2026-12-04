@@ -168,6 +168,38 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [tests("site/scripts/packages.test.mjs")],
   },
   {
+    id: "advisories", doors: ["security"], project: "cloud-labs", holds: "here",
+    claim: {
+      en: "No package of this site has a known advisory that nobody has looked at: OSV is asked before every build, and anything it names stops the build.",
+      es: "Ningún paquete de este sitio tiene un aviso conocido que nadie haya mirado: se pregunta a OSV antes de cada construcción, y todo lo que nombra detiene la construcción.",
+      fr: "Aucun paquet de ce site n'a d'alerte connue que personne n'a regardée : OSV est interrogé avant chaque construction, et tout ce qu'il nomme arrête la construction.",
+    },
+    limit: {
+      en: "Only what OSV knows, and only the packages of this site. Since pull request 49 the list of what a person has looked at is empty: its 25 entries went with a tool that the build never ran.",
+      es: "Solo lo que OSV conoce, y solo los paquetes de este sitio. Desde la pull request 49 la lista de lo que una persona ha mirado está vacía: sus 25 entradas se fueron con una herramienta que la construcción nunca ejecutaba.",
+      fr: "Seulement ce qu'OSV connaît, et seulement les paquets de ce site. Depuis la pull request 49, la liste de ce qu'une personne a regardé est vide : ses 25 entrées sont parties avec un outil que la construction n'exécutait jamais.",
+    },
+    evidence: [tests("site/scripts/ask-osv.test.mjs"), path("deploy/build.sh"), { href: `${LABS}/pull/49`, text: { en: "Pull request 49", es: "La pull request 49", fr: "La pull request 49" } }],
+  },
+  {
+    id: "newer", doors: ["cloud", "agents"], project: "cloud-labs", holds: "here",
+    claim: {
+      en: "A new push to main cancels the older runs that still wait for an approval, and only those, so an approval never deploys something older.",
+      es: "Un push nuevo a main cancela las ejecuciones anteriores que aún esperan una aprobación, y solo esas, así que una aprobación nunca despliega algo anterior.",
+      fr: "Un nouveau push sur main annule les exécutions plus anciennes qui attendent encore une approbation, et seulement celles-là : une approbation ne déploie donc jamais quelque chose de plus ancien.",
+    },
+    limit: {
+      en: "Seen in public twice on 3 December, in the deploy of this site and in that of one of the live feed's receivers. The other receiver's deploy has the same step, and has not had to cancel yet.",
+      es: "Visto en público dos veces el 3 de diciembre, en el despliegue de este sitio y en el de uno de los receptores del feed en directo. El despliegue del otro receptor tiene el mismo paso, y aún no ha tenido que cancelar.",
+      fr: "Vu en public deux fois le 3 décembre, dans le déploiement de ce site et dans celui de l'un des récepteurs du flux en direct. Le déploiement de l'autre récepteur a la même étape, et n'a pas encore eu à annuler.",
+    },
+    evidence: [
+      tests(".github/scripts/test_superseded.py"),
+      { href: `${LABS}/actions/runs/47215119264`, text: { en: "Run 87 of the site, which cancelled run 85", es: "La ejecución 87 del sitio, que canceló la 85", fr: "L'exécution 87 du site, qui a annulé la 85" } },
+      { href: `${LABS}/actions/runs/47215119276`, text: { en: "Run 11 of the live feed, which cancelled run 10", es: "La ejecución 11 del feed en directo, que canceló la 10", fr: "L'exécution 11 du flux en direct, qui a annulé la 10" } },
+    ],
+  },
+  {
     id: "once", doors: ["backend", "data"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "No event is lost or handled twice, and forged ones are refused.",
@@ -175,12 +207,13 @@ export const CLAIMS = typeset<Claim[]>([
       fr: "Aucun événement n'est perdu ni traité deux fois, et les faux sont refusés.",
     },
     limit: {
-      en: "It holds for what is in that database: calls to other systems come later. 106 of 106 deliberate mistakes are noticed, 105 of them for the right reason.",
-      es: "Vale para lo que está en esa base de datos: las llamadas a otros sistemas vendrán después. Se detectan 106 de 106 errores deliberados, 105 de ellos por la razón correcta.",
-      fr: "Cela vaut pour ce qui est dans cette base de données : les appels à d'autres systèmes viendront plus tard. 106 erreurs volontaires sur 106 sont repérées, dont 105 pour la bonne raison.",
+      en: "It holds for what is in that database: calls to other systems come later. 106 of 106 deliberate mistakes are noticed, 105 of them for the right reason. The run of pull request 8 notices all 179 that there are now. Since 3 December it answers /live/ in each cloud of this site, but no storm has been run there yet.",
+      es: "Vale para lo que está en esa base de datos: las llamadas a otros sistemas vendrán después. Se detectan 106 de 106 errores deliberados, 105 de ellos por la razón correcta. La ejecución de la pull request 8 detecta los 179 que hay ahora. Desde el 3 de diciembre responde a /live/ en cada nube de este sitio, pero allí aún no se ha lanzado ninguna tormenta.",
+      fr: "Cela vaut pour ce qui est dans cette base de données : les appels à d'autres systèmes viendront plus tard. 106 erreurs volontaires sur 106 sont repérées, dont 105 pour la bonne raison. L'exécution de la pull request 8 repère les 179 qu'il y a maintenant. Depuis le 3 décembre, il répond à /live/ dans chaque cloud de ce site, mais aucune tempête n'y a encore été lancée.",
     },
     evidence: [
       { href: `${ONCE}/actions/runs/45502320270`, text: { en: "The run", es: "La ejecución", fr: "L'exécution" } },
+      { href: `${ONCE}/actions/runs/47173088332`, text: { en: "The run of pull request 8", es: "La ejecución de la pull request 8", fr: "L'exécution de la pull request 8" } },
       { href: `${ONCE}/blob/${ONCE_AT}/docs/contract.md`, text: { en: "What it has to survive", es: "Lo que tiene que resistir", fr: "Ce à quoi il doit survivre" } },
       { href: `${ONCE}/blob/${ONCE_AT}/crash/test_storm.py`, text: { en: "The storm", es: "La tormenta", fr: "La tempête" } },
       { href: `${ONCE}/blob/${ONCE_AT}/crash/count.py`, text: { en: "Counted from outside", es: "Contado desde fuera", fr: "Compté de l'extérieur" } },
@@ -319,11 +352,11 @@ export const CLAIMS = typeset<Claim[]>([
       fr: "Aussi nombreux que soient les attaquants, ils ne peuvent pas faire monter la facture : chaque copie de ce site est sur une offre gratuite sans frais de dépassement.",
     },
     limit: {
-      en: "Checked at each deploy and not in between. Shown by the plans and by tests, not by a flood. The few requests that reach the storage on AWS are not part of its plan. Nor are the live feed's two receivers, which /live/ asks: they are paid for each request.",
-      es: "Se comprueba en cada despliegue y no entre uno y otro. Lo muestran los planes y unas pruebas, no una avalancha de peticiones. Las pocas peticiones que llegan al almacenamiento en AWS no entran en su plan. Tampoco los dos receptores del feed en directo, a los que pregunta /live/: se pagan por petición.",
-      fr: "Contrôlée à chaque déploiement, pas entre deux. Montrée par les offres et par des tests, pas par un déluge de requêtes. Les quelques requêtes qui atteignent le stockage sur AWS ne font pas partie de son offre. Ni les deux récepteurs du flux en direct, qu'interroge /live/ : ils sont payés à la requête.",
+      en: "Checked at each deploy and not in between. Shown by the plans and by tests, not by a flood. The few requests that reach the storage on AWS are not part of its plan. Nor are the live feed's two receivers, which /live/ asks: they are paid for each request, and each stops itself after 50,000 requests in five minutes, as rehearsed in each cloud on 3 December.",
+      es: "Se comprueba en cada despliegue y no entre uno y otro. Lo muestran los planes y unas pruebas, no una avalancha de peticiones. Las pocas peticiones que llegan al almacenamiento en AWS no entran en su plan. Tampoco los dos receptores del feed en directo, a los que pregunta /live/: se pagan por petición, y cada uno se detiene solo tras 50 000 peticiones en cinco minutos, como se ensayó en cada nube el 3 de diciembre.",
+      fr: "Contrôlée à chaque déploiement, pas entre deux. Montrée par les offres et par des tests, pas par un déluge de requêtes. Les quelques requêtes qui atteignent le stockage sur AWS ne font pas partie de son offre. Ni les deux récepteurs du flux en direct, qu'interroge /live/ : ils sont payés à la requête, et chacun s'arrête de lui-même après 50 000 requêtes en cinq minutes, comme essayé dans chaque cloud le 3 décembre.",
     },
-    evidence: [DEPLOYS, path("deploy/test_deploy.py"), path("deploy/edge.test.mjs"), path("infra/aws/tests/site.tftest.hcl"), path("infra/azure/tests/site.tftest.hcl")],
+    evidence: [DEPLOYS, path("deploy/test_deploy.py"), path("deploy/edge.test.mjs"), path("infra/aws/tests/site.tftest.hcl"), path("infra/azure/tests/site.tftest.hcl"), { href: `${LABS}/pull/46`, text: { en: "The stop, rehearsed", es: "La parada, ensayada", fr: "L'arrêt, essayé" } }],
   },
   {
     id: "rehearsed", doors: ["agents", "security", "leadership"], project: "webhook-platform", holds: "clouds", signed: true,

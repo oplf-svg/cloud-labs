@@ -57,10 +57,10 @@ describe("claims", () => {
   it("counts every claim in exactly one stage, worked out from what was recorded", () => {
     const at = (stage: string) => CLAIMS.filter((claim) => stageOf(claim) === stage).map(({ id }) => id);
     // The deploys of 28 November (run 16 of site.yml) asked every address of both copies, and each was right.
-    expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "same-for-machines", "same-bytes", "pinned"]);
+    expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "same-for-machines", "same-bytes", "pinned", "advisories", "newer"]);
     expect(at("shown")).toEqual(["no-borrowing"]);
     expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "once", "no-runaway-bill"]);
-    expect(at("planned").length).toBe(CLAIMS.length - 14);
+    expect(at("planned").length).toBe(CLAIMS.length - 16);
     const words = (id: string) => where(CLAIMS.find((claim) => claim.id === id)!, "en");
     expect(words("no-keys")).toEqual({ on: "AWS, Azure and Google Cloud", off: "", notYet: "" });
     expect(words("no-borrowing")).toEqual({ on: "AWS and Google Cloud", off: "", notYet: "Azure" });
@@ -75,7 +75,7 @@ describe("claims", () => {
     const clouds = ["no-keys", "look-only", "no-borrowing", "early-yes", "expected-plan", "nothing-left", "one-switch"];
     const signed = ["once", "last-item", "tenants", "kill-switch", "signed", "reconcile", "does-not-know", "names-the-cause", "rollback", "planted", "together", "rehearsed"];
     const site = ["only-what-was-seen", "same-for-machines", "same-bytes", "no-runaway-bill"];
-    const here = ["blocked-terms", "two-builds", "log-words", "pinned", "own-identity"];
+    const here = ["blocked-terms", "two-builds", "log-words", "pinned", "advisories", "newer", "own-identity"];
     const of = (holds: string, image: boolean) => CLAIMS.filter((claim) => claim.holds === holds && Boolean(claim.signed) === image).map(({ id }) => id);
     expect([of("clouds", false), of("clouds", true), of("site", false), of("here", false), CLAIMS.length]).toEqual([clouds, signed, site, here, clouds.length + signed.length + site.length + here.length]);
     expect(Object.fromEntries(CLAIMS.filter(({ seen }) => seen).map(({ id, seen }) => [id, [seen!.kind, seen!.got, seen!.checks.length]]))).toEqual({

@@ -241,7 +241,8 @@ describe("the copy kept with the site", () => {
     const kept = COPY as Answer;
     expect(kept.asked).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
     expect(Object.keys(kept).toSorted()).toEqual(["asked", "full", "runs", "states"]);
-    expect(kept.full).toBe(false);
+    // Full when GitHub gave a whole page: then the page says that older runs are not in it.
+    expect(kept.full).toBe(kept.runs.length >= PAGE);
     for (const one of kept.runs) expect(Object.keys(one).toSorted()).toEqual(KEYS);
     expect(filterRuns({ workflow_runs: kept.runs.map((one) => ({ id: Number(one.id), path: `.github/workflows/${one.workflow}.yml`, event: one.event, status: one.result === "running" ? "in_progress" : "completed", conclusion: one.result, run_attempt: one.attempt, created_at: one.created, run_started_at: one.started, updated_at: one.updated })) })).toEqual(kept.runs);
     expect(() => copy(RUNS, FLOWS, "now")).toThrow();

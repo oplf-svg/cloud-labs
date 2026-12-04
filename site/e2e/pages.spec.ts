@@ -95,12 +95,12 @@ test("shows the claims behind one door", async ({ page }) => {
   await page.getByRole("link", { name: /^Security/ }).click();
   await expect(page).toHaveURL(/\/proof\/\?for=security$/);
   await expect(page.getByRole("button", { name: "Security" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(12);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(13);
   for (const claim of await page.locator("[data-doors]:visible").all()) expect(await claim.getAttribute("data-doors")).toContain("security");
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Proven", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Everyone" }).click();
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(28);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(30);
   await expect(page).toHaveURL(/\/proof\/$/);
 });
 
@@ -167,7 +167,7 @@ test("works without scripts", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto("http://localhost:4330/proof/");
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(28);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(30);
   await expect(page.locator("#doors")).toBeHidden();
   await page.goto("http://localhost:4330/");
   await expect(page.locator("noscript p")).toHaveText(/^The recorder needs JavaScript/);
