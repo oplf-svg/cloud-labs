@@ -21,6 +21,8 @@ export interface Box {
   h: number;
   /** The name, in the monospaced font, and under it a word or none. */
   name: string;
+  /** The name as it is drawn: on one line, or broken after its last hyphen where the box is too narrow for it. */
+  lines: string[];
   note?: string;
   /** A person has to approve it. */
   strong?: boolean;
@@ -53,6 +55,15 @@ export interface Plan {
 
 const fits = (text: string, width: number, char = CHAR) => text.length * char + 12 <= width;
 
+/** A job's name on one line, or, where the box is too narrow, broken after its last hyphen: look-azure as look- and azure. */
+export function broken(name: string, width: number): string[] {
+  if (fits(name, width)) return [name];
+  const at = name.lastIndexOf("-");
+  const lines = [name.slice(0, at + 1), name.slice(at + 1)];
+  if (at < 1 || at === name.length - 1 || !lines.every((line) => fits(line, width))) throw new Error(`the name ${name} does not fit its box`);
+  return lines;
+}
+
 /** Where each job of one workflow stands: a row for each depth of needs, a column for each cloud where a row has more than one job. */
 function place(jobs: Job[], depth: Map<string, number>, clouds: string[], top: number, left: number, inner: number, note: (job: Job) => string | undefined, strong: (job: Job) => boolean): Box[] {
   const rows = Math.max(...depth.values()) + 1;
@@ -61,9 +72,10 @@ function place(jobs: Job[], depth: Map<string, number>, clouds: string[], top: n
   const shared = (lane: string) => jobs.some((job) => (job.clouds[0] ?? "") === lane && jobs.some((other) => depth.get(other.id) === depth.get(job.id) && other.clouds.length > 0));
   const lanes = ["", ...clouds].filter((lane) => (lane === "" ? shared("") : jobs.some((job) => job.clouds.includes(lane))));
   const boxes: Box[] = [];
+  let y = top;
   for (let row = 0; row < rows; row += 1) {
     const here = jobs.filter((job) => depth.get(job.id) === row);
-    const y = top + row * ROW;
+    const inRow: Box[] = [];
     const lanesHere = here.map((job) => job.clouds[0] ?? "");
     const byLane = new Set(lanesHere).size === here.length && lanes.length > 1 && !(here.length === 1 && lanesHere[0] === "");
     const columns = byLane ? lanes.length : here.length;
@@ -73,10 +85,15 @@ function place(jobs: Job[], depth: Map<string, number>, clouds: string[], top: n
       const span = columns * w + (columns - 1) * GAP;
       const x = left + (inner - span) / 2 + column * (w + GAP);
       const said = note(job);
-      const h = said ? TALL : BOX;
-      if (!fits(job.id, w)) throw new Error(`the name ${job.id} does not fit its box`);
-      boxes.push({ id: job.id, x, y, w, h, name: job.id, ...(said ? { note: said } : {}), ...(strong(job) ? { strong: true } : {}) });
+      const lines = broken(job.id, w);
+      const h = (said ? TALL : BOX) + (lines.length - 1) * LINE;
+      inRow.push({ id: job.id, x, y, w, h, name: job.id, lines, ...(said ? { note: said } : {}), ...(strong(job) ? { strong: true } : {}) });
     });
+    // Each row as tall as its tallest box, and the same room below it for the lines as between rows of single lines.
+    const tallest = Math.max(...inRow.map((box) => box.h));
+    for (const box of inRow) box.h = tallest;
+    boxes.push(...inRow);
+    y += Math.max(ROW, tallest + ROW - TALL);
   }
   return boxes;
 }

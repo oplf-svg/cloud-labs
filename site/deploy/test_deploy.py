@@ -90,6 +90,11 @@ NEW = {
 SWITCHED_ON = change("aws_cloudfront_distribution.site", "update", before={"enabled": False, "etag": "A"}, after={"enabled": True}, unknown={"etag": True, "origin": [{}]})
 
 
+def kept(name):
+    """What every copy tells browsers: keep what has its fingerprint in its name, and ask again for the rest."""
+    return deploy.KEEP if name.startswith("_astro/") else "public, max-age=0, must-revalidate"
+
+
 def headers(values):
     message = email.message.Message()
     for name, value in values.items():
@@ -227,7 +232,7 @@ class World:
         name = parts.path[1:] + "index.html" if parts.path.endswith("/") else parts.path[1:]
         if name in self.site and name != "404.html":
             kind = deploy.TYPES[pathlib.Path(name).suffix]
-            return 200, headers(SAFE | {"Content-Type": kind}), self.site[name]
+            return 200, headers(SAFE | {"Content-Type": kind, "Cache-Control": kept(name)}), self.site[name]
         if name + "/index.html" in self.site:
             return 301, headers(SAFE | {"Location": parts.path + "/"}), b""
         return 404, headers(SAFE | {"Content-Type": "text/html"}), self.site["404.html"]
@@ -705,7 +710,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(deploy.harmless("Reason: No matching Static Web App was found or the api key was invalid."), ["No matching Static Web App was found or the api key was"])
 
     def test_notices_what_visitors_should_not_get(self):
-        ok = {"Content-Type": "text/html"} | SAFE
+        ok = {"Content-Type": "text/html", "Cache-Control": kept("index.html")} | SAFE
         page = FILES["index.html"]
         cases = {
             "with the bytes that were built: not /, should be all": {("GET", "/"): (200, headers(ok), b"<h1>other</h1>")},
@@ -714,6 +719,7 @@ class Deploy(unittest.TestCase):
             "headers that protect visitors: not x-frame-options, should be all": {("GET", "/"): (200, headers({k: v for k, v in ok.items() if k != "x-frame-options"}), page)},
             "headers that protect visitors: not strict-transport-security, should be all": {("GET", "/"): (200, headers(ok | {"strict-transport-security": "max-age=60"}), page)},
             "cookies: 1, should be none": {("GET", "/"): (200, headers(ok | {"Set-Cookie": "a=b"}), page)},
+            "headers that protect visitors: not cache-control, should be all": {("GET", "/"): (200, headers(ok | {"Cache-Control": "public, max-age=3600"}), page)},
             "a page without its last slash: HTTP 200, should be moved there": {("GET", "/es"): (200, headers(ok), b"")},
             "a page without its last slash: HTTP 301, should be moved there": {("GET", "/es"): (301, headers(ok | {"Location": "/elsewhere/"}), b"")},
             "a page without its last slash: HTTP 302, should be moved there": {("GET", "/es"): (302, headers(ok | {"Location": "https://evil.example/es/"}), b"")},
@@ -729,6 +735,18 @@ class Deploy(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual([entry for entry in output.splitlines() if entry.startswith("FAIL") and entry.endswith(line)].__len__(), 1, output)
                 self.assertTrue(output.endswith("Stopped. What visitors get is not what was built.\n"))
+        # Kept too long, or asked for again although its name says it never changes.
+        for extra in (
+            {("GET", "/proof/"): (200, headers(ok | {"Cache-Control": deploy.KEEP}), FILES["proof/index.html"])},
+            {("GET", "/_astro/Page.abc.css"): (200, headers(ok | {"Content-Type": "text/css", "Cache-Control": "public, max-age=0, must-revalidate"}), FILES["_astro/Page.abc.css"])},
+            {("GET", "/_astro/Page.abc.css"): (200, headers(ok | {"Content-Type": "text/css", "Cache-Control": "public, max-age=60, immutable"}), FILES["_astro/Page.abc.css"])},
+            {("GET", "/robots.txt"): (200, headers({k: v for k, v in ok.items() if k != "Cache-Control"} | {"Content-Type": "text/plain"}), FILES["robots.txt"])},
+        ):
+            world = World("azure")
+            world.extra = extra
+            code, output = self.go("apply", world, self.looked("azure"))
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL headers that protect visitors: not cache-control, should be all\n", output)
         there = lambda body: (lambda url: "/nowhere-" in url, body, "an address that does not exist: HTTP 200")
         for part, body, line in (there(b""), there(FILES["404.html"]), (lambda url: url.startswith("http:"), b"", "a visit without TLS: HTTP 200")):
             world = World("azure")
@@ -793,7 +811,7 @@ class Consistent(unittest.TestCase):
     def test_only_the_deploys_wait_for_an_approval_and_the_clock_starts_none(self):
         text = (deploy.SITE.parent / ".github/workflows/site.yml").read_text()
         jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*)?\n)+)", text.partition("\njobs:\n")[2] + "\n", re.M))
-        self.assertEqual(set(jobs), {"supersede", "build", "look-azure", "look-aws", "deploy-azure", "deploy-aws"})
+        self.assertEqual(set(jobs), {"supersede", "build", "look-azure", "look-aws", "look-gcp", "deploy-azure", "deploy-aws", "deploy-gcp"})
         self.assertNotIn("environment:", jobs.pop("build"))
         # A newer push ends the older runs that wait; it needs no environment, no token of a cloud and no line of its own.
         supersede = jobs.pop("supersede")
@@ -802,20 +820,20 @@ class Consistent(unittest.TestCase):
         self.assertNotRegex(supersede, "environment:|id-token|concurrency:|secrets\\.|needs:")
         self.assertEqual(re.findall("run: (.*)$", supersede, re.M), ["python3 .github/scripts/superseded.py cancel"])
         self.assertEqual(text.count("actions: write"), 1)
-        self.assertEqual([text.count(one) for one in ("superseded.py check", "superseded.py look", ".outputs.newer != 'true'")], [2, 2, 2])
+        self.assertEqual([text.count(one) for one in ("superseded.py check", "superseded.py look", ".outputs.newer != 'true'")], [3, 3, 3])
         for name, job in jobs.items():
             step, _, cloud = name.partition("-")
             self.assertEqual(re.findall("^    environment: (.*)$", job, re.M), ["plan" if step == "look" else "production"], name)
             self.assertEqual(re.findall("deploy.py (.*)$", job, re.M), [f"{'look' if step == 'look' else 'apply'} {cloud}"], name)
-            # The secrets of its own cloud and no others.
+            # The secrets of its own step and cloud, and no others.
             used = re.findall(r"^      (\w+): \$\{\{ secrets\.(\w+) \}\}$", job, re.M)
-            self.assertEqual(sorted(used), sorted((secret, secret) for secret in deploy.CLOUDS[cloud][0]), name)
+            self.assertEqual(sorted(used), sorted((secret, secret) for secret in deploy.NEEDED["look" if step == "look" else "apply", cloud]), name)
             self.assertEqual(job.count("secrets."), len(used), name)
         # What the clock starts has a lane of its own, so it never stands in front of a deploy, or pushes one out that waits.
         # A run on main has no line of its own, so one that waits never holds back the next, nor its job supersede.
         self.assertIn("\nconcurrency:\n  group: site-${{ github.event.pull_request.number || github.event_name == 'schedule' && 'morning' || github.run_id }}\n", text)
         # A deploy does only what its own look has shown, and the two never wait for an approval together.
-        for cloud, needs in (("azure", "[look-azure, look-aws]"), ("aws", "[look-aws, deploy-azure]")):
+        for cloud, needs in (("azure", "[look-azure, look-aws]"), ("aws", "[look-aws, deploy-azure]"), ("gcp", "[look-gcp, deploy-aws]")):
             # Each deploy reads its own look: deploy-aws runs even when deploy-azure was skipped.
             self.assertIn(f"    if: ${{{{ !cancelled() && github.event_name != 'schedule' && needs.look-{cloud}.result == 'success' && needs.look-{cloud}.outputs.newer != 'true' }}}}\n    needs: {needs}\n", jobs[f"deploy-{cloud}"])
             self.assertIn(f"      FINGERPRINT: ${{{{ needs.look-{cloud}.outputs.fingerprint }}}}\n", jobs[f"deploy-{cloud}"])
@@ -832,7 +850,8 @@ class Consistent(unittest.TestCase):
             self.assertIn("    outputs:\n      fingerprint: ${{ steps.look.outputs.fingerprint }}\n      newer: ${{ steps.newer.outputs.newer }}\n", look)
             # Only that step holds GitHub's token: deploy.py look does not need it.
             self.assertEqual(look.count("GITHUB_TOKEN"), 1, cloud)
-            self.assertIn("    permissions:\n      actions: read\n      contents: read\n      id-token: write\n", look)
+            # Google's look signs in nowhere, so GitHub gives it no token for a cloud.
+            self.assertIn("    permissions:\n      actions: read\n      contents: read\n" + ("" if cloud == "gcp" else "      id-token: write\n") + "    outputs:\n", look)
             self.assertNotRegex(look, "concurrency:")
 
     def test_the_night_run_knows_the_stack(self):

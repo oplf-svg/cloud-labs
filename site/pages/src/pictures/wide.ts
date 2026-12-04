@@ -54,13 +54,15 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   ];
   const nodeExtra = (node: Node): Partial<Shape> => ({ resources: node.resources, ...(official && node.icon ? { icon: iconPath(node.icon) } : {}) });
 
-  // The columns outside the cloud. Who comes, with whoever approves above GitHub, so that their lines never cross.
-  const actors = (["visitor", "owner", "github"] as const).filter((id) => links.some((link) => link.from === id));
+  // The columns outside the cloud. Who comes, with whoever approves above GitHub, so that their lines never cross. With no layer,
+  // GitHub's line runs level into the band at its own height, so GitHub stands first, above the site's run.
+  const own = ownNodes(nodes);
+  const layers = LAYERS.filter((layer) => own.some((node) => node.place === layer));
+  const order = layers.length === 0 ? (["visitor", "github", "owner"] as const) : (["visitor", "owner", "github"] as const);
+  const actors = order.filter((id) => links.some((link) => link.from === id));
   const outside: { width: number; items: { id: string; lines: Shape["lines"]; kind: Shape["kind"] }[] }[] = [{ width: ACTORS, items: actors.map((id) => ({ id, lines: [{ text: words.actor[id], style: "note" as const }], kind: "actor" as const })) }];
   if (stages.length > 0) outside.push({ width: STAGES, items: stages.map((job) => ({ id: job.deploys ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])], kind: "stage" as const })) });
   // The nodes of the cloud's own projects; those of the showcase's projects stand apart, under them.
-  const own = ownNodes(nodes);
-  const layers = LAYERS.filter((layer) => own.some((node) => node.place === layer));
   const platform = byPlatform(own);
 
   // Across: the outside columns, then the cloud, its account, and the lanes of the layers in it, side by side.
@@ -229,10 +231,12 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
       // Straight, where nothing stands between.
       if (Math.abs(sy - ty) < 0.5 && free(start[0], end[0], sy, [link.from, link.to])) return { link: i, points: [start, end], marker: [(start[0] + end[0]) / 2, sy] };
       const first = channel(from, i);
-      if (toColumn === from + 1 || toColumn === Infinity) return { link: i, points: [start, [first, sy], [first, ty], end], marker };
+      // Into the band level with its box, where nothing stands on the way; otherwise as across the columns before the cloud.
+      const target = toColumn === Infinity ? columns : toColumn;
+      if (target === from + 1 || (toColumn === Infinity && free(first, end[0], ty, [link.from, link.to]))) return { link: i, points: [start, [first, sy], [first, ty], end], marker };
       // Across a column or more: along the first height where nothing stands, then down or up in the gap before the target.
-      const last = channel(toColumn - 1, i);
-      const heights = [sy, ty, ...boxes.filter((one) => { const c = columnOf(one.id); return c > from && c < toColumn; }).map((one) => one.y + one.h + GAP)];
+      const last = channel(target - 1, i);
+      const heights = [sy, ty, ...boxes.filter((one) => { const c = columnOf(one.id); return c > from && c < target; }).map((one) => one.y + one.h + GAP)];
       const y = heights.find((h) => free(first, last, h, [link.from, link.to]));
       if (y === undefined) throw new Error(`the link from ${link.from} to ${link.to} finds no way across`);
       return { link: i, points: [start, [first, sy], [first, y], [last, y], [last, ty], end], marker };

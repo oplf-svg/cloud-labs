@@ -100,7 +100,8 @@ describe("A3, the blueprint of each cloud", () => {
     expect(said(linksOf("azure", of("azure"), JOBS, approves))).toEqual([
       "visitor>app:request:null", "github>identity:control:oidc", "owner>deploy:control:approves", "deploy>app:request:uploads", "deploy>state:request:entra",
     ]);
-    expect(said(linksOf("gcp", of("gcp"), JOBS, approves))).toEqual(["github>identity:control:oidc"]);
+    // On Google the site's run publishes through Firebase's own API: an approved deploy, and no state of Terraform.
+    expect(said(linksOf("gcp", of("gcp"), JOBS, approves))).toEqual(["github>identity:control:oidc", "owner>deploy:control:approves"]);
     for (const link of linksOf("aws", of("aws"), JOBS, approves)) expect(link.evidence.length > 0, `${link.from}>${link.to}`).toBe(link.label !== null);
   });
 
@@ -159,7 +160,7 @@ describe("A3, the blueprint of each cloud", () => {
   it("shows how changes arrive: the site's stages of each cloud, from site.yml", () => {
     expect(stagesOf("aws", SITE).map((job) => job.id)).toEqual(["build", "look-aws", "deploy-aws"]);
     expect(stagesOf("azure", SITE).map((job) => job.id)).toEqual(["build", "look-azure", "deploy-azure"]);
-    expect(stagesOf("gcp", SITE)).toEqual([]);
+    expect(stagesOf("gcp", SITE).map((job) => job.id)).toEqual(["build", "look-gcp", "deploy-gcp"]);
   });
 
   it("names the region where the code writes it, and none where it does not", () => {

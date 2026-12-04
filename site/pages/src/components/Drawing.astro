@@ -34,8 +34,8 @@ const path = (points: [number, number][]) => points.map(([x, y], i) => `${i === 
   {plan.boxes.map((box) => (
     <g class={box.strong ? "job strong" : "job"} data-job={box.id}>
       <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="4" />
-      <text class="name" x={box.x + box.w / 2} y={box.y + 20} text-anchor="middle">{box.name}</text>
-      {box.note && <text class="note" x={box.x + box.w / 2} y={box.y + 37} text-anchor="middle">{box.note}</text>}
+      {box.lines.map((line, i) => <text class="name" x={box.x + box.w / 2} y={box.y + 20 + i * 16} text-anchor="middle">{line}</text>)}
+      {box.note && <text class="note" x={box.x + box.w / 2} y={box.y + 37 + (box.lines.length - 1) * 16} text-anchor="middle">{box.note}</text>}
     </g>
   ))}
 </svg>

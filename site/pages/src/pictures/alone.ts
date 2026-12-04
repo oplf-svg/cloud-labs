@@ -27,6 +27,13 @@ export interface Alone {
 
 const label = (file: string, job: string) => `${file.replace(/\.yml$/, "")} / ${job}`;
 
+/**
+ * Copies of a stack that no Terraform stack holds: deploy.py makes their place itself, through the cloud's own API, and the
+ * night has nothing of them to keep or destroy. The site's copy on Google is a site of Firebase Hosting in a project of its own.
+ * Each has exactly one deploy of its own on that cloud, and no folder.
+ */
+export const WITHOUT_STACK: Record<string, string[]> = { site: ["gcp"] };
+
 export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clouds: string[]): Alone {
   const orders: Order[] = [];
   for (const { file, jobs } of flows) {
@@ -80,8 +87,10 @@ export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clou
       waiting.push(name);
       continue;
     }
-    for (const cloud of on) if (deploys.filter((job) => job.clouds[0] === cloud).length !== 1) throw new Error(`${name}: not one deploy of its own on ${cloud}`);
-    if (deploys.length !== on.length) throw new Error(`${name}: a deploy of no cloud`);
+    const copies = WITHOUT_STACK[name] ?? [];
+    for (const cloud of copies) if (on.includes(cloud) || folders.some((stack) => stack.clouds[0] === cloud)) throw new Error(`${name}: a copy on ${cloud} without a stack has a stack there`);
+    for (const cloud of [...on, ...copies]) if (deploys.filter((job) => job.clouds[0] === cloud).length !== 1) throw new Error(`${name}: not one deploy of its own on ${cloud}`);
+    if (deploys.length !== on.length + copies.length) throw new Error(`${name}: a deploy of no cloud`);
   }
   // And no folder of a stack outside the bootstrap that stacks.json does not name: a folder by another name is found here.
   const named = (folder: string) => declared.some(({ name }) => folder === `${name}/infra` || folder.startsWith(`${name}/infra/`));
