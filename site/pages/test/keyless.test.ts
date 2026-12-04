@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { crossings } from "../src/pictures/blueprint.ts";
 import { WIDTH } from "../src/pictures/draw.ts";
-import { checkEnvironments, subjectsOf, trustOf, type Subject } from "../src/pictures/keyless.ts";
+import { checkEnvironments, hub, HUB_WIDTH, subjectsOf, trustOf, type Subject } from "../src/pictures/keyless.ts";
+import type { Shape } from "../src/pictures/blueprint.ts";
+import { readFileSync } from "node:fs";
+import { WORDS } from "../src/text/recordings.ts";
 import { BOOTSTRAP_JSON, COST, RESOURCES, STACK_FILES, SUBJECTS, WORKFLOWS } from "../src/pictures/lab.ts";
 import { keys } from "../src/pictures/pictures.ts";
 import type { Resource } from "../src/pictures/resources.ts";
@@ -157,5 +160,86 @@ describe("A1's files", () => {
     expect(keys("en").files.slice(0, 4).map(({ print }) => print)).toEqual(["subjects", "cost", "live-aws", "live"].map((name) => sha(`../../../bootstrap/${name}.json`)));
     // In the order of the files: the tiers first, then cost, then the receivers'.
     expect(keys("en").rows.map(([repo, environment]) => `${repo}/${environment}`).slice(-3)).toEqual(["cloud-labs/cost", "cloud-labs/live-aws", "cloud-labs/live"]);
+  });
+});
+
+describe("A1 outwards, with GitHub in the middle", () => {
+  const inside = (a: Shape, b: Shape) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+  const apart = (a: Shape, b: Shape) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+  /** Whether a point is on a shape's edge. */
+  const onEdge = ([x, y]: [number, number], s: Shape) =>
+    ((Math.abs(x - s.x) < 0.5 || Math.abs(x - s.x - s.w) < 0.5) && y >= s.y && y <= s.y + s.h) || ((Math.abs(y - s.y) < 0.5 || Math.abs(y - s.y - s.h) < 0.5) && x >= s.x && x <= s.x + s.w);
+
+  it("draws the same boxes as the stack, from the same data, exactly HUB_WIDTH wide", () => {
+    for (const lang of LANGS) {
+      const { plan, outwards } = keys(lang);
+      expect(outwards.width, lang).toBe(HUB_WIDTH);
+      const said = (shapes: Shape[]) => shapes.map((one) => [one.id, one.lines.map((line) => line.text).join(" ")]).toSorted();
+      // The same words, though broken at other places.
+      expect(said(outwards.shapes).map(([id, text]) => [id, text!.replace(/\s+/g, " ")]), lang).toEqual(said(plan.shapes).map(([id, text]) => [id, text!.replace(/\s+/g, " ")]));
+      for (const shape of outwards.shapes) expect(shape.x >= 0 && shape.y >= 0 && shape.x + shape.w <= HUB_WIDTH && shape.y + shape.h <= outwards.height, `${lang} ${shape.id}`).toBe(true);
+      expect(crossings(outwards), lang).toEqual([]);
+      expect(outwards.shapes.filter((shape) => shape.icon).map((shape) => shape.id)).toEqual(["identity-aws"]);
+    }
+  });
+
+  it("puts GitHub between the first two clouds, at the height of each, and the third below it", () => {
+    for (const lang of LANGS) {
+      const { outwards } = keys(lang);
+      const at = (id: string) => outwards.shapes.find((one) => one.id === id)!;
+      const [github, aws, azure, gcp] = [at("github"), at("cloud-aws"), at("cloud-azure"), at("cloud-gcp")];
+      expect(aws.x + aws.w, lang).toBeLessThan(github.x);
+      expect(github.x + github.w, lang).toBeLessThan(azure.x);
+      for (const side of [aws, azure]) expect(Math.abs(side.y + side.h / 2 - (github.y + github.h / 2)), `${lang} ${side.id}`).toBeLessThan(1);
+      expect(gcp.y, lang).toBeGreaterThan(github.y + github.h);
+      expect(Math.abs(gcp.x + gcp.w / 2 - (github.x + github.w / 2)), lang).toBeLessThan(1);
+    }
+  });
+
+  it("starts every link on GitHub's edge and ends it on the edge of its cloud's identities, numbered as the steps", () => {
+    for (const lang of LANGS) {
+      const { outwards, steps } = keys(lang);
+      const at = (id: string) => outwards.shapes.find((one) => one.id === id)!;
+      expect(outwards.links.map((link) => [link.n, link.from, link.to]), lang).toEqual([[1, "github", "identity-aws"], [2, "github", "identity-azure"], [3, "github", "identity-gcp"]]);
+      expect(outwards.links.map((link) => link.n)).toEqual(steps.map((step) => step.n));
+      for (const link of outwards.links) {
+        expect(link.kind).toBe("control");
+        expect(onEdge(link.points[0]!, at("github")), `${lang} ${link.n} starts`).toBe(true);
+        expect(onEdge(link.points.at(-1)!, at(link.to)), `${lang} ${link.n} ends`).toBe(true);
+        // Its number between the two, outside every box.
+        const [x, y] = link.marker;
+        for (const shape of outwards.shapes) expect(x > shape.x + 8 && x < shape.x + shape.w - 8 && y > shape.y + 8 && y < shape.y + shape.h - 8, `${lang} ${link.n} on ${shape.id}`).toBe(false);
+      }
+    }
+  });
+
+  it("overlaps no two boxes, and keeps each box in its own area", () => {
+    for (const lang of LANGS) {
+      const { outwards } = keys(lang);
+      const areas = outwards.shapes.filter((one) => one.kind === "cloud" || one.kind === "boundary");
+      const boxes = outwards.shapes.filter((one) => !areas.includes(one));
+      for (const [i, a] of areas.entries()) for (const b of areas.slice(i + 1)) expect(apart(a, b), `${lang} ${a.id} and ${b.id}`).toBe(true);
+      for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(apart(a, b), `${lang} ${a.id} and ${b.id}`).toBe(true);
+      for (const box of boxes) {
+        const home = box.id.startsWith("env-") ? "github" : `cloud-${box.id.slice("identity-".length)}`;
+        expect(inside(box, areas.find((one) => one.id === home)!), `${lang} ${box.id}`).toBe(true);
+      }
+    }
+  });
+
+  it("never breaks an environment's name: a longer one stands alone in its row", () => {
+    const { trusts } = trustOf(RESOURCES, STACK_FILES, BOOTSTRAP_JSON);
+    const long = [...ALL, { repo: "cloud-labs", tier: "x", environment: "nightly-destroy-xx" }];
+    const plan = hub(long, trusts, WORDS.en.how.keys.picture);
+    for (const shape of plan.shapes.filter((one) => one.id.startsWith("env-"))) expect(shape.lines[0]!.text, shape.id).toBe(shape.id.slice(4));
+  });
+
+  it("is shown by the page only where it is drawn at its full size, else the stack", () => {
+    const css = readFileSync(new URL("../src/styles/site.css", import.meta.url), "utf8");
+    expect(css).toContain(`@container keyless (min-width: ${HUB_WIDTH}px)`);
+    expect(css).toContain(`.keyless svg#keys-outwards { display: none; max-width: ${HUB_WIDTH}px; }`);
+    const page = readFileSync(new URL("../src/pages/[...lang]/how.astro", import.meta.url), "utf8");
+    expect(page).toContain('<Blueprint id="keys-outwards" plan={keyless.outwards} labelledby="keys" describedby="keys-lead" twin="keys-picture" />');
+    expect(page).toContain('<Blueprint id="keys-picture" plan={keyless.plan} labelledby="keys" describedby="keys-lead" twin="keys-outwards" />');
   });
 });

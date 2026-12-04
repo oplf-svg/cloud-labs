@@ -198,12 +198,20 @@ for (const prefix of Object.values(PREFIXES)) {
       if (path === "/") await expect(page.locator(".rec")).toBeVisible();
       const unseen = await page.evaluate(() => {
         const found: string[] = [];
+        // A picture drawn twice, of which the page shows the one that its room allows (A1): the one not shown may say only
+        // the very words of the one shown, laid out otherwise.
+        const words = (svg: Element) => [...svg.querySelectorAll("text")].flatMap((text) => text.textContent!.split(/\s+/).filter(Boolean)).toSorted().join(" ");
+        const twins = [...document.querySelectorAll("svg[data-twin]")].filter((svg) => !svg.checkVisibility());
+        for (const svg of twins) {
+          const shown = document.getElementById(svg.getAttribute("data-twin")!);
+          if (!shown?.checkVisibility() || shown.getAttribute("data-twin") !== svg.id || words(shown) !== words(svg)) found.push(`${svg.id}, not the words of its twin`);
+        }
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           const text = node.textContent!.trim();
           const element = node.parentElement!;
           // A person can open a list, and the link that skips the menu appears as soon as it is reached.
-          if (!text || element.closest("script, noscript, details:not([open]) > :not(summary), .skip")) continue;
+          if (!text || element.closest("script, noscript, details:not([open]) > :not(summary), .skip") || twins.some((svg) => svg.contains(element))) continue;
           const box = element.getBoundingClientRect();
           const style = getComputedStyle(element);
           const visible = element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 1 && box.height > 1 && box.right > 0 && box.left < innerWidth;

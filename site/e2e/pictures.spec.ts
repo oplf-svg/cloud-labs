@@ -124,9 +124,11 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       await page.evaluate(() => document.fonts.ready);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
       // A1, how GitHub reaches each cloud without a key, and the blueprint of each of the three clouds.
-      const plans = page.locator("svg.blueprint");
+      // On this screen A1 is the stack: the picture outwards is not shown, nor read out.
+      const plans = page.locator("svg.blueprint:visible");
       await expect(plans).toHaveCount(4);
-      await expect(page.locator("#keys svg.blueprint, #keys ~ * svg.blueprint").first()).toHaveAttribute("id", "keys-picture");
+      await expect(page.locator("#keys-outwards")).toBeHidden();
+      await expect(page.locator("#keys svg.blueprint:visible, #keys ~ * svg.blueprint:visible").first()).toHaveAttribute("id", "keys-picture");
       for (const svg of await plans.all()) {
         for (const attribute of ["aria-labelledby", "aria-describedby"]) await expect(page.locator(`#${await svg.getAttribute(attribute)}`)).toBeVisible();
         const wrong = await svg.evaluate((root) => {
@@ -159,21 +161,104 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     });
   }
 
-  test(`${prefix}/how/: AWS and Azure side by side on a wide screen, with no line between them`, async ({ page }) => {
+  // A1 outwards where the page has room for it at its full size, else the stack: one of the two, never a text under 12 pixels.
+  for (const [width, shown] of [[375, "keys-picture"], [860, "keys-picture"], [900, "keys-outwards"], [1280, "keys-outwards"]] as const) {
+    for (const scheme of ["light", "dark"] as const) {
+      test(`${prefix}/how/: A1 at ${width} pixels is ${shown}, every word inside its box, in ${scheme}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`${prefix}/how/`);
+        await page.evaluate(() => document.fonts.ready);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        const other = shown === "keys-picture" ? "keys-outwards" : "keys-picture";
+        await expect(page.locator(`#${shown}`)).toBeVisible();
+        await expect(page.locator(`#${other}`)).toBeHidden();
+        const svg = page.locator(`#${shown}`);
+        const wrong = await svg.evaluate((root) => {
+          const out: string[] = [];
+          for (const text of root.querySelectorAll("g.box text, g.area text")) {
+            const shape = text.parentElement!.querySelector(":scope > rect") as SVGRectElement;
+            const a = (text as SVGTextElement).getBBox();
+            const b = shape.getBBox();
+            if (a.x < b.x || a.x + a.width > b.x + b.width - 2 || a.y < b.y || a.y + a.height > b.y + b.height) out.push(`${text.textContent} (${Math.round(a.x + a.width)} > ${Math.round(b.x + b.width)})`);
+          }
+          const smallest = Math.min(...[...root.querySelectorAll("text")].map((text) => text.getBoundingClientRect().height));
+          if (smallest < 12) out.push(`a text of ${smallest} pixels`);
+          return out;
+        });
+        expect(wrong).toEqual([]);
+        const ink = await page.evaluate(() => getComputedStyle(document.body).color);
+        expect(await svg.locator("text.title").first().evaluate((text) => getComputedStyle(text).fill)).toBe(ink);
+        // Three numbered links, each from GitHub, and the three steps under the picture.
+        await expect(svg.locator("path.line.dashed")).toHaveCount(3);
+        expect(await svg.locator("path.line").evaluateAll((all) => all.map((one) => one.getAttribute("data-from")))).toEqual(["github", "github", "github"]);
+        await expect(page.locator("div.keyless ol.steps > li")).toHaveCount(3);
+        if (shown === "keys-outwards") {
+          // As a person sees it: GitHub between AWS and Azure, Google Cloud below.
+          const box = async (id: string) => (await svg.locator(`g.box[data-node="${id}"] rect`).boundingBox())!;
+          const [aws, azure, gcp, env] = [await box("identity-aws"), await box("identity-azure"), await box("identity-gcp"), await box("env-plan")];
+          expect(aws.x + aws.width).toBeLessThan(env.x);
+          expect(env.x).toBeLessThan(azure.x);
+          expect(gcp.y).toBeGreaterThan(env.y + env.height);
+        }
+      });
+    }
+  }
+
+  test(`${prefix}/how/: each cloud's map on a row of its own, drawn wide beyond the text on a wide screen, with no line between them`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${prefix}/how/`);
-    const aws = await page.locator("#blueprint-aws-picture").boundingBox();
-    const azure = await page.locator("#blueprint-azure-picture").boundingBox();
-    expect(Math.abs(aws!.y - azure!.y)).toBeLessThan(2);
-    expect(aws!.x + aws!.width).toBeLessThan(azure!.x);
-    // Each picture's links start and end in that picture: no link has an end in another cloud's.
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+    const text = (await page.locator("#map-lead").boundingBox())!;
+    let above = 0;
     for (const cloud of ["aws", "azure", "gcp"]) {
-      const svg = page.locator(`#blueprint-${cloud}-picture`);
+      const svg = page.locator(`#blueprint-${cloud}-wide`);
+      await expect(svg).toBeVisible();
+      await expect(page.locator(`#blueprint-${cloud}-picture`)).toBeHidden();
+      const box = (await svg.boundingBox())!;
+      // Wider than the column of text, one under the other.
+      expect(box.width, cloud).toBeGreaterThan(text.width + 100);
+      expect(box.width, cloud).toBeGreaterThanOrEqual(1100);
+      expect(box.y, cloud).toBeGreaterThan(above);
+      above = box.y + box.height;
+      const smallest = await svg.evaluate((root) => Math.min(...[...root.querySelectorAll("text")].map((one) => one.getBoundingClientRect().height)));
+      expect(smallest, cloud).toBeGreaterThanOrEqual(12);
+      // Each picture's links start and end in that picture: no link has an end in another cloud's.
       const ends = await svg.locator("path.line").evaluateAll((all) => all.flatMap((one) => [one.getAttribute("data-from"), one.getAttribute("data-to")]));
       const known = await svg.locator("g.box").evaluateAll((all) => all.map((one) => one.getAttribute("data-node")));
       for (const end of ends) expect(known, `${cloud} ${end}`).toContain(end);
+      // Every word inside its box, as the page's font draws it.
+      const wrong = await svg.evaluate((root) => {
+        const out: string[] = [];
+        for (const one of root.querySelectorAll("g.box text, g.area text")) {
+          const a = (one as SVGTextElement).getBBox();
+          const b = (one.parentElement!.querySelector(":scope > rect") as SVGRectElement).getBBox();
+          if (a.x < b.x || a.x + a.width > b.x + b.width - 2 || a.y < b.y || a.y + a.height > b.y + b.height) out.push(`${one.textContent}`);
+        }
+        return out;
+      });
+      expect(wrong, cloud).toEqual([]);
+      // The steps under it in two columns, every one of them.
+      const steps = page.locator(`section.blueprint:has(#blueprint-${cloud}) ol.steps`);
+      await expect(steps.locator("> li")).toHaveCount(await svg.locator("path.line").count());
+      expect(await steps.evaluate((one) => getComputedStyle(one).columnCount)).toBe("2");
     }
   });
+
+  for (const width of [375, 768]) {
+    test(`${prefix}/how/: on a screen of ${width} pixels each map is the stack, and nothing is wider than the screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${prefix}/how/`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      for (const cloud of ["aws", "azure", "gcp"]) {
+        await expect(page.locator(`#blueprint-${cloud}-picture`)).toBeVisible();
+        await expect(page.locator(`#blueprint-${cloud}-wide`)).toBeHidden();
+        const steps = page.locator(`section.blueprint:has(#blueprint-${cloud}) ol.steps`);
+        expect(await steps.evaluate((one) => getComputedStyle(one).columnCount)).toBe("auto");
+      }
+    });
+  }
 }
 
 for (const [lang, prefix] of Object.entries(PREFIXES)) {

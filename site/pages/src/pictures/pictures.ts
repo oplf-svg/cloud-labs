@@ -6,7 +6,8 @@ import { alone } from "./alone.ts";
 import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
 import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
 import { OFFICIAL } from "./icons.ts";
-import { checkEnvironments, keyless, trustOf } from "./keyless.ts";
+import { checkEnvironments, hub, keyless, trustOf } from "./keyless.ts";
+import { wideBlueprint } from "./wide.ts";
 import { BOOTSTRAP_JSON, BOOTSTRAP_TEXT, NIGHTS, print } from "./lab.ts";
 import { matched, nightsPlan, type Nights } from "./nights.ts";
 import { RESULTS } from "../live/feed.ts";
@@ -135,6 +136,8 @@ export interface CloudBlueprint {
   cloud: string;
   name: string;
   plan: Blueprint;
+  /** The same, drawn wide. */
+  wide: Blueprint;
   steps: { n: number; from: string; to: string; label: string | null; evidence: string[] }[];
   /** Said under the blueprint: who reaches what it draws, where the picture cannot show it. */
   notes: string[];
@@ -152,7 +155,7 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
     if (placed.join() !== own.map((one) => `${one.stack}/${one.type}.${one.name}`).toSorted().join()) throw new Error(`the blueprint of ${cloudName} has not exactly one place for each resource`);
     const links = linksOf(id, own, jobs, (job) => approves(job));
     const stages = stagesOf(id, SITE.jobs);
-    const plan = blueprint(id, nodes, links, stages, regionOf(id), {
+    const said = {
       actor: words.actor,
       cloud: cloudName,
       account: words.account[id as "aws" | "azure" | "gcp"],
@@ -163,19 +166,22 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
       platformTitle: words.platformTitle,
       approval: words.approval,
       count: words.resources,
-    }, official);
+    };
+    const plan = blueprint(id, nodes, links, stages, regionOf(id), said, official);
+    // The same, drawn wide for a screen that has room: the page shows one of the two.
+    const wide = wideBlueprint(nodes, links, stages, regionOf(id), said, official);
     const nameOf = (shape: string) => {
       if (shape in words.actor) return words.actor[shape as "visitor" | "github" | "owner"];
       if (shape === "deploy") return stages.find((job) => job.deploys)!.id;
       const node = nodes.find((one) => one.id === shape)!;
       return (PLATFORM as string[]).includes(node.place) ? `${words.platform[node.place as Platform]}${node.product ? ` (${node.product})` : ""}` : node.product;
     };
-    const said = (link: (typeof links)[number]) => (link.label === null ? null : link.label === "state" ? words.label.state(link.value!) : words.label[link.label]);
-    const steps = links.map((link, i) => ({ n: i + 1, from: nameOf(link.from), to: nameOf(link.to), label: said(link), evidence: link.evidence }));
+    const labelOf = (link: (typeof links)[number]) => (link.label === null ? null : link.label === "state" ? words.label.state(link.value!) : words.label[link.label]);
+    const steps = links.map((link, i) => ({ n: i + 1, from: nameOf(link.from), to: nameOf(link.to), label: labelOf(link), evidence: link.evidence }));
     // The firewall of the live feed's database is set by live/deploy/deploy.py, not by Terraform, so the picture cannot draw it;
     // it lets in all of Azure (test/database.test.ts holds the code to that), and the page says so under the picture that draws it.
     const notes = nodes.some((node) => node.icon === "azure-postgresql") ? [words.database] : [];
-    return { cloud: id, name: cloudName, plan, steps, notes };
+    return { cloud: id, name: cloudName, plan, wide, steps, notes };
   });
 }
 
@@ -186,13 +192,15 @@ export function keys(lang: Lang, resources = RESOURCES, official = OFFICIAL) {
   // Every job of this repo's workflows that reaches a cloud does so from an environment that has a subject.
   checkEnvironments("cloud-labs", WORKFLOWS.flatMap(({ jobs }) => jobs), subjects);
   const plan = keyless(subjects, trusts, words, official);
+  // The same, outwards, for a wide screen: the page shows one of the two.
+  const outwards = hub(subjects, trusts, words, official);
   const steps = trusts.map((trust, i) => ({ n: i + 1, from: words.github, to: `${words.cloud[trust.cloud]} (${words.product[trust.cloud]})`, label: words.label[trust.cloud], evidence: trust.evidence }));
   const rows = subjects.map((subject) => [subject.repo, subject.environment, ...trusts.map((trust) => trust.name(subject) ?? "—")]);
   const files = [
     ...read.map((file) => ({ file, print: print(BOOTSTRAP_TEXT[file]!), words: false })),
     ...PRINTS.keys.map((one) => ({ file: WORDS[lang].how.run.joined(one.tf), print: one.print, words: true })),
   ];
-  return { plan, steps, rows, files };
+  return { plan, outwards, steps, rows, files };
 }
 
 /** B1 and B2, the nights by GitHub's clock: the chart, the table that says the same, and up to which day. */
