@@ -260,13 +260,13 @@ gcp_setup() {
   fi
   where="Google Cloud projects $TF_VAR_project_id, $TF_VAR_bootstrap_project_id, $TF_VAR_site_project_id and $TF_VAR_live_project_id"
 
-  confirm "This turns on the Google APIs in services.json in three projects, and takes away in $TF_VAR_project_id: the Editor role of the default service account, and three roles of apply that it no longer has." || stop "Nothing was changed."
+  confirm "This turns on the Google APIs in services.json in four projects, and takes away in $TF_VAR_project_id: the Editor role of the default service account, and three roles of apply that it no longer has." || stop "Nothing was changed."
   already="Terraform has changed nothing, but the services are on and the roles stay away."
-  # iamcredentials: GitHub's identities become the showcase's service accounts (Cloud Run and Firebase Hosting take no token
-  # of theirs directly).
-  # cloudbilling: Terraform reads the receiver's billing account through it, counted against this project; without it Google's
-  # provider leaves the account empty and says so only in its debug log.
-  gcloud services enable billingbudgets.googleapis.com bigquery.googleapis.com cloudbilling.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com storage.googleapis.com sts.googleapis.com --project "$TF_VAR_bootstrap_project_id"
+  # Terraform's calls are counted against the bootstrap project (user_project_override), so every service that the bootstrap
+  # makes something through is on here too (services.json, "bootstrap"; test_google_services.py holds it to the .tf files).
+  # Google refuses a call through a service that is off in that project, after the apply has made half of it.
+  # shellcheck disable=SC2046
+  gcloud services enable $(jq -r '.bootstrap[] + ".googleapis.com"' services.json) --project "$TF_VAR_bootstrap_project_id"
   # All that a stack may use: apply can turn on nothing else. The same for the showcase's two projects, where no pipeline can.
   # shellcheck disable=SC2046
   gcloud services enable $(jq -r '.deploy[] + ".googleapis.com"' services.json) --project "$TF_VAR_project_id"

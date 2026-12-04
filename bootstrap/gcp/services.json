@@ -1,4 +1,18 @@
 {
+  "bootstrap": [
+    "bigquery",
+    "billingbudgets",
+    "cloudbilling",
+    "cloudresourcemanager",
+    "iam",
+    "iamcredentials",
+    "logging",
+    "monitoring",
+    "pubsub",
+    "secretmanager",
+    "storage",
+    "sts"
+  ],
   "deploy": [
     "bigquery",
     "cloudasset",
