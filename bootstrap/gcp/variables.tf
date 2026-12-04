@@ -25,6 +25,55 @@ variable "bootstrap_project_id" {
   }
 }
 
+# The Google showcase: two projects of its own, made by the owner by hand, in which no tier of the night has any role.
+# showcase-site has no billing account, so Firebase's free plan is all it can ever use; showcase-live holds the receiver.
+variable "site_project_id" {
+  description = "Project of the site's copy on Firebase Hosting, without billing. Supplied at run time, never committed."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.site_project_id))
+    error_message = "site_project_id must be a project id, not a name or a number."
+  }
+
+  validation {
+    condition     = length(toset([var.site_project_id, var.live_project_id, var.project_id, var.bootstrap_project_id])) == 4
+    error_message = "The site's project, the receiver's, the stacks' and the bootstrap's have to be four different projects."
+  }
+}
+
+variable "live_project_id" {
+  description = "Project of the receiver on Cloud Run, with billing. Supplied at run time, never committed."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{4,28}[a-z0-9]$", var.live_project_id))
+    error_message = "live_project_id must be a project id, not a name or a number."
+  }
+}
+
+variable "alert_mail" {
+  description = "Where the receiver's alerts are mailed. Asked at run time, never written into a file."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^@\\s\"]+@[^@\\s\"]+\\.[a-z]{2,}$", var.alert_mail))
+    error_message = "alert_mail must be one mail address."
+  }
+}
+
+variable "live_budget" {
+  description = "Monthly budget of the receiver's project, in the billing account's own currency. Mails at half and at all."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.live_budget > 0 && var.live_budget <= 20
+    error_message = "live_budget is a small number above 0."
+  }
+}
+
 variable "region" {
   description = "Region for the state bucket. IAM is global."
   type        = string

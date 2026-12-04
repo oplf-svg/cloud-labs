@@ -21,7 +21,7 @@ cloud=${1:-}
 case "$cloud" in
   aws) expected=150 live=live-aws.json ;;
   azure) expected=111 live=live.json ;;
-  gcp) expected=59 live="" ;;
+  gcp) expected=93 live=live-gcp.json ;;
   *)
     echo "usage: run.sh aws | azure | gcp" >&2
     exit 2
@@ -239,22 +239,37 @@ gcp_setup() {
   local project number account apply policy role attempt
   TF_VAR_project_id=${TF_VAR_project_id:-$(ask "Id of the project that the repos deploy into: ")}
   TF_VAR_bootstrap_project_id=${TF_VAR_bootstrap_project_id:-$(ask "Id of the other, empty project for the trust and the state: ")}
-  export TF_VAR_project_id TF_VAR_bootstrap_project_id
-  [ "$TF_VAR_project_id" != "$TF_VAR_bootstrap_project_id" ] || stop "These have to be two different projects."
+  TF_VAR_site_project_id=${TF_VAR_site_project_id:-$(ask "Id of the showcase's project for the site, without billing: ")}
+  TF_VAR_live_project_id=${TF_VAR_live_project_id:-$(ask "Id of the showcase's project for the receiver: ")}
+  # Where the receiver's alerts are mailed. Only in Terraform's state, never in a file of the repo.
+  TF_VAR_alert_mail=${TF_VAR_alert_mail:-$(ask "Mail address for the receiver's alerts: ")}
+  export TF_VAR_project_id TF_VAR_bootstrap_project_id TF_VAR_site_project_id TF_VAR_live_project_id TF_VAR_alert_mail
+  [ "$(printf '%s\n' "$TF_VAR_project_id" "$TF_VAR_bootstrap_project_id" "$TF_VAR_site_project_id" "$TF_VAR_live_project_id" | sort -u | wc -l | tr -d ' ')" = 4 ] ||
+    stop "These have to be four different projects."
 
-  for project in "$TF_VAR_project_id" "$TF_VAR_bootstrap_project_id"; do
+  for project in "$TF_VAR_project_id" "$TF_VAR_bootstrap_project_id" "$TF_VAR_live_project_id"; do
     if [ "$(gcloud billing projects describe "$project" --format='value(billingEnabled)')" != True ]; then
       stop "Project $project does not exist or is not linked to billing. See step 4 of the runbook."
     fi
   done
-  where="Google Cloud projects $TF_VAR_project_id and $TF_VAR_bootstrap_project_id"
+  # The site's project must never be able to cost anything: Firebase's free plan only, with its hard limits.
+  # Google leaves billingEnabled out for a project that never had billing, so only True counts as linked.
+  gcloud projects describe "$TF_VAR_site_project_id" --format='value(projectId)' > /dev/null || stop "Project $TF_VAR_site_project_id does not exist. Nothing was changed."
+  if [ "$(gcloud billing projects describe "$TF_VAR_site_project_id" --format='value(billingEnabled)')" = True ]; then
+    stop "Project $TF_VAR_site_project_id is linked to billing. It must not be: see the showcase's steps of the runbook. Nothing was changed."
+  fi
+  where="Google Cloud projects $TF_VAR_project_id, $TF_VAR_bootstrap_project_id, $TF_VAR_site_project_id and $TF_VAR_live_project_id"
 
-  confirm "This turns on the Google APIs in services.json, and takes away in $TF_VAR_project_id: the Editor role of the default service account, and three roles of apply that it no longer has." || stop "Nothing was changed."
+  confirm "This turns on the Google APIs in services.json in three projects, and takes away in $TF_VAR_project_id: the Editor role of the default service account, and three roles of apply that it no longer has." || stop "Nothing was changed."
   already="Terraform has changed nothing, but the services are on and the roles stay away."
-  gcloud services enable bigquery.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com storage.googleapis.com sts.googleapis.com --project "$TF_VAR_bootstrap_project_id"
-  # All that a stack may use: apply can turn on nothing else.
+  gcloud services enable billingbudgets.googleapis.com bigquery.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com storage.googleapis.com sts.googleapis.com --project "$TF_VAR_bootstrap_project_id"
+  # All that a stack may use: apply can turn on nothing else. The same for the showcase's two projects, where no pipeline can.
   # shellcheck disable=SC2046
   gcloud services enable $(jq -r '.deploy[] + ".googleapis.com"' services.json) --project "$TF_VAR_project_id"
+  # shellcheck disable=SC2046
+  gcloud services enable $(jq -r '.site[] + ".googleapis.com"' services.json) --project "$TF_VAR_site_project_id"
+  # shellcheck disable=SC2046
+  gcloud services enable $(jq -r '.live[] + ".googleapis.com"' services.json) --project "$TF_VAR_live_project_id"
   number=$(gcloud projects describe "$TF_VAR_project_id" --format='value(projectNumber)')
   account="$number-compute@developer.gserviceaccount.com"
   # Compute Engine creates it, and its Editor role, a moment after being turned on.

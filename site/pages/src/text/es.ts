@@ -223,6 +223,7 @@ export const es: SiteWords = {
       table: { summary: (cloud) => `${cloud}, como tabla`, resource: "Recurso", stack: "Stack", kind: "Tipo", settings: "Ajustes", part: "Parte de" },
       actor: { visitor: "Visitante", github: "GitHub Actions", owner: "Revisor obligatorio" },
       account: { aws: "Cuenta de AWS", azure: "Suscripción de Azure", gcp: "Proyecto de Google Cloud" },
+      showcase: (project, until) => `Proyecto ${project} de la muestra, que se borra antes del ${until}`,
       region: (where) => `región ${where}`,
       settingsIn: (where) => `ajustes guardados en ${where}`,
       layer: { delivery: "Entrega", compute: "Cómputo", data: "Datos" },

@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LAYERS, linksOf, nodesOf, PLATFORM, stagesOf, type Shape } from "../src/pictures/blueprint.ts";
+import { blueprint, byPlatform, LAYERS, linksOf, nodesOf, ownNodes, PLATFORM, projectOf, showcases, stagesOf, type Shape } from "../src/pictures/blueprint.ts";
 import { RESOURCES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
-import { approves, blueprints } from "../src/pictures/pictures.ts";
+import { approves, blueprints, showcaseUntil } from "../src/pictures/pictures.ts";
+import type { Resource } from "../src/pictures/resources.ts";
+import { day } from "../src/text/paths.ts";
 import { lineCrossings, WIDE_WIDTH, wideBlueprint } from "../src/pictures/wide.ts";
 import { WORDS } from "../src/text/recordings.ts";
 import { LANGS } from "../src/text/types.ts";
@@ -10,7 +12,7 @@ import { LANGS } from "../src/text/types.ts";
 const JOBS = WORKFLOWS.flatMap(({ jobs }) => jobs);
 const SITE = workflow("site.yml").jobs;
 const of = (cloud: string) => RESOURCES.filter((one) => TERRAFORM.find((stack) => stack.folder === one.stack)!.clouds[0] === cloud);
-const W = { actor: { visitor: "Visitor", github: "GitHub Actions", owner: "Required reviewer" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "Co", data: "Da" }, platform: { identity: "I", state: "S", cost: "Ct", monitoring: "M", other: "O" }, platformTitle: "P", approval: "a", count: (n: number) => String(n) };
+const W = { actor: { visitor: "Visitor", github: "GitHub Actions", owner: "Required reviewer" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "Co", data: "Da" }, platform: { identity: "I", state: "S", cost: "Ct", monitoring: "M", other: "O" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n) };
 const ALL = LANGS.flatMap((lang) => blueprints(lang).map((one) => ({ lang, ...one })));
 const BOXES = ["node", "actor", "stage"];
 const apart = (a: Shape, b: Shape) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
@@ -55,11 +57,11 @@ describe("A3 drawn wide, left to right in the order a request travels", () => {
 
   it("puts the platform in a band under the flow, at most four to a row, in a lane of its own", () => {
     for (const { lang, cloud, wide } of ALL) {
-      const platform = nodesOf(of(cloud)).filter((node) => (PLATFORM as string[]).includes(node.place)).toSorted((a, b) => PLATFORM.indexOf(a.place as (typeof PLATFORM)[number]) - PLATFORM.indexOf(b.place as (typeof PLATFORM)[number])).map((node) => wide.shapes.find((one) => one.id === node.id)!);
-      const flow = wide.shapes.filter((one) => BOXES.includes(one.kind) && !platform.includes(one));
+      const platform = byPlatform(ownNodes(nodesOf(of(cloud)))).map((node) => wide.shapes.find((one) => one.id === node.id)!);
+      const flow = wide.shapes.filter((one) => BOXES.includes(one.kind) && !platform.includes(one) && !one.id.startsWith("showcase-"));
       const lane = wide.shapes.find((one) => one.id === `lane-${WORDS[lang].how.map.platformTitle}`)!;
       expect(lane, `${lang} ${cloud}`).toBeDefined();
-      const layers = wide.shapes.filter((one) => one.kind === "lane" && one !== lane);
+      const layers = wide.shapes.filter((one) => one.kind === "lane" && one !== lane && !one.id.startsWith("lane-showcase-"));
       for (const box of platform) {
         expect(inside(box, lane), `${lang} ${cloud} ${box.id}`).toBe(true);
         for (const other of flow.filter((one) => one.kind === "node")) expect(box.y, `${lang} ${cloud} ${box.id} under ${other.id}`).toBeGreaterThan(other.y + other.h);
@@ -101,7 +103,7 @@ describe("A3 drawn wide, left to right in the order a request travels", () => {
   it("draws a cloud with only a platform as the band alone, GitHub straight into its identities", () => {
     for (const lang of LANGS) {
       const gcp = blueprints(lang).find((one) => one.cloud === "gcp")!;
-      expect(gcp.wide.shapes.filter((one) => one.kind === "lane")).toHaveLength(1);
+      expect(gcp.wide.shapes.filter((one) => one.kind === "lane" && !one.id.startsWith("lane-showcase-"))).toHaveLength(1);
       expect(gcp.wide.links.map((link) => [link.from, link.to, link.points.length])).toEqual([["github", "identity", 2]]);
     }
     // And any other: AWS's platform alone, its run gone.
@@ -132,5 +134,66 @@ describe("A3 drawn wide, left to right in the order a request travels", () => {
     const page = readFileSync(new URL("../src/pages/[...lang]/how.astro", import.meta.url), "utf8");
     expect(page).toContain("<Blueprint id={`blueprint-${cloud}-wide`} plan={wide} labelledby={`blueprint-${cloud}`} describedby=\"map-lead\" twin={`blueprint-${cloud}-picture`} />");
     expect(page).toContain("<Blueprint id={`blueprint-${cloud}-picture`} plan={plan} labelledby={`blueprint-${cloud}`} describedby=\"map-lead\" twin={`blueprint-${cloud}-wide`} />");
+  });
+});
+
+describe("the Google showcase, apart on Google's map", () => {
+  it("draws each project of the showcase as its own group under the others, with its nodes alone, in both drawings", () => {
+    for (const lang of LANGS) {
+      const until = day(lang, showcaseUntil());
+      for (const { cloud, plan, wide } of blueprints(lang)) {
+        for (const drawn of [plan, wide]) {
+          const groups = drawn.shapes.filter((one) => one.id === "showcase-site" || one.id === "showcase-live");
+          if (cloud !== "gcp") {
+            expect(groups, `${lang} ${cloud}`).toEqual([]);
+            continue;
+          }
+          expect(groups.map((one) => one.id), lang).toEqual(["showcase-site", "showcase-live"]);
+          const at = (id: string) => drawn.shapes.find((one) => one.id === id)!;
+          const account = at("account");
+          for (const group of groups) {
+            const said = group.lines.map((line) => line.text).join(" ");
+            expect(said, `${lang} ${group.id}`).toContain(group.id);
+            expect(said, `${lang} ${group.id}`).toContain(until);
+            expect(group.kind).toBe("boundary");
+            expect(group.dashed).toBe(true);
+            expect(group.y, `${lang} ${group.id}`).toBeGreaterThanOrEqual(account.y + account.h);
+            expect(inside(group, at("cloud")), `${lang} ${group.id}`).toBe(true);
+            const own = drawn.shapes.filter((one) => one.kind === "node" && one.id.startsWith(`${group.id}-`));
+            expect(own.length, `${lang} ${group.id}`).toBeGreaterThan(0);
+            for (const box of own) expect(inside(box, group), `${lang} ${box.id}`).toBe(true);
+            for (const box of drawn.shapes.filter((one) => BOXES.includes(one.kind) && !one.id.startsWith(`${group.id}-`))) expect(apart(box, group), `${lang} ${box.id} in ${group.id}`).toBe(true);
+          }
+          expect(apart(groups[0]!, groups[1]!), lang).toBe(true);
+          // Nothing of the showcase in the cloud's own project, and nothing of it in a link.
+          for (const box of drawn.shapes.filter((one) => one.kind === "node" && !one.id.startsWith("showcase-"))) expect(inside(box, account), `${lang} ${box.id}`).toBe(true);
+          expect(drawn.links.flatMap((link) => [link.from, link.to]).filter((id) => id.startsWith("showcase-"))).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("knows each block's project by what it names, and stops at one it does not know, or at two", () => {
+    const block = (...body: string[]): Resource => ({ stack: "bootstrap/gcp", type: "google_project_iam_member", name: "x", settings: [], many: null, parent: null, body });
+    expect(projectOf(block("  project = var.project_id"))).toBeNull();
+    expect(projectOf(block("  project = var.site_project_id"))).toBe("showcase-site");
+    expect(projectOf(block('  service_account_id = "projects/${var.live_project_id}/serviceAccounts/x"'))).toBe("showcase-live");
+    expect(projectOf(block("  billing_account = data.google_project.live.billing_account"))).toBe("showcase-live");
+    expect(projectOf({ ...block("  project = var.other_project_id"), type: "aws_iam_role" })).toBeNull();
+    expect(() => projectOf(block("  project = var.other_project_id"))).toThrow(/does not know: var.other_project_id/);
+    expect(() => projectOf(block("  project = var.live_project_id", '  member = "x@${var.site_project_id}"'))).toThrow(/two projects/);
+    // A part in another project than its owner's.
+    const owner: Resource = { ...block("  project = var.live_project_id"), type: "google_pubsub_topic", name: "t" };
+    const part: Resource = { ...block("  project = var.site_project_id"), type: "google_pubsub_topic_iam_member", name: "m", parent: "google_pubsub_topic.t" };
+    expect(() => nodesOf([owner, part])).toThrow(/another project/);
+  });
+
+  it("stops at a showcase that draws more than a platform, and at end days that are not one", () => {
+    const [node] = nodesOf(of("gcp")).filter((one) => one.project === "showcase-live");
+    expect(() => showcases([{ ...node!, place: "compute" }])).toThrow(/draws only its platform/);
+    expect(() => blueprint("gcp", [{ ...node!, place: "data" }], [], [], null, W)).toThrow(/draws only its platform/);
+    expect(showcaseUntil()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(() => showcaseUntil([{ name: "a", clouds: ["gcp"], night: "stays" }])).toThrow(/0 end days/);
+    expect(() => showcaseUntil([{ name: "a", clouds: ["gcp"], night: "stays", until: "2027-01-01" }, { name: "b", clouds: ["gcp"], night: "stays", until: "2027-02-01" }])).toThrow(/2 end days/);
   });
 });

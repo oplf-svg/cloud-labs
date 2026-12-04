@@ -65,6 +65,11 @@ export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clou
   const waiting: string[] = [];
   for (const { name, clouds: on } of declared) {
     const folders = stacks.filter((stack) => stack.folder === `${name}/infra` || stack.folder.startsWith(`${name}/infra/`));
+    // Named, and not written yet: there is nothing of it to draw or to deploy.
+    if (folders.length === 0) {
+      waiting.push(name);
+      continue;
+    }
     const single = on.length === 1 && folders.length === 1 && folders[0]!.folder === `${name}/infra`;
     const wanted = single ? [`${name}/infra`] : on.map((cloud) => `${name}/infra/${cloud}`).toSorted();
     if (folders.map((stack) => stack.folder).toSorted().join() !== wanted.join()) throw new Error(`${name}: the folders are not one for each of its clouds`);
@@ -78,6 +83,9 @@ export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clou
     for (const cloud of on) if (deploys.filter((job) => job.clouds[0] === cloud).length !== 1) throw new Error(`${name}: not one deploy of its own on ${cloud}`);
     if (deploys.length !== on.length) throw new Error(`${name}: a deploy of no cloud`);
   }
+  // And no folder of a stack outside the bootstrap that stacks.json does not name: a folder by another name is found here.
+  const named = (folder: string) => declared.some(({ name }) => folder === `${name}/infra` || folder.startsWith(`${name}/infra/`));
+  for (const stack of stacks) if (!stack.folder.startsWith("bootstrap/") && !named(stack.folder)) throw new Error(`${stack.folder} is a stack that stacks.json does not name`);
   const bands = [...clouds, ""].map((id) => ({
     id,
     state: [...new Set(stacks.filter((stack) => stack.clouds[0] === id).map((stack) => stack.state!))].toSorted(),

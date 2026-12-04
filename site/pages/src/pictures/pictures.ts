@@ -12,7 +12,7 @@ import { BOOTSTRAP_JSON, BOOTSTRAP_TEXT, NIGHTS, print } from "./lab.ts";
 import { matched, nightsPlan, type Nights } from "./nights.ts";
 import { RESULTS } from "../live/feed.ts";
 import { day } from "../text/paths.ts";
-import { blueprint, linksOf, nodesOf, PLATFORM, stagesOf, type Blueprint, type Platform, type Region } from "./blueprint.ts";
+import { blueprint, linksOf, nodesOf, PLATFORM, stagesOf, type Blueprint, type Platform, type Project, type Region } from "./blueprint.ts";
 import { mapSheet, type Sheet } from "./map.ts";
 import { kindOf, type Resource } from "./resources.ts";
 import { depths, type Job } from "./workflows.ts";
@@ -143,6 +143,13 @@ export interface CloudBlueprint {
   notes: string[];
 }
 
+/** The day by which the Google showcase is deleted, as stacks.json says it of its stacks on Google: one day, or the build stops. */
+export function showcaseUntil(declared = DECLARED): string {
+  const days = [...new Set(declared.filter((one) => one.clouds.includes("gcp") && one.until !== undefined).map((one) => one.until!))];
+  if (days.length !== 1 || !/^\d{4}-\d{2}-\d{2}$/.test(days[0]!)) throw new Error(`stacks.json gives the showcase on Google ${days.length} end days, not one`);
+  return days[0]!;
+}
+
 /** A3, the blueprint of each cloud that has stacks. Every resource of the cloud is in exactly one node, or the build stops. */
 export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIAL): CloudBlueprint[] {
   const { map: words } = WORDS[lang].how;
@@ -164,6 +171,7 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
       layer: words.layer,
       platform: words.platform,
       platformTitle: words.platformTitle,
+      showcase: (project: Project) => words.showcase(project, day(lang, showcaseUntil())),
       approval: words.approval,
       count: words.resources,
     };

@@ -137,12 +137,15 @@ export function trustOf(resources: Resource[], files: Record<string, string>, js
   const gcpFile = "bootstrap/gcp/identities.tf";
   const fromMain = (files[gcpFile] ?? "").split("\n").filter((text) => /^\s*trust_condition\s*=.*assertion\.ref == \\"refs\/heads\/main\\"/.test(text));
   if (fromMain.length !== 1) throw new Error(`${gcpFile}: ${fromMain.length} lines that keep Google's tokens to main`);
-  // The condition names its subjects by locals: each of them is followed, so that one more cannot go uncounted.
+  // The condition names its subjects by locals: each of them is followed, so that one more cannot go uncounted. First the
+  // tiers', then single subjects (the cost identity's, the live feed's), each from a file of its own and with no tier.
   const locals = [...fromMain[0]!.matchAll(/local\.([a-z_]+)/g)].map((hit) => hit[1]!);
-  if (locals.join() !== "identities,cost_subject") throw new Error(`${gcpFile}: Google's condition names other subjects than the tiers' and the cost one`);
+  const singles = locals.slice(1);
+  if (locals[0] !== "identities" || !singles.includes("cost_subject") || singles.some((one) => !/^[a-z]+(?:_[a-z]+)*_subject$/.test(one)) || new Set(singles).size !== singles.length) throw new Error(`${gcpFile}: Google's condition names other subjects than the tiers' and single ones`);
   const gcpTiers = add(localSubjects("bootstrap/gcp", "subjects", files, json, read));
-  const [gcpCost] = add(localSubjects("bootstrap/gcp", "cost_subject", files, json, read));
-  const gcpTrusted = [...gcpTiers, gcpCost!];
+  const gcpSingles = singles.flatMap((local) => add(localSubjects("bootstrap/gcp", local, files, json, read)));
+  const [gcpCost] = localSubjects("bootstrap/gcp", "cost_subject", files, json, read);
+  const gcpTrusted = [...gcpTiers, ...gcpSingles];
   const accepts = /Accepts (\d+) exact subjects and nothing else\./.exec(provider.body.join("\n"));
   if (!accepts || Number(accepts[1]) !== gcpTrusted.length) throw new Error(`the Google pool's description does not say ${gcpTrusted.length} subjects`);
   if (!awsPattern || !azurePattern) throw new Error("no identities made one for each subject");
@@ -158,8 +161,8 @@ export function trustOf(resources: Resource[], files: Record<string, string>, js
       { cloud: "azure", name: (subject) => azureNamed.get(key(subject)) ?? null, pattern: azurePattern, identities: azureNamed.size, evidence: azureEvidence },
       {
         cloud: "gcp",
-        // The pool gives each token the tier of its subject, and the cost subject none.
-        name: (subject) => (!gcpTrusted.some((one) => key(one) === key(subject)) ? null : key(subject) === key(gcpCost!) ? "none" : subject.tier),
+        // The pool gives each token the tier of its subject, and a single subject none.
+        name: (subject) => (!gcpTrusted.some((one) => key(one) === key(subject)) ? null : gcpSingles.some((one) => key(one) === key(subject)) ? "none" : subject.tier),
         pattern: "attribute.tier",
         // One pool: what it counts is the subjects it accepts.
         identities: gcpTrusted.length,

@@ -12,7 +12,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SUBJECTS = json.loads((ROOT / "bootstrap/subjects.json").read_text())
 # One file per cloud, so that neither stack's files name the other cloud.
-LIVE = {"cloud-labs": {**json.loads((ROOT / "bootstrap/live.json").read_text())["cloud-labs"], **json.loads((ROOT / "bootstrap/live-aws.json").read_text())["cloud-labs"]}}
+LIVE = {"cloud-labs": {name: subject for file in ("live.json", "live-aws.json", "live-gcp.json") for name, subject in json.loads((ROOT / "bootstrap" / file).read_text())["cloud-labs"].items()}}
 GROUP, CONTAINER = "rg-cloud-labs-live", "cloud-labs-live"
 # On AWS the receiver's state is under this prefix of the state bucket. night.py of each repo lists "<repo>/" only (IAM lets every
 # pipeline role list the names of the keys in the bucket, but read or write only its own).
@@ -32,6 +32,7 @@ class LiveApart(unittest.TestCase):
         stacks = {stack["name"]: stack for stack in json.loads(text("stacks.json"))["stacks"]}
         self.assertEqual((stacks["live"]["clouds"], stacks["live"]["night"]), (["azure"], "stays"))
         self.assertEqual((stacks["live-aws"]["clouds"], stacks["live-aws"]["night"]), (["aws"], "stays"))
+        self.assertEqual((stacks["live-gcp"]["clouds"], stacks["live-gcp"]["night"], stacks["live-gcp"]["until"]), (["gcp"], "stays", "2027-02-14"))
 
     def test_no_repo_of_the_night_has_its_name(self):
         # Each repo's night may delete in rg-<repo> and write the container <repo>. A repo called cloud-labs-live would reach both.
@@ -42,6 +43,7 @@ class LiveApart(unittest.TestCase):
         self.assertEqual(LIVE, {"cloud-labs": {
             "live": "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live:ref:refs/heads/main",
             "live-aws": "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live-aws:ref:refs/heads/main",
+            "live-gcp": "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live-gcp:ref:refs/heads/main",
         }})
         night = {subject for tiers in SUBJECTS.values() for subject in tiers.values()}
         self.assertFalse(night & {subject for some in LIVE.values() for subject in some.values()})

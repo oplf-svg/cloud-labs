@@ -4,7 +4,7 @@
 // leaves its box. Exactly WIDE_WIDTH wide, so that the page shows it only where it is drawn at its full size or larger (site.css
 // names the same width) and no text is ever under 12 pixels; on a narrower screen the page shows the blueprint as a stack.
 import type { Blueprint, BlueprintWords, Drawn, Glyph, Layer, Link, Node, Platform, Region, Shape } from "./blueprint.ts";
-import { crossings, LAYERS, PLATFORM } from "./blueprint.ts";
+import { byPlatform, crossings, LAYERS, ownNodes, PLATFORM, showcases } from "./blueprint.ts";
 import { iconPath, OFFICIAL } from "./icons.ts";
 import { breakLines } from "./map.ts";
 import type { Job } from "./workflows.ts";
@@ -58,8 +58,10 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   const actors = (["visitor", "owner", "github"] as const).filter((id) => links.some((link) => link.from === id));
   const outside: { width: number; items: { id: string; lines: Shape["lines"]; kind: Shape["kind"] }[] }[] = [{ width: ACTORS, items: actors.map((id) => ({ id, lines: [{ text: words.actor[id], style: "note" as const }], kind: "actor" as const })) }];
   if (stages.length > 0) outside.push({ width: STAGES, items: stages.map((job) => ({ id: job.deploys ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])], kind: "stage" as const })) });
-  const layers = LAYERS.filter((layer) => nodes.some((node) => node.place === layer));
-  const platform = nodes.filter(isPlatform).toSorted((a, b) => PLATFORM.indexOf(a.place as Platform) - PLATFORM.indexOf(b.place as Platform));
+  // The nodes of the cloud's own projects; those of the showcase's projects stand apart, under them.
+  const own = ownNodes(nodes);
+  const layers = LAYERS.filter((layer) => own.some((node) => node.place === layer));
+  const platform = byPlatform(own);
 
   // Across: the outside columns, then the cloud, its account, and the lanes of the layers in it, side by side.
   const cloudX = PAD + outside.reduce((sum, one) => sum + one.width + COLUMN_GAP, 0);
@@ -82,7 +84,7 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   let bottom = top;
   layers.forEach((layer, i) => {
     let y = top;
-    for (const node of nodes.filter((one) => one.place === layer)) {
+    for (const node of own.filter((one) => one.place === layer)) {
       const shape = box(node.id, laneX(i) + INSET, y, laneW - 2 * INSET, "node", nodeLines(node), node.glyph, nodeExtra(node));
       places.set(node.id, { column: outside.length + i });
       y += shape.h + 2 * GAP;
@@ -108,27 +110,39 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   // With no layer, the band stands right under the account's title.
   const corridorY = layers.length === 0 ? laneY - 2 * GAP : bottom + 2 * GAP;
   const bandY = corridorY + (fromAbove.length + 1) * STEP + 2 * GAP;
-  let bandBottom = bandY;
-  if (platform.length > 0) {
+  /** A band of platform boxes in a lane, at most BAND to a row, from `top`; where it ends. */
+  const band = (list: Node[], top: number, id: string) => {
     const title = breakLines(words.platformTitle, Math.floor((lanesW - 12) / SANS), false);
     const inside = lanesW - 2 * INSET;
-    const per = Math.min(BAND, platform.length);
-    const w = (inside - (per - 1) * 2 * GAP) / per;
-    let y = bandY + title.length * LINE + 12;
-    for (let i = 0; i < platform.length; i += per) {
+    const per = Math.min(BAND, list.length);
+    // As wide as in a full row, however few: a project of one box draws a box, not a bar.
+    const w = (inside - (BAND - 1) * 2 * GAP) / BAND;
+    let y = top + title.length * LINE + 12;
+    for (let i = 0; i < list.length; i += per) {
       let tallest = 0;
-      platform.slice(i, i + per).forEach((node, j) => {
+      list.slice(i, i + per).forEach((node, j) => {
         tallest = Math.max(tallest, box(node.id, accountX + 2 * INSET + j * (w + 2 * GAP), y, w, "node", nodeLines(node), node.glyph, nodeExtra(node)).h);
         places.set(node.id, { band: true });
       });
       y += tallest + 2 * GAP;
     }
-    shapes.push({ id: `lane-${words.platformTitle}`, x: accountX + INSET, y: bandY - 6, w: lanesW, h: y - bandY + 6, kind: "lane", lines: title.map((text) => ({ text, style: "note" as const })), dashed: true });
-    bandBottom = y;
-  }
+    shapes.push({ id, x: accountX + INSET, y: top - 6, w: lanesW, h: y - top + 6, kind: "lane", lines: title.map((text) => ({ text, style: "note" as const })), dashed: true });
+    return y;
+  };
+  const bandBottom = platform.length > 0 ? band(platform, bandY, `lane-${words.platformTitle}`) : bandY;
   const accountBottom = Math.max(bottom, bandBottom) + INSET;
   shapes.push({ id: "account", x: accountX, y: accountY, w: accountW, h: accountBottom - accountY, kind: "boundary", lines: [{ text: words.account, style: "note" }], dashed: true });
-  shapes.push({ id: "cloud", x: cloudX, y: cloudY, w: cloudW, h: accountBottom + INSET - cloudY, kind: "cloud", lines: [{ text: words.cloud, style: "title" }] });
+  // Each project of the showcase, apart, under the others: its own platform, and when it goes.
+  let groupsBottom = accountBottom;
+  for (const [project, here] of showcases(nodes)) {
+    const top = groupsBottom + 2 * INSET;
+    const title = breakLines(words.showcase(project), Math.floor((accountW - 12) / SANS), false);
+    for (const line of title) if (!fit(line, accountW, SANS)) throw new Error(`"${line}" does not fit its project`);
+    const end = band(here, top + title.length * LINE + 16, `lane-${project}`) + INSET;
+    shapes.push({ id: project, x: accountX, y: top, w: accountW, h: end - top, kind: "boundary", lines: title.map((text) => ({ text, style: "note" as const })), dashed: true });
+    groupsBottom = end;
+  }
+  shapes.push({ id: "cloud", x: cloudX, y: cloudY, w: cloudW, h: groupsBottom + INSET - cloudY, kind: "cloud", lines: [{ text: words.cloud, style: "title" }] });
   // With no layer and no run, who comes stands level with the band's first row.
   if (layers.length === 0 && outside.length === 1) {
     const first = shapes.find((one) => places.get(one.id) && "band" in places.get(one.id)!)!;

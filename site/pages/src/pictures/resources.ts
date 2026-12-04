@@ -34,7 +34,11 @@ export const KINDS: [RegExp, Kind][] = [
   [/^aws_iam_(?:openid_connect_provider|role|role_policy|role_policy_attachment|policy)$/, "access"],
   [/^azurerm_(?:role_definition|role_assignment|user_assigned_identity|federated_identity_credential)$/, "access"],
   [/^google_(?:project_iam_custom_role|project_iam_member|iam_workload_identity_pool|iam_workload_identity_pool_provider|logging_log_view_iam_member)$/, "access"],
-  [/^(?:random_id|azurerm_resource_group|azurerm_management_lock|google_logging_log_view|aws_budgets_budget|azurerm_consumption_budget_resource_group)$/, "other"],
+  // The Google showcase (bootstrap/gcp/showcase.tf): who the receiver runs as, its secret, and who may use either.
+  [/^google_(?:service_account|service_account_iam_member|secret_manager_secret|secret_manager_secret_iam_member|pubsub_topic_iam_member)$/, "access"],
+  // The showcase's alarms: where they mail, and the topic that the automatic stop listens to.
+  [/^google_(?:monitoring_notification_channel|pubsub_topic)$/, "watch"],
+  [/^(?:random_id|azurerm_resource_group|azurerm_management_lock|google_logging_log_view|aws_budgets_budget|azurerm_consumption_budget_resource_group|google_billing_budget)$/, "other"],
 ];
 
 /** azapi serves every service of Azure, so its place is by the service that its type names. One not here stops the build. */
@@ -68,6 +72,7 @@ export const SHOWN: Record<string, string[]> = {
   google_storage_bucket: ["uniform_bucket_level_access", "public_access_prevention", "versioning.enabled"],
   google_project_iam_custom_role: ["role_id"],
   google_bigquery_dataset: ["dataset_id"],
+  google_monitoring_notification_channel: ["type"],
   azapi_resource: ["type", "location", "sku.tier"],
   azapi_resource_action: ["type"],
   aws_lambda_function: ["runtime", "memory_size", "timeout"],
@@ -87,6 +92,9 @@ export const PARENTS: [RegExp, string[]][] = [
   [/^google_storage_bucket_iam_policy$/, ["bucket"]],
   [/^google_iam_workload_identity_pool_provider$/, ["workload_identity_pool_id"]],
   [/^google_bigquery_dataset_iam_member$/, ["dataset_id"]],
+  [/^google_service_account_iam_member$/, ["service_account_id"]],
+  [/^google_secret_manager_secret_iam_member$/, ["secret_id"]],
+  [/^google_pubsub_topic_iam_member$/, ["topic"]],
   [/^aws_lambda_(?:function_url|permission)$/, ["function_name"]],
   [/^aws_cloudwatch_event_target$/, ["rule"]],
   [/^aws_sns_topic_policy$/, ["arn"]],

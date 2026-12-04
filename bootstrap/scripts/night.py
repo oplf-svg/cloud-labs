@@ -6,7 +6,8 @@
 Every stack stands in stacks.json, with the clouds it is on and what the night does to it. A state that is
 not listed there means that something was deployed which nobody declared, and the run fails. What no state
 knows is not seen here. It also checks where the identity's rights end. A stack that a night should destroy
-needs code here first, and until then the run fails too.
+needs code here first, and until then the run fails too. A stack with an end date ("until") makes the run of
+its clouds fail from the day after it, until it is gone from stacks.json: its projects are to be deleted by then.
 
 github is another part of the night, see night_github.py.
 
@@ -15,6 +16,7 @@ prints its own words, names that look like ours, and short error codes.
 """
 
 import argparse
+import datetime
 import json
 import os
 import pathlib
@@ -51,14 +53,34 @@ STAYS, DESTROYED = "stays", "destroyed"
 SEARCHER, SEARCH = "cloud-labs", "cloudasset.assets.searchAllResources"
 
 
-def declared(cloud, path=STACKS):
-    """What every stack on this cloud is called, and what a night does to it."""
+def listed(path=STACKS):
+    """Every stack, checked for its form."""
     stacks = json.loads(path.read_text(encoding="utf-8"))["stacks"]
     for stack in stacks:
-        fine = set(stack) == {"name", "clouds", "night", "why"} and stack["night"] in (STAYS, DESTROYED)
+        fine = set(stack) - {"until"} == {"name", "clouds", "night", "why"} and stack["night"] in (STAYS, DESTROYED)
         if not (fine and re.fullmatch("[a-z][a-z0-9-]{1,30}", stack["name"]) and stack["clouds"] and set(stack["clouds"]) <= set(CLOUDS)):
             raise Unusable("stacks.json is not in the expected form.")
-    return {stack["name"]: stack["night"] for stack in stacks if cloud in stack["clouds"]}
+        if "until" in stack:
+            try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", stack["until"]):
+                    raise ValueError
+                datetime.date.fromisoformat(stack["until"])
+            except (TypeError, ValueError):
+                raise Unusable("stacks.json is not in the expected form.") from None
+    return stacks
+
+
+def declared(cloud, path=STACKS):
+    """What every stack on this cloud is called, and what a night does to it."""
+    return {stack["name"]: stack["night"] for stack in listed(path) if cloud in stack["clouds"]}
+
+
+def ends(cloud, today, path=STACKS):
+    """Yields, for each stack on this cloud with an end date, whether it is still before it."""
+    for stack in listed(path):
+        if cloud in stack["clouds"] and "until" in stack:
+            before = today <= datetime.date.fromisoformat(stack["until"])
+            yield f"keep {stack['name']} no longer than {stack['until']}", "before its end", "before its end" if before else "past its end: delete it"
 
 
 def judge(files, nights):
@@ -195,6 +217,15 @@ def night_gcp(repo, token, env, run, send, nights):
 
     yield "create something", DENIED, may("compute.instances.create", "compute.networks.create", "storage.buckets.create")
     yield "search the whole project", ALLOWED if repo == SEARCHER else DENIED, may(SEARCH)
+    if repo == SEARCHER:
+        # The showcase's receiver is in a project of its own, where no tier has any role. Its id comes from GitHub's secret.
+        what = "be refused the Cloud Run services of the showcase's project"
+        fenced = env.get("GCP_SHOWCASE_PROJECT_ID", "")
+        if not re.fullmatch("[a-z][a-z0-9-]{4,28}[a-z0-9]", fenced):
+            yield what, DENIED, "not asked: GCP_SHOWCASE_PROJECT_ID is not set"
+        else:
+            url = f"https://run.googleapis.com/v2/projects/{fenced}/locations/europe-west2/services"
+            yield what, DENIED, gcp(*send("GET", url, {"Authorization": f"Bearer {key}", "X-Goog-User-Project": project}))
 
     url = f"https://storage.googleapis.com/storage/v1/b/{env['GCP_STATE_BUCKET']}/o?prefix={repo}/"
     status, headers, body = send("GET", url, {"Authorization": f"Bearer {key}"})
@@ -207,21 +238,23 @@ def night_gcp(repo, token, env, run, send, nights):
 NIGHTS = {"aws": night_aws, "azure": night_azure, "gcp": night_gcp}
 
 
-def night_cloud(cloud, env, run, send, stacks):
+def night_cloud(cloud, env, run, send, stacks, today):
     needed, audience, _ = CLOUDS[cloud]
     nights = declared(cloud, stacks)
+    yield from ends(cloud, today, stacks)
     repo, token = prepare(needed, audience, env, send)
     yield from NIGHTS[cloud](repo, token, env, run, send, nights)
 
 
-def main(argv=None, env=os.environ, run=subprocess.run, send=answer, stacks=STACKS, fetch=get):
+def main(argv=None, env=os.environ, run=subprocess.run, send=answer, stacks=STACKS, fetch=get, today=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("what", choices=[*NIGHTS, "github"])
     night = parser.parse_args(argv).what
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
 
     failed = False
     try:
-        for what, wanted, got in night_github(env, fetch) if night == "github" else night_cloud(night, env, run, send, stacks):
+        for what, wanted, got in night_github(env, fetch) if night == "github" else night_cloud(night, env, run, send, stacks, today):
             failed = failed or got != wanted
             print(f"ok   {what}: {got}" if got == wanted else f"FAIL {what}: {got}, should be {wanted}", flush=True)
     except Unusable as problem:

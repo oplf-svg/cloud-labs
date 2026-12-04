@@ -55,7 +55,16 @@ resource "google_storage_bucket_iam_policy" "state" {
         {
           # Lists object names. Reading an object needs one of the bindings below.
           role    = "roles/storage.legacyBucketReader"
-          members = [for tier in sort(keys(local.tier_principals)) : local.tier_principals[tier]]
+          members = concat([for tier in sort(keys(local.tier_principals)) : local.tier_principals[tier]], [local.live_principal])
+        },
+        {
+          # The live feed on Google, under a prefix that no repo's own prefix covers: the night reads cloud-labs/ only.
+          role    = "roles/storage.objectUser"
+          members = [local.live_principal]
+          condition = {
+            title      = "own-state-only"
+            expression = "resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/${local.bucket}/objects/cloud-labs-live-gcp/\")"
+          }
         },
       ],
       [

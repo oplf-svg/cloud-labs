@@ -144,6 +144,8 @@ export interface SiteWords {
       /** The blueprint of each cloud: actors, stages, layers, platform and numbered links. */
       actor: { visitor: string; github: string; owner: string };
       account: { aws: string; azure: string; gcp: string };
+      /** A project of the Google showcase, apart from the others, and the day by which it is deleted. */
+      showcase: (project: string, until: string) => string;
       region: (where: string) => string; settingsIn: (where: string) => string;
       layer: { delivery: string; compute: string; data: string };
       platform: { identity: string; state: string; cost: string; monitoring: string; other: string };
