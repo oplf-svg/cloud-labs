@@ -421,7 +421,7 @@ run "state" {
   }
 
   assert {
-    condition = { for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : b.members[0] => "${b.role} ${b.condition.expression}" if can(b.condition) && !strcontains(b.members[0], "live-gcp") } == merge([
+    condition = { for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : b.members[0] => "${b.role} ${b.condition.expression}" if can(b.condition) && !startswith(b.members[0], "serviceAccount:") } == merge([
       for repo, id in var.repo_ids : {
         for tier, suffix in var.suffixes :
         "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/${repo}@${id}:${suffix}" =>
@@ -432,10 +432,17 @@ run "state" {
   }
 
   assert {
-    condition = [for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : "${b.role} ${b.condition.expression}" if can(b.condition) && b.members == ["principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}"]] == [
-      "roles/storage.objectUser resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/tfstate-0a1b2c3d/objects/cloud-labs-live-gcp/\")"
-    ]
-    error_message = "The live feed on Google may reach its own state only, which no repo's prefix covers."
+    condition = { for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : join(",", b.members) => "${b.role} ${b.condition.expression}" if can(b.condition) && startswith(b.members[0], "serviceAccount:") } == {
+      "serviceAccount:live-deploy@example-live-1.iam.gserviceaccount.com" = "roles/storage.objectUser resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/tfstate-0a1b2c3d/objects/cloud-labs-live-gcp/\")"
+      "serviceAccount:live-look@example-live-1.iam.gserviceaccount.com"   = "roles/storage.objectViewer resource.type == \"storage.googleapis.com/Object\" && resource.name.startsWith(\"projects/_/buckets/tfstate-0a1b2c3d/objects/cloud-labs-live-gcp/\")"
+    }
+    error_message = "The live feed's state: live-deploy may change it and live-look read it, under a prefix no repo's own covers."
+  }
+
+  # The live feed's federated identity reaches the state only as live-deploy.
+  assert {
+    condition     = alltrue([for b in jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings : !anytrue([for m in b.members : strcontains(m, "live-gcp")])])
+    error_message = "The live feed's own subject may not be on the state bucket."
   }
 
   assert {
@@ -447,8 +454,8 @@ run "state" {
   }
 
   assert {
-    condition     = length(jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings) == 19
-    error_message = "Three shared bindings, one per subject and one for the live feed on Google."
+    condition     = length(jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings) == 20
+    error_message = "Three shared bindings, one per subject, and two for the live feed on Google."
   }
 }
 
@@ -461,12 +468,12 @@ run "github_secrets" {
       cloud = "gcp"
       repos = {
         for repo, id in var.repo_ids : repo => merge({
-          repository = {
+          repository = merge({
             GCP_PROJECT_ID                 = "example-project-1"
             GCP_PROJECT_NUMBER             = "210987654321"
             GCP_STATE_BUCKET               = "tfstate-0a1b2c3d"
             GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github.name
-          }
+          }, repo == "cloud-labs" ? { GCP_LIVE_PROJECT_ID = "example-live-1" } : {})
           production      = repo == "cloud-labs" ? { GCP_SITE_PROJECT_ID = "example-site-1" } : {}
           nightly-destroy = repo == "cloud-labs" ? { GCP_SHOWCASE_PROJECT_ID = "example-live-1" } : {}
           }, repo == "cloud-labs" ? {
@@ -485,9 +492,10 @@ run "showcase" {
   # In the two projects of the showcase, only the live feed, the site's deploy and the three service accounts have a role.
   assert {
     condition = alltrue([
-      for m in concat(values(google_project_iam_member.live), [google_project_iam_member.live_secret, google_project_iam_member.live_services, google_project_iam_member.live_public, google_project_iam_member.receiver_database, google_project_iam_member.stop, google_project_iam_member.site], values(google_project_iam_member.trigger)) :
+      for m in concat(values(google_project_iam_member.live), [google_project_iam_member.live_secret, google_project_iam_member.live_services, google_project_iam_member.live_public, google_project_iam_member.receiver_database, google_project_iam_member.stop, google_project_iam_member.site, google_project_iam_member.look_custom], values(google_project_iam_member.trigger), values(google_project_iam_member.look)) :
       contains([
-        "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}",
+        "serviceAccount:live-deploy@example-live-1.iam.gserviceaccount.com",
+        "serviceAccount:live-look@example-live-1.iam.gserviceaccount.com",
         "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.apply}",
         "serviceAccount:live-receiver@example-live-1.iam.gserviceaccount.com",
         "serviceAccount:live-stop@example-live-1.iam.gserviceaccount.com",
@@ -528,10 +536,10 @@ run "showcase" {
       toset([for a in values(google_service_account.live) : a.account_id]) == toset(["live-receiver", "live-stop", "live-trigger"])
       && alltrue([for a in values(google_service_account.live) : a.project == "example-live-1"])
       && { for k, u in google_service_account_iam_member.live_uses : k => "${u.service_account_id} ${u.role} ${u.member}" } == {
-        for k in ["receiver", "stop", "trigger"] : k => "projects/example-live-1/serviceAccounts/live-${k}@example-live-1.iam.gserviceaccount.com roles/iam.serviceAccountUser principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}"
+        for k in ["receiver", "stop", "trigger"] : k => "projects/example-live-1/serviceAccounts/live-${k}@example-live-1.iam.gserviceaccount.com roles/iam.serviceAccountUser serviceAccount:live-deploy@example-live-1.iam.gserviceaccount.com"
       }
     )
-    error_message = "Three service accounts, and the live feed may only hand each to its part."
+    error_message = "Three service accounts, and live-deploy may only hand each to its part."
   }
 
   assert {
@@ -617,10 +625,53 @@ run "showcase" {
     condition = (
       google_project_iam_custom_role.live_public.permissions == toset(["run.services.setIamPolicy"])
       && google_project_iam_custom_role.live_public.project == "example-live-1"
-      && google_project_iam_member.live_public.member == "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}"
+      && google_project_iam_member.live_public.member == "serviceAccount:live-deploy@example-live-1.iam.gserviceaccount.com"
       && length(google_project_iam_member.live_public.condition) == 0
     )
     error_message = "The live feed may switch Cloud Run's invoker check off, and gets no other right to grant."
+  }
+
+  # Cloud Run takes no federated token directly, so GitHub's identities act through two accounts, each from exactly one subject.
+  assert {
+    condition = { for k, f in google_service_account_iam_member.federated : k => "${f.service_account_id} ${f.role} ${f.member}" } == {
+      deploy = "projects/example-live-1/serviceAccounts/live-deploy@example-live-1.iam.gserviceaccount.com roles/iam.workloadIdentityUser principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}"
+      look   = "projects/example-live-1/serviceAccounts/live-look@example-live-1.iam.gserviceaccount.com roles/iam.workloadIdentityUser principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.plan}"
+    }
+    error_message = "live-gcp may become live-deploy, and cloud-labs' plan live-look; no one else may become either."
+  }
+
+  # And no federated identity has any other right in showcase-live: every other grant there is to a service account.
+  assert {
+    condition = alltrue([
+      for m in concat(
+        [for m in concat(values(google_project_iam_member.live), values(google_project_iam_member.look), values(google_project_iam_member.trigger), [google_project_iam_member.live_secret, google_project_iam_member.live_services, google_project_iam_member.live_public, google_project_iam_member.look_custom, google_project_iam_member.receiver_database, google_project_iam_member.stop]) : m.member],
+        [for m in concat(values(google_service_account_iam_member.live_uses), [google_service_account_iam_member.stop_as_receiver]) : m.member],
+        [google_secret_manager_secret_iam_member.receiver.member, google_pubsub_topic_iam_member.monitoring.member],
+      ) : startswith(m, "serviceAccount:") && endswith(m, ".iam.gserviceaccount.com")
+    ])
+    error_message = "In showcase-live a GitHub identity may only become its one account; it holds nothing directly."
+  }
+
+  # The same, for anything added later: the two federated subjects are named in one place only, the binding above.
+  assert {
+    condition = (
+      length(google_service_account_iam_member.federated) == 2
+      && length(regexall("local[.](live|plan)_principal", file("showcase.tf"))) == 2
+      && length(regexall("local[.](live|plan)_principal", file("state.tf"))) == 0
+    )
+    error_message = "The live feed's and the plan's subjects may appear in showcase-live only as who may become live-deploy and live-look."
+  }
+
+  assert {
+    condition = (
+      toset([for a in values(google_service_account.github) : a.account_id]) == toset(["live-deploy", "live-look"])
+      && alltrue([for a in values(google_service_account.github) : a.project == "example-live-1"])
+      && toset([for m in values(google_project_iam_member.look) : m.role]) == toset(["roles/eventarc.viewer", "roles/monitoring.viewer", "roles/run.viewer", "roles/workflows.viewer"])
+      && google_project_iam_custom_role.look.permissions == toset(["datastore.databases.get", "datastore.databases.getMetadata", "datastore.databases.list", "datastore.indexes.get", "datastore.indexes.list", "secretmanager.secrets.get"])
+      && google_project_iam_member.look_custom.member == "serviceAccount:live-look@example-live-1.iam.gserviceaccount.com"
+      && alltrue([for p in google_project_iam_custom_role.look.permissions : can(regex("[.](get|getMetadata|list)$", p))])
+    )
+    error_message = "live-look reads configuration only: no data, no secret value, nothing it could change."
   }
 
   assert {

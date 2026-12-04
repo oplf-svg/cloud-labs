@@ -28,12 +28,14 @@ output "github_secrets" {
     cloud = "gcp"
     repos = {
       for repo in keys(local.subjects) : repo => merge({
-        repository = {
+        # cloud-labs' plan becomes live-look in the receiver's project, and the environment plan has only the repository's
+        # secrets: so the receiver's project id is the repository's too, there.
+        repository = merge({
           GCP_PROJECT_ID                 = var.project_id
           GCP_PROJECT_NUMBER             = data.google_project.deploy.number
           GCP_STATE_BUCKET               = google_storage_bucket.state.name
           GCP_WORKLOAD_IDENTITY_PROVIDER = google_iam_workload_identity_pool_provider.github.name
-        }
+        }, repo == "cloud-labs" ? { GCP_LIVE_PROJECT_ID = var.live_project_id } : {})
         production = repo == "cloud-labs" ? { GCP_SITE_PROJECT_ID = var.site_project_id } : {}
         # The night of cloud-labs checks that it is refused there.
         nightly-destroy = repo == "cloud-labs" ? { GCP_SHOWCASE_PROJECT_ID = var.live_project_id } : {}

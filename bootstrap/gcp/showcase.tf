@@ -2,14 +2,38 @@
 # role in either project, so no night and no other repo can reach them. Each project is deleted by the owner on its end date
 # (stacks.json, "until").
 #
-# In showcase-live the live feed's identity may manage the receiver's parts, and may hand each of three service accounts to
-# its one part. It may make no role and grant no right: what the three may do is decided here, where the owner reads it in
-# the plan. In showcase-site the site's deploy (the production identity of cloud-labs) may publish to Firebase Hosting, and
+# Cloud Run takes no token of a federated identity directly (Google's list of services that support federation's direct
+# access, Cloud Run's row). So in showcase-live GitHub's identities act through two service accounts of their own, and have no
+# other right there: the live feed's deploy (live-gcp) becomes live-deploy, and cloud-labs' plan becomes live-look, which can
+# only read. live-deploy may manage the receiver's parts, and may hand each of three service accounts to its one part. What
+# the three may do is decided here, where the owner reads it in the plan. In showcase-site the site's deploy (the production identity of cloud-labs) may publish to Firebase Hosting, and
 # nothing else.
 
 locals {
   live_principal = "principal://${local.principals}/subject/${local.live_subject}"
   site_principal = local.principal["cloud-labs/apply"]
+  plan_principal = local.principal["cloud-labs/plan"]
+
+  # The two accounts that GitHub's identities become in showcase-live, each from exactly one subject.
+  github_accounts = {
+    deploy = { subject = "live-gcp", description = "What the live feed's deploy (environment live-gcp) acts as. Manages the receiver." }
+    look   = { subject = "plan", description = "What cloud-labs' plan acts as. Reads the receiver's configuration and state; changes nothing." }
+  }
+  github_emails  = { for key in keys(local.github_accounts) : key => "live-${key}@${var.live_project_id}.iam.gserviceaccount.com" }
+  github_members = { for key, email in local.github_emails : key => "serviceAccount:${email}" }
+  deploy_member  = local.github_members["deploy"]
+  look_member    = local.github_members["look"]
+
+  # What live-look may read: the configuration of what live-deploy makes, never data, logs or the secret's value.
+  look_roles = ["roles/eventarc.viewer", "roles/monitoring.viewer", "roles/run.viewer", "roles/workflows.viewer"]
+  look_permissions = [
+    "datastore.databases.get",
+    "datastore.databases.getMetadata",
+    "datastore.databases.list",
+    "datastore.indexes.get",
+    "datastore.indexes.list",
+    "secretmanager.secrets.get",
+  ]
 
   region_live = var.region
 
@@ -19,7 +43,7 @@ locals {
   live_topic    = "live-stop"
   live_workflow = "live-stop"
 
-  # The live feed's own rights in showcase-live, by Google's predefined roles. None of them can set an IAM policy, make a
+  # live-deploy's rights in showcase-live, by Google's predefined roles. None of them can set an IAM policy, make a
   # role, make a key or turn a service on or off. The secret's value is not among them.
   live_roles = [
     "roles/datastore.owner",
@@ -77,15 +101,62 @@ resource "google_service_account" "live" {
   description  = each.value
 }
 
-# The live feed's deploy may give each account to its part, and that is all it may do with them.
+resource "google_service_account" "github" {
+  for_each = local.github_accounts
+
+  project      = var.live_project_id
+  account_id   = "live-${each.key}"
+  display_name = "live-${each.key}"
+  description  = each.value.description
+}
+
+# The only right of a GitHub identity in showcase-live: to become its one account. Nothing of the night, and no other subject.
+resource "google_service_account_iam_member" "federated" {
+  for_each = local.github_accounts
+
+  service_account_id = "projects/${var.live_project_id}/serviceAccounts/${local.github_emails[each.key]}"
+  role               = "roles/iam.workloadIdentityUser"
+  member             = each.value.subject == "plan" ? local.plan_principal : local.live_principal
+
+  depends_on = [google_service_account.github, google_iam_workload_identity_pool_provider.github]
+}
+
+# live-look: configuration only.
+resource "google_project_iam_member" "look" {
+  for_each = toset(local.look_roles)
+
+  project = var.live_project_id
+  role    = each.key
+  member  = local.look_member
+
+  depends_on = [google_service_account.github]
+}
+
+resource "google_project_iam_custom_role" "look" {
+  project     = var.live_project_id
+  role_id     = "liveLook"
+  title       = "Live feed: look"
+  description = "Sees Firestore's databases and indexes and the secret's metadata. No data, no value."
+  permissions = local.look_permissions
+}
+
+resource "google_project_iam_member" "look_custom" {
+  project = var.live_project_id
+  role    = google_project_iam_custom_role.look.id
+  member  = local.look_member
+
+  depends_on = [google_service_account.github]
+}
+
+# live-deploy may give each account to its part, and that is all it may do with them.
 resource "google_service_account_iam_member" "live_uses" {
   for_each = google_service_account.live
 
   service_account_id = "projects/${var.live_project_id}/serviceAccounts/${local.live_emails[each.key]}"
   role               = "roles/iam.serviceAccountUser"
-  member             = local.live_principal
+  member             = local.deploy_member
 
-  depends_on = [google_iam_workload_identity_pool_provider.github]
+  depends_on = [google_service_account.github]
 }
 
 resource "google_project_iam_member" "live" {
@@ -93,9 +164,9 @@ resource "google_project_iam_member" "live" {
 
   project = var.live_project_id
   role    = each.key
-  member  = local.live_principal
+  member  = local.deploy_member
 
-  depends_on = [google_iam_workload_identity_pool_provider.github]
+  depends_on = [google_service_account.github]
 }
 
 resource "google_project_iam_custom_role" "live_secret" {
@@ -109,9 +180,9 @@ resource "google_project_iam_custom_role" "live_secret" {
 resource "google_project_iam_member" "live_secret" {
   project = var.live_project_id
   role    = google_project_iam_custom_role.live_secret.id
-  member  = local.live_principal
+  member  = local.deploy_member
 
-  depends_on = [google_iam_workload_identity_pool_provider.github]
+  depends_on = [google_service_account.github]
 }
 
 # The receiver answers GitHub, which cannot sign in to Google: so Cloud Run's own check of who may call it is switched off,
@@ -129,9 +200,9 @@ resource "google_project_iam_custom_role" "live_public" {
 resource "google_project_iam_member" "live_public" {
   project = var.live_project_id
   role    = google_project_iam_custom_role.live_public.id
-  member  = local.live_principal
+  member  = local.deploy_member
 
-  depends_on = [google_iam_workload_identity_pool_provider.github]
+  depends_on = [google_service_account.github]
 }
 
 # Sees which services are on, and has its calls counted against the project. Turns none on or off.
@@ -146,9 +217,9 @@ resource "google_project_iam_custom_role" "live_services" {
 resource "google_project_iam_member" "live_services" {
   project = var.live_project_id
   role    = google_project_iam_custom_role.live_services.id
-  member  = local.live_principal
+  member  = local.deploy_member
 
-  depends_on = [google_iam_workload_identity_pool_provider.github]
+  depends_on = [google_service_account.github]
 }
 
 # The secret, without a value. The owner adds its one version by hand; no deploy and no state holds it.

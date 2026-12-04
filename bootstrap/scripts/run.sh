@@ -21,7 +21,7 @@ cloud=${1:-}
 case "$cloud" in
   aws) expected=150 live=live-aws.json ;;
   azure) expected=111 live=live.json ;;
-  gcp) expected=93 live=live-gcp.json ;;
+  gcp) expected=103 live=live-gcp.json ;;
   *)
     echo "usage: run.sh aws | azure | gcp" >&2
     exit 2
