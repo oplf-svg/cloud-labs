@@ -6,7 +6,7 @@ import { CLAIMS } from "../../text/claims.ts";
 import { AS_OF, NIGHT } from "../../text/machines.ts";
 import { day, everyLang } from "../../text/paths.ts";
 import { ALL_RUNS, DEPLOYED, RUNS, WORDS, entryName, newerRuns, runsName, wrongIn } from "../../text/recordings.ts";
-import { stageOf, where } from "../../text/stages.ts";
+import { stageOf, whereSaid } from "../../text/stages.ts";
 import { DOORS, STAGES, type Lang } from "../../text/types.ts";
 import { colon } from "../../text/typeset.ts";
 
@@ -33,10 +33,10 @@ const all = [...RUNS.map((run) => ({ run, workflow: "sign-in.yml" })), ...DEPLOY
         <h2 class="group" id={`status-${stage}`}><span class={`status ${stage}`}>{proof.stages[stage]}</span></h2>
         {stage !== "planned" && <p class="quiet-text about">{proof.about[stage]}</p>}
         <ul class="claims">
-          {CLAIMS.filter((claim) => stageOf(claim) === stage).map((claim) => ({ claim, ...where(claim, lang) })).map(({ claim, on, off, notYet }) => (
+          {CLAIMS.filter((claim) => stageOf(claim) === stage).map((claim) => ({ claim, said: whereSaid(claim, lang, proof) })).map(({ claim, said }) => (
             <li id={claim.id} data-doors={claim.doors.join(" ")}>
               <p class="text">{claim.claim[lang]}</p>
-              {(on || off || notYet) && <p class="where">{[on && proof.on(on), off && proof.failed(off), notYet && proof.notYet(notYet)].filter(Boolean).join(" ")}</p>}
+              {said.length > 0 && <p class="where">{said.map((piece) => (piece.cloud ? <span class="cloud-name" data-cloud={piece.cloud}>{piece.text}</span> : piece.text))}</p>}
               <div class="proof">
                 <code>{claim.project}</code>
                 {claim.evidence.length > 0 && <ul aria-label={proof.evidence}>{claim.evidence.map((link) => <li><a href={link.href}>{link.text[lang]}</a></li>)}</ul>}
