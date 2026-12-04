@@ -60,7 +60,7 @@ export const STACK_FILES: Record<string, string> = Object.fromEntries(Object.ent
 export const TERRAFORM: Stack[] = readStacks(STACK_FILES, IDS);
 
 /** The stacks that the night knows of, and on which clouds each one lives. */
-export const DECLARED: { name: string; clouds: string[]; night: string }[] = JSON.parse(STACKS_FILE).stacks;
+export const DECLARED: { name: string; clouds: string[]; night: string; until?: string }[] = JSON.parse(STACKS_FILE).stacks;
 
 /** The environments and whether a person has to approve each job in it, as the checks before every deploy hold GitHub to. */
 export function environments(checks = CHECKS, cost: Record<string, Record<string, string>> = COST): Map<string, boolean> {

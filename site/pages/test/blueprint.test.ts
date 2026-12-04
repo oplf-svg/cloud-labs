@@ -28,7 +28,9 @@ describe("A3, the blueprint of each cloud", () => {
     // on Azure the bootstrap's 31 and the receiver's own identity and role assignment); each receiver has its own nodes.
     expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["alerts:monitoring:2", "cdn:delivery:2", "cost:cost:1", "edge:compute:2", "feed:data:1", "files:data:6", "identity:identity:21", "other:other:1", "receiver:compute:4", "schedule:monitoring:4", "state:state:7", "stop:monitoring:1", "watch:monitoring:4"]);
     expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "cost:1", "feed:2", "identity:33", "other:5", "receiver:4", "state:3", "stop:2", "vault:2", "watch:6"]);
-    expect(nodesOf(of("gcp")).map((node) => node.id).toSorted()).toEqual(["cost", "identity", "monitoring", "other", "state"]);
+    // Google's showcase apart, by the project that each block names (counted by a person from bootstrap/gcp/showcase.tf: in
+    // showcase-live 4 roles, 7 grants, the receivers' accounts and 2 grants on them; in showcase-site 1 grant).
+    expect(nodesOf(of("gcp")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cost:cost:2", "identity:identity:17", "monitoring:monitoring:2", "other:other:1", "showcase-live-alerts:monitoring:2", "showcase-live-budget:cost:1", "showcase-live-identity:identity:14", "showcase-live-secret:identity:2", "showcase-live-topic:monitoring:2", "showcase-site-identity:identity:1", "state:state:2"]);
     const stranger: Resource = { stack: "site/infra/aws", type: "aws_lambda_function", name: "x", settings: [], many: null, parent: null, body: [] };
     expect(() => nodesOf([stranger])).toThrow(/no place in the blueprint/);
     // azapi by its service: one of no known service in the receiver's stack has no place either.
@@ -46,7 +48,7 @@ describe("A3, the blueprint of each cloud", () => {
   });
 
   it("stops rather than put more links on one side than it has room for", () => {
-    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", approval: "a", count: (n: number) => String(n) };
+    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n) };
     const many = Array.from({ length: 6 }, () => ({ from: "visitor", to: "cdn", kind: "request" as const, label: null, evidence: [] }));
     expect(() => blueprint("aws", nodesOf(of("aws")), many, [], null, words)).toThrow(/more links on one side/);
     expect(() => blueprint("aws", nodesOf(of("aws")), many.slice(1), [], null, words)).not.toThrow();
@@ -171,7 +173,7 @@ describe("A3, the blueprint of each cloud", () => {
 
   it("stops rather than draw a link through a box", () => {
     const nodes = nodesOf(of("aws"));
-    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", approval: "a", count: (n: number) => String(n) };
+    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n) };
     expect(() => blueprint("aws", nodes, linksOf("aws", of("aws"), JOBS, approves), stagesOf("aws", SITE), null, words)).not.toThrow();
     expect(crossings(blueprint("aws", nodes, linksOf("aws", of("aws"), JOBS, approves), stagesOf("aws", SITE), null, words))).toEqual([]);
     // A line straight through a box between its two ends is found.

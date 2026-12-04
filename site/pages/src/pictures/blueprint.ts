@@ -40,15 +40,46 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   { stack: /^bootstrap\/gcp$/, type: /^google_storage_bucket/, node: "state", place: "state", glyph: "database", product: "Cloud Storage", icon: "gcp-cloud-storage" },
   { stack: /^bootstrap\/gcp$/, type: /^google_bigquery_dataset/, node: "cost", place: "cost", glyph: "coin", product: "BigQuery", icon: "gcp-bigquery" },
   { stack: /^bootstrap\/gcp$/, type: /^google_logging_log_view/, node: "monitoring", place: "monitoring", glyph: "chart", product: "Cloud Logging" },
-  { stack: /^bootstrap\/gcp$/, type: /^google_(?:iam_workload_identity_pool|project_iam_custom_role|project_iam_member)/, node: "identity", place: "identity", glyph: "key", product: "IAM" },
+  { stack: /^bootstrap\/gcp$/, type: /^google_(?:iam_workload_identity_pool|project_iam_custom_role|project_iam_member|service_account)/, node: "identity", place: "identity", glyph: "key", product: "IAM" },
+  // The Google showcase's own: the receiver's secret, the topic that its stop listens to, where its alarms go, its budget.
+  { stack: /^bootstrap\/gcp$/, type: /^google_secret_manager_secret(?:_iam_member)?$/, node: "secret", place: "identity", glyph: "key", product: "Secret Manager" },
+  { stack: /^bootstrap\/gcp$/, type: /^google_pubsub_topic(?:_iam_member)?$/, node: "topic", place: "monitoring", glyph: "pipeline", product: "Pub/Sub" },
+  { stack: /^bootstrap\/gcp$/, type: /^google_monitoring_notification_channel$/, node: "alerts", place: "monitoring", glyph: "chart", product: "Cloud Monitoring" },
+  { stack: /^bootstrap\/gcp$/, type: /^google_billing_budget$/, node: "budget", place: "cost", glyph: "coin", product: "Cloud Billing" },
   { stack: /^bootstrap\//, type: /^(?:random_id|azurerm_resource_group|azurerm_management_lock)$/, node: "other", place: "other", glyph: "box", product: "" },
 ];
 
 export const LAYERS: Layer[] = ["delivery", "compute", "data"];
 export const PLATFORM: Platform[] = ["identity", "state", "cost", "monitoring", "other"];
 
+/** The projects of the Google showcase, apart from the bootstrap's and the stacks': each resource of bootstrap/gcp is in the
+ * project that its lines name, by the variable or the data source of the project (its project, its account's path, its budget's
+ * billing account). A project named any other way, or two, stop the build. */
+export type Project = "showcase-site" | "showcase-live";
+export const PROJECTS: Record<string, Project | null> = {
+  "var.project_id": null,
+  "var.bootstrap_project_id": null,
+  "data.google_project.deploy": null,
+  "var.site_project_id": "showcase-site",
+  "var.live_project_id": "showcase-live",
+  "data.google_project.live": "showcase-live",
+};
+/** The project of a Google resource, by the projects that its lines name; none for a resource of another cloud. */
+export function projectOf(one: Resource): Project | null {
+  if (!one.type.startsWith("google_")) return null;
+  const named = one.body.flatMap((line) => [...line.matchAll(/\b(?:var\.[a-z_]*project[a-z_]*|data\.google_project\.[a-z_]+)\b/g)].map((hit) => hit[0]));
+  const found = [...new Set(named.map((said) => {
+    if (!(said in PROJECTS)) throw new Error(`${one.stack}/${one.type}.${one.name} names a project that the blueprint does not know: ${said}`);
+    return PROJECTS[said]!;
+  }))];
+  if (found.length > 1) throw new Error(`${one.stack}/${one.type}.${one.name} names two projects`);
+  return found[0] ?? null;
+}
+
 export interface Node {
   id: string;
+  /** For Google: the showcase's project that it is in, apart from the others. */
+  project?: Project;
   place: Layer | Platform;
   glyph: Glyph;
   /** The owner's icon for it, where a package has one. */
@@ -68,8 +99,12 @@ export function nodesOf(resources: Resource[]): Node[] {
     const owner = one.parent ? resources.find((other) => other.stack === one.stack && `${other.type}.${other.name}` === one.parent)! : one;
     const rule = NODE_RULES.find((r) => r.stack.test(owner.stack) && r.type.test(owner.type) && (!r.name || r.name.test(owner.name)) && (!r.service || r.service.test(owner.service ?? "")));
     if (!rule) throw new Error(`${key(one)} has no place in the blueprint`);
-    let node = nodes.find((n) => n.id === rule.node);
-    if (!node) nodes.push((node = { id: rule.node, place: rule.place, glyph: rule.glyph, ...(rule.icon ? { icon: rule.icon } : {}), product: rule.product, resources: [] }));
+    // A part is in its owner's project; a part that names one itself names the same.
+    const project = projectOf(owner);
+    if (one !== owner && one.type.startsWith("google_") && projectOf(one) !== null && projectOf(one) !== project) throw new Error(`${key(one)} is in another project than ${owner.type}.${owner.name}`);
+    const id = project ? `${project}-${rule.node}` : rule.node;
+    let node = nodes.find((n) => n.id === id);
+    if (!node) nodes.push((node = { id, place: rule.place, glyph: rule.glyph, ...(rule.icon ? { icon: rule.icon } : {}), product: rule.product, ...(project ? { project } : {}), resources: [] }));
     else if (!node.product && rule.product) node.product = rule.product;
     node.resources.push(key(one));
   }
@@ -240,6 +275,8 @@ export interface BlueprintWords {
   layer: Record<Layer, string>;
   platform: Record<Platform, string>;
   platformTitle: string;
+  /** The title of a project of the showcase. */
+  showcase: (project: Project) => string;
   approval: string;
   count: (n: number) => string;
 }
@@ -251,6 +288,16 @@ export interface Region {
   where: string;
   kind: "region" | "settings";
   layer: Layer;
+}
+
+/** The platform's nodes in the order of its parts. */
+export const byPlatform = (nodes: Node[]) => nodes.filter((node) => (PLATFORM as string[]).includes(node.place)).toSorted((a, b) => PLATFORM.indexOf(a.place as Platform) - PLATFORM.indexOf(b.place as Platform));
+/** The nodes of no project of the showcase. */
+export const ownNodes = (nodes: Node[]) => nodes.filter((node) => !node.project);
+/** Each project of the showcase that has nodes, in order, with its nodes; a project draws only a platform, or the build stops. */
+export function showcases(nodes: Node[]): [Project, Node[]][] {
+  for (const node of nodes) if (node.project && !(PLATFORM as string[]).includes(node.place)) throw new Error(`${node.id}: a project of the showcase draws only its platform`);
+  return (["showcase-site", "showcase-live"] as const).map((project) => [project, byPlatform(nodes.filter((node) => node.project === project))] as [Project, Node[]]).filter(([, here]) => here.length > 0);
 }
 
 /** One cloud's blueprint. `region`: the region of its site's stack, on the layer it belongs to, where the code writes it. */
@@ -306,10 +353,10 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
   const account = box("account-title", left + GAP, inner - 2 * GAP, "boundary", [{ text: words.account, style: "note" }]);
   shapes.splice(shapes.indexOf(account), 1);
   y += LINE;
-  const lane = (title: string, list: Node[]) => {
+  const lane = (title: string, list: Node[], id = `lane-${title}`) => {
     const top = y;
     y += 4;
-    const label = box(`lane-${title}`, left + 2 * GAP, inner - 4 * GAP, "lane", [{ text: title, style: "note" }]);
+    const label = box(id, left + 2 * GAP, inner - 4 * GAP, "lane", [{ text: title, style: "note" }]);
     shapes.splice(shapes.indexOf(label), 1);
     // The title wraps as a box's words do. Room under it, where links run into the boxes without touching its letters.
     y += label.lines.length * LINE + 6;
@@ -321,17 +368,29 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
       lines.push({ text: words.count(node.resources.length), style: "note" });
       return { id: node.id, lines, glyph: node.glyph, extra: { resources: node.resources, ...(official && node.icon ? { icon: iconPath(node.icon) } : {}) } };
     }), left + 3 * GAP, inner - 6 * GAP, "node", 2);
-    shapes.push({ id: `lane-${title}`, x: left + 2 * GAP, y: top, w: inner - 4 * GAP, h: y - top, kind: "lane", lines: label.lines, dashed: true });
+    shapes.push({ id, x: left + 2 * GAP, y: top, w: inner - 4 * GAP, h: y - top, kind: "lane", lines: label.lines, dashed: true });
     y += GAP;
   };
+  const own = ownNodes(nodes);
   for (const layer of LAYERS) {
-    const here = nodes.filter((node) => node.place === layer);
+    const here = own.filter((node) => node.place === layer);
     if (here.length > 0) lane(region && region.layer === layer ? `${words.layer[layer]} · ${region.kind === "region" ? words.region(region.where) : words.settingsIn(region.where)}` : words.layer[layer], here);
   }
-  const platform = nodes.filter((node) => (PLATFORM as string[]).includes(node.place)).toSorted((a, b) => PLATFORM.indexOf(a.place as Platform) - PLATFORM.indexOf(b.place as Platform));
+  const platform = byPlatform(own);
   if (platform.length > 0) lane(words.platformTitle, platform);
   shapes.push({ id: "account", x: left + GAP, y: accountTop, w: inner - 2 * GAP, h: y - accountTop, kind: "boundary", lines: [{ text: words.account, style: "note" }], dashed: true });
   y += GAP;
+  // Each project of the showcase, apart, under the others: its own platform, and when it goes.
+  for (const [project, here] of showcases(nodes)) {
+    const top = y;
+    y += 6;
+    const title = box(`${project}-title`, left + GAP, inner - 2 * GAP, "boundary", [{ text: words.showcase(project), style: "note" }]);
+    shapes.splice(shapes.indexOf(title), 1);
+    y += title.lines.length * LINE;
+    lane(words.platformTitle, here, `lane-${project}`);
+    shapes.push({ id: project, x: left + GAP, y: top, w: inner - 2 * GAP, h: y - top, kind: "boundary", lines: title.lines, dashed: true });
+    y += GAP;
+  }
   shapes.push({ id: "cloud", x: left, y: cloudTop, w: inner, h: y - cloudTop, kind: "cloud", lines: [{ text: words.cloud, style: "title" }] });
   y += GAP;
   // The links, numbered, each in a channel of its own: requests on the left, control on the right. Each leaves its box from

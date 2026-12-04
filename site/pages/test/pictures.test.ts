@@ -375,7 +375,9 @@ describe("A5, each cloud stands alone", () => {
     expect(alone(flows, [...TERRAFORM, one("feed/infra", "azure")], feed, CLOUDS).waiting).toEqual([...ALONE.waiting, "feed"]);
     expect(() => alone(flows, [...TERRAFORM, one("feed/infra", "aws")], feed, CLOUDS)).toThrow(/feed\/infra names another cloud than its own/);
     expect(() => alone(flows, [...TERRAFORM, one("feed/infra", "azure"), one("feed/infra/azure", "azure")], feed, CLOUDS)).toThrow(/feed: the folders are not one for each of its clouds/);
-    expect(() => alone(flows, TERRAFORM, feed, CLOUDS)).toThrow(/feed: the folders/);
+    // Named, with no folder yet: not deployed yet. A folder of a stack by a name that stacks.json does not have stops the build.
+    expect(alone(flows, TERRAFORM, feed, CLOUDS).waiting).toEqual([...ALONE.waiting, "feed"]);
+    expect(() => alone(flows, [...TERRAFORM, one("fed/infra", "azure")], feed, CLOUDS)).toThrow(/fed\/infra is a stack that stacks.json does not name/);
     // Once a workflow runs its deploy, it is held to one deploy on its cloud, as the site is.
     const deploys = [...flows, { file: "feed.yml", jobs: [job("deploy", { clouds: ["azure"], deploys: true, deployed: "feed" })] }];
     expect(alone(deploys, [...TERRAFORM, one("feed/infra", "azure")], feed, CLOUDS).waiting).toEqual(ALONE.waiting);
