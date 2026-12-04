@@ -63,14 +63,25 @@ variable "alert_mail" {
   }
 }
 
+# Google's budgets are in the billing account's own currency, which is not always USD (it was COP when the showcase began).
+# So the amount has no default: run.sh reads the currency from the billing account, shows it, and asks for the amount in it.
 variable "live_budget" {
-  description = "Monthly budget of the receiver's project, in the billing account's own currency. Mails at half and at all."
+  description = "Monthly budget of the receiver's project, a whole amount in the billing account's own currency (live_budget_currency). Mails at half and at all."
   type        = number
-  default     = 5
 
   validation {
-    condition     = var.live_budget > 0 && var.live_budget <= 20
-    error_message = "live_budget is a small number above 0."
+    condition     = var.live_budget > 0 && floor(var.live_budget) == var.live_budget
+    error_message = "live_budget is a whole amount above 0, in the billing account's currency."
+  }
+}
+
+variable "live_budget_currency" {
+  description = "The billing account's currency, as Google names it (for example USD or COP). run.sh reads it from the account; Google refuses a budget in any other."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Z]{3}$", var.live_budget_currency))
+    error_message = "live_budget_currency is a currency code of three capital letters."
   }
 }
 

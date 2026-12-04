@@ -258,6 +258,14 @@ gcp_setup() {
   if [ "$(gcloud billing projects describe "$TF_VAR_site_project_id" --format='value(billingEnabled)')" = True ]; then
     stop "Project $TF_VAR_site_project_id is linked to billing. It must not be: see the showcase's steps of the runbook. Nothing was changed."
   fi
+  # The receiver's budget is in its billing account's own currency, which need not be USD. Google's answer is the currency.
+  account=$(gcloud billing projects describe "$TF_VAR_live_project_id" --format='value(billingAccountName)')
+  TF_VAR_live_budget_currency=$(gcloud billing accounts describe "${account#billingAccounts/}" --format='value(currencyCode)')
+  [[ $TF_VAR_live_budget_currency =~ ^[A-Z]{3}$ ]] || stop "Google gave no currency for the receiver's billing account. Nothing was changed."
+  TF_VAR_live_budget=${TF_VAR_live_budget:-$(ask "Monthly budget of the receiver's project, a whole amount in $TF_VAR_live_budget_currency (the account's currency; about 5 USD): ")}
+  [[ $TF_VAR_live_budget =~ ^[1-9][0-9]*$ ]] || stop "The budget has to be a whole amount above 0. Nothing was changed."
+  export TF_VAR_live_budget TF_VAR_live_budget_currency
+  echo "Budget of the receiver's project: $TF_VAR_live_budget $TF_VAR_live_budget_currency a month."
   where="Google Cloud projects $TF_VAR_project_id, $TF_VAR_bootstrap_project_id, $TF_VAR_site_project_id and $TF_VAR_live_project_id"
 
   confirm "This turns on the Google APIs in services.json in four projects, and takes away in $TF_VAR_project_id: the Editor role of the default service account, and three roles of apply that it no longer has." || stop "Nothing was changed."

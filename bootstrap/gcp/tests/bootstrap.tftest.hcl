@@ -60,6 +60,8 @@ variables {
   site_project_id      = "example-site-1"
   live_project_id      = "example-live-1"
   alert_mail           = "someone@example.com"
+  live_budget          = 18000
+  live_budget_currency = "COP"
 
   # Written out again here on purpose, so that a change to subjects.json fails the test.
   repo_ids = {
@@ -598,10 +600,20 @@ run "showcase" {
     condition = (
       google_billing_budget.live.billing_account == "000000-111111-222222"
       && google_billing_budget.live.budget_filter[0].projects == toset(["projects/210987654321"])
-      && google_billing_budget.live.amount[0].specified_amount[0].units == "5"
+      && google_billing_budget.live.amount[0].specified_amount[0].units == "18000"
+      && google_billing_budget.live.amount[0].specified_amount[0].currency_code == "COP"
       && [for r in google_billing_budget.live.threshold_rules : r.threshold_percent] == [0.5, 1]
     )
-    error_message = "A budget of 5 a month on the receiver's project, with mails at half and at all."
+    error_message = "The budget the owner typed, in the billing account's own currency, with mails at half and at all."
+  }
+
+  # No default amount or currency: a default of 5 was 5 COP once, which mailed at once and meant nothing.
+  assert {
+    condition = alltrue([
+      for name in ["live_budget", "live_budget_currency"] :
+      !strcontains(regex("(?s)variable \"${name}\" \\{.*?\\n\\}\\n", file("variables.tf")), "default")
+    ]) && google_billing_budget.live.amount[0].specified_amount[0].currency_code == var.live_budget_currency
+    error_message = "The budget's amount and currency have no default: run.sh asks for the amount and reads the currency."
   }
 
   assert {
@@ -737,6 +749,16 @@ run "stops_when_google_gives_no_billing_account" {
   override_data {
     target = data.google_project.live
     values = { number = "210987654321", billing_account = "" }
+  }
+}
+
+run "rejects_a_budget_that_is_no_whole_amount_or_currency" {
+  command         = plan
+  expect_failures = [var.live_budget, var.live_budget_currency]
+
+  variables {
+    live_budget          = 4.5
+    live_budget_currency = "usd"
   }
 }
 

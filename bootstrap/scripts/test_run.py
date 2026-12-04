@@ -83,7 +83,9 @@ elif tool == "az":
     elif "federated-credential list" in line: say("\n".join(trusted))
     else: sys.exit("az? " + line)
 elif tool == "gcloud":
-    if "billing projects describe" in line and "example-site-1" in line: say(conf.get("site_billing", ""))
+    if "billing projects describe" in line and "billingAccountName" in line: say("billingAccounts/000000-AAAAAA-BBBBBB")
+    elif "billing accounts describe 000000-AAAAAA-BBBBBB" in line and "currencyCode" in line: say(conf.get("currency", "COP"))
+    elif "billing projects describe" in line and "example-site-1" in line: say(conf.get("site_billing", ""))
     elif "billing projects describe" in line: say(conf.get("billing", "True"))
     elif "projects describe example-site-1" in line and conf.get("no_site"): sys.exit("NOT_FOUND")
     elif "services enable" in line or "service-accounts describe" in line: pass
@@ -114,7 +116,7 @@ print(json.loads((pathlib.Path(os.environ["BOX"]) / "conf.json").read_text()).ge
 """
 
 # What must not be in a file that others may read.
-PRIVATE = ["111122223333", "admin", "00000000-0000-0000-0000-000000000000", "Example", "someone", "example-project-1", "example-bootstrap-1", "example-site-1", "example-live-1", "alerts@example.com", "210987654321", "tfstate-0a1b2c3d", "owner@example.com", "repo:", "/"]
+PRIVATE = ["111122223333", "admin", "00000000-0000-0000-0000-000000000000", "Example", "someone", "example-project-1", "example-bootstrap-1", "example-site-1", "example-live-1", "alerts@example.com", "000000-AAAAAA-BBBBBB", "210987654321", "tfstate-0a1b2c3d", "owner@example.com", "repo:", "/"]
 
 
 class Run(unittest.TestCase):
@@ -156,6 +158,7 @@ class Run(unittest.TestCase):
             "TF_VAR_site_project_id": "example-site-1",
             "TF_VAR_live_project_id": "example-live-1",
             "TF_VAR_alert_mail": "alerts@example.com",
+            "TF_VAR_live_budget": "18000",
         }
 
     def go(self, cloud, answer="yes", github=0, env=None, **conf):
@@ -190,7 +193,7 @@ class Run(unittest.TestCase):
             if not data:
                 break
             self.out += data.decode(errors="replace")
-            if len(re.findall("Type yes to go on: |Id of the [^:]*: |Mail address for [^:]*: ", self.out)) > given and given < len(answers):
+            if len(re.findall("Type yes to go on: |Id of the [^:]*: |Mail address for [^:]*: |Monthly budget of [^:]*: ", self.out)) > given and given < len(answers):
                 os.write(terminal, answers[given].encode())
                 given += 1
         else:
@@ -254,8 +257,8 @@ class Run(unittest.TestCase):
                 self.assertTrue(self.applied())
 
     def test_what_is_typed_early_is_no_project(self):
-        names = ("TF_VAR_project_id", "TF_VAR_bootstrap_project_id", "TF_VAR_site_project_id", "TF_VAR_live_project_id", "TF_VAR_alert_mail")
-        answers = ("example-project-1\n", "example-bootstrap-1\n", "example-site-1\n", "example-live-1\n", "alerts@example.com\n", "yes\n", "no\n")
+        names = ("TF_VAR_project_id", "TF_VAR_bootstrap_project_id", "TF_VAR_site_project_id", "TF_VAR_live_project_id", "TF_VAR_alert_mail", "TF_VAR_live_budget")
+        answers = ("example-project-1\n", "example-bootstrap-1\n", "example-site-1\n", "example-live-1\n", "alerts@example.com\n", "18000\n", "yes\n", "no\n")
         self.assertEqual(self.type("gcp", "another-project-1\n", *answers, without=names), 1, self.out)
         self.assertIn("Google Cloud projects example-project-1, example-bootstrap-1, example-site-1 and example-live-1", self.out)
 
@@ -421,6 +424,17 @@ class Run(unittest.TestCase):
                 self.assertIn(words, self.out)
                 self.assertNotIn("services enable", self.log())
                 self.assertFalse(self.applied())
+
+    def test_the_receivers_budget_is_in_its_accounts_currency(self):
+        self.assertEqual(self.go("gcp"), 0, self.out)
+        self.assertIn("Budget of the receiver's project: 18000 COP a month.", self.out)
+        self.assertNotIn("000000-AAAAAA-BBBBBB", self.out)
+        for conf, env, words in (({"currency": ""}, {}, "no currency"), ({}, {"TF_VAR_live_budget": "5.5"}, "whole amount"), ({}, {"TF_VAR_live_budget": "0"}, "whole amount")):
+            with self.subTest(conf=conf, env=env):
+                self.setUp()
+                self.assertEqual(self.go("gcp", env=env, **conf), 1)
+                self.assertIn(words, self.out)
+                self.assertNotIn("services enable", self.log())
 
     def test_the_four_projects_of_google_are_four(self):
         for name in ("TF_VAR_site_project_id", "TF_VAR_live_project_id"):
