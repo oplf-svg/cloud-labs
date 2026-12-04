@@ -368,7 +368,7 @@ class Live(unittest.TestCase):
         made = [line for line in world.order if line.startswith(("POST", "PATCH")) and not line.endswith("/channels/live/releases")]
         self.assertEqual((made, len(world.versions), world.channel), ([], 1, "86400s"))
         self.assertEqual([line for line in world.order if line.endswith("/files")], [f"GET /v1beta1/sites/{FIRST}/versions/v1/files"] * 3)
-        self.assertIn(f"The site: {FIRST}.\nThe version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
+        self.assertIn(f"The site: {FIRST}.\nFirebase lists each file by the SHA-256 of the packed bytes.\nThe version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
         self.assertIn("ok   something sent to it: ignored\n", output)
         self.assertTrue(world.asked and all(url.startswith((f"https://{FIRST}.web.app/", f"http://{FIRST}.web.app/")) for url in world.asked), world.asked)
 
@@ -390,8 +390,8 @@ class Live(unittest.TestCase):
             world.released = None
 
         another = "Stopped. The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it."
-        files = "Stopped. The version on the preview channel holds other files than were looked at. Run all jobs again."
-        cases = {other_mark: another, unfinished: another, other_files: files, fewer_files: files, nothing_shown: "Stopped. The preview channel shows no version of this site. Run all jobs again."}
+        files = "Stopped. The version on the preview channel holds other files than were looked at: {}. Run all jobs again."
+        cases = {other_mark: another, unfinished: another, other_files: files.format("0 missing, 0 more, 1 with other bytes (/index.html)"), fewer_files: files.format("1 missing (/files.txt), 0 more, 0 with other bytes"), nothing_shown: "Stopped. The preview channel shows no version of this site. Run all jobs again."}
         for change, said in cases.items():
             with self.subTest(change.__name__):
                 world, mark = self.previewed()
@@ -412,6 +412,46 @@ class Live(unittest.TestCase):
         world.versions[world.released] = world.versions[f"sites/{FIRST}/versions/v1"]
         code, output = self.go("apply", world, mark)
         self.assertEqual((code, output.splitlines()[-1], world.on_live), (1, "Stopped. The preview channel shows no version of this site. Run all jobs again.", None))
+
+    def test_takes_the_files_listed_by_the_hash_of_their_bytes_as_built_too(self):
+        # Firebase takes the hash of the packed bytes, and its list says only "the SHA256 content hash": the first real run
+        # (4 Dec, run 47430909346) stopped at this comparison. Either hash stands for exactly the bytes that were built.
+        world, mark = self.previewed()
+        listed = world.versions[world.released]["files"]
+        for path in listed:
+            listed[path] = hashlib.sha256(FILES[path[1:]]).hexdigest().upper()
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, world.on_live), (0, world.released), output)
+        self.assertIn("Firebase lists each file by the SHA-256 of the bytes as built.\n", output)
+        # A hash of other bytes, in either form, is still other bytes.
+        world, mark = self.previewed()
+        world.versions[world.released]["files"]["/index.html"] = hashlib.sha256(b"<h1>other</h1>").hexdigest()
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, world.on_live), (1, None))
+        self.assertIn("1 with other bytes (/index.html)", output)
+
+    def test_names_what_differs_and_nothing_that_google_could_have_written(self):
+        # Paths of the site by name, at most five of each, with how many; never a hash; a path in another form not at all.
+        world, mark = self.previewed()
+        listed = world.versions[world.released]["files"]
+        stored = dict(listed)
+        listed.clear()
+        listed.update({"/" + f"x{n}.html": "0" * 64 for n in range(7)})
+        listed["/a b<script>"] = "1" * 64
+        listed["/index.html"] = stored["/index.html"]
+        code, output = self.go("apply", world, mark)
+        last = output.splitlines()[-1]
+        self.assertEqual((code, world.on_live), (1, None))
+        self.assertIn(f": {len(FILES) - 1} missing (", last)
+        self.assertIn("8 more ((a path of another form), /x0.html, /x1.html, /x2.html, /x3.html, …)", last)
+        self.assertIn(", 0 with other bytes. Run all jobs again.", last)
+        self.assertNotIn("<script>", output)
+        # One file more than was built, and nothing else different, is still not what was looked at.
+        world, mark = self.previewed()
+        world.versions[world.released]["files"]["/extra.html"] = "2" * 64
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, world.on_live, output.splitlines()[-1]), (1, None, "Stopped. The version on the preview channel holds other files than were looked at: 0 missing, 1 more (/extra.html), 0 with other bytes. Run all jobs again."))
+        self.assertNotRegex(last, "[0-9a-f]{32}")
 
     def test_makes_no_site_and_takes_only_what_was_looked_at(self):
         world = GoogleWorld()

@@ -72,7 +72,10 @@ receiver on Google lets in that origin alone). There is no Terraform stack for i
 the site through Firebase's own API.
 
 - The live step uploads nothing and makes nothing. It takes the version that the preview channel shows, and only if that
-  version carries this run's mark and holds exactly the files that were looked at. A preview that has ended, or that shows
+  version carries this run's mark and holds exactly the files that were looked at. Firebase takes each file by the SHA-256
+  of its packed (gzipped) bytes, and its list of a version's files may give that hash or the one of the bytes as built:
+  either is taken, since both stand for exactly those bytes. When the files differ, the stop names how many are missing,
+  more or of other bytes, and the first few paths, never a hash. A preview that has ended, or that shows
   another run's version, stops it before anything is released: then run all jobs again.
 - The pages name the copy's address once a deploy on file has put it there (`places.json`); until then they say it is built
   and not live yet. Its receiver is in `receivers.json`, and `hosting.json` lets the pages reach that one alone.

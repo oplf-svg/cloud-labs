@@ -783,23 +783,50 @@ def to_live(google, site, files, mark):
         raise Stop("The preview channel shows no version of this site. Run all jobs again.")
     if version.get("status") != "FINALIZED" or (version.get("labels") or {}).get("mark") != mark[:32]:
         raise Stop("The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it.")
-    packed = {"/" + path: hashlib.sha256(gzip.compress(body, mtime=0)).hexdigest() for path, body in files.items()}
     held, token = {}, ""
     while True:
         page = google("GET", f"{name}/files?pageSize=1000" + (f"&pageToken={urllib.parse.quote(token)}" if token else ""), what="list the version's files")
         for one in page.get("files") or []:
-            held[str(one.get("path"))] = one.get("hash")
+            held[str(one.get("path"))] = str(one.get("hash") or "").lower()
         token = page.get("nextPageToken") or ""
         if not token:
             break
-    if held != packed:
-        raise Stop("The version on the preview channel holds other files than were looked at. Run all jobs again.")
+    missing, extra, other, forms = differences(files, held)
+    if missing or extra or other:
+        raise Stop(f"The version on the preview channel holds other files than were looked at: {said(missing, 'missing')}, {said(extra, 'more')}, {said(other, 'with other bytes')}. Run all jobs again.")
+    print(f"Firebase lists each file by the SHA-256 of {' or '.join(forms)}.", flush=True)
     host = f"{site}.web.app"
     if not re.fullmatch(GCP_HOST, host):
         raise Stop("The site's name makes no address of the form that the pages know.")
     google("POST", f"sites/{site}/channels/{LIVE}/releases?versionName={name}", {}, what="release the version on the live channel")
     print(f"The version that was on the channel {CHANNEL} is live.", flush=True)
     return host
+
+
+# How Firebase may list a file's hash. populateFiles takes the SHA-256 of the packed (gzipped) bytes; the list's own description
+# says only "the SHA256 content hash of the file". Either one stands for exactly the bytes that were built.
+HASH_FORMS = {"the packed bytes": lambda body: gzip.compress(body, mtime=0), "the bytes as built": lambda body: body}
+
+
+def differences(files, held):
+    """What the listed files have that these do not: paths missing, paths more, paths with other bytes, and the hash forms seen."""
+    built = {"/" + path: body for path, body in files.items()}
+    missing = sorted(set(built) - set(held))
+    extra = sorted(set(held) - set(built))
+    other, forms = [], set()
+    for path in sorted(set(built) & set(held)):
+        found = [form for form, packed in HASH_FORMS.items() if hmac.compare_digest(hashlib.sha256(packed(built[path])).hexdigest(), held[path])]
+        if found:
+            forms.update(found)
+        else:
+            other.append(path)
+    return missing, extra, other, [form for form in HASH_FORMS if form in forms]
+
+
+def said(paths, what):
+    """How many paths, and the first few by name. A path that Google names in another form than a file of the site is not printed."""
+    shown = [path if re.fullmatch(f"/{NAME}", path) else "(a path of another form)" for path in paths[:5]]
+    return f"{len(paths)} {what}" + (f" ({', '.join(shown)}{', …' if len(paths) > 5 else ''})" if paths else "")
 
 
 def mark_on_google(files, env):
