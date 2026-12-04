@@ -8,7 +8,7 @@ export const en: SiteWords = {
   menu: "Main menu",
   languages: "Languages",
   home: "Home",
-  nav: { proof: "Proof", notes: "Notes", how: "How it's built", live: "Live" },
+  nav: { glance: "At a glance", proof: "Proof", notes: "Notes", how: "How it's built", live: "Live" },
   live: {
     title: "Live from GitHub",
     lead: "What the clock and the pipelines of cloud-labs did, and what they should have done and did not.",
@@ -44,6 +44,7 @@ export const en: SiteWords = {
     lead: (clouds) => `The worst failures make no noise: a message handled twice, a total that drifts, a check that passes for the wrong reason. This is a public lab on ${clouds} for catching them. Nothing here counts as proven until a test that could have failed didn't.`,
     proof: "See what is proven",
     how: "How it's built",
+    glance: "At a glance",
   },
   recorder: {
     title: "Play back a real run",
@@ -267,6 +268,21 @@ export const en: SiteWords = {
     },
     code: { title: "The code", repositories: "All repositories", licence: "The code of this site is under the Apache License 2.0." },
     reach: "How to reach me",
+  },
+  glance: {
+    title: "At a glance",
+    lead: "What I can do, and where each part of it is proven, in one page. Every line leads to the run, the test or the change behind it.",
+    who: { title: "Who" },
+    live: { title: "Live now", lead: "What runs in the clouds today, not a picture of it.", check: "Check it yourself" },
+    skills: { title: "Skills, and where they are proven", lead: "Each row links to the change, the test or the run that shows it. Where a proof stops short, the row says so.", skill: "Skill", done: "What was done", evidence: "Where to see it" },
+    claims: {
+      title: "Proven claims",
+      stand: (n, all) => `Of the ${all} claims on the page of proof, ${n.proven} ${n.proven === 1 ? "is" : "are"} proven, ${n.rehearsed} rehearsed, ${n.shown} shown and ${n.planned} still to come.`,
+      asOf: (day) => `Counted from the runs on file, up to ${day}. A run after that counts once it is taken into the site.`,
+      all: "Every claim, with its proof and its limit",
+    },
+    building: { title: "Being built", lead: "Public already, and not yet proven." },
+    made: { title: "How it's built" },
   },
   footer: { part: (name) => `Part of the public portfolio of ${name}.`, text: "Real runs are marked as real, examples as examples. No cookies, no tracking.", served: (clouds) => `Served by ${clouds}`, source: "Source on GitHub" },
   missing: { title: "This page isn't here", text: "Nothing silent about it: the address doesn't exist.", back: "Back to the start" },

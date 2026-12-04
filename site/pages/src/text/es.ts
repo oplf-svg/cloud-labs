@@ -8,7 +8,7 @@ export const es: SiteWords = {
   menu: "Menú principal",
   languages: "Idiomas",
   home: "Inicio",
-  nav: { proof: "Pruebas", notes: "Notas", how: "Cómo está hecho", live: "En directo" },
+  nav: { glance: "De un vistazo", proof: "Pruebas", notes: "Notas", how: "Cómo está hecho", live: "En directo" },
   live: {
     title: "En directo desde GitHub",
     lead: "Lo que hicieron el reloj y las pipelines de cloud-labs, y lo que debieron hacer y no hicieron.",
@@ -44,6 +44,7 @@ export const es: SiteWords = {
     lead: (clouds) => `Las peores fallas no hacen ruido: un mensaje procesado dos veces, un total que se desvía, una comprobación que pasa por la razón equivocada. Este es un laboratorio público en ${clouds} para atraparlas. Aquí nada cuenta como probado hasta que una prueba que podía fallar no falló.`,
     proof: "Ver lo que está probado",
     how: "Cómo está hecho",
+    glance: "De un vistazo",
   },
   recorder: {
     title: "Reproduce una ejecución real",
@@ -267,6 +268,21 @@ export const es: SiteWords = {
     },
     code: { title: "El código", repositories: "Todos los repositorios", licence: "El código de este sitio está bajo la licencia Apache 2.0." },
     reach: "Cómo contactarme",
+  },
+  glance: {
+    title: "De un vistazo",
+    lead: "Lo que sé hacer, y dónde está probada cada parte, en una sola página. Cada línea lleva a la ejecución, la prueba o el cambio que la respalda.",
+    who: { title: "Quién" },
+    live: { title: "En marcha ahora", lead: "Lo que funciona hoy en las nubes, no una imagen de ello.", check: "Cómo comprobarlo" },
+    skills: { title: "Habilidades, y dónde están probadas", lead: "Cada fila enlaza al cambio, la prueba o la ejecución que lo muestra. Donde una prueba se queda corta, la fila lo dice.", skill: "Habilidad", done: "Qué se hizo", evidence: "Dónde verlo" },
+    claims: {
+      title: "Afirmaciones probadas",
+      stand: (n, all) => `De las ${all} afirmaciones de la página de pruebas, ${n.proven} ${n.proven === 1 ? "está probada" : "están probadas"}, ${n.rehearsed} ${n.rehearsed === 1 ? "ensayada" : "ensayadas"}, ${n.shown} ${n.shown === 1 ? "mostrada" : "mostradas"} y ${n.planned} aún por venir.`,
+      asOf: (day) => `Contadas a partir de las ejecuciones guardadas, hasta el ${day}. Una ejecución posterior cuenta cuando se incorpora al sitio.`,
+      all: "Todas las afirmaciones, con su prueba y su límite",
+    },
+    building: { title: "En construcción", lead: "Ya públicos, y aún sin probar." },
+    made: { title: "Cómo está hecho" },
   },
   footer: { part: (name) => `Parte del portafolio público de ${name}.`, text: "Lo real está marcado como real y los ejemplos como ejemplos. Sin cookies ni rastreo.", served: (clouds) => `Servido por ${clouds}`, source: "Código en GitHub" },
   missing: { title: "Esta página no está aquí", text: "Nada silencioso: la dirección no existe.", back: "Volver al inicio" },

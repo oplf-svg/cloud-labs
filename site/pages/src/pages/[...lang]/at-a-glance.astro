@@ -1,0 +1,94 @@
+---
+import Part from "../../components/Part.astro";
+import Page from "../../layouts/Page.astro";
+import { CLAIMS } from "../../text/claims.ts";
+import { BUILDING, LIVE, SKILLS } from "../../text/glance.ts";
+import { AS_OF } from "../../text/machines.ts";
+import { OWNER } from "../../text/owner.ts";
+import { day, everyLang, to } from "../../text/paths.ts";
+import { WORDS } from "../../text/recordings.ts";
+import { countOf } from "../../text/stages.ts";
+import type { Lang } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
+
+export const getStaticPaths = everyLang;
+const { lang } = Astro.props as { lang: Lang };
+const words = WORDS[lang];
+const { glance, who, hero, proof } = words;
+/** A page of this site gets the language of this one; any other address stays as it is. */
+const go = (href: string) => (href.startsWith("/") ? to(lang, href) : href);
+---
+
+<Page lang={lang} path="/at-a-glance/" title={glance.title} description={glance.lead}>
+  <div class="wide page-head">
+    <h1>{glance.title}</h1>
+    <p class="lead">{glance.lead}</p>
+  </div>
+
+  <Part id="who-title" title={glance.who.title}>
+    <div class="prose">
+      <p>{who.lead(OWNER.name)} {hero.quiet} {hero.loud}</p>
+      <ul class="inline">
+        {OWNER.reach.map(({ href, text }) => <li><a href={href}>{text}</a></li>)}
+        <li><a href={to(lang, "/who/")}>{who.title}</a></li>
+      </ul>
+    </div>
+  </Part>
+
+  <Part id="live-title" title={glance.live.title} lead={glance.live.lead}>
+    <ul class="glance-live">
+      {LIVE.map((item) => (
+        <li id={item.id}>
+          <p>{item.what[lang]}</p>
+          <ul class="inline hosts">{item.links.map((link) => <li><a href={go(link.href)}>{link.text[lang]}</a></li>)}</ul>
+          <p class="quiet-text">{glance.live.check}{colon(lang)}{item.check[lang]}</p>
+          {item.limit && <p class="limit">{proof.limit}{colon(lang)}{item.limit[lang]}</p>}
+        </li>
+      ))}
+    </ul>
+  </Part>
+
+  <Part id="skills-title" title={glance.skills.title} lead={glance.skills.lead}>
+    <table class="stack glance-skills">
+      <thead>
+        <tr><th scope="col">{glance.skills.skill}</th><th scope="col">{glance.skills.done}</th><th scope="col">{glance.skills.evidence}</th></tr>
+      </thead>
+      <tbody>
+        {SKILLS.map((row) => (
+          <tr id={row.id}>
+            <th scope="row">{row.skill[lang]}</th>
+            <td class="long" data-label={glance.skills.done}>
+              {row.done[lang]}
+              {row.limit && <span class="limit"> {proof.limit}{colon(lang)}{row.limit[lang]}</span>}
+            </td>
+            <td class="long" data-label={glance.skills.evidence}>
+              <ul class="inline hosts">{row.evidence.map((link) => <li><a href={go(link.href)}>{link.text[lang]}</a></li>)}</ul>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Part>
+
+  <Part id="claims-title" title={glance.claims.title}>
+    <div class="prose">
+      <p id="standing">{glance.claims.stand(countOf(CLAIMS), CLAIMS.length)}</p>
+      <p class="quiet-text">{glance.claims.asOf(day(lang, AS_OF))}</p>
+      <p><a href={to(lang, "/proof/")}>{glance.claims.all}</a></p>
+    </div>
+  </Part>
+
+  <Part id="building-title" title={glance.building.title} lead={glance.building.lead}>
+    <ul class="glance-live">
+      {BUILDING.map(({ repo, what }) => (
+        <li><p><a href={`https://github.com/oplf-svg/${repo}`}><code>{repo}</code></a>{colon(lang)}{what[lang]}</p></li>
+      ))}
+    </ul>
+  </Part>
+
+  <Part id="made-title" title={glance.made.title}>
+    <div class="prose">
+      <p>{who.line(OWNER.name)} <a href={to(lang, "/who/")}>{who.title}</a></p>
+    </div>
+  </Part>
+</Page>

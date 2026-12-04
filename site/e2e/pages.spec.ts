@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { OWNER } from "../pages/src/text/owner.ts";
 import { TYPED } from "../pages/test/typed.ts";
 
-const PATHS = ["/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/"];
+const PATHS = ["/", "/at-a-glance/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/"];
 // /live/ asks GitHub; here it gets a recorded answer instead.
 const ANSWER = readFileSync(new URL("../pages/fixtures/github/runs-2026-12-01.json", import.meta.url), "utf8");
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
@@ -76,8 +76,8 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     if (path.startsWith("/fr/")) await isPrintedFrench(page);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  // Nine pages, in three languages, the file for machines and the licences of what others wrote.
-  expect(seen.size).toBe(29);
+  // Ten pages, in three languages, the file for machines and the licences of what others wrote.
+  expect(seen.size).toBe(32);
   expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual(["/builds/third-party.txt", "/status.json"]);
 });
 
