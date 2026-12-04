@@ -51,15 +51,16 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     const boxes = await run.locator("svg g.job").evaluateAll((all) => all.map((one) => one.getAttribute("data-job")).toSorted());
     const rows = await run.locator("table tbody th code").allTextContents();
     expect(boxes).toEqual(rows.toSorted());
-    // The night's five jobs and site.yml's eight, supersede among them: it needs no job, so it has no line.
-    expect(boxes).toHaveLength(13);
+    // The night's five jobs and site.yml's nine, supersede among them: it needs no job, so it has no line.
+    expect(boxes).toHaveLength(14);
     const top = async (id: string) => (await run.locator(`svg g.job[data-job="${id}"] rect`).first().boundingBox())!;
     const [supersede, build] = [await top("supersede"), await top("build")];
     expect(supersede.y).toBe(build.y);
     expect(supersede.x + supersede.width).toBeLessThan(build.x);
-    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(13);
-    await expect(run.locator("svg path.line.dashed")).toHaveCount(3);
-    await expect(run.locator("svg g.job.strong")).toHaveCount(3);
+    // One more line and one more approval than before Google's live channel: release-gcp waits for deploy-gcp.
+    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(14);
+    await expect(run.locator("svg path.line.dashed")).toHaveCount(4);
+    await expect(run.locator("svg g.job.strong")).toHaveCount(4);
     // A name too long for its box at 288 is broken after its last hyphen, and every line of it is inside the box.
     const azure = run.locator('svg g.job[data-job="look-azure"]');
     await expect(azure.locator("text.name")).toHaveText(["look-", "azure"]);

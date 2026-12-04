@@ -36,6 +36,8 @@ class GoogleWorld(World):
         self.cloud = "gcp"
         self.sites, self.taken, self.stored, self.versions = {PROJECT}, set(), set(), {}
         self.channel, self.released, self.uploads, self.order, self.ignored = None, None, [], [], []
+        # The step to the live channel, and what that channel shows.
+        self.live, self.on_live = False, None
 
     def ask(self, url, method="GET"):
         """As Firebase Hosting answers: any method like a GET, unless a test says otherwise."""
@@ -87,7 +89,9 @@ class GoogleWorld(World):
         assert site in self.sites and site != PROJECT, "never the project's default site"
         if (method, tail) == ("POST", "versions"):
             name = f"sites/{site}/versions/v{len(self.versions) + 1}"
-            self.versions[name] = {"config": json.loads(body)["config"], "status": "CREATED", "files": None}
+            asked = json.loads(body)
+            assert set(asked) == {"config", "labels"}, asked
+            self.versions[name] = {"config": asked["config"], "labels": asked["labels"], "status": "CREATED", "files": None}
             return 200, {}, json.dumps({"name": name, "status": "CREATED"}).encode()
         if tail.endswith(":populateFiles"):
             version = self.versions[rest.removesuffix(":populateFiles")]
@@ -115,8 +119,24 @@ class GoogleWorld(World):
             assert self.versions[version]["status"] == "FINALIZED"
             self.released = version
             return 200, {}, b"{}"
+        if (method, tail) == ("POST", "channels/live/releases"):
+            version = query["versionName"][0]
+            assert self.versions[version]["status"] == "FINALIZED"
+            self.on_live = version
+            return 200, {}, b"{}"
+        if method == "GET" and tail.startswith("versions/") and tail.endswith("/files"):
+            # A few at a time, so that every page is read.
+            listed = sorted(self.versions[rest.removesuffix("/files")]["files"].items())
+            start = int(query.get("pageToken", ["0"])[0])
+            page = {"files": [{"path": path, "hash": digest, "status": "ACTIVE"} for path, digest in listed[start:start + 4]]}
+            if start + 4 < len(listed):
+                page["nextPageToken"] = str(start + 4)
+            return 200, {}, json.dumps(page).encode()
         assert (method, tail) == ("GET", f"channels/{deploy.CHANNEL}"), (method, rest)
-        return 200, {}, json.dumps({"url": f"https://{site}--preview-a1b2c3d4.web.app", "expireTime": "2026-12-05T18:00:00Z"}).encode()
+        shown = {"url": f"https://{site}--preview-a1b2c3d4.web.app", "expireTime": "2026-12-05T18:00:00Z"}
+        if self.released:
+            shown["release"] = {"name": f"sites/{site}/channels/preview/releases/r1", "version": {"name": self.released} | {key: value for key, value in self.versions[self.released].items() if key in ("labels", "status")}}
+        return 200, {}, json.dumps(shown).encode()
 
 
 class Google(unittest.TestCase):
@@ -145,10 +165,10 @@ class Google(unittest.TestCase):
         code, output = self.go("look", world, GCP_SITE_PROJECT_ID="")
         self.assertEqual((code, world.sent, world.ran), (0, [], []), output)
         self.assertRegex(self.mark, "^[0-9a-f]{64}$")
-        self.assertIn(f"all to the channel {deploy.CHANNEL}, which ends after a day. What is live on Google does not change.", output)
+        self.assertIn(f"all to the channel {deploy.CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, after a person has seen them.", output)
         self.assertIn(f"The settings: hosting.json, {hashlib.sha256(deploy.HOSTING.read_bytes()).hexdigest()}", output)
         self.assertIn("Not set: GCP_WORKLOAD_IDENTITY_PROVIDER.", self.go("look", GoogleWorld(), GCP_WORKLOAD_IDENTITY_PROVIDER="")[1])
-        # The clock has nothing on Google to compare yet, so it is never red there.
+        # The look sees nothing on Google, so the clock has nothing to compare there, and is never red there.
         world = GoogleWorld()
         code, output = self.go("look", world, GITHUB_EVENT_NAME="schedule")
         self.assertEqual((code, world.sent), (0, []), output)
@@ -159,6 +179,8 @@ class Google(unittest.TestCase):
         self.assertEqual(world.sites, {PROJECT, FIRST})
         (name, version), = world.versions.items()
         self.assertEqual(version["config"], json.loads(deploy.HOSTING.read_text()))
+        # The mark of this step, cut to what a label may hold, so that the live channel takes no other run's version.
+        self.assertEqual(version["labels"], {"mark": self.looked()[:32]})
         self.assertEqual(version["status"], "FINALIZED")
         self.assertEqual(world.released, name)
         self.assertEqual(world.channel, "86400s")
@@ -170,6 +192,7 @@ class Google(unittest.TestCase):
         steps = [re.sub(r"/v1beta1/|https?://[^/]+", "", line) for line in world.order]
         self.assertLess(steps.index(f"PATCH {name}"), steps.index(f"POST sites/{FIRST}/channels/preview/releases"))
         self.assertFalse([line for line in world.order if "/channels/live" in line or re.search(r"/sites/[^/]+/releases", line)])
+        self.assertIsNone(world.on_live)
         self.assertIn(f"The site {FIRST} was made.", output)
         self.assertIn(f"https://{HOST}/\n", output)
         self.assertIn("ok   headers that protect visitors: all", output)
@@ -316,6 +339,103 @@ class Google(unittest.TestCase):
         code, output = self.deployed(world)[1:]
         self.assertEqual(code, 1)
         self.assertIn("FAIL headers that protect visitors: not cache-control, referrer-policy, strict-transport-security, x-content-type-options, x-frame-options, should be all", output)
+
+
+class Live(unittest.TestCase):
+    """The step that puts on the live channel what a person has seen on the preview one."""
+
+    setUp, run_deploy, go, looked = base.Deploy.setUp, base.Deploy.go, Google.go, Google.looked
+
+    def previewed(self):
+        world = GoogleWorld()
+        world.site = dict(FILES)
+        mark = self.looked()
+        code, output = self.go("apply", world, mark)
+        self.assertEqual(code, 0, output)
+        world.asked.clear()
+        world.order.clear()
+        world.live = True
+        return world, mark
+
+    def test_takes_exactly_the_version_on_the_preview_channel_and_checks_it_where_visitors_come(self):
+        world, mark = self.previewed()
+        code, output = self.go("apply", world, mark)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(world.on_live, world.released)
+        self.assertEqual(world.on_live, f"sites/{FIRST}/versions/v1")
+        # Nothing is made or uploaded: the live channel gets the version that was seen, and nothing else is changed.
+        self.assertEqual(([line for line in world.order if "/upload/" in line], world.uploads[len(FILES):]), ([], []))
+        made = [line for line in world.order if line.startswith(("POST", "PATCH")) and not line.endswith("/channels/live/releases")]
+        self.assertEqual((made, len(world.versions), world.channel), ([], 1, "86400s"))
+        self.assertEqual([line for line in world.order if line.endswith("/files")], [f"GET /v1beta1/sites/{FIRST}/versions/v1/files"] * 3)
+        self.assertIn(f"The site: {FIRST}.\nThe version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
+        self.assertIn("ok   something sent to it: ignored\n", output)
+        self.assertTrue(world.asked and all(url.startswith((f"https://{FIRST}.web.app/", f"http://{FIRST}.web.app/")) for url in world.asked), world.asked)
+
+    def test_takes_nothing_but_this_runs_version_with_these_files(self):
+        def other_mark(world):
+            world.versions[world.released]["labels"] = {"mark": "0" * 32}
+
+        def other_files(world):
+            files = world.versions[world.released]["files"]
+            files["/index.html"] = "0" * 64
+
+        def fewer_files(world):
+            del world.versions[world.released]["files"]["/files.txt"]
+
+        def unfinished(world):
+            world.versions[world.released]["status"] = "CREATED"
+
+        def nothing_shown(world):
+            world.released = None
+
+        another = "Stopped. The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it."
+        files = "Stopped. The version on the preview channel holds other files than were looked at. Run all jobs again."
+        cases = {other_mark: another, unfinished: another, other_files: files, fewer_files: files, nothing_shown: "Stopped. The preview channel shows no version of this site. Run all jobs again."}
+        for change, said in cases.items():
+            with self.subTest(change.__name__):
+                world, mark = self.previewed()
+                change(world)
+                code, output = self.go("apply", world, mark)
+                self.assertEqual((code, output.splitlines()[-1], world.on_live, world.asked), (1, said, None, []))
+        # A channel that has ended, or a version of another site.
+        world, mark = self.previewed()
+        world.changes[f"channels/{deploy.CHANNEL}"] = error(404, "NOT_FOUND")
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, output.splitlines()[-1], world.on_live), (1, "Stopped. The preview channel has ended, a day after its deploy. Run all jobs again.", None))
+        world, mark = self.previewed()
+        world.changes[f"channels/{deploy.CHANNEL}"] = error(403, "PERMISSION_DENIED")
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, output.splitlines()[-1], world.on_live), (1, "Stopped. Google refused to say what is on the preview channel: PERMISSION_DENIED.", None))
+        world, mark = self.previewed()
+        world.released = world.released.replace(FIRST, SECOND)
+        world.versions[world.released] = world.versions[f"sites/{FIRST}/versions/v1"]
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, output.splitlines()[-1], world.on_live), (1, "Stopped. The preview channel shows no version of this site. Run all jobs again.", None))
+
+    def test_makes_no_site_and_takes_only_what_was_looked_at(self):
+        world = GoogleWorld()
+        world.live = True
+        code, output = self.go("apply", world, self.looked())
+        self.assertEqual((code, output.splitlines()[-1], world.sites), (1, "Stopped. There is no site on Google yet. Its deploy to the preview channel makes it.", {PROJECT}))
+        world, mark = self.previewed()
+        code, output = self.go("apply", world, "0" * 64)
+        self.assertEqual((code, output.splitlines()[-1], world.on_live), (1, "Stopped. This is not what was looked at. Run all jobs again, so that someone can look at it.", None))
+        # Another attempt of the run is another step: the version that the first one made is not its own.
+        code, output = self.go("apply", world, mark, GITHUB_RUN_ATTEMPT="2")
+        self.assertEqual((code, world.on_live), (1, None))
+
+    def test_the_live_address_is_the_sites_own_never_a_channels(self):
+        # The pages check places.json against the same form (pages/test/places.test.ts).
+        for name in deploy.GCP_SITES:
+            self.assertRegex(f"{name}.web.app", f"^{deploy.GCP_HOST}$")
+        for host in (HOST, f"{FIRST}--live-a1b2.web.app", f"-{FIRST}.web.app", f"{FIRST}.web.app.example.com", f"{FIRST}.firebaseapp.com"):
+            self.assertIsNone(re.fullmatch(deploy.GCP_HOST, host), host)
+
+    def test_only_apply_gcp_has_a_live_channel(self):
+        for argv in (["look", "gcp", "live"], ["apply", "aws", "live"], ["apply", "azure", "live"], ["apply", "gcp", "preview"]):
+            with self.subTest(argv), self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
+                deploy.main(argv, env={})
 
 
 class Settings(unittest.TestCase):

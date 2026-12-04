@@ -1,4 +1,6 @@
+import DEPLOY from "../../../deploy/deploy.py?raw";
 import places from "../../../packages/core/data/places.json";
+import { WITHOUT_STACK } from "../pictures/alone.ts";
 import { WORLD } from "./stages.ts";
 
 export interface Copy {
@@ -22,5 +24,18 @@ export function copiesOf(places: Record<string, string>, site: string[]): Copy[]
 /** The clouds whose copy is public. */
 export const onlyOn = (copies: Copy[]): string[] => copies.filter(({ host }) => host).map(({ id }) => id);
 
-export const COPIES = copiesOf(places, WORLD.site);
+/** The clouds that serve this site: those of its stack, then those whose copy no Terraform stack holds (Google's). */
+export const SERVING = [...WORLD.site, ...(WITHOUT_STACK["site"] ?? [])];
+export const COPIES = copiesOf(places, SERVING);
+/** The copies without a stack: put live only after a person has seen them on a preview channel. */
+export const SEEN_FIRST = COPIES.filter(({ id }) => (WITHOUT_STACK["site"] ?? []).includes(id)).map(({ id }) => id);
+/** The copies that ignore what is sent to them instead of refusing it, as deploy.py's WRITES says and its check asks. */
+export function ignoring(deploy: string): string[] {
+  const line = /^WRITES = \{((?:"[a-z]+": "(?:refused|ignored)"(?:, )?)+)\}$/m.exec(deploy);
+  if (!line) throw new Error("deploy.py: WRITES is not in the form that the page reads");
+  return [...line[1]!.matchAll(/"([a-z]+)": "ignored"/g)].map((hit) => hit[1]!);
+}
+export const IGNORING = COPIES.filter(({ id }) => ignoring(DEPLOY).includes(id)).map(({ id }) => id);
+/** The copies that are off until they are on their free plan: those of the stack. */
+export const PLAN_PENDING = COPIES.filter(({ id, host }) => !host && !SEEN_FIRST.includes(id)).map(({ id }) => id);
 export const ON = onlyOn(COPIES);

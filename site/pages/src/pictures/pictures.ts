@@ -4,7 +4,7 @@ import { WORDS } from "../text/recordings.ts";
 import type { Lang } from "../text/types.ts";
 import { alone } from "./alone.ts";
 import { alonePlan, runPlan, type AlonePlan, type Plan } from "./draw.ts";
-import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
+import { BRANCH, DECLARED, ENVIRONMENTS, GATED, HOURS, MADE_BY_DEPLOY, NIGHT_TIMES, PRINTS, RESOURCES, STACK_FILES, TERRAFORM, TIERS, WORKFLOWS, workflow } from "./lab.ts";
 import { OFFICIAL } from "./icons.ts";
 import { checkEnvironments, hub, keyless, trustOf } from "./keyless.ts";
 import { wideBlueprint } from "./wide.ts";
@@ -156,7 +156,7 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
   const jobs = WORKFLOWS.flatMap(({ jobs: own }) => own);
   return CLOUDS.filter(({ id }) => TERRAFORM.some((stack) => stack.clouds[0] === id)).map(({ id, name: cloudName }) => {
     const folders = TERRAFORM.filter((stack) => stack.clouds[0] === id).map((stack) => stack.folder);
-    const own = resources.filter((one) => folders.includes(one.stack));
+    const own = [...resources.filter((one) => folders.includes(one.stack)), ...(MADE_BY_DEPLOY[id] ?? [])];
     const nodes = nodesOf(own);
     const placed = nodes.flatMap((node) => node.resources).toSorted();
     if (placed.join() !== own.map((one) => `${one.stack}/${one.type}.${one.name}`).toSorted().join()) throw new Error(`the blueprint of ${cloudName} has not exactly one place for each resource`);
@@ -174,13 +174,14 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
       showcase: (project: Project) => words.showcase(project, day(lang, showcaseUntil())),
       approval: words.approval,
       count: words.resources,
+      byDeploy: words.byDeploy,
     };
     const plan = blueprint(id, nodes, links, stages, regionOf(id), said, official);
     // The same, drawn wide for a screen that has room: the page shows one of the two.
     const wide = wideBlueprint(nodes, links, stages, regionOf(id), said, official);
     const nameOf = (shape: string) => {
       if (shape in words.actor) return words.actor[shape as "visitor" | "github" | "owner"];
-      if (shape === "deploy") return stages.find((job) => job.deploys)!.id;
+      if (shape === "deploy") return stages.at(-1)!.id;
       const node = nodes.find((one) => one.id === shape)!;
       return (PLATFORM as string[]).includes(node.place) ? `${words.platform[node.place as Platform]}${node.product ? ` (${node.product})` : ""}` : node.product;
     };

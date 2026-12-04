@@ -48,7 +48,8 @@ deploy, so there are few of them, and the budget alert is the last line.
 2. A person approves and merges it. [site.yml](../.github/workflows/site.yml) builds it once.
 3. It looks at both clouds, as an identity that can do nothing else, so nobody has to approve that. The looks say what
    would change, in the stacks and in the files. The look for Google signs in nowhere: it names the files and the settings.
-4. A person approves the deploy to Azure, then the one to AWS, then the one to Google's preview channel. A deploy stops unless it is the same run, the same
+4. A person approves the deploy to Azure, then the one to AWS, then the one to Google's preview channel, and, after looking
+   at the preview, the step that puts it on Google's live channel. A deploy stops unless it is the same run, the same
    plan, the same files and the same starting point that its look has shown. It also stops if the plan would delete or
    replace something, if there is a newer version on `main`, or if the last night run did not succeed.
 5. It then asks for every address as a visitor would, and fails unless the bytes are those that were built, the security
@@ -61,11 +62,21 @@ looks end red if what is live is not what `main` says, because somebody has chan
 [test_deploy.py](deploy/test_deploy.py) and, for Google, [test_google.py](deploy/test_google.py).
 The very first deploy has to wait until the night run has succeeded once on its schedule.
 
-## The copy on Google, a preview for now
+## The copy on Google: a preview first, then live
 
 The same build also goes to Firebase Hosting, in a Google Cloud project of its own that has no billing, so it can cost
-nothing. For now it goes only to a preview channel that ends after a day: a person looks at it there before the live
-channel is ever used. There is no Terraform stack for it: the deploy makes the site through Firebase's own API.
+nothing. It goes first to a preview channel that ends after a day (`deploy-gcp`, `deploy.py apply gcp`), and a person
+looks at it there. Only then, in a job of its own with an approval of its own (`release-gcp`, `deploy.py apply gcp live`),
+does the live channel take it, at the site's own address (`https://oplf-cloud-labs.web.app/` while that name is ours; the
+receiver on Google lets in that origin alone). There is no Terraform stack for it: the deploy makes
+the site through Firebase's own API.
+
+- The live step uploads nothing and makes nothing. It takes the version that the preview channel shows, and only if that
+  version carries this run's mark and holds exactly the files that were looked at. A preview that has ended, or that shows
+  another run's version, stops it before anything is released: then run all jobs again.
+- The pages name the copy's address once a deploy on file has put it there (`places.json`); until then they say it is built
+  and not live yet. Its receiver is in `receivers.json`, and `hosting.json` lets the pages reach that one alone.
+- The look at Google signs in nowhere, so the clock cannot compare what is live there with `main`.
 
 - The deploy acts as `site-deploy`, which may only publish to Firebase Hosting in that project. GitHub's token is
   exchanged for Google's, which may only become `site-deploy`. The look needs no cloud, so it gets no token for one.
@@ -74,7 +85,7 @@ channel is ever used. There is no Terraform stack for it: the deploy makes the s
 - [hosting.json](deploy/hosting.json) holds the headers. Firebase does not say which rule wins where two match a path, so
   its two rules never do: one for `/_astro/`, one for everything else.
 - Errors show Google's code alone, such as `PERMISSION_DENIED` or `ALREADY_EXISTS`, never its message.
-- After the release, the check of what visitors get runs against the channel's address.
+- After each release, the check of what visitors get runs against that channel's address: the preview's, then the live one.
 - Unlike AWS and Azure, Google's copy does not refuse what is sent to it: Firebase Hosting answers a `POST`, `PUT`, `PATCH`
   or `DELETE` as it answers a `GET`, and has no setting to refuse one (only a rewrite to a function could, and that costs
   money). Nothing is stored. So the check asks for something else there: each of those methods, sent to `/` and to

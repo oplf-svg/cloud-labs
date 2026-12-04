@@ -34,7 +34,8 @@ describe("/at-a-glance/", () => {
   it("shows both copies and both receivers", () => {
     expect(COPIES.map(({ cloud }) => cloud)).toEqual(["aws", "azure"]);
     for (const { host } of COPIES) expect(host).toMatch(/^[a-z0-9.-]+$/);
-    expect(Object.keys(RECEIVERS).sort()).toEqual(["aws", "azure"]);
+    // Google's receiver is on file; its row comes with the Google copy's own on /at-a-glance/.
+    expect(Object.keys(RECEIVERS).sort()).toEqual(["aws", "azure", "gcp"]);
   });
 
   it("names the repos that are being built, and counts the claims rather than saying a number", () => {

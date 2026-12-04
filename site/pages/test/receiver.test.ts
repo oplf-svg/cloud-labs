@@ -10,16 +10,19 @@ const MANY = JSON.parse(read("../fixtures/receiver/live-51.json"));
 const policy = (receiver: string) => `connect-src 'self' https://api.github.com ${receiver}`;
 
 describe("L1, each copy reads its own cloud's receiver", () => {
-  // Red until the release fills in both addresses, so that the placeholders can never be merged.
-  it("names both receivers' real addresses", () => {
+  // Red until the release fills in every address, so that the placeholders can never be merged.
+  it("names every receiver's real address", () => {
     expect(PLACEHOLDERS).toEqual([]);
   });
 
   it("picks the receiver by the address the page is served from, and none elsewhere", () => {
     expect(receiverFor(PLACES.azure)).toBe(RECEIVERS.azure);
     expect(receiverFor(PLACES.aws)).toBe(RECEIVERS.aws);
-    for (const host of ["localhost", "127.0.0.1", `x.${PLACES.azure}`, PLACES.azure.toUpperCase(), ""]) expect(receiverFor(host), host).toBeNull();
-    expect(RECEIVERS.aws).not.toBe(RECEIVERS.azure);
+    // Google's copy reads its own once it is public; while it is off, it has no address, and "off" is none.
+    expect(receiverFor(PLACES.gcp)).toBe(PLACES.gcp === "off" ? null : RECEIVERS.gcp);
+    expect(receiverFor("oplf-cloud-labs.web.app")).toBe(PLACES.gcp === "oplf-cloud-labs.web.app" ? RECEIVERS.gcp : null);
+    for (const host of ["localhost", "127.0.0.1", `x.${PLACES.azure}`, PLACES.azure.toUpperCase(), "", "off"]) expect(receiverFor(host), host).toBeNull();
+    expect(new Set(Object.values(RECEIVERS)).size).toBe(3);
   });
 
   it("reads a receiver's answer through the same filter as GitHub's, newest first", () => {
@@ -54,15 +57,18 @@ describe("L1, each copy reads its own cloud's receiver", () => {
     expect(() => filterLive(null)).toThrow();
   });
 
-  it("lets each copy call only its own receiver: the page names both, each copy's header only its own", () => {
+  it("lets each copy call only its own receiver: the page names all, each copy's header only its own", () => {
     const config = read("../astro.config.mjs");
-    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws}`");
+    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}`");
     const azure = JSON.parse(read("../../deploy/staticwebapp.config.json")).globalHeaders["content-security-policy"];
     expect(azure).toBe(policy(RECEIVERS.azure));
     expect(azure).not.toContain(RECEIVERS.aws);
+    expect(azure).not.toContain(RECEIVERS.gcp);
+    for (const rule of JSON.parse(read("../../deploy/hosting.json")).headers) expect(rule.headers["content-security-policy"]).toBe(policy(RECEIVERS.gcp));
     const aws = read("../../infra/aws/headers.js");
     expect(aws).toContain(`const policy = "${policy("/* receiver */")}";`);
     expect(aws).not.toContain(RECEIVERS.azure);
+    expect(aws).not.toContain(RECEIVERS.gcp);
     expect(read("../../infra/aws/main.tf")).toContain('receiver = jsondecode(file("${path.module}/../../packages/core/data/receivers.json")).aws');
   });
 
@@ -74,11 +80,15 @@ describe("L1, each copy reads its own cloud's receiver", () => {
     expect(answer.headers["content-type"]).toEqual({ value: "text/html" });
   });
 
-  it("stops at receivers that are not addresses, or one address for both", () => {
-    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://a.example.org" })).toThrow("one address");
-    expect(() => checkReceivers({ aws: "http://a.example.org", azure: "https://b.example.org" })).toThrow("aws");
-    expect(() => checkReceivers({ aws: "https://a.example.org/live", azure: "https://b.example.org" })).toThrow("aws");
-    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://b.example.org" })).not.toThrow();
+  it("stops at receivers that are not addresses, or one address for two clouds", () => {
+    const gcp = "https://c.example.org";
+    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://a.example.org", gcp })).toThrow("aws and azure have one address");
+    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://b.example.org", gcp: "https://b.example.org" })).toThrow("azure and gcp have one address");
+    expect(() => checkReceivers({ aws: gcp, azure: "https://b.example.org", gcp })).toThrow("aws and gcp have one address");
+    expect(() => checkReceivers({ aws: "http://a.example.org", azure: "https://b.example.org", gcp })).toThrow("aws");
+    expect(() => checkReceivers({ aws: "https://a.example.org/live", azure: "https://b.example.org", gcp })).toThrow("aws");
+    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://b.example.org", gcp: "https://c.example.org/" })).toThrow("gcp");
+    expect(() => checkReceivers({ aws: "https://a.example.org", azure: "https://b.example.org", gcp })).not.toThrow();
   });
 
   it("takes the receiver's own time, to the second, and nothing else as one", () => {
@@ -93,7 +103,7 @@ describe("L1, each copy reads its own cloud's receiver", () => {
     }
   });
 
-  it("knows both clouds of the site, and their addresses", () => {
+  it("knows every cloud of the site, and their addresses", () => {
     expect(CLOUDS.toSorted()).toEqual(Object.keys(PLACES).toSorted());
     expect(Object.keys(RECEIVERS).toSorted()).toEqual(Object.keys(PLACES).toSorted());
   });

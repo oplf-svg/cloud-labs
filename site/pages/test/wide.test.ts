@@ -12,7 +12,7 @@ import { LANGS } from "../src/text/types.ts";
 const JOBS = WORKFLOWS.flatMap(({ jobs }) => jobs);
 const SITE = workflow("site.yml").jobs;
 const of = (cloud: string) => RESOURCES.filter((one) => TERRAFORM.find((stack) => stack.folder === one.stack)!.clouds[0] === cloud);
-const W = { actor: { visitor: "Visitor", github: "GitHub Actions", owner: "Required reviewer" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "Co", data: "Da" }, platform: { identity: "I", state: "S", cost: "Ct", monitoring: "M", other: "O" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n) };
+const W = { actor: { visitor: "Visitor", github: "GitHub Actions", owner: "Required reviewer" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "Co", data: "Da" }, platform: { identity: "I", state: "S", cost: "Ct", monitoring: "M", other: "O" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n), byDeploy: "b" };
 const ALL = LANGS.flatMap((lang) => blueprints(lang).map((one) => ({ lang, ...one })));
 const BOXES = ["node", "actor", "stage"];
 const apart = (a: Shape, b: Shape) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;

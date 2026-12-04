@@ -25,18 +25,33 @@ export const SAID = {
   "a visit without TLS": "moved to TLS",
   "something sent to it": "refused",
 };
+/** Where a copy wants another answer: Firebase cannot refuse a method, so Google's copy has to ignore what is sent to it. */
+export const OWN = { gcp: { "something sent to it": "ignored" } };
+/** The job whose answers are about the copy that visitors get, for each cloud. On Google that is the step to the live channel. */
+export const VISITED = { aws: "deploy-aws", azure: "deploy-azure", gcp: "release-gcp" };
+/** Jobs that put the site where no visitor goes: Google's preview channel, which ends after a day. What they say is not imported. */
+export const PREVIEWS = ["deploy-gcp"];
 /** What it says when it stops before it has changed anything, up to what differs. After any other end nobody knows what is there. */
-export const BEFORE = ["Nobody has looked at this yet.", "Not deployed, because of the night run: ", "Not deployed, because of the rules on GitHub: ", "There is a newer version of the site on main. ", "This is not what was looked at. ", "This is not the repo that the site is deployed from.", "Not set: ", "GitHub's subject is not this repo's ", "Azure refused the sign-in: ", "Terraform could not be installed."];
+export const BEFORE = ["Nobody has looked at this yet.", "Not deployed, because of the night run: ", "Not deployed, because of the rules on GitHub: ", "There is a newer version of the site on main. ", "This is not what was looked at. ", "This is not the repo that the site is deployed from.", "Not set: ", "GitHub's subject is not this repo's ", "Azure refused the sign-in: ", "Terraform could not be installed.",
+  // Google's step to the live channel, before it releases anything.
+  "Google refused the sign-in: ", "Google refused to let the deploy act as site-deploy: ", "There is no site on Google yet. ", "The preview channel has ended", "Google refused to say what is on the preview channel: ", "The preview channel shows ", "The version on the preview channel holds other files than were looked at. "];
 /** A copy that is off is not asked, and shows nothing. */
 export const OFF = "The distribution is off until it is on the free plan, so nothing is public yet.";
 // Stands for a deploy that was not asked about: none of its addresses was seen right. The site says it in its own words.
 export const NONE = "0 addresses with the bytes that were built";
-const LINE = /^deploy-([a-z]+)\t[^\t]*\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z) (ok  |FAIL) (.+)$/;
+const LINE = /^((?:deploy|release)-[a-z]+)\t[^\t]*\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z) (ok  |FAIL) (.+)$/;
 // The address that a deploy says it put the site at, before it asks it as a visitor would.
-const HOST = /^deploy-([a-z]+)\t[^\t]*\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z https:\/\/([a-z0-9.-]+)\/$/;
-/** Copies that are only put on a preview channel, which ends after a day: what their deploys say is about no copy that visitors use. */
-export const PREVIEWS = ["gcp"];
+const HOST = /^((?:deploy|release)-[a-z]+)\t[^\t]*\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z https:\/\/([a-z0-9.-]+)\/$/;
 const entry = (what) => Object.entries(SAID).find(([sentence]) => new RegExp(`^(?:${sentence})$`).test(what));
+/** The answer that a sentence wants on a lane. */
+export const wantedOn = (lane, sentence) => OWN[lane]?.[sentence] ?? SAID[sentence];
+/** The lane of a job's line, or null for a preview's. Any other job stops the import. */
+function laneOf(job) {
+  if (PREVIEWS.includes(job)) return null;
+  const lane = Object.keys(VISITED).find((id) => VISITED[id] === job);
+  if (!lane || !LANES.some((known) => known.id === lane)) throw new Error(`unknown lane ${job.replace(/^(?:deploy|release)-/, "")}`);
+  return lane;
+}
 
 /** Reads what one log says about what visitors get. */
 export function parseLog(log) {
@@ -44,14 +59,15 @@ export function parseLog(log) {
   for (const line of log.split("\n")) {
     const hit = LINE.exec(line.trimEnd());
     if (!hit) continue;
-    const [, lane, time, verdict, words] = hit;
-    if (PREVIEWS.includes(lane)) continue;
-    if (!LANES.some((known) => known.id === lane)) throw new Error(`unknown lane ${lane}`);
+    const [, job, time, verdict, words] = hit;
+    const lane = laneOf(job);
+    if (lane === null) continue;
     const ok = verdict === "ok  ";
     const what = words.slice(0, words.indexOf(": "));
     const answer = words.slice(words.indexOf(": ") + 2);
     const known = entry(what);
-    const right = known && (ok ? answer === known[1] : answer.endsWith(`, should be ${known[1]}`) && !answer.startsWith(`${known[1]}, should be `));
+    const wanted = known && wantedOn(lane, known[0]);
+    const right = known && (ok ? answer === wanted : answer.endsWith(`, should be ${wanted}`) && !answer.startsWith(`${wanted}, should be `));
     if (!right) throw new Error("a line of the log is not in the expected form, so nothing was imported");
     checks.push({ lane, time: Date.parse(time), what, got: ok ? "yes" : "error", ok, ...(ok ? {} : { wanted: "yes" }) });
   }
@@ -69,9 +85,9 @@ export function hostsOf(log) {
   for (const line of log.split("\n")) {
     const hit = HOST.exec(line.trimEnd());
     if (!hit) continue;
-    const [, lane, host] = hit;
-    if (PREVIEWS.includes(lane)) continue;
-    if (!LANES.some((known) => known.id === lane)) throw new Error(`unknown lane ${lane}`);
+    const [, job, host] = hit;
+    const lane = laneOf(job);
+    if (lane === null) continue;
     if (hosts[lane] && hosts[lane] !== host) throw new Error(`the deploy to ${lane} named two addresses`);
     hosts[lane] = host;
   }
@@ -84,13 +100,13 @@ export function agree(jobs, checks, log) {
   const lines = log.split("\n").map((line) => line.trimEnd());
   for (const { id } of LANES) {
     const own = checks.filter((check) => check.lane === id);
-    const job = jobs.find(({ name }) => name === `deploy-${id}`);
-    const says = (text) => lines.some((line) => line.startsWith(`deploy-${id}\t`) && line.replace(/^\S+\t[^\t]*\t\S+ /, "").startsWith(text));
+    const job = jobs.find(({ name }) => name === VISITED[id]);
+    const says = (text) => lines.some((line) => line.startsWith(`${VISITED[id]}\t`) && line.replace(/^\S+\t[^\t]*\t\S+ /, "").startsWith(text));
     const good = own.length > 0 && own.every((check) => check.ok);
     const bad = own.some((check) => !check.ok);
     const stopped = () => BEFORE.some((text) => says(`Stopped. ${text}`));
-    // Nobody approved it, so it never began.
-    if (!job || job.conclusion === "skipped" || (job.conclusion === "cancelled" && job.steps.length === 0)) {
+    // Nobody approved it, or somebody refused to: it never began, and ran no step.
+    if (!job || job.conclusion === "skipped" || (job.conclusion !== "success" && job.steps.length === 0)) {
       if (own.length > 0) throw new Error(`the deploy to ${id} never began, and says something`);
     } else if (job.conclusion === "success") {
       if (bad || (!good && !says(OFF))) throw new Error(`the deploy to ${id} ended in another way than its answers say`);
@@ -114,7 +130,8 @@ export function collect(ask = gh, old = []) {
       const one = ["run", "view", `${databaseId}`, "--repo", SOURCE, "--attempt", `${attempt}`];
       const info = JSON.parse(ask(...one, "--json", "headSha,startedAt,status,jobs"));
       if (info.status !== "completed") continue;
-      const log = logs(ask, SOURCE, info.jobs.filter(({ name }) => name.startsWith("deploy-")));
+      // Only the jobs whose answers are about a copy that visitors get: never a preview's.
+      const log = logs(ask, SOURCE, info.jobs.filter(({ name }) => Object.values(VISITED).includes(name)));
       const checks = agree(info.jobs, parseLog(log), log);
       const run = { number, attempt, url: `https://github.com/${SOURCE}/actions/runs/${databaseId}/attempts/${attempt}`, commit: info.headSha.slice(0, 7), date: info.startedAt, hosts: hostsOf(log), checks };
       if (kept >= 0) runs[kept] = run;

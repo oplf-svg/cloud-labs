@@ -19,6 +19,8 @@ export const ANSWERS: Record<string, string> = {
   "a visit without TLS": "moved to TLS",
   "something sent to it": "refused",
 };
+/** Where a copy wants another answer: `OWN` of scripts/import-deploys.mjs. Google's copy ignores what is sent to it. */
+export const OWN_ANSWERS: Record<string, Record<string, string>> = { gcp: { "something sent to it": "ignored" } };
 /** Lines that no run said: the importers write them when a run ended before it said anything, or a deploy asked no address. */
 export const UNSAID = { ended: "end with an answer", none: "0 addresses with the bytes that were built" } as const;
 

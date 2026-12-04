@@ -293,7 +293,7 @@ class Deploy(unittest.TestCase):
                 github["FINGERPRINT"] = fingerprint
             screen = io.StringIO()
             with contextlib.redirect_stdout(screen):
-                code = deploy.main([step, world.cloud], env=github | env, run=world.run, send=world.send, ask=world.ask, fetch=world.fetch, sleep=world.sleep, folder=out)
+                code = deploy.main([step, world.cloud, *(["live"] if getattr(world, "live", False) else [])], env=github | env, run=world.run, send=world.send, ask=world.ask, fetch=world.fetch, sleep=world.sleep, folder=out)
             self.assertEqual(list((folder / "runner").iterdir()), [], "something was left behind")
             written = (folder / "output").read_text() if (folder / "output").exists() else ""
         output = screen.getvalue()
@@ -811,7 +811,7 @@ class Consistent(unittest.TestCase):
     def test_only_the_deploys_wait_for_an_approval_and_the_clock_starts_none(self):
         text = (deploy.SITE.parent / ".github/workflows/site.yml").read_text()
         jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*)?\n)+)", text.partition("\njobs:\n")[2] + "\n", re.M))
-        self.assertEqual(set(jobs), {"supersede", "build", "look-azure", "look-aws", "look-gcp", "deploy-azure", "deploy-aws", "deploy-gcp"})
+        self.assertEqual(set(jobs), {"supersede", "build", "look-azure", "look-aws", "look-gcp", "deploy-azure", "deploy-aws", "deploy-gcp", "release-gcp"})
         self.assertNotIn("environment:", jobs.pop("build"))
         # A newer push ends the older runs that wait; it needs no environment, no token of a cloud and no line of its own.
         supersede = jobs.pop("supersede")
@@ -820,11 +820,11 @@ class Consistent(unittest.TestCase):
         self.assertNotRegex(supersede, "environment:|id-token|concurrency:|secrets\\.|needs:")
         self.assertEqual(re.findall("run: (.*)$", supersede, re.M), ["python3 .github/scripts/superseded.py cancel"])
         self.assertEqual(text.count("actions: write"), 1)
-        self.assertEqual([text.count(one) for one in ("superseded.py check", "superseded.py look", ".outputs.newer != 'true'")], [3, 3, 3])
+        self.assertEqual([text.count(one) for one in ("superseded.py check", "superseded.py look", ".outputs.newer != 'true'")], [4, 3, 3])
         for name, job in jobs.items():
             step, _, cloud = name.partition("-")
             self.assertEqual(re.findall("^    environment: (.*)$", job, re.M), ["plan" if step == "look" else "production"], name)
-            self.assertEqual(re.findall("deploy.py (.*)$", job, re.M), [f"{'look' if step == 'look' else 'apply'} {cloud}"], name)
+            self.assertEqual(re.findall("deploy.py (.*)$", job, re.M), [f"{'look' if step == 'look' else 'apply'} {cloud}" + (" live" if step == "release" else "")], name)
             # The secrets of its own step and cloud, and no others.
             used = re.findall(r"^      (\w+): \$\{\{ secrets\.(\w+) \}\}$", job, re.M)
             self.assertEqual(sorted(used), sorted((secret, secret) for secret in deploy.NEEDED["look" if step == "look" else "apply", cloud]), name)
@@ -853,6 +853,18 @@ class Consistent(unittest.TestCase):
             # Google's look signs in nowhere, so GitHub gives it no token for a cloud.
             self.assertIn("    permissions:\n      actions: read\n      contents: read\n" + ("" if cloud == "gcp" else "      id-token: write\n") + "    outputs:\n", look)
             self.assertNotRegex(look, "concurrency:")
+        # Google's live channel: only after its deploy to the preview channel has succeeded, with an approval of its own, and
+        # with the mark of the same look. It takes nothing else from any job.
+        release = jobs["release-gcp"]
+        self.assertIn("    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.deploy-gcp.result == 'success' }}\n    needs: deploy-gcp\n", release)
+        self.assertEqual(re.findall(r"needs\.([a-z-]+)\.", release), ["deploy-gcp", "deploy-gcp"])
+        self.assertIn("      FINGERPRINT: ${{ needs.deploy-gcp.outputs.fingerprint }}\n", release)
+        # deploy-gcp passes the look's mark on as it came, and nothing of its own.
+        self.assertIn("    outputs:\n      fingerprint: ${{ needs.look-gcp.outputs.fingerprint }}\n    env:\n", jobs["deploy-gcp"])
+        self.assertEqual([job for job in jobs if "    outputs:" in jobs[job]], ["look-azure", "look-aws", "look-gcp", "deploy-gcp"])
+        self.assertIn("    concurrency:\n      group: site-release-gcp\n      cancel-in-progress: false\n", release)
+        self.assertEqual(re.findall("run: (.*)$", release, re.M), ["python3 .github/scripts/superseded.py check", "python3 site/deploy/deploy.py apply gcp live"])
+        self.assertLess(release.index("superseded.py check"), release.index("download-artifact"))
 
     def test_the_night_run_knows_the_stack(self):
         sys.path.insert(0, str(deploy.SCRIPTS))

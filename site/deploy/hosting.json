@@ -4,7 +4,7 @@
       "regex": "^/(?:|[^_].*|_(?:|[^a].*|a(?:|[^s].*|s(?:|[^t].*|t(?:|[^r].*|r(?:|[^o].*|o(?:|[^/].*)))))))$",
       "headers": {
         "cache-control": "public, max-age=0, must-revalidate",
-        "content-security-policy": "connect-src 'self' https://api.github.com",
+        "content-security-policy": "connect-src 'self' https://api.github.com https://live-receiver-gqc4flxktq-nw.a.run.app",
         "referrer-policy": "strict-origin-when-cross-origin",
         "strict-transport-security": "max-age=31536000",
         "x-content-type-options": "nosniff",
@@ -15,7 +15,7 @@
       "glob": "/_astro/**",
       "headers": {
         "cache-control": "public, max-age=31536000, immutable",
-        "content-security-policy": "connect-src 'self' https://api.github.com",
+        "content-security-policy": "connect-src 'self' https://api.github.com https://live-receiver-gqc4flxktq-nw.a.run.app",
         "referrer-policy": "strict-origin-when-cross-origin",
         "strict-transport-security": "max-age=31536000",
         "x-content-type-options": "nosniff",

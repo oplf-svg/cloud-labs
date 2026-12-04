@@ -3,8 +3,10 @@
 
   deploy.py look aws | azure | gcp     says what would change, and changes nothing
   deploy.py apply aws | azure | gcp    does that if it is still the same, and checks what visitors get
+  deploy.py apply gcp live             puts what that step put on Google's preview channel on the live one, and checks it
 
-On Google the copy goes to a preview channel for now, which ends after a day; what is live there does not change.
+On Google a deploy goes to a preview channel first, which ends after a day. Only once a person has seen it, and approved a
+second step of its own, does the live channel get exactly that version.
 
 Runs in GitHub Actions on main. A look runs in the plan environment, as an identity that can do nothing
 else, so nobody has to approve it. One that the clock starts ends red if there is anything to change. An
@@ -626,8 +628,12 @@ HOSTING = SITE / "deploy" / "hosting.json"
 # The site's own name on Firebase: the first of these that is free. Never the project's default site, whose name is the
 # project's id, which is kept out of public logs and pages.
 GCP_SITES = ("oplf-cloud-labs", "oplf-svg-cloud-labs")
-# Until a person has seen the copy on Google, it goes to a channel of its own that ends after a day. The live channel stays as it is.
+# Until a person has seen the copy on Google, it goes to a channel of its own that ends after a day. The live channel takes
+# exactly that version afterwards, in a step that has its own approval.
 CHANNEL, CHANNEL_TTL = "preview", "86400s"
+LIVE = "live"
+# The live channel's address: the site's own name on Firebase's domain, never a channel's (name--channel-hash).
+GCP_HOST = r"[a-z0-9]+(?:-[a-z0-9]+)*\.web\.app"
 FIREBASE = "https://firebasehosting.googleapis.com/v1beta1"
 UPLOADS = "https://upload-firebasehosting.googleapis.com/upload/"
 SCOPE = "https://www.googleapis.com/auth/cloud-platform"
@@ -698,14 +704,22 @@ class Google:
             raise Refused(f"Google refused a file: {google_code(status, answered)}.")
 
 
-def own_site(google, project):
-    """The site's name: one of GCP_SITES that this project has, or the first that can be made."""
+def found_site(google, project):
+    """The site's name, if this project has one of GCP_SITES; else None."""
     listed = google("GET", f"projects/{project}/sites?pageSize=100", what="list the sites").get("sites") or []
     names = {str(site.get("name", "")).rpartition("/")[2] for site in listed if isinstance(site, dict)}
     for name in GCP_SITES:
         if name in names:
             print(f"The site: {name}.")
             return name
+    return None
+
+
+def own_site(google, project):
+    """The site's name: one of GCP_SITES that this project has, or the first that can be made."""
+    name = found_site(google, project)
+    if name:
+        return name
     for name in GCP_SITES:
         status, _, body = google.raw("POST", f"projects/{project}/sites?siteId={name}", {})
         if 200 <= status < 300:
@@ -718,11 +732,13 @@ def own_site(google, project):
     raise Stop("Both names for the site are someone else's. A person chooses another in deploy.py.")
 
 
-def upload_to_google(google, site, files):
+def upload_to_google(google, site, files, mark):
     """A new version with these files and these settings, finished, but not released anywhere yet."""
     packed = {name: gzip.compress(body, mtime=0) for name, body in files.items()}
     hashes = {"/" + name: hashlib.sha256(packed[name]).hexdigest() for name in sorted(files)}
-    version = google("POST", f"sites/{site}/versions", {"config": json.loads(HOSTING.read_text())}, what="make a version").get("name", "")
+    # The version carries the mark of this step, so that the live channel can only ever take a version of this run.
+    asked = {"config": json.loads(HOSTING.read_text()), "labels": {"mark": mark[:32]}}
+    version = google("POST", f"sites/{site}/versions", asked, what="make a version").get("name", "")
     if not re.fullmatch(rf"sites/{re.escape(site)}/versions/[A-Za-z0-9_-]{{1,64}}", version):
         raise Stop("Google named a version that is not one of this site.")
     answered = google("POST", f"{version}:populateFiles", {"files": hashes}, what="take the list of the files")
@@ -754,6 +770,38 @@ def release_to_preview(google, site, version):
     return host
 
 
+def to_live(google, site, files, mark):
+    """Puts the version that is on the preview channel on the live one, if it is this run's and holds exactly these files."""
+    status, _, body = google.raw("GET", f"sites/{site}/channels/{CHANNEL}")
+    if status == 404:
+        raise Stop("The preview channel has ended, a day after its deploy. Run all jobs again.")
+    if not 200 <= status < 300:
+        raise Refused(f"Google refused to say what is on the preview channel: {google_code(status, body)}.")
+    version = (json.loads(body or b"{}").get("release") or {}).get("version") or {}
+    name = version.get("name") if isinstance(version.get("name"), str) else ""
+    if not re.fullmatch(rf"sites/{re.escape(site)}/versions/[A-Za-z0-9_-]{{1,64}}", name):
+        raise Stop("The preview channel shows no version of this site. Run all jobs again.")
+    if version.get("status") != "FINALIZED" or (version.get("labels") or {}).get("mark") != mark[:32]:
+        raise Stop("The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it.")
+    packed = {"/" + path: hashlib.sha256(gzip.compress(body, mtime=0)).hexdigest() for path, body in files.items()}
+    held, token = {}, ""
+    while True:
+        page = google("GET", f"{name}/files?pageSize=1000" + (f"&pageToken={urllib.parse.quote(token)}" if token else ""), what="list the version's files")
+        for one in page.get("files") or []:
+            held[str(one.get("path"))] = one.get("hash")
+        token = page.get("nextPageToken") or ""
+        if not token:
+            break
+    if held != packed:
+        raise Stop("The version on the preview channel holds other files than were looked at. Run all jobs again.")
+    host = f"{site}.web.app"
+    if not re.fullmatch(GCP_HOST, host):
+        raise Stop("The site's name makes no address of the form that the pages know.")
+    google("POST", f"sites/{site}/channels/{LIVE}/releases?versionName={name}", {}, what="release the version on the live channel")
+    print(f"The version that was on the channel {CHANNEL} is live.", flush=True)
+    return host
+
+
 def mark_on_google(files, env):
     """Stands for exactly this step: these files and these settings, in this attempt of this run. Nothing else is compared."""
     run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
@@ -763,18 +811,25 @@ def mark_on_google(files, env):
 
 
 def look_gcp(token, env, run, send, ask, work, files):
-    print(f"The files: {len(files)}, all to the channel {CHANNEL}, which ends after a day. What is live on Google does not change.")
+    print(f"The files: {len(files)}, all to the channel {CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, after a person has seen them.")
     print(f"The settings: {HOSTING.name}, {hashlib.sha256(HOSTING.read_bytes()).hexdigest()}", flush=True)
-    # Only preview channels are deployed there, and they end by themselves: there is nothing for the clock to compare yet.
+    # The look signs in nowhere, so it cannot see what is live there: the clock has nothing to compare it with.
     return True, mark_on_google(files, env)
 
 
-def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed):
-    agreed(mark_on_google(files, env))
+def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed, live=False):
+    mark = mark_on_google(files, env)
+    agreed(mark)
     google = Google(sign_in_to_google(token, env, send), send)
-    site = own_site(google, env["GCP_SITE_PROJECT_ID"])
-    version = upload_to_google(google, site, files)
-    host = release_to_preview(google, site, version)
+    if live:
+        site = found_site(google, env["GCP_SITE_PROJECT_ID"])
+        if not site:
+            raise Stop("There is no site on Google yet. Its deploy to the preview channel makes it.")
+        host = to_live(google, site, files, mark)
+    else:
+        site = own_site(google, env["GCP_SITE_PROJECT_ID"])
+        version = upload_to_google(google, site, files, mark)
+        host = release_to_preview(google, site, version)
     print(f"https://{host}/")
     check_public(host, files, ask, sleep, writes=WRITES["gcp"])
 
@@ -811,7 +866,11 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=TIERS)
     parser.add_argument("cloud", choices=LOOK)
+    # Only Google has a channel that people see before the live one.
+    parser.add_argument("channel", nargs="?", choices=[LIVE])
     args = parser.parse_args(argv)
+    if args.channel and (args.step, args.cloud) != ("apply", "gcp"):
+        parser.error("only apply gcp has a live channel of its own")
     try:
         files = read_site(folder)
         print(f"{len(files)} files, {digest(files)}", flush=True)
@@ -837,7 +896,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
         with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
             work = pathlib.Path(work)
             if args.step == "apply":
-                APPLY[args.cloud](token, env, run, send, ask, sleep, work, files, folder, agreed)
+                APPLY[args.cloud](token, env, run, send, ask, sleep, work, files, folder, agreed, **({"live": True} if args.channel else {}))
             else:
                 nothing_to_do, mark = LOOK[args.cloud](token, env, run, send, ask, work, files)
                 if env.get("GITHUB_EVENT_NAME") == "schedule":

@@ -25,6 +25,8 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_event_(?:rule|target)$/, node: "schedule", place: "monitoring", glyph: "pipeline", product: "Amazon EventBridge", icon: "aws-eventbridge" },
   { stack: /^live-aws\/infra$/, type: /^aws_ssm_document$/, node: "stop", place: "monitoring", glyph: "box", product: "AWS Systems Manager", icon: "aws-systems-manager" },
   // The receiver on Google, in showcase-live: its alert policies join that project's channels (bootstrap/gcp) in one box.
+  // The site's copy on Google: no Terraform holds it, deploy.py makes it (lab.ts, MADE_BY_DEPLOY), in showcase-site.
+  { stack: /^site\/deploy$/, type: /^google_firebase_hosting_site$/, node: "hosting", place: "delivery", glyph: "cdn", product: "Firebase Hosting" },
   { stack: /^live-gcp\/infra$/, type: /^google_cloud_run_v2_service$/, node: "receiver", place: "compute", glyph: "function", product: "Cloud Run" },
   { stack: /^live-gcp\/infra$/, type: /^google_firestore_(?:database|index)$/, node: "feed", place: "data", glyph: "database", product: "Firestore" },
   { stack: /^live-gcp\/infra$/, type: /^google_monitoring_alert_policy$/, node: "alerts", place: "monitoring", glyph: "chart", product: "Cloud Monitoring" },
@@ -75,7 +77,7 @@ export const PROJECTS: Record<string, Project | null> = {
  * var.project_id is showcase-live: its deploy sets TF_VAR_project_id from GCP_LIVE_PROJECT_ID, which the bootstrap fills with
  * var.live_project_id. Its lines may name no other project.
  */
-export const STACK_PROJECTS: Record<string, Project> = { "live-gcp/infra": "showcase-live" };
+export const STACK_PROJECTS: Record<string, Project> = { "live-gcp/infra": "showcase-live", "site/deploy": "showcase-site" };
 /** The project of a Google resource, by the projects that its lines name; none for a resource of another cloud. */
 export function projectOf(one: Resource): Project | null {
   if (!one.type.startsWith("google_")) return null;
@@ -172,7 +174,7 @@ export function linksOf(cloud: string, resources: Resource[], jobs: Job[], appro
   const links: Link[] = [];
   const nodes = new Set(nodesOf(resources).map((n) => n.id));
   // The site's own deploy on this cloud: a receiver's deploy (live-gcp.yml and the like) is no stage of the site's run.
-  const deploy = jobs.find((job) => job.deploys && job.deployed === "site" && job.clouds.includes(cloud));
+  const deploy = finalDeploy(cloud, jobs);
   // Every job that reaches this cloud, also one that would reach another as well.
   const reaching = jobs.filter((job) => job.clouds.includes(cloud));
   const noKey = reaching.length > 0 && reaching.every((job) => !job.secrets.some((name) => STORED.test(name)));
@@ -212,6 +214,7 @@ export function linksOf(cloud: string, resources: Resource[], jobs: Job[], appro
   if (deploy) {
     const approved = approves(deploy);
     links.push({ from: "owner", to: "deploy", kind: "control", label: approved ? "approves" : null, evidence: approved ? [`site.yml: ${deploy.id} runs in the environment ${deploy.environment}`, `github_checks.py: ENVIRONMENTS, ${deploy.environment} must have a required reviewer`] : [] });
+    // A box of a project of the showcase stands apart, under the account, where no link runs: Google's Firebase Hosting has none.
     const target = nodes.has("files") ? "files" : nodes.has("app") ? "app" : null;
     if (target) links.push({ from: "deploy", to: target, kind: "request", label: "uploads", evidence: [`site.yml: ${deploy.id} runs deploy.py apply ${cloud}`] });
   }
@@ -230,9 +233,16 @@ export function linksOf(cloud: string, resources: Resource[], jobs: Job[], appro
   return links;
 }
 
-/** The stages of the site's run for one cloud, from site.yml: what builds, what looks, what deploys. */
+/** The site's deploy on a cloud that visitors get: the one that no other deploy of the site there waits for. On Google, the step
+ * to the live channel, after the one to the preview channel. */
+export function finalDeploy(cloud: string, jobs: Job[]): Job | undefined {
+  const own = jobs.filter((job) => job.deploys && job.deployed === "site" && job.clouds.includes(cloud));
+  return own.find((job) => !own.some((other) => other.needs.includes(job.id)));
+}
+
+/** The stages of the site's run for one cloud, from site.yml: what builds, what looks, what deploys, the last deploy last. */
 export function stagesOf(cloud: string, jobs: Job[]): Job[] {
-  const deploy = jobs.find((job) => job.deploys && job.clouds[0] === cloud);
+  const deploy = finalDeploy(cloud, jobs);
   if (!deploy) return [];
   const chain: Job[] = [];
   const walk = (job: Job) => {
@@ -300,6 +310,8 @@ export interface BlueprintWords {
   showcase: (project: Project) => string;
   approval: string;
   count: (n: number) => string;
+  /** For a node that no Terraform holds: what makes it instead. */
+  byDeploy: string;
 }
 
 const fit = (text: string, width: number, char: number) => text.length * char + 12 <= width;
@@ -310,6 +322,9 @@ export interface Region {
   kind: "region" | "settings";
   layer: Layer;
 }
+
+/** Whether deploy.py makes everything that a node stands for, through the cloud's own API, and no Terraform holds it. */
+export const madeByDeploy = (node: Node) => node.resources.every((one) => one.startsWith("site/deploy/"));
 
 /** The platform's nodes in the order of its parts. */
 export const byPlatform = (nodes: Node[]) => nodes.filter((node) => (PLATFORM as string[]).includes(node.place)).toSorted((a, b) => PLATFORM.indexOf(a.place as Platform) - PLATFORM.indexOf(b.place as Platform));
@@ -364,7 +379,7 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
   y += GAP;
   // The site's run for this cloud, as stages.
   if (stages.length > 0) {
-    rows(stages.map((job) => ({ id: job.deploys ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])] })), left, inner, "stage", 3);
+    rows(stages.map((job, i) => ({ id: i === stages.length - 1 ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])] })), left, inner, "stage", 3);
     y += GAP;
   }
   // The cloud, the account, the layers and the platform.
@@ -390,7 +405,7 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
       // A platform node says what it is for, then its product; a node of a layer, its product.
       if ((PLATFORM as string[]).includes(node.place)) lines.push({ text: words.platform[node.place as Platform], style: "title" });
       if (node.product) lines.push({ text: node.product, style: "note" });
-      lines.push({ text: words.count(node.resources.length), style: "note" });
+      lines.push({ text: madeByDeploy(node) ? words.byDeploy : words.count(node.resources.length), style: "note" });
       return { id: node.id, lines, glyph: node.glyph, extra: { resources: node.resources, ...(official && node.icon ? { icon: iconPath(node.icon) } : {}) } };
     }), left + 3 * GAP, inner - 6 * GAP, "node", 2);
     shapes.push({ id, x: left + 2 * GAP, y: top, w: inner - 4 * GAP, h: y - top, kind: "lane", lines: label.lines, dashed: true });

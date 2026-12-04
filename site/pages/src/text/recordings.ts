@@ -2,7 +2,7 @@ import type { Data, Mark, Recording } from "@recorder/core";
 import { CLOUDS, named } from "./clouds.ts";
 import { day as dayOf } from "./paths.ts";
 import file from "../../../packages/core/data/runs.json";
-import { ANSWERS, DEPLOYS, FIRST, LATEST, RUNS, UNSAID, type Run } from "./runs.ts";
+import { ANSWERS, DEPLOYS, FIRST, LATEST, OWN_ANSWERS, RUNS, UNSAID, type Run } from "./runs.ts";
 import type { Lang, SiteWords, Text } from "./types.ts";
 import { typeset } from "./typeset.ts";
 import { WORDS } from "./words.ts";
@@ -38,7 +38,8 @@ export function asked(check: Check, words: SiteWords): { text: string; own: bool
   const { unsaid } = words.recorder;
   if (check.what === UNSAID.ended) return { text: unsaid.ended, own: true };
   if (check.what === UNSAID.none) return { text: check.ok ? unsaid.off : unsaid.none, own: true };
-  const answer = Object.entries(ANSWERS).find(([sentence]) => new RegExp(`^(?:${sentence})$`).test(check.what))?.[1];
+  const sentence = Object.keys(ANSWERS).find((one) => new RegExp(`^(?:${one})$`).test(check.what));
+  const answer = sentence === undefined ? undefined : (OWN_ANSWERS[check.lane]?.[sentence] ?? ANSWERS[sentence]);
   return { text: answer ? `${check.what}: ${answer}` : check.what, own: false };
 }
 

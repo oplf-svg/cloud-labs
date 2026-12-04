@@ -177,6 +177,8 @@ export const fr: SiteWords = {
       copy: (cloud) => `La copie sur ${cloud}`,
       list: "La liste des fichiers",
       off: (cloud) => `La copie sur ${cloud} est construite, et désactivée tant qu'elle n'est pas sur son offre gratuite.`,
+      firstSeen: (cloud) => `La copie sur ${cloud} est construite. Chaque déploiement la met d'abord pour un jour sur un canal à elle, et elle n'est publiée qu'une fois qu'une personne l'y a vue et a approuvé une deuxième étape. Elle n'est pas encore publiée.`,
+      ignores: (cloud) => `La copie sur ${cloud} ne peut pas refuser ce qu'on lui envoie, comme le font les autres : son hébergeur n'a aucun réglage pour cela. Elle répond à tout par la page elle-même, et n'en garde rien ; le contrôle après chaque déploiement demande exactement cela.`,
     },
     run: {
       title: "L'exécution du site et la nuit",
@@ -234,6 +236,7 @@ export const fr: SiteWords = {
       platform: { identity: "Identité", state: "État", cost: "Coût", monitoring: "Surveillance", other: "Autres" },
       platformTitle: "Plateforme", approval: "approbation",
       resources: (n) => `${n} bloc${n > 1 ? "s" : ""} de code`,
+      byDeploy: "créé par deploy.py",
       label: { tls: "HTTPS", viewer: "fonction à chaque requête du visiteur", origin: "seule cette distribution peut lire (signé, OAC) ; accès public bloqué", oidc: "confiance OIDC, aucun secret nommé comme une clé", approves: "approuve, en tant que relecteur requis", uploads: "téléverse", state: (algorithm) => `état : versionné, chiffré (${algorithm})`, entra: "état : Entra seulement, sans clé partagée, sans accès anonyme" },
       steps: "Les liens numérotés :", evidence: "parce que le code dit", noLabel: "le code n'en dit pas plus sur ce lien",
       icons: "Les icônes des services sont d'Amazon Web Services, de Microsoft et de Google, tirées telles quelles de leurs kits pour les schémas d'architecture. Elles restent soumises aux conditions de leurs propriétaires, et non à la licence de ce site, comme l'indique",
