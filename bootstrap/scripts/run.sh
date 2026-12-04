@@ -21,7 +21,7 @@ cloud=${1:-}
 case "$cloud" in
   aws) expected=150 live=live-aws.json ;;
   azure) expected=111 live=live.json ;;
-  gcp) expected=105 live=live-gcp.json ;;
+  gcp) expected=104 live=live-gcp.json ;;
   *)
     echo "usage: run.sh aws | azure | gcp" >&2
     exit 2
@@ -264,7 +264,9 @@ gcp_setup() {
   already="Terraform has changed nothing, but the services are on and the roles stay away."
   # iamcredentials: GitHub's identities become the showcase's service accounts (Cloud Run and Firebase Hosting take no token
   # of theirs directly).
-  gcloud services enable billingbudgets.googleapis.com bigquery.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com storage.googleapis.com sts.googleapis.com --project "$TF_VAR_bootstrap_project_id"
+  # cloudbilling: Terraform reads the receiver's billing account through it, counted against this project; without it Google's
+  # provider leaves the account empty and says so only in its debug log.
+  gcloud services enable billingbudgets.googleapis.com bigquery.googleapis.com cloudbilling.googleapis.com cloudresourcemanager.googleapis.com iam.googleapis.com iamcredentials.googleapis.com storage.googleapis.com sts.googleapis.com --project "$TF_VAR_bootstrap_project_id"
   # All that a stack may use: apply can turn on nothing else. The same for the showcase's two projects, where no pipeline can.
   # shellcheck disable=SC2046
   gcloud services enable $(jq -r '.deploy[] + ".googleapis.com"' services.json) --project "$TF_VAR_project_id"

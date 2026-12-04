@@ -327,7 +327,16 @@ resource "google_pubsub_topic_iam_member" "monitoring" {
 # automatic stop is what limits.
 resource "google_billing_budget" "live" {
   billing_account = data.google_project.live.billing_account
-  display_name    = "live-gcp-monthly"
+
+  lifecycle {
+    # The provider reads a project's billing account through the Cloud Billing API of the project that its calls are counted
+    # against (the bootstrap project), and leaves it empty, with only a warning, when that API is off.
+    precondition {
+      condition     = try(data.google_project.live.billing_account, "") != ""
+      error_message = "Google gave no billing account for the receiver's project: cloudbilling.googleapis.com is off in the bootstrap project (run.sh turns it on), or the project is not linked to billing."
+    }
+  }
+  display_name = "live-gcp-monthly"
 
   budget_filter {
     projects        = ["projects/${data.google_project.live.number}"]

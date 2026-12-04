@@ -453,6 +453,16 @@ run "state" {
     error_message = "No public access, and none for project Editors or Viewers."
   }
 
+  # In the order of the bootstrap before the showcase, with the live feed's two last: a plan of the one made before them shows
+  # them as added, and moves none of the others.
+  assert {
+    condition = (
+      [for b in slice(jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings, 3, 18) : b.members[0]] == [for key in sort(keys(local.identities)) : local.principal[key]]
+      && [for b in slice(jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings, 18, 20) : b.members[0]] == ["serviceAccount:live-deploy@example-live-1.iam.gserviceaccount.com", "serviceAccount:live-look@example-live-1.iam.gserviceaccount.com"]
+    )
+    error_message = "The repos' fifteen bindings keep their places; the live feed's two come last."
+  }
+
   assert {
     condition     = length(jsondecode(google_storage_bucket_iam_policy.state.policy_data).bindings) == 20
     error_message = "Three shared bindings, one per subject, and two for the live feed on Google."
@@ -717,6 +727,16 @@ run "rejects_one_project_for_the_site_and_the_receiver" {
 
   variables {
     live_project_id = "example-site-1"
+  }
+}
+
+run "stops_when_google_gives_no_billing_account" {
+  command         = plan
+  expect_failures = [google_billing_budget.live]
+
+  override_data {
+    target = data.google_project.live
+    values = { number = "210987654321", billing_account = "" }
   }
 }
 
