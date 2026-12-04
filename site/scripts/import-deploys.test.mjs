@@ -27,8 +27,13 @@ test("the site shows the same sentences and answers, and knows the lines that no
 
 test("the sentences are those of deploy.py", () => {
   const said = [...read("deploy/deploy.py").matchAll(/^ +yield f?"([^"]+)", "([^"]+)"/gm)].map(([, what, wanted]) => [what.replace("{len(pages)}", "\\d{1,4}"), wanted]);
-  assert.deepEqual(Object.fromEntries(said), SAID);
-  assert.equal(said.length, 9);
+  // Google's copy cannot refuse what is sent to it, and says so in a sentence of its own. Its deploys are not imported (PREVIEWS);
+  // once they are, SAID has to know that a lane may want "ignored" there.
+  const ignored = said.filter(([what, wanted]) => what === "something sent to it" && wanted === "ignored");
+  assert.deepEqual(ignored, [["something sent to it", "ignored"]]);
+  assert.deepEqual(PREVIEWS, ["gcp"]);
+  assert.deepEqual(Object.fromEntries(said.filter((one) => !ignored.includes(one))), SAID);
+  assert.equal(said.length, 10);
 });
 
 test("keeps that something was wrong, and not a letter of what came", () => {

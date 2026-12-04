@@ -75,6 +75,10 @@ channel is ever used. There is no Terraform stack for it: the deploy makes the s
   its two rules never do: one for `/_astro/`, one for everything else.
 - Errors show Google's code alone, such as `PERMISSION_DENIED` or `ALREADY_EXISTS`, never its message.
 - After the release, the check of what visitors get runs against the channel's address.
+- Unlike AWS and Azure, Google's copy does not refuse what is sent to it: Firebase Hosting answers a `POST`, `PUT`, `PATCH`
+  or `DELETE` as it answers a `GET`, and has no setting to refuse one (only a rewrite to a function could, and that costs
+  money). Nothing is stored. So the check asks for something else there: each of those methods, sent to `/` and to
+  `/files.txt`, must get exactly the bytes that were built, with status 200 and no cookie.
 
 ## The first deploy to AWS
 
