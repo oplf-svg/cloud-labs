@@ -76,6 +76,7 @@ jobs:
       id-token: write
     env:
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      GCP_SHOWCASE_PROJECT_ID: ${{ secrets.GCP_SHOWCASE_PROJECT_ID }}
       GCP_PROJECT_NUMBER: ${{ secrets.GCP_PROJECT_NUMBER }}
       GCP_STATE_BUCKET: ${{ secrets.GCP_STATE_BUCKET }}
       GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
