@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { alone } from "../src/pictures/alone.ts";
-import { crosses, runPlan, wrap, WIDTH, CHAR, type Plan } from "../src/pictures/draw.ts";
+import { alone, WITHOUT_STACK } from "../src/pictures/alone.ts";
+import { broken, crosses, runPlan, wrap, WIDTH, CHAR, type Plan } from "../src/pictures/draw.ts";
 import { DECLARED, ENVIRONMENTS, environments, FILES, fromRoot, workflowFiles, gated, gateHours, HOURS, NIGHT_TIMES, PRINTS, print, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
 import { ALONE, approves, run, stands } from "../src/pictures/pictures.ts";
 import { readStack } from "../src/pictures/stacks.ts";
@@ -41,8 +41,10 @@ describe("the workflows, as the pictures read them", () => {
       ["build", "", null, "", false],
       ["look-azure", "build", "plan", "azure", false],
       ["look-aws", "build", "plan", "aws", false],
+      ["look-gcp", "build", "plan", "gcp", false],
       ["deploy-azure", "look-azure+look-aws", "production", "azure", true],
       ["deploy-aws", "look-aws+deploy-azure", "production", "aws", true],
+      ["deploy-gcp", "look-gcp+deploy-aws", "production", "gcp", true],
     ]);
     expect(said("nightly-destroy.yml")).toEqual([
       ["github", "", null, "", false],
@@ -53,6 +55,8 @@ describe("the workflows, as the pictures read them", () => {
     ]);
     // It takes the look's fingerprint, and the build's files as an artifact.
     expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-aws")!.reads).toEqual(["build", "look-aws"]);
+    // Google's deploy waits for AWS's only for the order: it reads nothing of it.
+    expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-gcp")!.reads).toEqual(["build", "look-gcp"]);
     expect(workflow("nightly-destroy.yml").jobs.find((one) => one.id === "tell")!.reads).toEqual(["aws", "azure", "gcp", "github"]);
   });
 
@@ -166,13 +170,13 @@ describe("A2, the site's run and the night", () => {
       const needs = jobs.flatMap((one) => one.needs.map((need) => `${need}>${one.id}`)).toSorted();
       // The names of the night's jobs are those of clouds, and site.yml has none of them, so each pair says which line it is.
       expect(plan.edges.filter((edge) => !edge.dashed).map((edge) => `${edge.from}>${edge.to}`).toSorted(), lang).toEqual(needs);
-      expect(plan.edges.filter((edge) => edge.dashed).map((edge) => `${edge.from}>${edge.to}`), lang).toEqual(["gate>deploy-azure", "gate>deploy-aws"]);
+      expect(plan.edges.filter((edge) => edge.dashed).map((edge) => `${edge.from}>${edge.to}`), lang).toEqual(["gate>deploy-azure", "gate>deploy-aws", "gate>deploy-gcp"]);
     }
   });
 
   it("marks what a person approves, in words too, and nothing else", () => {
     for (const [lang, { plan }] of plans) {
-      expect(plan.boxes.filter((box) => box.strong).map((box) => box.id), lang).toEqual(["deploy-azure", "deploy-aws"]);
+      expect(plan.boxes.filter((box) => box.strong).map((box) => box.id), lang).toEqual(["deploy-azure", "deploy-aws", "deploy-gcp"]);
       for (const box of plan.boxes) expect(box.note, `${lang} ${box.id}`).toBe(box.strong ? WORDS[lang].how.run.approval : undefined);
     }
   });
@@ -187,7 +191,14 @@ describe("A2, the site's run and the night", () => {
         for (const other of plan.boxes) if (other.id !== edge.from && other.id !== edge.to) expect(crosses(edge, other), `${lang} ${edge.from}>${edge.to} ${other.id}`).toBe(false);
       }
       for (const one of [...plan.boxes, ...plan.frames]) expect(one.x >= 0 && one.x + one.w <= WIDTH && one.y >= 0 && one.y + one.h <= plan.height, lang).toBe(true);
-      for (const one of plan.boxes) expect(one.name.length * CHAR + 12, one.id).toBeLessThanOrEqual(one.w);
+      // Each line of a name fits its box: on one line, or broken after its last hyphen, and nothing else.
+      for (const one of plan.boxes) {
+        for (const line of one.lines) expect(line.length * CHAR + 12, one.id).toBeLessThanOrEqual(one.w);
+        expect(one.lines.join(""), one.id).toBe(one.name);
+        if (one.lines.length > 1) expect([one.lines.length, one.name.length * CHAR + 12 > one.w, one.lines[0]!.endsWith("-")], one.id).toEqual([2, true, true]);
+      }
+      // Under each row as much room for the lines as under a row of one line and a word, also where a name takes two lines.
+      for (const a of plan.boxes) for (const b of plan.boxes) if (b.y > a.y && b.x < a.x + a.w && a.x < b.x + b.w) expect(b.y - (a.y + a.h), `${lang} ${a.id} ${b.id}`).toBeGreaterThanOrEqual(20);
       // No two boxes on top of each other.
       for (const a of plan.boxes) for (const b of plan.boxes) if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} ${b.id}`).toBe(true);
     }
@@ -295,7 +306,7 @@ describe("A5, each cloud stands alone", () => {
     const AWS_JOBS = ["site / look-aws", "site / deploy-aws", "nightly-destroy / aws", "sign-in / aws", "cost / aws"];
     const added = WORKFLOWS.slice(5).flatMap(({ file, jobs: own }) => own.filter((one) => one.clouds[0] === "aws").map((one) => `${file.replace(".yml", "")} / ${one.id}`));
     expect(ALONE.bands.find((band) => band.id === "aws")!.jobs).toEqual([...AWS_JOBS, ...added]);
-    expect(ALONE.orders).toEqual([{ file: "site.yml", later: "deploy-azure", earlier: "look-aws" }, { file: "site.yml", later: "deploy-aws", earlier: "deploy-azure" }]);
+    expect(ALONE.orders).toEqual([{ file: "site.yml", later: "deploy-azure", earlier: "look-aws" }, { file: "site.yml", later: "deploy-aws", earlier: "deploy-azure" }, { file: "site.yml", later: "deploy-gcp", earlier: "deploy-aws" }]);
     for (const lang of LANGS) {
       const { plan, rows, orders } = stands(lang);
       expect(plan.bands.map((band) => band.chips.length), lang).toEqual(ALONE.bands.map((band) => band.state.length + band.stacks.length + band.jobs.length));
@@ -384,7 +395,7 @@ describe("A5, each cloud stands alone", () => {
     const elsewhere = [...flows, { file: "feed.yml", jobs: [job("deploy", { clouds: ["aws"], deploys: true, deployed: "feed" })] }];
     expect(() => alone(elsewhere, [...TERRAFORM, one("feed/infra", "azure")], feed, CLOUDS)).toThrow(/feed: not one deploy of its own on azure/);
     // A deploy of the site's own script is the site's, and of no other stack.
-    expect(workflow("site.yml").jobs.filter((one) => one.deploys).map((one) => one.deployed)).toEqual(["site", "site"]);
+    expect(workflow("site.yml").jobs.filter((one) => one.deploys).map((one) => one.deployed)).toEqual(["site", "site", "site"]);
   });
 
   it("lists, on this tree, exactly the stacks of stacks.json whose deploy is in none of the workflows", () => {
@@ -405,6 +416,33 @@ describe("A5, each cloud stands alone", () => {
     const nowhere = [...flows, { file: "x.yml", jobs: [job("anywhere", { deploys: true })] }];
     expect(() => alone(nowhere, TERRAFORM, declared, CLOUDS)).toThrow(/a deploy of no cloud/);
     expect(() => alone(flows, [...TERRAFORM, { folder: "s", clouds: ["aws"], state: null }], declared, CLOUDS)).toThrow(/s says nowhere where its state is/);
+  });
+
+  it("holds a copy without a stack to one deploy of its own on its cloud, and to no folder there", () => {
+    // What deploy.py says: Google has a look and a deploy, and no stack of Terraform.
+    const deploy = read("site/deploy/deploy.py");
+    expect(deploy).toMatch(/^LOOK = \{"aws": look_aws, "azure": look_azure, "gcp": look_gcp\}$/m);
+    expect(deploy.slice(deploy.indexOf("STACK = {"), deploy.indexOf("TYPES = {"))).not.toMatch(/"gcp"/);
+    expect(WITHOUT_STACK).toEqual({ site: ["gcp"] });
+    for (const [name, clouds] of Object.entries(WITHOUT_STACK)) for (const cloud of clouds) expect(TERRAFORM.some((stack) => stack.folder.startsWith(`${name}/infra/${cloud}`)), cloud).toBe(false);
+    const without = (id: string) => flows.map((flow) => ({ ...flow, jobs: flow.jobs.filter((one) => one.id !== id) }));
+    expect(() => alone(without("deploy-gcp"), TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy of its own on gcp/);
+    const twice = [...flows, { file: "x.yml", jobs: [job("again", { clouds: ["gcp"], deploys: true })] }];
+    expect(() => alone(twice, TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy of its own on gcp/);
+    // A folder that stacks.json does not ask for stops at the folders; one that it does ask for, at the copy.
+    const gcpStack = [...TERRAFORM, { folder: "site/infra/gcp", clouds: ["gcp"], state: "gcs" }];
+    expect(() => alone(flows, gcpStack, declared, CLOUDS)).toThrow(/folders/);
+    const onGoogle = declared.map((one) => (one.name === "site" ? { ...one, clouds: [...one.clouds, "gcp"] } : one));
+    expect(() => alone(flows, gcpStack, onGoogle, CLOUDS)).toThrow(/a copy on gcp without a stack has a stack there/);
+    expect(() => alone(flows, TERRAFORM, declared, CLOUDS)).not.toThrow();
+  });
+
+  it("breaks a name that does not fit after its last hyphen, and only there", () => {
+    expect(broken("build", 80)).toEqual(["build"]);
+    expect(broken("look-azure", 80)).toEqual(["look-", "azure"]);
+    expect(broken("deploy-azure", 80)).toEqual(["deploy-", "azure"]);
+    expect(broken("look-at-azure", 80)).toEqual(["look-at-", "azure"]);
+    for (const name of ["lookazurenohyphen", "-azurelongname", "lookazurelong-", "a-much-too-long-last-partofit"]) expect(() => broken(name, 80), name).toThrow(/does not fit its box/);
   });
 
   it("names each file it is drawn from with the start of its SHA-256", () => {

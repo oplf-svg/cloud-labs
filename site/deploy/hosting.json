@@ -1,0 +1,26 @@
+{
+  "headers": [
+    {
+      "regex": "^/(?:|[^_].*|_(?:|[^a].*|a(?:|[^s].*|s(?:|[^t].*|t(?:|[^r].*|r(?:|[^o].*|o(?:|[^/].*)))))))$",
+      "headers": {
+        "cache-control": "public, max-age=0, must-revalidate",
+        "content-security-policy": "connect-src 'self' https://api.github.com",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "SAMEORIGIN"
+      }
+    },
+    {
+      "glob": "/_astro/**",
+      "headers": {
+        "cache-control": "public, max-age=31536000, immutable",
+        "content-security-policy": "connect-src 'self' https://api.github.com",
+        "referrer-policy": "strict-origin-when-cross-origin",
+        "strict-transport-security": "max-age=31536000",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "SAMEORIGIN"
+      }
+    }
+  ]
+}

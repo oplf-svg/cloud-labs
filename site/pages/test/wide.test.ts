@@ -104,7 +104,14 @@ describe("A3 drawn wide, left to right in the order a request travels", () => {
     for (const lang of LANGS) {
       const gcp = blueprints(lang).find((one) => one.cloud === "gcp")!;
       expect(gcp.wide.shapes.filter((one) => one.kind === "lane" && !one.id.startsWith("lane-showcase-"))).toHaveLength(1);
-      expect(gcp.wide.links.map((link) => [link.from, link.to, link.points.length])).toEqual([["github", "identity", 2]]);
+      // Google's run deploys with an approval, and no line of it enters the band: it keeps no state of Terraform there.
+      expect(gcp.wide.links.map((link) => [link.from, link.to])).toEqual([["github", "identity"], ["owner", "deploy"]]);
+      const at = (id: string) => gcp.wide.shapes.find((one) => one.id === id)!;
+      // GitHub first, above the run, so that its line into the band runs over every stage.
+      expect(at("github").y + at("github").h, lang).toBeLessThan(at("stage-build").y);
+      expect(at("github").y, lang).toBeLessThan(at("owner").y);
+      const github = gcp.wide.links[0]!.points;
+      expect(github[0]![1], lang).toBe(github[1]![1]);
     }
     // And any other: AWS's platform alone, its run gone.
     const platform = nodesOf(of("aws")).filter((node) => (PLATFORM as string[]).includes(node.place));

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Deploys the site to one cloud, in two steps.
 
-  deploy.py look aws | azure     says what would change, and changes nothing
-  deploy.py apply aws | azure    does that if it is still the same, and checks what visitors get
+  deploy.py look aws | azure | gcp     says what would change, and changes nothing
+  deploy.py apply aws | azure | gcp    does that if it is still the same, and checks what visitors get
+
+On Google the copy goes to a preview channel for now, which ends after a day; what is live there does not change.
 
 Runs in GitHub Actions on main. A look runs in the plan environment, as an identity that can do nothing
 else, so nobody has to approve it. One that the clock starts ends red if there is anything to change. An
@@ -12,6 +14,7 @@ its own words, the names of public files, and errors without anything that could
 
 import argparse
 import datetime
+import gzip
 import hashlib
 import hmac
 import http.client
@@ -188,6 +191,9 @@ def look_like_visitors(host, files, ask):
         for header, fine in HEADERS.items():
             if not fine((headers.get(header) or "").lower()):
                 weak.add(header)
+        # How long a browser may keep it: an old page could still name what is gone, or hold what was taken back.
+        if not kept_as_it_may_be(name, (headers.get("cache-control") or "").lower()):
+            weak.add("cache-control")
     yield f"{len(pages)} addresses with the bytes that were built", "all", "all" if not wrong else f"not {', '.join(wrong[:5])}"
     yield "each with its own type", "all", "all" if not kinds else f"not {', '.join(kinds[:5])}"
     yield "headers that protect visitors", "all", "all" if not weak else f"not {', '.join(sorted(weak))}"
@@ -208,6 +214,14 @@ def look_like_visitors(host, files, ask):
     yield "a visit without TLS", "moved to TLS", "moved to TLS" if safe else f"HTTP {status}"
     status, _, _ = ask(base + "/", "POST")
     yield "something sent to it", "refused", "refused" if 400 <= status < 500 else f"HTTP {status}"
+
+
+def kept_as_it_may_be(name, value):
+    """A file of _astro/ has its fingerprint in its name, so browsers keep it. Any other file they ask for again each time."""
+    words = {word.strip() for word in value.split(",")}
+    if name.startswith("_astro/"):
+        return "immutable" in words and long_enough(value)
+    return "max-age=0" in words and "immutable" not in words
 
 
 def long_enough(value):
@@ -585,18 +599,190 @@ def apply_azure(token, env, run, send, ask, sleep, work, files, folder, agreed):
     check_public(host, files, ask, sleep)
 
 
-LOOK = {"aws": look_aws, "azure": look_azure}
-APPLY = {"aws": apply_aws, "azure": apply_azure}
+# Google
+
+
+# What Firebase Hosting is told about headers. It is part of what a deploy changes.
+HOSTING = SITE / "deploy" / "hosting.json"
+# The site's own name on Firebase: the first of these that is free. Never the project's default site, whose name is the
+# project's id, which is kept out of public logs and pages.
+GCP_SITES = ("oplf-cloud-labs", "oplf-svg-cloud-labs")
+# Until a person has seen the copy on Google, it goes to a channel of its own that ends after a day. The live channel stays as it is.
+CHANNEL, CHANNEL_TTL = "preview", "86400s"
+FIREBASE = "https://firebasehosting.googleapis.com/v1beta1"
+UPLOADS = "https://upload-firebasehosting.googleapis.com/upload/"
+SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+# What the look and the deploy on Google need, and no more. The look signs in nowhere: only the deploy's identity may do
+# anything in the site's project.
+GCP_LOOK = ["GCP_WORKLOAD_IDENTITY_PROVIDER"]
+GCP_APPLY = ["GCP_SITE_PROJECT_ID", "GCP_WORKLOAD_IDENTITY_PROVIDER"]
+
+
+def google_code(status, body):
+    """Google's code for an error, and nothing of its message."""
+    try:
+        error = json.loads(body)["error"]
+        if isinstance(error, str):
+            code = error
+        else:
+            reasons = [item.get("reason") for item in error.get("details", []) if isinstance(item, dict)]
+            code = error.get("status") or next(filter(None, reasons), None)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        code = None
+    return code if isinstance(code, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]{1,63}", code) else f"HTTP {status}"
+
+
+def sign_in_to_google(token, env, send):
+    """GitHub's token for Google's, which may only become site-deploy, then a token of site-deploy itself."""
+    form = {
+        "audience": f"//iam.googleapis.com/{env['GCP_WORKLOAD_IDENTITY_PROVIDER']}",
+        "grantType": "urn:ietf:params:oauth:grant-type:token-exchange",
+        "requestedTokenType": "urn:ietf:params:oauth:token-type:access_token",
+        "scope": SCOPE,
+        "subjectToken": token,
+        "subjectTokenType": "urn:ietf:params:oauth:token-type:jwt",
+    }
+    status, _, body = send("POST", "https://sts.googleapis.com/v1/token", {"Content-Type": "application/json"}, json.dumps(form).encode())
+    if status != 200:
+        raise Refused(f"Google refused the sign-in: {google_code(status, body)}.")
+    federated = json.loads(body)["access_token"]
+    account = f"site-deploy@{env['GCP_SITE_PROJECT_ID']}.iam.gserviceaccount.com"
+    url = f"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{account}:generateAccessToken"
+    # Long enough for a deploy, and no longer.
+    asked = json.dumps({"scope": [SCOPE], "lifetime": "1800s"}).encode()
+    status, _, body = send("POST", url, {"Authorization": f"Bearer {federated}", "Content-Type": "application/json"}, asked)
+    if status != 200:
+        raise Refused(f"Google refused to let the deploy act as site-deploy: {google_code(status, body)}.")
+    return json.loads(body)["accessToken"]
+
+
+class Google:
+    """Firebase Hosting, as site-deploy. Its answers are never printed."""
+
+    def __init__(self, key, send):
+        self.key, self.send = key, send
+
+    def raw(self, method, path, body=None):
+        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
+        return self.send(method, f"{FIREBASE}/{path}", headers, None if body is None else json.dumps(body).encode())
+
+    def __call__(self, method, path, body=None, what=""):
+        status, _, answered = self.raw(method, path, body)
+        if not 200 <= status < 300:
+            raise Refused(f"Google refused to {what}: {google_code(status, answered)}.")
+        return json.loads(answered or b"{}")
+
+    def upload(self, url, body):
+        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/octet-stream"}
+        status, _, answered = self.send("POST", url, headers, body)
+        if not 200 <= status < 300:
+            raise Refused(f"Google refused a file: {google_code(status, answered)}.")
+
+
+def own_site(google, project):
+    """The site's name: one of GCP_SITES that this project has, or the first that can be made."""
+    listed = google("GET", f"projects/{project}/sites?pageSize=100", what="list the sites").get("sites") or []
+    names = {str(site.get("name", "")).rpartition("/")[2] for site in listed if isinstance(site, dict)}
+    for name in GCP_SITES:
+        if name in names:
+            print(f"The site: {name}.")
+            return name
+    for name in GCP_SITES:
+        status, _, body = google.raw("POST", f"projects/{project}/sites?siteId={name}", {})
+        if 200 <= status < 300:
+            print(f"The site {name} was made.")
+            return name
+        code = google_code(status, body)
+        if code != "ALREADY_EXISTS":
+            raise Refused(f"Google refused to make the site: {code}.")
+        print(f"The name {name} is someone else's.")
+    raise Stop("Both names for the site are someone else's. A person chooses another in deploy.py.")
+
+
+def upload_to_google(google, site, files):
+    """A new version with these files and these settings, finished, but not released anywhere yet."""
+    packed = {name: gzip.compress(body, mtime=0) for name, body in files.items()}
+    hashes = {"/" + name: hashlib.sha256(packed[name]).hexdigest() for name in sorted(files)}
+    version = google("POST", f"sites/{site}/versions", {"config": json.loads(HOSTING.read_text())}, what="make a version").get("name", "")
+    if not re.fullmatch(rf"sites/{re.escape(site)}/versions/[A-Za-z0-9_-]{{1,64}}", version):
+        raise Stop("Google named a version that is not one of this site.")
+    answered = google("POST", f"{version}:populateFiles", {"files": hashes}, what="take the list of the files")
+    url, needed = answered.get("uploadUrl") or "", set(answered.get("uploadRequiredHashes") or [])
+    if needed - set(hashes.values()):
+        raise Stop("Google asked for a file that is not part of the site.")
+    if needed and not url.startswith(f"{UPLOADS}{version}/"):
+        raise Stop("Google gave an address for uploads that is not of this version.")
+    by_hash = {hashlib.sha256(body).hexdigest(): body for body in packed.values()}
+    for wanted in sorted(needed):
+        google.upload(f"{url}/{wanted}", by_hash[wanted])
+    google("PATCH", f"{version}?updateMask=status", {"status": "FINALIZED"}, what="finish the version")
+    print(f"{len(files)} files are in the version, {len(needed)} of them were uploaded.", flush=True)
+    return version
+
+
+def release_to_preview(google, site, version):
+    """Puts the version on the preview channel, for one more day. Returns the channel's host."""
+    status, _, body = google.raw("POST", f"sites/{site}/channels?channelId={CHANNEL}", {"ttl": CHANNEL_TTL})
+    if not 200 <= status < 300:
+        code = google_code(status, body)
+        if code != "ALREADY_EXISTS":
+            raise Refused(f"Google refused to open the channel: {code}.")
+        google("PATCH", f"sites/{site}/channels/{CHANNEL}?updateMask=ttl", {"ttl": CHANNEL_TTL}, what="keep the channel for another day")
+    google("POST", f"sites/{site}/channels/{CHANNEL}/releases?versionName={version}", {}, what="release the version on the channel")
+    host = urllib.parse.urlsplit(google("GET", f"sites/{site}/channels/{CHANNEL}", what="say where the channel is").get("url") or "").netloc
+    if not re.fullmatch(rf"{re.escape(site)}--{CHANNEL}-[a-z0-9]{{4,16}}\.web\.app", host):
+        raise Stop("Google gave the channel an address that is not of this site.")
+    return host
+
+
+def mark_on_google(files, env):
+    """Stands for exactly this step: these files and these settings, in this attempt of this run. Nothing else is compared."""
+    run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
+    text = json.dumps([run, "gcp", CHANNEL, digest(files), hashlib.sha256(HOSTING.read_bytes()).hexdigest()], sort_keys=True)
+    # It is public, so it depends on a value that is not.
+    return hmac.new(env["GCP_WORKLOAD_IDENTITY_PROVIDER"].encode(), text.encode(), "sha256").hexdigest()
+
+
+def look_gcp(token, env, run, send, ask, work, files):
+    print(f"The files: {len(files)}, all to the channel {CHANNEL}, which ends after a day. What is live on Google does not change.")
+    print(f"The settings: {HOSTING.name}, {hashlib.sha256(HOSTING.read_bytes()).hexdigest()}", flush=True)
+    # Only preview channels are deployed there, and they end by themselves: there is nothing for the clock to compare yet.
+    return True, mark_on_google(files, env)
+
+
+def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed):
+    agreed(mark_on_google(files, env))
+    google = Google(sign_in_to_google(token, env, send), send)
+    site = own_site(google, env["GCP_SITE_PROJECT_ID"])
+    version = upload_to_google(google, site, files)
+    host = release_to_preview(google, site, version)
+    print(f"https://{host}/")
+    check_public(host, files, ask, sleep)
+
+
+LOOK = {"aws": look_aws, "azure": look_azure, "gcp": look_gcp}
+APPLY = {"aws": apply_aws, "azure": apply_azure, "gcp": apply_gcp}
+# The secrets each step needs.
+NEEDED = {
+    ("look", "aws"): CLOUDS["aws"][0],
+    ("apply", "aws"): CLOUDS["aws"][0],
+    ("look", "azure"): CLOUDS["azure"][0],
+    ("apply", "azure"): CLOUDS["azure"][0],
+    ("look", "gcp"): GCP_LOOK,
+    ("apply", "gcp"): GCP_APPLY,
+}
 
 
 def sign_in_with_github(step, cloud, env, send):
-    needed, audience, _ = CLOUDS[cloud]
+    _, audience, _ = CLOUDS[cloud]
     if env.get("GITHUB_REPOSITORY") != f"{OWNER}/{REPO}":
         raise Stop("This is not the repo that the site is deployed from.")
-    missing = [name for name in needed if not env.get(name)]
+    missing = [name for name in NEEDED[step, cloud] if not env.get(name)]
     if missing:
         raise Stop(f"Not set: {', '.join(missing)}.")
-    token = github_token(audience, env, send)
+    if (step, cloud) == ("look", "gcp"):
+        return None
+    token = github_token(audience.format_map(env), env, send)
     if subject_of(token) != SUBJECTS[REPO][TIERS[step]]:
         raise Stop(f"GitHub's subject is not this repo's {TIERS[step]}.")
     return token

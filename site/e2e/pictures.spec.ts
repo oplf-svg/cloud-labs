@@ -51,15 +51,25 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     const boxes = await run.locator("svg g.job").evaluateAll((all) => all.map((one) => one.getAttribute("data-job")).toSorted());
     const rows = await run.locator("table tbody th code").allTextContents();
     expect(boxes).toEqual(rows.toSorted());
-    // The night's five jobs and site.yml's six, supersede among them: it needs no job, so it has no line.
-    expect(boxes).toHaveLength(11);
+    // The night's five jobs and site.yml's eight, supersede among them: it needs no job, so it has no line.
+    expect(boxes).toHaveLength(13);
     const top = async (id: string) => (await run.locator(`svg g.job[data-job="${id}"] rect`).first().boundingBox())!;
     const [supersede, build] = [await top("supersede"), await top("build")];
     expect(supersede.y).toBe(build.y);
     expect(supersede.x + supersede.width).toBeLessThan(build.x);
-    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(10);
-    await expect(run.locator("svg path.line.dashed")).toHaveCount(2);
-    await expect(run.locator("svg g.job.strong")).toHaveCount(2);
+    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(13);
+    await expect(run.locator("svg path.line.dashed")).toHaveCount(3);
+    await expect(run.locator("svg g.job.strong")).toHaveCount(3);
+    // A name too long for its box at 288 is broken after its last hyphen, and every line of it is inside the box.
+    const azure = run.locator('svg g.job[data-job="look-azure"]');
+    await expect(azure.locator("text.name")).toHaveText(["look-", "azure"]);
+    for (const one of await run.locator("svg g.job").all()) {
+      const rect = (await one.locator("rect").boundingBox())!;
+      for (const text of await one.locator("text").all()) {
+        const word = (await text.boundingBox())!;
+        expect(word.x >= rect.x && word.x + word.width <= rect.x + rect.width && word.y >= rect.y && word.y + word.height <= rect.y + rect.height).toBe(true);
+      }
+    }
     const alone = page.locator("section:has(> .body > h2#alone)");
     const bands = await alone.locator("svg g.band > text.title").allTextContents();
     expect(bands).toEqual(await alone.locator("table tbody th").allTextContents());

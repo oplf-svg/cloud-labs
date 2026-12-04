@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
 import { ANSWERS, UNSAID } from "../pages/src/text/runs.ts";
-import { BEFORE, NONE, OFF, SAID, agree, collect, hostsOf, parseLog } from "./import-deploys.mjs";
+import { BEFORE, NONE, OFF, PREVIEWS, SAID, agree, collect, hostsOf, parseLog } from "./import-deploys.mjs";
 import { BROKE_OFF } from "./import-runs.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -62,6 +62,14 @@ test("stops at anything that is not one of the sentences, or is said twice or no
     assert.throws(() => parseLog(`${log("azure")}\n${line("deploy-azure", strange)}`), /expected form/, strange);
   }
   assert.throws(() => parseLog(log("nowhere")), /unknown lane/);
+});
+
+test("passes over Google's deploy, which only puts the site on a preview channel for a day", () => {
+  assert.deepEqual(PREVIEWS, ["gcp"]);
+  assert.match(read("deploy/deploy.py"), /^CHANNEL, CHANNEL_TTL = "preview", "86400s"$/m);
+  const both = `${log("azure")}\n${log("gcp", (said) => said.map((one) => one.replace("cookies: none", "cookies: 3, should be none")))}`;
+  assert.deepEqual(parseLog(both), parseLog(log("azure")));
+  assert.deepEqual(hostsOf(`${line("deploy-gcp", "https://oplf-cloud-labs--preview-a1b2c3d4.web.app/")}\n${line("deploy-aws", "https://d1.cloudfront.net/")}`), { aws: "d1.cloudfront.net" });
 });
 
 const job = (cloud, conclusion, steps = [1]) => ({ name: `deploy-${cloud}`, conclusion, steps, databaseId: 0 });
