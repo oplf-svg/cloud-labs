@@ -6,8 +6,9 @@
 # access, Cloud Run's row). So in showcase-live GitHub's identities act through two service accounts of their own, and have no
 # other right there: the live feed's deploy (live-gcp) becomes live-deploy, and cloud-labs' plan becomes live-look, which can
 # only read. live-deploy may manage the receiver's parts, and may hand each of three service accounts to its one part. What
-# the three may do is decided here, where the owner reads it in the plan. In showcase-site the site's deploy (the production identity of cloud-labs) may publish to Firebase Hosting, and
-# nothing else.
+# the three may do is decided here, where the owner reads it in the plan. Firebase Hosting is not on that list either: in
+# showcase-site the site's deploy (the production identity of cloud-labs) becomes site-deploy, which may publish to Firebase
+# Hosting, and nothing else.
 
 locals {
   live_principal = "principal://${local.principals}/subject/${local.live_subject}"
@@ -72,8 +73,10 @@ locals {
     trigger  = "Eventarc's trigger. Starts the stop's workflow."
   }
 
-  # The site's copy: one role, on the site's project only.
-  site_role = "roles/firebasehosting.admin"
+  # The site's copy: one account, with one role, on the site's project only.
+  site_role   = "roles/firebasehosting.admin"
+  site_email  = "site-deploy@${var.site_project_id}.iam.gserviceaccount.com"
+  site_member = "serviceAccount:${local.site_email}"
 
   # Written out from the ids, so that a plan shows each name in full.
   live_emails  = { for key in keys(local.live_accounts) : key => "live-${key}@${var.live_project_id}.iam.gserviceaccount.com" }
@@ -355,12 +358,29 @@ resource "google_monitoring_notification_channel" "mail" {
   }
 }
 
-# The site's deploy publishes to Firebase Hosting in a project without billing. One role, and only there. Hosting's role has
-# no serviceusage permission; whether a deploy needs one is tried first on a preview channel, and only added if Google says so.
+# The site's deploy publishes to Firebase Hosting in a project without billing, as site-deploy: one role, and only there.
+# Hosting's role has no serviceusage permission; whether a deploy needs one is tried first on a preview channel, and only
+# added if Google says so.
+resource "google_service_account" "site" {
+  project      = var.site_project_id
+  account_id   = "site-deploy"
+  display_name = "site-deploy"
+  description  = "What cloud-labs' site deploy (environment production) acts as. Publishes to Firebase Hosting."
+}
+
+# The only right of a GitHub identity in showcase-site: cloud-labs' production subject may become site-deploy.
+resource "google_service_account_iam_member" "site_federated" {
+  service_account_id = "projects/${var.site_project_id}/serviceAccounts/${local.site_email}"
+  role               = "roles/iam.workloadIdentityUser"
+  member             = local.site_principal
+
+  depends_on = [google_service_account.site, google_iam_workload_identity_pool_provider.github]
+}
+
 resource "google_project_iam_member" "site" {
   project = var.site_project_id
   role    = local.site_role
-  member  = local.site_principal
+  member  = local.site_member
 
-  depends_on = [google_iam_workload_identity_pool_provider.github]
+  depends_on = [google_service_account.site]
 }

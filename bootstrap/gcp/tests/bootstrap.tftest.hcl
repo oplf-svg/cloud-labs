@@ -496,7 +496,7 @@ run "showcase" {
       contains([
         "serviceAccount:live-deploy@example-live-1.iam.gserviceaccount.com",
         "serviceAccount:live-look@example-live-1.iam.gserviceaccount.com",
-        "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.apply}",
+        "serviceAccount:site-deploy@example-site-1.iam.gserviceaccount.com",
         "serviceAccount:live-receiver@example-live-1.iam.gserviceaccount.com",
         "serviceAccount:live-stop@example-live-1.iam.gserviceaccount.com",
         "serviceAccount:live-trigger@example-live-1.iam.gserviceaccount.com",
@@ -608,16 +608,27 @@ run "showcase" {
     condition = (
       google_project_iam_member.site.project == "example-site-1"
       && google_project_iam_member.site.role == "roles/firebasehosting.admin"
-      && google_project_iam_member.site.member == "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.apply}"
+      && google_project_iam_member.site.member == "serviceAccount:site-deploy@example-site-1.iam.gserviceaccount.com"
+      && google_service_account.site.project == "example-site-1"
+      && google_service_account.site.account_id == "site-deploy"
+      && google_service_account_iam_member.site_federated.service_account_id == "projects/example-site-1/serviceAccounts/site-deploy@example-site-1.iam.gserviceaccount.com"
+      && google_service_account_iam_member.site_federated.role == "roles/iam.workloadIdentityUser"
+      && google_service_account_iam_member.site_federated.member == "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.apply}"
       && length(google_project_iam_member.site.condition) == 0
     )
-    error_message = "In the site's project, cloud-labs' deploy may publish to Firebase Hosting, and nothing else."
+    error_message = "In the site's project, cloud-labs' deploy may become site-deploy, which may publish to Firebase Hosting, and nothing else."
   }
 
   # Nothing else of this stack is in the site's project: one grant, no role of its own.
   assert {
-    condition     = google_project_iam_member.site.project == var.site_project_id && sum([for f in fileset(".", "*.tf") : length(regexall("project += var[.]site_project_id", file(f)))]) == 1
-    error_message = "Only one thing of this stack is in the site's project: its one grant."
+    condition = (
+      google_project_iam_member.site.project == var.site_project_id
+      && sum([for f in fileset(".", "*.tf") : length(regexall("project += var[.]site_project_id", file(f)))]) == 2
+      # The production subject is named in one place: who may become site-deploy.
+      && length(regexall("local[.]site_principal", file("showcase.tf"))) == 1
+      && startswith(google_project_iam_member.site.member, "serviceAccount:")
+    )
+    error_message = "Only site-deploy and its one grant are in the site's project, and no GitHub identity holds anything there directly."
   }
 
   # The one right of the live feed that could grant something, and only that one.
@@ -684,8 +695,8 @@ run "showcase" {
 
   assert {
     condition = (
-      local.site_services == ["firebase", "firebasehosting"]
-      && local.live_services == ["eventarc", "firestore", "iam", "logging", "monitoring", "pubsub", "run", "secretmanager", "workflowexecutions", "workflows"]
+      local.site_services == ["firebase", "firebasehosting", "iam", "iamcredentials"]
+      && local.live_services == ["eventarc", "firestore", "iam", "iamcredentials", "logging", "monitoring", "pubsub", "run", "secretmanager", "workflowexecutions", "workflows"]
     )
     error_message = "The lists of services of the showcase are not the agreed ones."
   }
