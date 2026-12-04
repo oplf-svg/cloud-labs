@@ -114,6 +114,26 @@ resource "google_project_iam_member" "live_secret" {
   depends_on = [google_iam_workload_identity_pool_provider.github]
 }
 
+# The receiver answers GitHub, which cannot sign in to Google: so Cloud Run's own check of who may call it is switched off,
+# and GitHub's signature is the wall. Google asks run.services.setIamPolicy for that (and for any other way of making a
+# service public). It is the one right of the live feed that could grant something: on Cloud Run services of this project,
+# which holds the receiver only. Granted by the owner's word.
+resource "google_project_iam_custom_role" "live_public" {
+  project     = var.live_project_id
+  role_id     = "livePublic"
+  title       = "Live feed: a public receiver"
+  description = "Switches Cloud Run's invoker check off for the project's one service. Nothing else."
+  permissions = ["run.services.setIamPolicy"]
+}
+
+resource "google_project_iam_member" "live_public" {
+  project = var.live_project_id
+  role    = google_project_iam_custom_role.live_public.id
+  member  = local.live_principal
+
+  depends_on = [google_iam_workload_identity_pool_provider.github]
+}
+
 # Sees which services are on, and has its calls counted against the project. Turns none on or off.
 resource "google_project_iam_custom_role" "live_services" {
   project     = var.live_project_id
@@ -264,7 +284,8 @@ resource "google_monitoring_notification_channel" "mail" {
   }
 }
 
-# The site's deploy publishes to Firebase Hosting in a project without billing. One role, and only there.
+# The site's deploy publishes to Firebase Hosting in a project without billing. One role, and only there. Hosting's role has
+# no serviceusage permission; whether a deploy needs one is tried first on a preview channel, and only added if Google says so.
 resource "google_project_iam_member" "site" {
   project = var.site_project_id
   role    = local.site_role

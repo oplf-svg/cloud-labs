@@ -8,7 +8,7 @@ Run once, as Owner of both projects, in Cloud Shell. Nothing here needs a key, a
 | | 1 Cloud Storage bucket for state: encrypted, versioned, public access blocked | bootstrap project | Under 0.05 USD a month |
 | | 1 empty BigQuery dataset for Google's billing export, 1 custom role on it | bootstrap project | Free until 10 GB |
 | | 6 custom roles, 41 project grants, 2 views of logs with 1 grant each | the project the repos deploy into | Free |
-| | 3 service accounts, 3 custom roles, 19 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
+| | 3 service accounts, 4 custom roles, 20 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget of 5 a month | `showcase-live` (the receiver) | Free by itself |
 | | 1 grant: cloud-labs' site deploy may publish to Firebase Hosting | `showcase-site` (no billing) | Free, and can never cost anything |
 
 You need two projects: the one the repos deploy into, and one that holds only the trust and the state. Some of Google's
@@ -190,7 +190,9 @@ turns on their services from `services.json` (`site` and `live`). Then, by hand,
 What the live feed's identity (`live-gcp.json`) may do in `showcase-live`: manage Cloud Run services (`run.developer`),
 Firestore (`datastore.owner`), the secret's metadata (never its value), Monitoring's alerts (it reads the two channels, which are made here), Pub/Sub topics and
 subscriptions (`pubsub.editor`), Eventarc triggers (`eventarc.developer`) and workflows (`workflows.editor`), and hand each of
-the three service accounts to its part. None of its roles sets a policy, makes a role or a key, or turns a service on or off.
+the three service accounts to its part. None of its roles makes a role or a key, or turns a service on or off. One may set a policy: `run.services.setIamPolicy`, which
+Google asks for to switch Cloud Run's invoker check off (GitHub cannot sign in to Google, so its signature is the wall), on
+the project's one service.
 Its state is under `cloud-labs-live-gcp/`, which no repo's prefix covers. The three service accounts:
 
 | Account | May |

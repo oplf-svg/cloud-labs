@@ -485,7 +485,7 @@ run "showcase" {
   # In the two projects of the showcase, only the live feed, the site's deploy and the three service accounts have a role.
   assert {
     condition = alltrue([
-      for m in concat(values(google_project_iam_member.live), [google_project_iam_member.live_secret, google_project_iam_member.live_services, google_project_iam_member.receiver_database, google_project_iam_member.stop, google_project_iam_member.site], values(google_project_iam_member.trigger)) :
+      for m in concat(values(google_project_iam_member.live), [google_project_iam_member.live_secret, google_project_iam_member.live_services, google_project_iam_member.live_public, google_project_iam_member.receiver_database, google_project_iam_member.stop, google_project_iam_member.site], values(google_project_iam_member.trigger)) :
       contains([
         "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}",
         "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/repo:oplf-svg@228823995/cloud-labs@1469385611:${var.suffixes.apply}",
@@ -601,6 +601,23 @@ run "showcase" {
       && length(google_project_iam_member.site.condition) == 0
     )
     error_message = "In the site's project, cloud-labs' deploy may publish to Firebase Hosting, and nothing else."
+  }
+
+  # Nothing else of this stack is in the site's project: one grant, no role of its own.
+  assert {
+    condition     = google_project_iam_member.site.project == var.site_project_id && sum([for f in fileset(".", "*.tf") : length(regexall("project += var[.]site_project_id", file(f)))]) == 1
+    error_message = "Only one thing of this stack is in the site's project: its one grant."
+  }
+
+  # The one right of the live feed that could grant something, and only that one.
+  assert {
+    condition = (
+      google_project_iam_custom_role.live_public.permissions == toset(["run.services.setIamPolicy"])
+      && google_project_iam_custom_role.live_public.project == "example-live-1"
+      && google_project_iam_member.live_public.member == "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.live_subject}"
+      && length(google_project_iam_member.live_public.condition) == 0
+    )
+    error_message = "The live feed may switch Cloud Run's invoker check off, and gets no other right to grant."
   }
 
   assert {
