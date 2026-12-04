@@ -34,6 +34,8 @@ export const NONE = "0 addresses with the bytes that were built";
 const LINE = /^deploy-([a-z]+)\t[^\t]*\t(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z) (ok  |FAIL) (.+)$/;
 // The address that a deploy says it put the site at, before it asks it as a visitor would.
 const HOST = /^deploy-([a-z]+)\t[^\t]*\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z https:\/\/([a-z0-9.-]+)\/$/;
+/** Copies that are only put on a preview channel, which ends after a day: what their deploys say is about no copy that visitors use. */
+export const PREVIEWS = ["gcp"];
 const entry = (what) => Object.entries(SAID).find(([sentence]) => new RegExp(`^(?:${sentence})$`).test(what));
 
 /** Reads what one log says about what visitors get. */
@@ -43,6 +45,7 @@ export function parseLog(log) {
     const hit = LINE.exec(line.trimEnd());
     if (!hit) continue;
     const [, lane, time, verdict, words] = hit;
+    if (PREVIEWS.includes(lane)) continue;
     if (!LANES.some((known) => known.id === lane)) throw new Error(`unknown lane ${lane}`);
     const ok = verdict === "ok  ";
     const what = words.slice(0, words.indexOf(": "));
@@ -67,6 +70,7 @@ export function hostsOf(log) {
     const hit = HOST.exec(line.trimEnd());
     if (!hit) continue;
     const [, lane, host] = hit;
+    if (PREVIEWS.includes(lane)) continue;
     if (!LANES.some((known) => known.id === lane)) throw new Error(`unknown lane ${lane}`);
     if (hosts[lane] && hosts[lane] !== host) throw new Error(`the deploy to ${lane} named two addresses`);
     hosts[lane] = host;

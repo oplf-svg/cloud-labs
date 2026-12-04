@@ -196,7 +196,9 @@ export function linksOf(cloud: string, resources: Resource[], jobs: Job[], appro
     const target = nodes.has("files") ? "files" : nodes.has("app") ? "app" : null;
     if (target) links.push({ from: "deploy", to: target, kind: "request", label: "uploads", evidence: [`site.yml: ${deploy.id} runs deploy.py apply ${cloud}`] });
   }
-  if (deploy && nodes.has("state")) {
+  // Only a deploy that runs Terraform, for a stack of the site on this cloud, writes a state. On Google it publishes through
+  // Firebase's own API, and keeps no state anywhere.
+  if (deploy && nodes.has("state") && resources.some((one) => one.stack === `site/infra/${cloud}`)) {
     const algorithm = resources.find((one) => one.type === "aws_s3_bucket_server_side_encryption_configuration" && one.name === "state")?.settings.map((s) => /sse_algorithm = "([A-Za-z0-9:]+)"$/.exec(s)?.[1]).find(Boolean);
     const aws = shown(resources, "aws_s3_bucket_versioning", "state", 'versioning_configuration.status = "Enabled"') && algorithm !== undefined;
     // On the state's own account: no shared key, Entra by default, and nothing anonymous.
@@ -406,7 +408,8 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
     if (lane >= (side === "left" ? 5 : 2)) throw new Error("more links on one side than it has room for");
     const x = side === "left" ? PAD + 3 + lane * STEP : WIDTH - PAD - 3 - lane * STEP;
     // Each link its own height in the gaps, so that two never run on top of each other.
-    const below = a.y + a.h + 2 + (i % 2);
+    // Under the whole row that it leaves, so that it passes under a taller box beside its own.
+    const below = Math.max(...shapes.filter((s) => s.y === a.y && s.kind === a.kind).map((s) => s.y + s.h)) + 2 + (i % 2);
     const above = b.y - 2 - (i % 2);
     const sx = a.x + a.w / 2 + (lane - 2) * 3;
     const tx = b.x + b.w / 2 + (lane - 2) * 3;

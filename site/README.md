@@ -47,8 +47,8 @@ deploy, so there are few of them, and the budget alert is the last line.
 1. A pull request runs `checks.sh`. `site.yml` gives a pull request no access to a cloud.
 2. A person approves and merges it. [site.yml](../.github/workflows/site.yml) builds it once.
 3. It looks at both clouds, as an identity that can do nothing else, so nobody has to approve that. The looks say what
-   would change, in the stacks and in the files.
-4. A person approves the deploy to Azure, and then the one to AWS. A deploy stops unless it is the same run, the same
+   would change, in the stacks and in the files. The look for Google signs in nowhere: it names the files and the settings.
+4. A person approves the deploy to Azure, then the one to AWS, then the one to Google's preview channel. A deploy stops unless it is the same run, the same
    plan, the same files and the same starting point that its look has shown. It also stops if the plan would delete or
    replace something, if there is a newer version on `main`, or if the last night run did not succeed.
 5. It then asks for every address as a visitor would, and fails unless the bytes are those that were built, the security
@@ -57,8 +57,24 @@ deploy, so there are few of them, and the budget alert is the last line.
 GitHub's clock is set to start a build and the looks at 06:41 UTC, and no deploy. It may start them late or not at all. The
 looks end red if what is live is not what `main` says, because somebody has changed it or a deploy is still to be approved.
 
-[deploy.py](deploy/deploy.py) does this, and [its tests](deploy/test_deploy.py) run against stand-ins for both clouds.
+[deploy.py](deploy/deploy.py) does this, and its tests run against stand-ins for each cloud:
+[test_deploy.py](deploy/test_deploy.py) and, for Google, [test_google.py](deploy/test_google.py).
 The very first deploy has to wait until the night run has succeeded once on its schedule.
+
+## The copy on Google, a preview for now
+
+The same build also goes to Firebase Hosting, in a Google Cloud project of its own that has no billing, so it can cost
+nothing. For now it goes only to a preview channel that ends after a day: a person looks at it there before the live
+channel is ever used. There is no Terraform stack for it: the deploy makes the site through Firebase's own API.
+
+- The deploy acts as `site-deploy`, which may only publish to Firebase Hosting in that project. GitHub's token is
+  exchanged for Google's, which may only become `site-deploy`. The look needs no cloud, so it gets no token for one.
+- The site's name is the first of `oplf-cloud-labs` and `oplf-svg-cloud-labs` that is free. The project's own default
+  site, which is named after the project, is never used.
+- [hosting.json](deploy/hosting.json) holds the headers. Firebase does not say which rule wins where two match a path, so
+  its two rules never do: one for `/_astro/`, one for everything else.
+- Errors show Google's code alone, such as `PERMISSION_DENIED` or `ALREADY_EXISTS`, never its message.
+- After the release, the check of what visitors get runs against the channel's address.
 
 ## The first deploy to AWS
 

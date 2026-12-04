@@ -27,10 +27,10 @@ RIGHTS = {"actions: read", "attestations: read", "contents: read", "id-token: wr
 
 # A push to main cancels the older runs that still wait for an approval (.github/scripts/superseded.py), and every deploy of those
 # runs first checks that no newer push started one. The job supersede alone may cancel runs, and nothing else.
-DEPLOYS = {"live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws"}}
+DEPLOYS = {"live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws", "deploy-gcp"}}
 # And every look ends by saying whether a newer push exists; each deploy is skipped on its own look's yes, so that an older run's
 # deploy is never queued once a newer push exists.
-LOOKS = {"live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws"}}
+LOOKS = {"live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws", "look-gcp": "deploy-gcp"}}
 CHECKOUT = "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n  with:\n    persist-credentials: false\n"
 SUPERSEDE = {
     "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
@@ -214,7 +214,8 @@ class Workflows(unittest.TestCase):
                 found[file].add(name)
                 self.assertIn(environment(job), ENVIRONMENTS)
         clouds = {"aws", "azure", "gcp"}
-        site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure"}
+        # Google's look signs in nowhere.
+        site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp"}
         live = {"look", "deploy", "switch"}
         self.assertEqual(found, {"ci.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
