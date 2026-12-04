@@ -100,7 +100,7 @@ test("shows the claims behind one door", async ({ page }) => {
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Proven", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Everyone" }).click();
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(30);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(31);
   await expect(page).toHaveURL(/\/proof\/$/);
 });
 
@@ -174,7 +174,7 @@ test("works without scripts", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto("http://localhost:4330/proof/");
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(30);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(31);
   await expect(page.locator("#doors")).toBeHidden();
   await page.goto("http://localhost:4330/");
   await expect(page.locator("noscript p")).toHaveText(/^The recorder needs JavaScript/);

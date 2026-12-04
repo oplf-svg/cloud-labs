@@ -359,6 +359,25 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [DEPLOYS, path("deploy/test_deploy.py"), path("deploy/edge.test.mjs"), path("infra/aws/tests/site.tftest.hcl"), path("infra/azure/tests/site.tftest.hcl"), { href: `${LABS}/pull/46`, text: { en: "The stop, rehearsed", es: "La parada, ensayada", fr: "L'arrêt, essayé" } }],
   },
   {
+    id: "stop-not-started", doors: ["cloud", "leadership"], project: "cloud-labs", holds: "clouds",
+    claim: {
+      en: "When a receiver's automatic stop cannot start, an alarm of its own mails the owner instead of failing in silence.",
+      es: "Cuando la parada automática de un receptor no puede arrancar, una alarma propia avisa al dueño por correo en lugar de fallar en silencio.",
+      fr: "Quand l'arrêt automatique d'un récepteur ne peut pas démarrer, une alarme à lui prévient le propriétaire par mail au lieu d'échouer en silence.",
+    },
+    limit: {
+      en: "On AWS only: the receivers on the other clouds mail when their stop is set off, but have no alarm of their own for a stop that does not start. Rehearsed on AWS on 3 December: twice the stop's role was refused, and twice the alarm live-stop-not-started went off within two minutes, until the role was put right. Its history is kept by AWS, and this site does not import it.",
+      es: "Solo en AWS: los receptores de las otras nubes avisan por correo cuando se dispara su parada, pero no tienen una alarma propia para una parada que no arranca. Ensayado en AWS el 3 de diciembre: dos veces se le negó el permiso al rol de la parada, y dos veces la alarma live-stop-not-started saltó en menos de dos minutos, hasta que se corrigió el rol. Su historial lo guarda AWS, y este sitio no lo importa.",
+      fr: "Sur AWS seulement : les récepteurs des autres clouds préviennent par mail quand leur arrêt est déclenché, mais n'ont pas d'alarme à eux pour un arrêt qui ne démarre pas. Essayé sur AWS le 3 décembre : deux fois le rôle de l'arrêt a été refusé, et deux fois l'alarme live-stop-not-started s'est déclenchée en moins de deux minutes, jusqu'à ce que le rôle soit corrigé. Son historique est gardé par AWS, et ce site ne l'importe pas.",
+    },
+    evidence: [
+      tests("live-aws/infra/tests/live-aws.tftest.hcl"),
+      { href: file("bootstrap/aws/tests/bootstrap.tftest.hcl"), text: { en: "The mail it may send", es: "El correo que puede enviar", fr: "Le mail qu'elle peut envoyer" } },
+      { href: `${LABS}/pull/43`, text: { en: "The first refusal, rehearsed", es: "La primera negativa, ensayada", fr: "Le premier refus, essayé" } },
+      { href: `${LABS}/pull/45`, text: { en: "The second refusal, rehearsed", es: "La segunda negativa, ensayada", fr: "Le second refus, essayé" } },
+    ],
+  },
+  {
     id: "rehearsed", doors: ["agents", "security", "leadership"], project: "webhook-platform", holds: "clouds", signed: true,
     claim: {
       en: "A group of attacking agents is set on this system in public, and what gets through is published.",

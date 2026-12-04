@@ -59,8 +59,9 @@ describe("claims", () => {
     // The deploys of 28 November (run 16 of site.yml) asked every address of both copies, and each was right.
     expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "same-for-machines", "same-bytes", "pinned", "advisories", "newer"]);
     expect(at("shown")).toEqual(["no-borrowing"]);
-    expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "once", "no-runaway-bill"]);
-    expect(at("planned").length).toBe(CLAIMS.length - 16);
+    // /proof/ 2: the stop's alarm on AWS, rehearsed on 3 December; its history is AWS's, not imported.
+    expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "once", "no-runaway-bill", "stop-not-started"]);
+    expect(at("planned").length).toBe(CLAIMS.length - 17);
     const words = (id: string) => where(CLAIMS.find((claim) => claim.id === id)!, "en");
     expect(words("no-keys")).toEqual({ on: "AWS, Azure and Google Cloud", off: "", notYet: "" });
     expect(words("no-borrowing")).toEqual({ on: "AWS and Google Cloud", off: "", notYet: "Azure" });
@@ -72,7 +73,7 @@ describe("claims", () => {
   });
 
   it("rests on what is typed here, and on nothing that moved by itself", () => {
-    const clouds = ["no-keys", "look-only", "no-borrowing", "early-yes", "expected-plan", "nothing-left", "one-switch"];
+    const clouds = ["no-keys", "look-only", "no-borrowing", "early-yes", "expected-plan", "nothing-left", "one-switch", "stop-not-started"];
     const signed = ["once", "last-item", "tenants", "kill-switch", "signed", "reconcile", "does-not-know", "names-the-cause", "rollback", "planted", "together", "rehearsed"];
     const site = ["only-what-was-seen", "same-for-machines", "same-bytes", "no-runaway-bill"];
     const here = ["blocked-terms", "two-builds", "log-words", "pinned", "advisories", "newer", "own-identity"];
