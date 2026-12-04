@@ -108,13 +108,13 @@ run "bad_project_id" {
   expect_failures = [var.project_id]
 }
 
-# The real live-gcp.json: orders' signed image and the site's own address, still off. So the service is planned closed to the
-# internet, from that one digest, with both request alerts.
+# The real live-gcp.json: orders' signed image and the site's own address, on. So the service is planned open to the internet,
+# from that one digest, with both request alerts that stop it.
 run "the_real_file_plans" {
   command = plan
   assert {
-    condition     = length(google_cloud_run_v2_service.receiver) == 1 && google_cloud_run_v2_service.receiver["one"].ingress == "INGRESS_TRAFFIC_INTERNAL_ONLY"
-    error_message = "live-gcp.json makes the service, off."
+    condition     = length(google_cloud_run_v2_service.receiver) == 1 && google_cloud_run_v2_service.receiver["one"].ingress == "INGRESS_TRAFFIC_ALL"
+    error_message = "live-gcp.json makes the service, on."
   }
   assert {
     condition     = google_cloud_run_v2_service.receiver["one"].template[0].containers[0].image == "ghcr.io/oplf-svg/webhook-platform@sha256:f4d3780fa45af238cc0dab914795850ffa536749e7a70c1ecfb4b4e73c0382e9"
