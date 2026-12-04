@@ -637,9 +637,11 @@ class OneCloud(unittest.TestCase):
         (origins,) = re.findall(r'(?m)^\s*PLATFORM_LIVE_ORIGINS\s*=\s*"([^"]*)"', main)
         places = json.loads((deploy.LIVE.parent / "site/packages/core/data/places.json").read_text())
         self.assertEqual(origins.split(","), [f"https://{places['aws']}"])
-        for cloud, host in places.items():
-            if cloud != "aws":
-                self.assertNotIn(host, main)
+        # A copy that is "off" has no address yet (until its first release is on file): nothing to look for.
+        others = [host for cloud, host in places.items() if cloud != "aws" and host != "off"]
+        self.assertTrue(others)
+        for host in others:
+            self.assertNotIn(host, main)
 
     def test_hosts_of_other_clouds_are_noticed(self):
         for host in ("x.cloudfunctions.net", "x.appspot.com", "x.web.app", "x.firebaseapp.com", "europe-west2-docker.pkg.dev", "gcr.io/x",

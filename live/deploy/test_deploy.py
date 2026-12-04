@@ -208,7 +208,11 @@ class OneCloud(unittest.TestCase):
         # The site's own list of its two copies: only the one on Azure.
         places = json.loads((deploy.LIVE.parent / "site/packages/core/data/places.json").read_text())
         self.assertEqual(origins.split(","), [f"https://{places['azure']}"])
-        self.assertNotIn(places["aws"], apps)
+        # Every other copy that has an address; one that is "off" (until its first release is on file) has none.
+        others = [host for cloud, host in places.items() if cloud != "azure" and host != "off"]
+        self.assertTrue(others)
+        for host in others:
+            self.assertNotIn(host, apps)
 
     def test_nothing_of_the_stack_names_another_cloud(self):
         files = [path for path in deploy.LIVE.rglob("*") if path.is_file() and ".terraform" not in path.parts and path.suffix in (".tf", ".hcl", ".json", ".py", ".sh", ".sql", ".yml", ".md")]
