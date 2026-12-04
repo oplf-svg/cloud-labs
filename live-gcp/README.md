@@ -1,0 +1,20 @@
+# The live feed's receiver on Google Cloud
+
+webhook-platform's receiver on Cloud Run in London, with Firestore, for the Google copy of the site (`https://<name>.web.app`).
+It lives in the project showcase-live, where no tier of the night has any role, and is destroyed by 14 February 2027
+(`bootstrap/stacks.json`).
+
+- `live-gcp.json`: the signed image (by fingerprint and commit), on, the site's address, the two limits of the stop, and
+  tearing_down, which lifts the delete protection of the database and the service before a destroy.
+- `infra/`: the database `(default)` and its one index, the service `live-receiver` (0 to 1 copy, 1 vCPU, 512 MiB, image by
+  fingerprint, public only while on), two alerts on its requests (5 minutes, a day), an alert on its errors, and the stop: the
+  alerts publish to the topic `live-stop`, Eventarc starts the workflow `live-stop`, which makes the ingress internal. From the
+  internet the service then answers 404, and nothing of ours runs. It makes no account and grants nothing: the bootstrap does
+  (`bootstrap/gcp/showcase.tf`).
+- `deploy/deploy.py`: look, apply, stop, start. Checks GitHub's signature of the image before it signs in to Google. Cloud Run
+  takes no federated token directly, so each step becomes a service account of showcase-live: the look `live-look`, the rest
+  `live-deploy`.
+- `deploy/workflow.yml`: the workflow, which the owner copies to `.github/workflows/live-gcp.yml` unchanged.
+
+On again after a stop: the workflow live-gcp with start (a person approves it), once the last five minutes and the last day
+hold fewer requests than the limits.

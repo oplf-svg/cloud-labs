@@ -1,0 +1,1 @@
+Waits for the site's own name (sites.create), then the image and origin in live-gcp.json, and the owner's value in live-receiver-github-secret; by 12 December 2026.

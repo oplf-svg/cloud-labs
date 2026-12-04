@@ -14,11 +14,13 @@ TRUSTED[2] = {"cloud-labs": TRUSTED[2]["cloud-labs"] | json.loads((ROOT / "boots
 TIERS, COSTS, LIVE = ({subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in file.values() for subject in some.values()} for file in TRUSTED)
 ENVIRONMENTS = TIERS | COSTS | LIVE
 
-# The live feed's workflows, one per cloud, are written by agents in live/deploy and live-aws/deploy and added by the owner. Until
-# then each proposal is held to the same rules.
-PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT / "live-aws/deploy/workflow.yml"}
+# The live feed's workflows, one per cloud, are written by agents in live/deploy, live-aws/deploy and live-gcp/deploy and added by
+# the owner. Until then each proposal is held to the same rules.
+PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT / "live-aws/deploy/workflow.yml", "live-gcp.yml": ROOT / "live-gcp/deploy/workflow.yml"}
 # Each in the environment of its own name, and running its own folder's deploy.py.
-OWN = {"live.yml": "live", "live-aws.yml": "live-aws"}
+OWN = {"live.yml": "live", "live-aws.yml": "live-aws", "live-gcp.yml": "live-gcp"}
+# One cloud each: a job of one never holds an id of another.
+OTHERS = {"live.yml": ("AWS_", "GCP_"), "live-aws.yml": ("AZURE_", "GCP_"), "live-gcp.yml": ("AWS_", "AZURE_")}
 
 # No others: some run what is on main for whoever sends something in, and some run what was sent in.
 TRIGGERS = {"pull_request", "push", "schedule", "workflow_dispatch"}
@@ -27,10 +29,10 @@ RIGHTS = {"actions: read", "attestations: read", "contents: read", "id-token: wr
 
 # A push to main cancels the older runs that still wait for an approval (.github/scripts/superseded.py), and every deploy of those
 # runs first checks that no newer push started one. The job supersede alone may cancel runs, and nothing else.
-DEPLOYS = {"live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws"}}
+DEPLOYS = {"live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "live-gcp.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws"}}
 # And every look ends by saying whether a newer push exists; each deploy is skipped on its own look's yes, so that an older run's
 # deploy is never queued once a newer push exists.
-LOOKS = {"live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws"}}
+LOOKS = {"live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "live-gcp.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws"}}
 CHECKOUT = "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n  with:\n    persist-credentials: false\n"
 SUPERSEDE = {
     "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
@@ -59,7 +61,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "live.yml", "live-aws.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml"})
+        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -96,9 +98,8 @@ class Workflows(unittest.TestCase):
             jobs = {name: block(text) for name, text in block(self.workflows[file]["jobs"]).items()}
             self.assertIn("github.event_name != 'schedule'", jobs["deploy"]["if"])
             self.assertIn("github.event_name == 'workflow_dispatch'", jobs["switch"]["if"])
-            # One cloud each: a job of one never holds an id of the other.
-            other = "AZURE_" if file == "live-aws.yml" else "AWS_"
-            self.assertNotIn(other, self.texts[file])
+            for other in OTHERS[file]:
+                self.assertNotIn(other, self.texts[file])
 
     def test_only_the_jobs_about_costs_are_in_the_environment_for_them(self):
         found = {(file, name) for file, name, job, _ in self.each_job() if environment(job) in COSTS}
@@ -119,8 +120,8 @@ class Workflows(unittest.TestCase):
         """The night is set for two times, because GitHub may drop a start or start it late. The site's looks are set for one."""
         starts = {file: block(workflow["on"]).get("schedule", "").split("\n") for file, workflow in self.workflows.items()}
         night, morning, never = ['- cron: "17 2 * * *"', '- cron: "17 4 * * *"'], ['- cron: "41 6 * * *"'], [""]
-        live, live_aws = ['- cron: "23 7 * * *"'], ['- cron: "41 7 * * *"']
-        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws}
+        live, live_aws, live_gcp = ['- cron: "23 7 * * *"'], ['- cron: "41 7 * * *"'], ['- cron: "53 7 * * *"']
+        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp}
         self.assertEqual(starts, dict.fromkeys(self.workflows, never) | expected)
 
     def test_the_rules_are_looked_at_without_an_identity(self):
@@ -216,7 +217,7 @@ class Workflows(unittest.TestCase):
         clouds = {"aws", "azure", "gcp"}
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"ci.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"ci.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "live-gcp.yml": live, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 

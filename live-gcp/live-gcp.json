@@ -1,0 +1,8 @@
+{
+  "image": null,
+  "on": false,
+  "origin": null,
+  "stop_after_requests_in_5_minutes": 50000,
+  "stop_after_requests_in_a_day": 300000,
+  "tearing_down": false
+}
