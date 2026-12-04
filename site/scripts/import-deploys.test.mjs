@@ -105,7 +105,7 @@ test("passes over Google's deploy to the preview channel, and takes its step to 
   const stopped = line("release-gcp", "Stopped. Google refused to release the version on the live channel: PERMISSION_DENIED.");
   assert.deepEqual(agree(jobs, parseLog(stopped), stopped), [wrong("gcp")]);
   // One that stopped before it released anything changed nothing: a preview that has ended, or holds another run's version.
-  for (const before of ["Stopped. The preview channel has ended, a day after its deploy. Run all jobs again.", "Stopped. Google refused to say what is on the preview channel: PERMISSION_DENIED.", "Stopped. The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it."]) assert.deepEqual(agree(jobs, [], line("release-gcp", before)), [], before);
+  for (const before of ["Stopped. The preview channel has ended, a day after its deploy. Run all jobs again.", "Stopped. Google refused to say what is on the preview channel: PERMISSION_DENIED.", "Stopped. The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it.", "Stopped. The version on the preview channel holds other files than were looked at: 1 missing (/files.txt), 0 more, 0 with other bytes. Run all jobs again."]) assert.deepEqual(agree(jobs, [], line("release-gcp", before)), [], before);
   assert.deepEqual(agree(jobs.with(1, { ...jobs[1], conclusion: "success" }), live, google()), live);
   assert.deepEqual(agree(jobs.slice(0, 1), [], preview), []);
   // Only the live step's log is fetched: the preview's is never asked for.

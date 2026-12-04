@@ -34,7 +34,7 @@ export const PREVIEWS = ["deploy-gcp"];
 /** What it says when it stops before it has changed anything, up to what differs. After any other end nobody knows what is there. */
 export const BEFORE = ["Nobody has looked at this yet.", "Not deployed, because of the night run: ", "Not deployed, because of the rules on GitHub: ", "There is a newer version of the site on main. ", "This is not what was looked at. ", "This is not the repo that the site is deployed from.", "Not set: ", "GitHub's subject is not this repo's ", "Azure refused the sign-in: ", "Terraform could not be installed.",
   // Google's step to the live channel, before it releases anything.
-  "Google refused the sign-in: ", "Google refused to let the deploy act as site-deploy: ", "There is no site on Google yet. ", "The preview channel has ended", "Google refused to say what is on the preview channel: ", "The preview channel shows ", "The version on the preview channel holds other files than were looked at. "];
+  "Google refused the sign-in: ", "Google refused to let the deploy act as site-deploy: ", "There is no site on Google yet. ", "The preview channel has ended", "Google refused to say what is on the preview channel: ", "The preview channel shows ", "The version on the preview channel holds other files than were looked at: "];
 /** A copy that is off is not asked, and shows nothing. */
 export const OFF = "The distribution is off until it is on the free plan, so nothing is public yet.";
 // Stands for a deploy that was not asked about: none of its addresses was seen right. The site says it in its own words.
