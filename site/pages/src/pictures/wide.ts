@@ -4,7 +4,7 @@
 // leaves its box. Exactly WIDE_WIDTH wide, so that the page shows it only where it is drawn at its full size or larger (site.css
 // names the same width) and no text is ever under 12 pixels; on a narrower screen the page shows the blueprint as a stack.
 import type { Blueprint, BlueprintWords, Drawn, Glyph, Layer, Link, Node, Platform, Region, Shape } from "./blueprint.ts";
-import { byPlatform, crossings, LAYERS, ownNodes, PLATFORM, showcases } from "./blueprint.ts";
+import { byLayer, byPlatform, crossings, LAYERS, ownNodes, PLATFORM, showcases } from "./blueprint.ts";
 import { iconPath, OFFICIAL } from "./icons.ts";
 import { breakLines } from "./map.ts";
 import type { Job } from "./workflows.ts";
@@ -111,8 +111,8 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   const corridorY = layers.length === 0 ? laneY - 2 * GAP : bottom + 2 * GAP;
   const bandY = corridorY + (fromAbove.length + 1) * STEP + 2 * GAP;
   /** A band of platform boxes in a lane, at most BAND to a row, from `top`; where it ends. */
-  const band = (list: Node[], top: number, id: string) => {
-    const title = breakLines(words.platformTitle, Math.floor((lanesW - 12) / SANS), false);
+  const band = (list: Node[], top: number, id: string, heading = words.platformTitle) => {
+    const title = breakLines(heading, Math.floor((lanesW - 12) / SANS), false);
     const inside = lanesW - 2 * INSET;
     const per = Math.min(BAND, list.length);
     // As wide as in a full row, however few: a project of one box draws a box, not a bar.
@@ -138,7 +138,11 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
     const top = groupsBottom + 2 * INSET;
     const title = breakLines(words.showcase(project), Math.floor((accountW - 12) / SANS), false);
     for (const line of title) if (!fit(line, accountW, SANS)) throw new Error(`"${line}" does not fit its project`);
-    const end = band(here, top + title.length * LINE + 16, `lane-${project}`) + INSET;
+    // Its layers, each a band of its own, then its platform.
+    let next = top + title.length * LINE + 16;
+    for (const [layer, list] of byLayer(here)) next = band(list, next, `lane-${project}-${layer}`, words.layer[layer]) + 2 * GAP + 6;
+    const platform = byPlatform(here);
+    const end = (platform.length > 0 ? band(platform, next, `lane-${project}`) : next - 2 * GAP - 6) + INSET;
     shapes.push({ id: project, x: accountX, y: top, w: accountW, h: end - top, kind: "boundary", lines: title.map((text) => ({ text, style: "note" as const })), dashed: true });
     groupsBottom = end;
   }

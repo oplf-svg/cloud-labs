@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blueprint, crossings, linksOf, nodesOf, stagesOf } from "../src/pictures/blueprint.ts";
+import { blueprint, crossings, linksOf, nodesOf, projectOf, STACK_PROJECTS, stagesOf } from "../src/pictures/blueprint.ts";
 import { WIDTH } from "../src/pictures/draw.ts";
 import { RESOURCES, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
 import { approves, blueprints, regionOf } from "../src/pictures/pictures.ts";
@@ -30,12 +30,39 @@ describe("A3, the blueprint of each cloud", () => {
     expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "cost:1", "feed:2", "identity:33", "other:5", "receiver:4", "state:3", "stop:2", "vault:2", "watch:6"]);
     // Google's showcase apart, by the project that each block names (counted by a person from bootstrap/gcp/showcase.tf: in
     // showcase-live 5 roles, 9 grants, the receivers' accounts and GitHub's, and 3 grants on them; in showcase-site 1 grant,
-    // site-deploy and GitHub's grant on it).
-    expect(nodesOf(of("gcp")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cost:cost:2", "identity:identity:17", "monitoring:monitoring:2", "other:other:1", "showcase-live-alerts:monitoring:2", "showcase-live-budget:cost:1", "showcase-live-identity:identity:19", "showcase-live-secret:identity:2", "showcase-live-topic:monitoring:2", "showcase-site-identity:identity:3", "state:state:2"]);
+    // site-deploy and GitHub's grant on it). And the receiver's own stack, live-gcp/infra, all in showcase-live (counted from its
+    // main.tf and stop.tf): Cloud Run, Firestore and its index, two alert policies beside the two channels, the workflow, the trigger.
+    expect(nodesOf(of("gcp")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cost:cost:2", "identity:identity:17", "monitoring:monitoring:2", "other:other:1", "showcase-live-alerts:monitoring:4", "showcase-live-budget:cost:1", "showcase-live-feed:data:2", "showcase-live-identity:identity:19", "showcase-live-receiver:compute:1", "showcase-live-secret:identity:2", "showcase-live-stop:monitoring:1", "showcase-live-topic:monitoring:2", "showcase-live-trigger:monitoring:1", "showcase-site-identity:identity:3", "state:state:2"]);
     const stranger: Resource = { stack: "site/infra/aws", type: "aws_lambda_function", name: "x", settings: [], many: null, parent: null, body: [] };
     expect(() => nodesOf([stranger])).toThrow(/no place in the blueprint/);
     // azapi by its service: one of no known service in the receiver's stack has no place either.
     expect(() => nodesOf([{ ...stranger, stack: "live/infra", type: "azapi_resource", service: "Microsoft.Compute/virtualMachines" }])).toThrow(/no place in the blueprint/);
+  });
+
+  it("puts the receiver's stack on Google in its own project, as its deploy and its provider say, and nothing of it elsewhere", () => {
+    const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
+    expect(STACK_PROJECTS).toEqual({ "live-gcp/infra": "showcase-live" });
+    // var.project_id there is the project that the deploy names GCP_LIVE_PROJECT_ID, which the bootstrap fills with showcase-live's.
+    expect(read("live-gcp/deploy/deploy.py")).toMatch(/^ +"TF_VAR_project_id": env\["GCP_LIVE_PROJECT_ID"\],$/m);
+    expect(read("bootstrap/gcp/showcase.tf")).toMatch(/live-gcp = \{ GCP_LIVE_PROJECT_ID = var\.live_project_id,/);
+    expect(read("live-gcp/infra/versions.tf")).toMatch(/^provider "google" \{\n  project = var\.project_id\n/m);
+    const live = RESOURCES.filter((one) => one.stack === "live-gcp/infra");
+    expect(live.map((one) => projectOf(one))).toEqual(live.map(() => "showcase-live"));
+    expect(nodesOf(live).every((node) => node.project === "showcase-live")).toBe(true);
+    // Its lines may name no other project, and a type of it that has no place still stops the build.
+    const run = live.find((one) => one.type === "google_cloud_run_v2_service")!;
+    expect(() => projectOf({ ...run, body: [...run.body, "  project = var.bootstrap_project_id"] })).toThrow(/names a project other than its stack's/);
+    expect(() => nodesOf([{ ...run, type: "google_compute_instance" }])).toThrow(/no place in the blueprint/);
+    // The same variable in the bootstrap is still the bootstrap's own project.
+    expect(projectOf({ ...run, stack: "bootstrap/gcp", body: ["  project = var.project_id"] })).toBeNull();
+  });
+
+  it("takes the site's own deploy for the run, never a receiver's", () => {
+    const receiver = JOBS.find((one) => one.deploys && one.deployed === "live-gcp")!;
+    expect(receiver.clouds).toEqual(["gcp"]);
+    expect(said(linksOf("gcp", of("gcp"), [receiver, ...JOBS], approves))).toEqual(said(linksOf("gcp", of("gcp"), JOBS.filter((one) => one !== receiver), approves)));
+    // Whatever deploys the site on Google, a link to the run's deploy says so from site.yml, never from the receiver's workflow.
+    for (const link of linksOf("gcp", of("gcp"), JOBS, approves).filter((one) => one.to === "deploy" || one.from === "deploy")) expect(link.evidence.join(" "), `${link.from}>${link.to}`).toMatch(/^site\.yml: deploy-gcp /);
   });
 
   it("puts a part where its owner goes, whatever the part's own name", () => {

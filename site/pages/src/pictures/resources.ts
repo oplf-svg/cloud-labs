@@ -38,6 +38,10 @@ export const KINDS: [RegExp, Kind][] = [
   [/^google_(?:service_account|service_account_iam_member|secret_manager_secret|secret_manager_secret_iam_member|pubsub_topic_iam_member)$/, "access"],
   // The showcase's alarms: where they mail, and the topic that the automatic stop listens to.
   [/^google_(?:monitoring_notification_channel|pubsub_topic)$/, "watch"],
+  // The live feed's receiver on Google (live-gcp/infra): Cloud Run, its Firestore, and the alerts, workflow and trigger that stop it.
+  [/^google_cloud_run_v2_service$/, "app"],
+  [/^google_firestore_(?:database|index)$/, "storage"],
+  [/^google_(?:monitoring_alert_policy|workflows_workflow|eventarc_trigger)$/, "watch"],
   [/^(?:random_id|azurerm_resource_group|azurerm_management_lock|google_logging_log_view|aws_budgets_budget|azurerm_consumption_budget_resource_group|google_billing_budget)$/, "other"],
 ];
 
@@ -73,6 +77,9 @@ export const SHOWN: Record<string, string[]> = {
   google_project_iam_custom_role: ["role_id"],
   google_bigquery_dataset: ["dataset_id"],
   google_monitoring_notification_channel: ["type"],
+  google_firestore_database: ["type", "deletion_policy"],
+  google_cloud_run_v2_service: ["invoker_iam_disabled", "template.timeout", "scaling.min_instance_count", "scaling.max_instance_count"],
+  google_monitoring_alert_policy: ["combiner"],
   azapi_resource: ["type", "location", "sku.tier"],
   azapi_resource_action: ["type"],
   aws_lambda_function: ["runtime", "memory_size", "timeout"],
@@ -95,6 +102,7 @@ export const PARENTS: [RegExp, string[]][] = [
   [/^google_service_account_iam_member$/, ["service_account_id"]],
   [/^google_secret_manager_secret_iam_member$/, ["secret_id"]],
   [/^google_pubsub_topic_iam_member$/, ["topic"]],
+  [/^google_firestore_index$/, ["database"]],
   [/^aws_lambda_(?:function_url|permission)$/, ["function_name"]],
   [/^aws_cloudwatch_event_target$/, ["rule"]],
   [/^aws_sns_topic_policy$/, ["arn"]],
