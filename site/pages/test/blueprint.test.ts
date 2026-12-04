@@ -29,8 +29,9 @@ describe("A3, the blueprint of each cloud", () => {
     expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["alerts:monitoring:2", "cdn:delivery:2", "cost:cost:1", "edge:compute:2", "feed:data:1", "files:data:6", "identity:identity:21", "other:other:1", "receiver:compute:4", "schedule:monitoring:4", "state:state:7", "stop:monitoring:1", "watch:monitoring:4"]);
     expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "cost:1", "feed:2", "identity:33", "other:5", "receiver:4", "state:3", "stop:2", "vault:2", "watch:6"]);
     // Google's showcase apart, by the project that each block names (counted by a person from bootstrap/gcp/showcase.tf: in
-    // showcase-live 4 roles, 7 grants, the receivers' accounts and 2 grants on them; in showcase-site 1 grant).
-    expect(nodesOf(of("gcp")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cost:cost:2", "identity:identity:17", "monitoring:monitoring:2", "other:other:1", "showcase-live-alerts:monitoring:2", "showcase-live-budget:cost:1", "showcase-live-identity:identity:14", "showcase-live-secret:identity:2", "showcase-live-topic:monitoring:2", "showcase-site-identity:identity:1", "state:state:2"]);
+    // showcase-live 5 roles, 9 grants, the receivers' accounts and GitHub's, and 3 grants on them; in showcase-site 1 grant,
+    // site-deploy and GitHub's grant on it).
+    expect(nodesOf(of("gcp")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["cost:cost:2", "identity:identity:17", "monitoring:monitoring:2", "other:other:1", "showcase-live-alerts:monitoring:2", "showcase-live-budget:cost:1", "showcase-live-identity:identity:19", "showcase-live-secret:identity:2", "showcase-live-topic:monitoring:2", "showcase-site-identity:identity:3", "state:state:2"]);
     const stranger: Resource = { stack: "site/infra/aws", type: "aws_lambda_function", name: "x", settings: [], many: null, parent: null, body: [] };
     expect(() => nodesOf([stranger])).toThrow(/no place in the blueprint/);
     // azapi by its service: one of no known service in the receiver's stack has no place either.
