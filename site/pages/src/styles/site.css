@@ -220,8 +220,19 @@ svg.drawing.map rect.box { fill: var(--panel); stroke: var(--grid-strong); }
 svg.drawing.map rect.trust { fill: var(--panel); stroke: var(--pen-blue); stroke-dasharray: 5 3; }
 svg.drawing .code, svg.drawing .setting, svg.drawing .part { font-family: var(--mono); }
 svg.drawing .setting, svg.drawing .note { fill: var(--ink-2); }
-.blueprints { display: grid; gap: 1.5rem; grid-template-columns: 1fr; }
-@media (min-width: 60rem) { .blueprints { grid-template-columns: 1fr 1fr; } }
+/* A3: one cloud to a row. On a wide screen the maps leave the column of text for up to 1400 pixels, and each is drawn wide
+   where its 1100 pixels fit (WIDE_WIDTH in wide.ts), so that no text is drawn under 12 pixels; else as a stack, as on a phone. */
+.blueprints { display: grid; gap: 2.5rem; grid-template-columns: minmax(0, 1fr); container: maps / inline-size; }
+@media (min-width: 60rem) {
+  .blueprints { width: min(1400px, 100vw - 4rem); margin-inline: calc((100% - min(1400px, 100vw - 4rem)) / 2); }
+}
+.blueprints svg[id$="-wide"] { display: none; max-width: 1400px; }
+@container maps (min-width: 1100px) {
+  .blueprints svg[id$="-wide"] { display: block; }
+  .blueprints svg[id$="-wide"] + svg.blueprint { display: none; }
+  .blueprints ol.steps { columns: 2; column-gap: 2.5rem; }
+  .blueprints ol.steps > li { break-inside: avoid; }
+}
 .blueprints svg.drawing { margin: 0.75rem 0; }
 svg.blueprint .area.cloud > rect { fill: var(--panel); stroke: var(--ink-2); }
 svg.blueprint .area.boundary > rect, svg.blueprint .area.lane > rect { fill: none; stroke: var(--grid-strong); }

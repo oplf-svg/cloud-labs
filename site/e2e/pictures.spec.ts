@@ -205,21 +205,60 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     }
   }
 
-  test(`${prefix}/how/: AWS and Azure side by side on a wide screen, with no line between them`, async ({ page }) => {
+  test(`${prefix}/how/: each cloud's map on a row of its own, drawn wide beyond the text on a wide screen, with no line between them`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${prefix}/how/`);
-    const aws = await page.locator("#blueprint-aws-picture").boundingBox();
-    const azure = await page.locator("#blueprint-azure-picture").boundingBox();
-    expect(Math.abs(aws!.y - azure!.y)).toBeLessThan(2);
-    expect(aws!.x + aws!.width).toBeLessThan(azure!.x);
-    // Each picture's links start and end in that picture: no link has an end in another cloud's.
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1280);
+    const text = (await page.locator("#map-lead").boundingBox())!;
+    let above = 0;
     for (const cloud of ["aws", "azure", "gcp"]) {
-      const svg = page.locator(`#blueprint-${cloud}-picture`);
+      const svg = page.locator(`#blueprint-${cloud}-wide`);
+      await expect(svg).toBeVisible();
+      await expect(page.locator(`#blueprint-${cloud}-picture`)).toBeHidden();
+      const box = (await svg.boundingBox())!;
+      // Wider than the column of text, one under the other.
+      expect(box.width, cloud).toBeGreaterThan(text.width + 100);
+      expect(box.width, cloud).toBeGreaterThanOrEqual(1100);
+      expect(box.y, cloud).toBeGreaterThan(above);
+      above = box.y + box.height;
+      const smallest = await svg.evaluate((root) => Math.min(...[...root.querySelectorAll("text")].map((one) => one.getBoundingClientRect().height)));
+      expect(smallest, cloud).toBeGreaterThanOrEqual(12);
+      // Each picture's links start and end in that picture: no link has an end in another cloud's.
       const ends = await svg.locator("path.line").evaluateAll((all) => all.flatMap((one) => [one.getAttribute("data-from"), one.getAttribute("data-to")]));
       const known = await svg.locator("g.box").evaluateAll((all) => all.map((one) => one.getAttribute("data-node")));
       for (const end of ends) expect(known, `${cloud} ${end}`).toContain(end);
+      // Every word inside its box, as the page's font draws it.
+      const wrong = await svg.evaluate((root) => {
+        const out: string[] = [];
+        for (const one of root.querySelectorAll("g.box text, g.area text")) {
+          const a = (one as SVGTextElement).getBBox();
+          const b = (one.parentElement!.querySelector(":scope > rect") as SVGRectElement).getBBox();
+          if (a.x < b.x || a.x + a.width > b.x + b.width - 2 || a.y < b.y || a.y + a.height > b.y + b.height) out.push(`${one.textContent}`);
+        }
+        return out;
+      });
+      expect(wrong, cloud).toEqual([]);
+      // The steps under it in two columns, every one of them.
+      const steps = page.locator(`section.blueprint:has(#blueprint-${cloud}) ol.steps`);
+      await expect(steps.locator("> li")).toHaveCount(await svg.locator("path.line").count());
+      expect(await steps.evaluate((one) => getComputedStyle(one).columnCount)).toBe("2");
     }
   });
+
+  for (const width of [375, 768]) {
+    test(`${prefix}/how/: on a screen of ${width} pixels each map is the stack, and nothing is wider than the screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${prefix}/how/`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      for (const cloud of ["aws", "azure", "gcp"]) {
+        await expect(page.locator(`#blueprint-${cloud}-picture`)).toBeVisible();
+        await expect(page.locator(`#blueprint-${cloud}-wide`)).toBeHidden();
+        const steps = page.locator(`section.blueprint:has(#blueprint-${cloud}) ol.steps`);
+        expect(await steps.evaluate((one) => getComputedStyle(one).columnCount)).toBe("auto");
+      }
+    });
+  }
 }
 
 for (const [lang, prefix] of Object.entries(PREFIXES)) {
