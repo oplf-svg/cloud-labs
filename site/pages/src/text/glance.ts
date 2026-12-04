@@ -23,7 +23,7 @@ const claim = (id: string, text: Text = { en: "The claim, on the page of proof",
 /** The newest deploy names the addresses of both copies. */
 const newest = deploys.runs.toSorted((a, b) => a.date.localeCompare(b.date)).at(-1)!;
 export const COPIES: { cloud: "aws" | "azure"; host: string }[] = (["aws", "azure"] as const).map((cloud) => ({ cloud, host: (newest.hosts as Record<string, string>)[cloud]! }));
-export const RECEIVERS = receivers as Record<"aws" | "azure", string>;
+export const RECEIVERS = receivers as Record<"aws" | "azure" | "gcp", string>;
 
 export interface Live {
   id: string;

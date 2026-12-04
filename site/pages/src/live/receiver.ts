@@ -1,16 +1,16 @@
 // L1: each copy of the site reads the receiver of its own cloud, which hears from GitHub within seconds, and nothing of the
-// other cloud. The page has the same bytes on both copies, so it picks the receiver by the address it is served from; on any
-// other address (this Mac, a test) it has none and asks GitHub alone. What a receiver sends is trusted no more than GitHub's
+// other cloud. The page has the same bytes on every copy, so it picks the receiver by the address it is served from; on any
+// other address (this Mac, a test, a copy that is not public yet) it has none and asks GitHub alone. What a receiver sends is trusted no more than GitHub's
 // answer: it goes through the same filter, and is set as text.
 //
-// The addresses stand in packages/core/data/receivers.json. Until both are known they end in .invalid, which no name can, and a
+// The addresses stand in packages/core/data/receivers.json. Until all are known they end in .invalid, which no name can, and a
 // test stays red: the release fills them in.
 import PLACES from "../../../packages/core/data/places.json";
 import RECEIVERS from "../../../packages/core/data/receivers.json";
 import { REPO, filterRuns, type Run } from "./feed.ts";
 
-export type Cloud = "aws" | "azure";
-export const CLOUDS: Cloud[] = ["aws", "azure"];
+export type Cloud = "aws" | "azure" | "gcp";
+export const CLOUDS: Cloud[] = ["aws", "azure", "gcp"];
 export const PATH = "/live.json";
 /** How often the page asks its receiver while the tab is visible. */
 export const RECEIVER_EVERY = 10 * 1000;
@@ -18,10 +18,10 @@ export const RECEIVER_EVERY = 10 * 1000;
 export const MOST = 50;
 
 const ORIGIN = /^https:\/\/[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z]{2,}$/;
-/** Stops at a receiver that is not an address of the form https://name, or at one address for both. */
+/** Stops at a receiver that is not an address of the form https://name, or at one address for two clouds. */
 export function checkReceivers(receivers: Record<Cloud, string>): void {
   for (const cloud of CLOUDS) if (!ORIGIN.test(receivers[cloud])) throw new Error(`receivers.json: the ${cloud} receiver is not an address of the form https://name`);
-  if (receivers.aws === receivers.azure) throw new Error("receivers.json: the receivers of aws and azure have one address");
+  for (const [i, cloud] of CLOUDS.entries()) for (const other of CLOUDS.slice(i + 1)) if (receivers[cloud] === receivers[other]) throw new Error(`receivers.json: the receivers of ${cloud} and ${other} have one address`);
 }
 checkReceivers(RECEIVERS);
 
@@ -29,9 +29,9 @@ export const RECEIVER: Record<Cloud, string> = RECEIVERS;
 /** The receivers' addresses that are still the placeholders. */
 export const PLACEHOLDERS = CLOUDS.filter((cloud) => RECEIVERS[cloud].endsWith(".invalid"));
 
-/** The receiver of the copy that the page is served from, or none. */
+/** The receiver of the copy that the page is served from, or none. A copy that is off has no address. */
 export function receiverFor(host: string): string | null {
-  const cloud = CLOUDS.find((one) => PLACES[one] === host);
+  const cloud = CLOUDS.find((one) => PLACES[one] === host && host !== "off");
   return cloud ? RECEIVERS[cloud] : null;
 }
 

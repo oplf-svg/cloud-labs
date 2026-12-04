@@ -118,7 +118,7 @@ export interface SiteWords {
     agents: { title: string; text: string[]; rules: string[] };
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
-    places: { title: string; built: (clouds: string, one: boolean) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string };
+    places: { title: string; built: (clouds: string, one: boolean) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string; firstSeen: (cloud: string) => string; ignores: (cloud: string) => string };
     /** A2: the jobs of the night and of the site's run, drawn from the workflow files. */
     run: {
       title: string; lead: string; night: (times: string) => string; site: string; approval: string; gate: (hours: number) => string;
@@ -153,7 +153,7 @@ export interface SiteWords {
       region: (where: string) => string; settingsIn: (where: string) => string;
       layer: { delivery: string; compute: string; data: string };
       platform: { identity: string; state: string; cost: string; monitoring: string; other: string };
-      platformTitle: string; approval: string; resources: (n: number) => string;
+      platformTitle: string; approval: string; resources: (n: number) => string; byDeploy: string;
       label: { tls: string; viewer: string; origin: string; oidc: string; approves: string; uploads: string; state: (algorithm: string) => string; entra: string };
       steps: string; evidence: string; noLabel: string;
       /** Under the blueprints, before a link to third-party.txt. */

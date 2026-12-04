@@ -177,6 +177,8 @@ export const en: SiteWords = {
       copy: (cloud) => `The copy on ${cloud}`,
       list: "The list of files",
       off: (cloud) => `The copy on ${cloud} is built, and switched off until it is on its free plan.`,
+      firstSeen: (cloud) => `The copy on ${cloud} is built. Each deploy puts it on a channel of its own for a day first, and only once a person has seen it there, and approved a second step, does it go live. It has not gone live yet.`,
+      ignores: (cloud) => `The copy on ${cloud} cannot refuse what is sent to it, as the others do: its host has no setting for that. It answers anything with the page itself, and keeps nothing of it, and the check after each deploy asks exactly that.`,
     },
     run: {
       title: "The site's run and the night",
@@ -234,6 +236,7 @@ export const en: SiteWords = {
       platform: { identity: "Identity", state: "State", cost: "Cost", monitoring: "Monitoring", other: "Other" },
       platformTitle: "Platform", approval: "approval",
       resources: (n) => `${n} block${n === 1 ? "" : "s"} of code`,
+      byDeploy: "made by deploy.py",
       label: { tls: "HTTPS", viewer: "function on every visitor's request", origin: "only this distribution may read (signed, OAC); public access blocked", oidc: "OIDC trust, no secret named as a key", approves: "approves, as the required reviewer", uploads: "uploads", state: (algorithm) => `state: versioned, encrypted (${algorithm})`, entra: "state: Entra only, no shared key, no anonymous access" },
       steps: "The numbered links:", evidence: "because the code says", noLabel: "the code says nothing more about this link",
       icons: "The service icons are by Amazon Web Services, Microsoft and Google, from their packages for architecture diagrams, unchanged. They stay under their owners' terms, not under this site's licence, as listed in",

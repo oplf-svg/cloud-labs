@@ -12,7 +12,7 @@ import { OFFICIAL } from "../../pictures/icons.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { RULES } from "../../text/claims.ts";
 import { named } from "../../text/clouds.ts";
-import { COPIES, ON } from "../../text/places.ts";
+import { COPIES, IGNORING, ON, PLAN_PENDING, SEEN_FIRST } from "../../text/places.ts";
 import { WORDS } from "../../text/recordings.ts";
 import { stageOfAll } from "../../text/stages.ts";
 import type { Lang } from "../../text/types.ts";
@@ -110,13 +110,14 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
     <div class="prose">
       <p>{how.places.built(named(ON, lang), ON.length === 1)}</p>
       <p>{how.places.compare}</p>
-      {ON.length === COPIES.length && <p>{how.places.plan}</p>}
+      {PLAN_PENDING.length === 0 && <p>{how.places.plan}</p>}
+      {IGNORING.length > 0 && <p>{how.places.ignores(named(IGNORING, lang))}</p>}
       <ul>
         {COPIES.map(({ id, host }) => (
           <li>
             {host ? (
               <><a href={`https://${host}${to(lang)}`}>{how.places.copy(named([id], lang))}</a> · <a href={`https://${host}/files.txt`} aria-label={`${how.places.list}${colon(lang)}${named([id], lang)}`}>{how.places.list}</a></>
-            ) : how.places.off(named([id], lang))}
+            ) : SEEN_FIRST.includes(id) ? how.places.firstSeen(named([id], lang)) : how.places.off(named([id], lang))}
           </li>
         ))}
       </ul>

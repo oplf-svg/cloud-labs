@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "vitest";
-import { ANSWERS, UNSAID } from "../pages/src/text/runs.ts";
-import { BEFORE, NONE, OFF, PREVIEWS, SAID, agree, collect, hostsOf, parseLog } from "./import-deploys.mjs";
+import { asked } from "../pages/src/text/recordings.ts";
+import { ANSWERS, OWN_ANSWERS, UNSAID } from "../pages/src/text/runs.ts";
+import { WORDS } from "../pages/src/text/recordings.ts";
+import { BEFORE, NONE, OFF, OWN, PREVIEWS, SAID, VISITED, agree, collect, hostsOf, parseLog, wantedOn } from "./import-deploys.mjs";
 import { BROKE_OFF } from "./import-runs.mjs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const RIGHT = ["32 addresses with the bytes that were built: all", "each with its own type: all", "headers that protect visitors: all", "cookies: none", "sign-in pages: none", "an address that does not exist: 404 and its page", "a page without its last slash: moved there", "a visit without TLS: moved to TLS", "something sent to it: refused"];
 const line = (job, words, second = 0) => `${job}\tUNKNOWN STEP\t2026-11-27T10:00:${String(second).padStart(2, "0")}.5000000Z ${words}`;
-const log = (cloud, change = (said) => said) => ["The stack:", "     nothing to change", "32 files were uploaded.", `https://example.com/`].map((said) => line(`deploy-${cloud}`, said)).concat(change(RIGHT).map((said, i) => line(`deploy-${cloud}`, /^(?:ok  |FAIL) /.test(said) ? said : `ok   ${said}`, i))).join("\n");
+const log = (cloud, change = (said) => said, job = `deploy-${cloud}`) => ["The stack:", "     nothing to change", "32 files were uploaded.", `https://example.com/`].map((said) => line(job, said)).concat(change(RIGHT).map((said, i) => line(job, /^(?:ok  |FAIL) /.test(said) ? said : `ok   ${said}`, i))).join("\n");
+// Google's copy: what visitors get is checked by the step to the live channel, and it ignores what is sent to it.
+const IGNORED = (said) => said.map((one) => one.replace("something sent to it: refused", "something sent to it: ignored"));
+const google = (change = (said) => said, job = "release-gcp") => log("gcp", (said) => change(IGNORED(said)), job);
 const without = (n) => (said) => said.toSpliced(n, 1);
 const instead = (n, words) => (said) => said.with(n, words);
 
@@ -22,16 +27,21 @@ test("takes the nine sentences, and whether each was right", () => {
 
 test("the site shows the same sentences and answers, and knows the lines that no run said", () => {
   assert.deepEqual(ANSWERS, SAID);
+  assert.deepEqual(OWN_ANSWERS, OWN);
   assert.deepEqual([UNSAID.ended, UNSAID.none], [BROKE_OFF, NONE]);
+  // As shown: Google's copy with its own answer, the others with theirs.
+  const sent = { at: 0, what: "something sent to it", got: "yes", ok: true };
+  assert.deepEqual(["gcp", "aws", "azure"].map((lane) => asked({ ...sent, lane }, WORDS.en).text), ["something sent to it: ignored", "something sent to it: refused", "something sent to it: refused"]);
 });
 
 test("the sentences are those of deploy.py", () => {
   const said = [...read("deploy/deploy.py").matchAll(/^ +yield f?"([^"]+)", "([^"]+)"/gm)].map(([, what, wanted]) => [what.replace("{len(pages)}", "\\d{1,4}"), wanted]);
-  // Google's copy cannot refuse what is sent to it, and says so in a sentence of its own. Its deploys are not imported (PREVIEWS);
-  // once they are, SAID has to know that a lane may want "ignored" there.
+  // Google's copy cannot refuse what is sent to it, and says so in a sentence of its own, which only its lane wants.
   const ignored = said.filter(([what, wanted]) => what === "something sent to it" && wanted === "ignored");
   assert.deepEqual(ignored, [["something sent to it", "ignored"]]);
-  assert.deepEqual(PREVIEWS, ["gcp"]);
+  assert.deepEqual(OWN, { gcp: Object.fromEntries(ignored) });
+  assert.deepEqual(["aws", "azure", "gcp"].map((lane) => wantedOn(lane, "something sent to it")), ["refused", "refused", "ignored"]);
+  assert.match(read("deploy/deploy.py"), /^WRITES = \{"aws": "refused", "azure": "refused", "gcp": "ignored"\}$/m);
   assert.deepEqual(Object.fromEntries(said.filter((one) => !ignored.includes(one))), SAID);
   assert.equal(said.length, 10);
 });
@@ -69,12 +79,46 @@ test("stops at anything that is not one of the sentences, or is said twice or no
   assert.throws(() => parseLog(log("nowhere")), /unknown lane/);
 });
 
-test("passes over Google's deploy, which only puts the site on a preview channel for a day", () => {
-  assert.deepEqual(PREVIEWS, ["gcp"]);
+test("passes over Google's deploy to the preview channel, and takes its step to the live one", () => {
+  assert.deepEqual([PREVIEWS, VISITED], [["deploy-gcp"], { aws: "deploy-aws", azure: "deploy-azure", gcp: "release-gcp" }]);
   assert.match(read("deploy/deploy.py"), /^CHANNEL, CHANNEL_TTL = "preview", "86400s"$/m);
-  const both = `${log("azure")}\n${log("gcp", (said) => said.map((one) => one.replace("cookies: none", "cookies: 3, should be none")))}`;
-  assert.deepEqual(parseLog(both), parseLog(log("azure")));
+  // The jobs as site.yml names them: the preview's runs deploy.py apply gcp, the live one's apply gcp live.
+  const site = read("../.github/workflows/site.yml");
+  assert.match(site, /^  deploy-gcp:\n(?:    .*\n|\n)*?      - run: python3 site\/deploy\/deploy\.py apply gcp\n/m);
+  assert.match(site, /^  release-gcp:\n(?:    .*\n|\n)*?      - run: python3 site\/deploy\/deploy\.py apply gcp live\n/m);
+  const preview = google((said) => said.map((one) => one.replace("cookies: none", "cookies: 3, should be none")), "deploy-gcp");
+  assert.deepEqual(parseLog(`${log("azure")}\n${preview}`), parseLog(log("azure")));
   assert.deepEqual(hostsOf(`${line("deploy-gcp", "https://oplf-cloud-labs--preview-a1b2c3d4.web.app/")}\n${line("deploy-aws", "https://d1.cloudfront.net/")}`), { aws: "d1.cloudfront.net" });
+  // The live step: its nine sentences, with "ignored" where the others want "refused", and its address.
+  const live = parseLog(google());
+  assert.deepEqual([live.length, live.every((check) => check.lane === "gcp" && check.ok)], [9, true]);
+  assert.deepEqual(hostsOf(line("release-gcp", "https://oplf-cloud-labs.web.app/")), { gcp: "oplf-cloud-labs.web.app" });
+  assert.deepEqual(parseLog(google((said) => said.with(8, "FAIL something sent to it: POST / HTTP 405, should be ignored")))[8], { at: 8000, lane: "gcp", what: "something sent to it", got: "error", ok: false, wanted: "yes" });
+  // Google's copy cannot say "refused", and the others cannot say "ignored".
+  assert.throws(() => parseLog(log("gcp", (said) => said, "release-gcp")), /expected form/);
+  assert.throws(() => parseLog(google((said) => said, "deploy-aws")), /expected form/);
+  // A job of no copy, or a step to live on a cloud that has none, stops the import.
+  for (const job of ["release-aws", "release-azure", "deploy-oci", "release-oci"]) assert.throws(() => parseLog(line(job, "ok   cookies: none")), /unknown lane/, job);
+  assert.throws(() => hostsOf(line("release-aws", "https://d1.cloudfront.net/")), /unknown lane aws/);
+  // How the step to live ended counts, never how the preview ended.
+  const jobs = [{ name: "deploy-gcp", conclusion: "success", steps: [1], databaseId: 0 }, { name: "release-gcp", conclusion: "failure", steps: [1], databaseId: 0 }];
+  const stopped = line("release-gcp", "Stopped. Google refused to release the version on the live channel: PERMISSION_DENIED.");
+  assert.deepEqual(agree(jobs, parseLog(stopped), stopped), [wrong("gcp")]);
+  // One that stopped before it released anything changed nothing: a preview that has ended, or holds another run's version.
+  for (const before of ["Stopped. The preview channel has ended, a day after its deploy. Run all jobs again.", "Stopped. Google refused to say what is on the preview channel: PERMISSION_DENIED.", "Stopped. The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it."]) assert.deepEqual(agree(jobs, [], line("release-gcp", before)), [], before);
+  assert.deepEqual(agree(jobs.with(1, { ...jobs[1], conclusion: "success" }), live, google()), live);
+  assert.deepEqual(agree(jobs.slice(0, 1), [], preview), []);
+  // Only the live step's log is fetched: the preview's is never asked for.
+  const asked = [];
+  const ask = (...args) => {
+    asked.push(args.join(" "));
+    if (args[1] === "list") return JSON.stringify([on({ databaseId: 70, number: 7 })]);
+    if (args.includes("--log")) return args[args.indexOf("--job") + 1] === "2" ? google() : "";
+    return JSON.stringify({ headSha: "0123456789", startedAt: "2026-12-05T10:00:00Z", status: "completed", jobs: [{ name: "deploy-gcp", conclusion: "success", steps: [1], databaseId: 1 }, { name: "release-gcp", conclusion: "success", steps: [1], databaseId: 2 }] });
+  };
+  const [run] = collect(ask).runs;
+  assert.deepEqual([run.hosts, run.checks.length, run.checks.every((check) => check.lane === "gcp" && check.ok)], [{ gcp: "example.com" }, 9, true]);
+  assert.deepEqual(asked.filter((one) => one.includes("--log")).map((one) => one.split(" --job ")[1]), ["2 --log"]);
 });
 
 const job = (cloud, conclusion, steps = [1]) => ({ name: `deploy-${cloud}`, conclusion, steps, databaseId: 0 });
@@ -97,8 +141,10 @@ test("a deploy that ended in the middle, or that nobody asked about, is wrong", 
   assert.deepEqual(of("success", line("deploy-azure", `${OFF} See site/README.md.`)), [none("azure", { got: "nothing there", ok: true })]);
   // Nobody approved it, so it never began.
   for (const one of [[], [job("azure", "cancelled", [])], [job("azure", "skipped", [])]]) assert.deepEqual(agree(one, [], ""), []);
+  // A person who has seen Google's preview may refuse the live step: then that job fails without a step, and nothing changed.
+  for (const conclusion of ["failure", "timed_out"]) assert.deepEqual(agree([{ name: "release-gcp", conclusion, steps: [], databaseId: 0 }], [], ""), [], conclusion);
   // What cannot be stops the import.
-  for (const [one, text] of [[[job("azure", "success")], bad], [[job("azure", "success")], `${bad}\n${line("deploy-azure", OFF)}`], [[job("azure", "success")], ""], [[job("azure", "failure")], good], [[job("azure", "cancelled")], good], [[], good], [[job("azure", "cancelled", [])], good]]) assert.throws(() => agree(one, parseLog(text), text), /ended in another way|never began/, JSON.stringify(one));
+  for (const [one, text] of [[[job("azure", "success")], bad], [[job("azure", "success")], `${bad}\n${line("deploy-azure", OFF)}`], [[job("azure", "success")], ""], [[job("azure", "failure")], good], [[job("azure", "cancelled")], good], [[], good], [[job("azure", "cancelled", [])], good], [[job("azure", "failure", [])], good]]) assert.throws(() => agree(one, parseLog(text), text), /ended in another way|never began/, JSON.stringify(one));
 });
 
 const on = (more) => ({ event: "push", headBranch: "main", attempt: 1, ...more });

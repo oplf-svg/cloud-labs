@@ -4,7 +4,7 @@
 // leaves its box. Exactly WIDE_WIDTH wide, so that the page shows it only where it is drawn at its full size or larger (site.css
 // names the same width) and no text is ever under 12 pixels; on a narrower screen the page shows the blueprint as a stack.
 import type { Blueprint, BlueprintWords, Drawn, Glyph, Layer, Link, Node, Platform, Region, Shape } from "./blueprint.ts";
-import { byLayer, byPlatform, crossings, LAYERS, ownNodes, PLATFORM, showcases } from "./blueprint.ts";
+import { byLayer, byPlatform, crossings, LAYERS, madeByDeploy, ownNodes, PLATFORM, showcases } from "./blueprint.ts";
 import { iconPath, OFFICIAL } from "./icons.ts";
 import { breakLines } from "./map.ts";
 import type { Job } from "./workflows.ts";
@@ -50,7 +50,7 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   const nodeLines = (node: Node): Shape["lines"] => [
     ...(isPlatform(node) ? [{ text: words.platform[node.place as Platform], style: "title" as const }] : []),
     ...(node.product ? [{ text: node.product, style: "note" as const }] : []),
-    { text: words.count(node.resources.length), style: "note" as const },
+    { text: madeByDeploy(node) ? words.byDeploy : words.count(node.resources.length), style: "note" as const },
   ];
   const nodeExtra = (node: Node): Partial<Shape> => ({ resources: node.resources, ...(official && node.icon ? { icon: iconPath(node.icon) } : {}) });
 
@@ -61,7 +61,7 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   const order = layers.length === 0 ? (["visitor", "github", "owner"] as const) : (["visitor", "owner", "github"] as const);
   const actors = order.filter((id) => links.some((link) => link.from === id));
   const outside: { width: number; items: { id: string; lines: Shape["lines"]; kind: Shape["kind"] }[] }[] = [{ width: ACTORS, items: actors.map((id) => ({ id, lines: [{ text: words.actor[id], style: "note" as const }], kind: "actor" as const })) }];
-  if (stages.length > 0) outside.push({ width: STAGES, items: stages.map((job) => ({ id: job.deploys ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])], kind: "stage" as const })) });
+  if (stages.length > 0) outside.push({ width: STAGES, items: stages.map((job, i) => ({ id: i === stages.length - 1 ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])], kind: "stage" as const })) });
   // The nodes of the cloud's own projects; those of the showcase's projects stand apart, under them.
   const platform = byPlatform(own);
 

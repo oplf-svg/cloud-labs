@@ -27,6 +27,8 @@ const ASKED: Record<string, unknown[][]> = {
   verdict: [[5, 0], [5, 1], [5, 2]],
   built: [["X", true], ["X", false]],
   copy: [["X"]],
+  firstSeen: [["X"]],
+  ignores: [["X"]],
   // One name for two functions: the copy that is off (one argument), and the workflow in a state on /live/ (two).
   off: [["X", "Y"]],
   served: [["X"]],

@@ -1,4 +1,5 @@
 {
   "aws": "https://llwjl252jtjoh35gtyyr4x7c540llhyf.lambda-url.eu-west-2.on.aws",
-  "azure": "https://ca-live.wonderfulwater-8b88fcd3.uksouth.azurecontainerapps.io"
+  "azure": "https://ca-live.wonderfulwater-8b88fcd3.uksouth.azurecontainerapps.io",
+  "gcp": "https://live-receiver-gqc4flxktq-nw.a.run.app"
 }

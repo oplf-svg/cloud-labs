@@ -177,6 +177,8 @@ export const es: SiteWords = {
       copy: (cloud) => `La copia en ${cloud}`,
       list: "La lista de archivos",
       off: (cloud) => `La copia en ${cloud} está construida, y apagada hasta que tenga su plan gratuito.`,
+      firstSeen: (cloud) => `La copia en ${cloud} está construida. Cada despliegue la pone primero un día en un canal propio, y solo cuando una persona la ha visto allí, y ha aprobado un segundo paso, se publica. Todavía no se ha publicado.`,
+      ignores: (cloud) => `La copia en ${cloud} no puede rechazar lo que se le envía, como hacen las otras: su servidor no tiene ningún ajuste para ello. Responde a todo con la propia página, y no guarda nada de ello; la comprobación después de cada despliegue pide exactamente eso.`,
     },
     run: {
       title: "La ejecución del sitio y la noche",
@@ -234,6 +236,7 @@ export const es: SiteWords = {
       platform: { identity: "Identidad", state: "Estado", cost: "Coste", monitoring: "Monitorización", other: "Otros" },
       platformTitle: "Plataforma", approval: "aprobación",
       resources: (n) => `${n} bloque${n === 1 ? "" : "s"} de código`,
+      byDeploy: "hecho por deploy.py",
       label: { tls: "HTTPS", viewer: "función en cada petición del visitante", origin: "solo esta distribución puede leer (firmado, OAC); acceso público bloqueado", oidc: "confianza OIDC, ningún secreto con nombre de clave", approves: "aprueba, como revisor obligatorio", uploads: "sube", state: (algorithm) => `estado: con versiones, cifrado (${algorithm})`, entra: "estado: solo Entra, sin clave compartida, sin acceso anónimo" },
       steps: "Los enlaces numerados:", evidence: "porque el código dice", noLabel: "el código no dice nada más de este enlace",
       icons: "Los iconos de los servicios son de Amazon Web Services, Microsoft y Google, de sus paquetes para diagramas de arquitectura, sin cambios. Siguen sujetos a los términos de sus titulares, no a la licencia de este sitio, como se indica en",

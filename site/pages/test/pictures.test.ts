@@ -45,6 +45,7 @@ describe("the workflows, as the pictures read them", () => {
       ["deploy-azure", "look-azure+look-aws", "production", "azure", true],
       ["deploy-aws", "look-aws+deploy-azure", "production", "aws", true],
       ["deploy-gcp", "look-gcp+deploy-aws", "production", "gcp", true],
+      ["release-gcp", "deploy-gcp", "production", "gcp", true],
     ]);
     expect(said("nightly-destroy.yml")).toEqual([
       ["github", "", null, "", false],
@@ -57,6 +58,8 @@ describe("the workflows, as the pictures read them", () => {
     expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-aws")!.reads).toEqual(["build", "look-aws"]);
     // Google's deploy waits for AWS's only for the order: it reads nothing of it.
     expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-gcp")!.reads).toEqual(["build", "look-gcp"]);
+    // Google's live channel takes the mark through its deploy to the preview channel, and the files.
+    expect(workflow("site.yml").jobs.find((one) => one.id === "release-gcp")!.reads).toEqual(["build", "deploy-gcp"]);
     expect(workflow("nightly-destroy.yml").jobs.find((one) => one.id === "tell")!.reads).toEqual(["aws", "azure", "gcp", "github"]);
   });
 
@@ -170,13 +173,13 @@ describe("A2, the site's run and the night", () => {
       const needs = jobs.flatMap((one) => one.needs.map((need) => `${need}>${one.id}`)).toSorted();
       // The names of the night's jobs are those of clouds, and site.yml has none of them, so each pair says which line it is.
       expect(plan.edges.filter((edge) => !edge.dashed).map((edge) => `${edge.from}>${edge.to}`).toSorted(), lang).toEqual(needs);
-      expect(plan.edges.filter((edge) => edge.dashed).map((edge) => `${edge.from}>${edge.to}`), lang).toEqual(["gate>deploy-azure", "gate>deploy-aws", "gate>deploy-gcp"]);
+      expect(plan.edges.filter((edge) => edge.dashed).map((edge) => `${edge.from}>${edge.to}`), lang).toEqual(["gate>deploy-azure", "gate>deploy-aws", "gate>deploy-gcp", "gate>release-gcp"]);
     }
   });
 
   it("marks what a person approves, in words too, and nothing else", () => {
     for (const [lang, { plan }] of plans) {
-      expect(plan.boxes.filter((box) => box.strong).map((box) => box.id), lang).toEqual(["deploy-azure", "deploy-aws", "deploy-gcp"]);
+      expect(plan.boxes.filter((box) => box.strong).map((box) => box.id), lang).toEqual(["deploy-azure", "deploy-aws", "deploy-gcp", "release-gcp"]);
       for (const box of plan.boxes) expect(box.note, `${lang} ${box.id}`).toBe(box.strong ? WORDS[lang].how.run.approval : undefined);
     }
   });
@@ -395,7 +398,7 @@ describe("A5, each cloud stands alone", () => {
     const elsewhere = [...flows, { file: "feed.yml", jobs: [job("deploy", { clouds: ["aws"], deploys: true, deployed: "feed" })] }];
     expect(() => alone(elsewhere, [...TERRAFORM, one("feed/infra", "azure")], feed, CLOUDS)).toThrow(/feed: not one deploy of its own on azure/);
     // A deploy of the site's own script is the site's, and of no other stack.
-    expect(workflow("site.yml").jobs.filter((one) => one.deploys).map((one) => one.deployed)).toEqual(["site", "site", "site"]);
+    expect(workflow("site.yml").jobs.filter((one) => one.deploys).map((one) => one.deployed)).toEqual(["site", "site", "site", "site"]);
   });
 
   it("lists, on this tree, exactly the stacks of stacks.json whose deploy is in none of the workflows", () => {
@@ -418,7 +421,7 @@ describe("A5, each cloud stands alone", () => {
     expect(() => alone(flows, [...TERRAFORM, { folder: "s", clouds: ["aws"], state: null }], declared, CLOUDS)).toThrow(/s says nowhere where its state is/);
   });
 
-  it("holds a copy without a stack to one deploy of its own on its cloud, and to no folder there", () => {
+  it("holds a copy without a stack to a deploy to a preview and one after it to live on its cloud, and to no folder there", () => {
     // What deploy.py says: Google has a look and a deploy, and no stack of Terraform.
     const deploy = read("site/deploy/deploy.py");
     expect(deploy).toMatch(/^LOOK = \{"aws": look_aws, "azure": look_azure, "gcp": look_gcp\}$/m);
@@ -426,9 +429,13 @@ describe("A5, each cloud stands alone", () => {
     expect(WITHOUT_STACK).toEqual({ site: ["gcp"] });
     for (const [name, clouds] of Object.entries(WITHOUT_STACK)) for (const cloud of clouds) expect(TERRAFORM.some((stack) => stack.folder.startsWith(`${name}/infra/${cloud}`)), cloud).toBe(false);
     const without = (id: string) => flows.map((flow) => ({ ...flow, jobs: flow.jobs.filter((one) => one.id !== id) }));
-    expect(() => alone(without("deploy-gcp"), TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy of its own on gcp/);
+    const unneeded = (flow: (typeof flows)[number]) => ({ ...flow, jobs: flow.jobs.map((one) => (one.id === "release-gcp" ? { ...one, needs: one.needs.filter((need) => need !== "deploy-gcp"), reads: [] } : one)) });
+    expect(() => alone(without("release-gcp"), TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy to a preview and one after it to live on gcp/);
+    expect(() => alone(without("release-gcp").map((flow) => ({ ...flow, jobs: flow.jobs.filter((one) => one.id !== "deploy-gcp") })), TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy to a preview and one after it to live on gcp/);
+    // The second has to wait for the first, or it could put live what nobody has seen.
+    expect(() => alone(flows.map(unneeded), TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy to a preview and one after it to live on gcp/);
     const twice = [...flows, { file: "x.yml", jobs: [job("again", { clouds: ["gcp"], deploys: true })] }];
-    expect(() => alone(twice, TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy of its own on gcp/);
+    expect(() => alone(twice, TERRAFORM, declared, CLOUDS)).toThrow(/not one deploy to a preview and one after it to live on gcp/);
     // A folder that stacks.json does not ask for stops at the folders; one that it does ask for, at the copy.
     const gcpStack = [...TERRAFORM, { folder: "site/infra/gcp", clouds: ["gcp"], state: "gcs" }];
     expect(() => alone(flows, gcpStack, declared, CLOUDS)).toThrow(/folders/);

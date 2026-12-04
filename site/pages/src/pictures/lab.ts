@@ -99,6 +99,18 @@ export const BRANCH = branch();
 /** Every resource that the stacks declare. */
 export const RESOURCES: Resource[] = loadResources(STACK_FILES);
 
+/**
+ * What deploy.py makes itself, through a cloud's own API, for a copy that no Terraform stack holds (alone.ts, WITHOUT_STACK),
+ * by cloud: Google's copy is a site of Firebase Hosting, by the first of the names that deploy.py lists in GCP_SITES. As a
+ * resource of the folder that makes it, so that the blueprint gives it a place by the same rules as any other.
+ */
+export function madeByDeploy(deploy: string): Record<string, Resource[]> {
+  const names = /^GCP_SITES = \(("[a-z0-9-]+"(?:, "[a-z0-9-]+")*)\)$/m.exec(deploy);
+  if (!names) throw new Error("deploy.py: GCP_SITES is not a list of names, which the pictures cannot read");
+  return { gcp: [{ stack: "site/deploy", type: "google_firebase_hosting_site", name: "site", settings: [`site_id = ${names[1]!.split(", ")[0]}`], many: null, parent: null, body: [] }] };
+}
+export const MADE_BY_DEPLOY = madeByDeploy(DEPLOY);
+
 /** Who may sign in to the clouds: one subject for each repo and kind of work, and the cost identity's. */
 export { SUBJECTS, COST };
 /** Every JSON file of bootstrap/ as text, by its name, for the fingerprints of those that a picture is drawn from. */

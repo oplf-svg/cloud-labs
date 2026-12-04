@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { blueprint, crossings, linksOf, nodesOf, projectOf, STACK_PROJECTS, stagesOf } from "../src/pictures/blueprint.ts";
+import { WITHOUT_STACK } from "../src/pictures/alone.ts";
+import { blueprint, crossings, finalDeploy, linksOf, nodesOf, projectOf, STACK_PROJECTS, stagesOf } from "../src/pictures/blueprint.ts";
 import { WIDTH } from "../src/pictures/draw.ts";
-import { RESOURCES, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
+import { MADE_BY_DEPLOY, madeByDeploy, RESOURCES, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
 import { approves, blueprints, regionOf } from "../src/pictures/pictures.ts";
 import type { Resource } from "../src/pictures/resources.ts";
 import type { Job } from "../src/pictures/workflows.ts";
@@ -41,7 +42,7 @@ describe("A3, the blueprint of each cloud", () => {
 
   it("puts the receiver's stack on Google in its own project, as its deploy and its provider say, and nothing of it elsewhere", () => {
     const read = (path: string) => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
-    expect(STACK_PROJECTS).toEqual({ "live-gcp/infra": "showcase-live" });
+    expect(STACK_PROJECTS).toEqual({ "live-gcp/infra": "showcase-live", "site/deploy": "showcase-site" });
     // var.project_id there is the project that the deploy names GCP_LIVE_PROJECT_ID, which the bootstrap fills with showcase-live's.
     expect(read("live-gcp/deploy/deploy.py")).toMatch(/^ +"TF_VAR_project_id": env\["GCP_LIVE_PROJECT_ID"\],$/m);
     expect(read("bootstrap/gcp/showcase.tf")).toMatch(/live-gcp = \{ GCP_LIVE_PROJECT_ID = var\.live_project_id,/);
@@ -62,7 +63,29 @@ describe("A3, the blueprint of each cloud", () => {
     expect(receiver.clouds).toEqual(["gcp"]);
     expect(said(linksOf("gcp", of("gcp"), [receiver, ...JOBS], approves))).toEqual(said(linksOf("gcp", of("gcp"), JOBS.filter((one) => one !== receiver), approves)));
     // Whatever deploys the site on Google, a link to the run's deploy says so from site.yml, never from the receiver's workflow.
-    for (const link of linksOf("gcp", of("gcp"), JOBS, approves).filter((one) => one.to === "deploy" || one.from === "deploy")) expect(link.evidence.join(" "), `${link.from}>${link.to}`).toMatch(/^site\.yml: deploy-gcp /);
+    for (const link of linksOf("gcp", of("gcp"), JOBS, approves).filter((one) => one.to === "deploy" || one.from === "deploy")) expect(link.evidence.join(" "), `${link.from}>${link.to}`).toMatch(/^site\.yml: release-gcp /);
+  });
+
+  it("draws Google's copy of the site, which no Terraform holds, as a box of Firebase Hosting in showcase-site, from deploy.py", () => {
+    const made = MADE_BY_DEPLOY["gcp"]!;
+    expect(made).toEqual([{ stack: "site/deploy", type: "google_firebase_hosting_site", name: "site", settings: ['site_id = "oplf-cloud-labs"'], many: null, parent: null, body: [] }]);
+    expect(Object.keys(MADE_BY_DEPLOY)).toEqual(WITHOUT_STACK["site"]);
+    expect(nodesOf(made)).toEqual([{ id: "showcase-site-hosting", place: "delivery", glyph: "cdn", product: "Firebase Hosting", project: "showcase-site", resources: ["site/deploy/google_firebase_hosting_site.site"] }]);
+    // On the page, in both pictures, in the project of the site, and on no other cloud's.
+    for (const lang of LANGS) {
+      for (const one of blueprints(lang)) {
+        const boxes = [one.plan, one.wide].map((plan) => plan.shapes.filter((shape) => shape.id === "showcase-site-hosting").length);
+        expect(boxes, `${lang} ${one.cloud}`).toEqual(one.cloud === "gcp" ? [1, 1] : [0, 0]);
+      }
+    }
+    // It says what makes it, never a count of blocks of code: there is none.
+    for (const lang of LANGS) {
+      const one = blueprints(lang).find((each) => each.cloud === "gcp")!;
+      for (const plan of [one.plan, one.wide]) expect(plan.shapes.find((shape) => shape.id === "showcase-site-hosting")!.lines.map((line) => line.text).join(" "), lang).toBe(`Firebase Hosting ${WORDS[lang].how.map.byDeploy}`);
+    }
+    // deploy.py has to name its sites as the pictures read them, or the build stops.
+    expect(() => madeByDeploy('GCP_SITES = ["oplf-cloud-labs"]')).toThrow(/GCP_SITES/);
+    expect(madeByDeploy('GCP_SITES = ("a-b", "c")')["gcp"]![0]!.settings).toEqual(['site_id = "a-b"']);
   });
 
   it("puts a part where its owner goes, whatever the part's own name", () => {
@@ -76,7 +99,7 @@ describe("A3, the blueprint of each cloud", () => {
   });
 
   it("stops rather than put more links on one side than it has room for", () => {
-    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n) };
+    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n), byDeploy: "b" };
     const many = Array.from({ length: 6 }, () => ({ from: "visitor", to: "cdn", kind: "request" as const, label: null, evidence: [] }));
     expect(() => blueprint("aws", nodesOf(of("aws")), many, [], null, words)).toThrow(/more links on one side/);
     expect(() => blueprint("aws", nodesOf(of("aws")), many.slice(1), [], null, words)).not.toThrow();
@@ -160,7 +183,10 @@ describe("A3, the blueprint of each cloud", () => {
   it("shows how changes arrive: the site's stages of each cloud, from site.yml", () => {
     expect(stagesOf("aws", SITE).map((job) => job.id)).toEqual(["build", "look-aws", "deploy-aws"]);
     expect(stagesOf("azure", SITE).map((job) => job.id)).toEqual(["build", "look-azure", "deploy-azure"]);
-    expect(stagesOf("gcp", SITE).map((job) => job.id)).toEqual(["build", "look-gcp", "deploy-gcp"]);
+    // On Google, first to the preview channel, then to the live one: the run ends with the step that visitors get.
+    expect(stagesOf("gcp", SITE).map((job) => job.id)).toEqual(["build", "look-gcp", "deploy-gcp", "release-gcp"]);
+    expect(finalDeploy("gcp", SITE)!.id).toBe("release-gcp");
+    expect(["aws", "azure"].map((cloud) => finalDeploy(cloud, SITE)!.id)).toEqual(["deploy-aws", "deploy-azure"]);
   });
 
   it("names the region where the code writes it, and none where it does not", () => {
@@ -195,14 +221,15 @@ describe("A3, the blueprint of each cloud", () => {
         const flat = plan.links.flatMap((link) => link.points.slice(1).map((p, i) => [link.n, link.points[i]!, p] as const)).filter(([, a, b]) => a[1] === b[1] && a[0] !== b[0]);
         for (const [n, a, b] of flat) for (const [m, c, d] of flat) if (n < m && a[1] === c[1]) expect(Math.max(a[0], b[0]) <= Math.min(c[0], d[0]) || Math.max(c[0], d[0]) <= Math.min(a[0], b[0]), `${lang} ${cloud} ${n} ${m}`).toBe(true);
         // The node's text says its resources, so no glyph or colour is the only sign.
-        for (const node of plan.shapes.filter((shape) => shape.kind === "node")) expect(node.lines.map((line) => line.text).join(" "), node.id).toContain(String(node.resources!.length));
+        // Each node counts its blocks of code; one that deploy.py makes says so instead.
+        for (const node of plan.shapes.filter((shape) => shape.kind === "node")) expect(node.lines.map((line) => line.text).join(" "), node.id).toContain(node.resources!.every((one) => one.startsWith("site/deploy/")) ? WORDS[lang].how.map.byDeploy : String(node.resources!.length));
       }
     }
   });
 
   it("stops rather than draw a link through a box", () => {
     const nodes = nodesOf(of("aws"));
-    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n) };
+    const words = { actor: { visitor: "V", github: "G", owner: "O" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "C", data: "Da" }, platform: { identity: "I", state: "S", cost: "Co", monitoring: "M", other: "Ot" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n), byDeploy: "b" };
     expect(() => blueprint("aws", nodes, linksOf("aws", of("aws"), JOBS, approves), stagesOf("aws", SITE), null, words)).not.toThrow();
     expect(crossings(blueprint("aws", nodes, linksOf("aws", of("aws"), JOBS, approves), stagesOf("aws", SITE), null, words))).toEqual([]);
     // A line straight through a box between its two ends is found.

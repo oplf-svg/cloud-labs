@@ -208,9 +208,9 @@ test("names the clock's times of the workflow files", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("En direct de GitHub");
 });
 
-// L1: the page as each copy serves it, at the copy's own address, with GitHub and both receivers stood in.
-const PLACES = JSON.parse(readFileSync(new URL("../packages/core/data/places.json", import.meta.url), "utf8")) as Record<"aws" | "azure", string>;
-const RECEIVERS = JSON.parse(readFileSync(new URL("../packages/core/data/receivers.json", import.meta.url), "utf8")) as Record<"aws" | "azure", string>;
+// L1: the page as each copy serves it, at the copy's own address, with GitHub and every receiver stood in.
+const PLACES = JSON.parse(readFileSync(new URL("../packages/core/data/places.json", import.meta.url), "utf8")) as Record<"aws" | "azure" | "gcp", string>;
+const RECEIVERS = JSON.parse(readFileSync(new URL("../packages/core/data/receivers.json", import.meta.url), "utf8")) as Record<"aws" | "azure" | "gcp", string>;
 const LIVE = JSON.parse(readFileSync(new URL("../pages/fixtures/receiver/live.json", import.meta.url), "utf8"));
 
 const BUILT = new URL("../pages/dist/", import.meta.url);
@@ -229,11 +229,11 @@ async function serve(page: Page, cloud: "aws" | "azure", headers: Record<string,
   });
 }
 
-/** Serves this build at a copy's address, and stands in for both receivers. Each question to a receiver takes the next answer. */
+/** Serves this build at a copy's address, and stands in for every receiver. Each question to a receiver takes the next answer. */
 async function copy(page: Page, cloud: "aws" | "azure", answers: Answer[]): Promise<string[]> {
   const asked: string[] = [];
   await serve(page, cloud);
-  for (const other of ["aws", "azure"] as const) {
+  for (const other of ["aws", "azure", "gcp"] as const) {
     await page.route(`${RECEIVERS[other]}/**`, async (route) => {
       asked.push(`${other} ${new URL(route.request().url()).pathname}`);
       const answer = answers[Math.min(asked.filter((one) => one.startsWith(other)).length - 1, answers.length - 1)] ?? {};
@@ -322,12 +322,12 @@ test("shows the receiver's answer when GitHub does not answer, and does not ask 
   expect(gh.filter((one) => one.endsWith("/runs"))).toEqual([]);
 });
 
-test("builds a policy that names GitHub and both receivers, and nothing else, for the page's calls", async ({ page }) => {
+test("builds a policy that names GitHub and every receiver, and nothing else, for the page's calls", async ({ page }) => {
   await github(page, [{ body: RUNS }]);
   await page.goto("/live/");
   const policy = await page.locator('meta[http-equiv="content-security-policy"]').getAttribute("content");
   const connect = policy!.split(";").map((one) => one.trim()).find((one) => one.startsWith("connect-src"));
-  expect(connect).toBe(`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws}`);
+  expect(connect).toBe(`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}`);
 });
 
 test("sets a receiver's hostile answer as text", async ({ page }) => {
@@ -344,7 +344,7 @@ test("sets a receiver's hostile answer as text", async ({ page }) => {
 });
 
 test("cannot reach the other cloud's receiver from a copy, by the copy's own header", async ({ page }) => {
-  // The page's policy names both receivers; the copy on Azure adds its header, which names only its own.
+  // The page's policy names every receiver; the copy on Azure adds its header, which names only its own.
   const azure = JSON.parse(readFileSync(new URL("../deploy/staticwebapp.config.json", import.meta.url), "utf8")).globalHeaders["content-security-policy"];
   await serve(page, "azure", { "content-security-policy": azure });
   const reached: string[] = [];

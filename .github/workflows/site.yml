@@ -1,11 +1,11 @@
 name: site
 
-# Builds the site once and deploys it to Azure and AWS, and to a preview channel on Google. First come the looks, which show
-# what would change, as the identity that can only look; Google's needs no cloud for that. Then one deploy after the other,
-# each with an approval of its own, does exactly that. No code gets a
-# cloud token here before it is on main, so before a person has approved it. What the steps do stands in site/deploy, because
-# agents may not change a workflow file: they can propose a change to it there, and that takes the same approval as any other
-# change.
+# Builds the site once and deploys it to Azure and AWS, and to Google: there first to a preview channel, then, once a person
+# has seen it there, to the live one. First come the looks, which show what would change, as the identity that can only look;
+# Google's needs no cloud for that. Then one deploy after the other, each with an approval of its own, does exactly that. No
+# code gets a cloud token here before it is on main, so before a person has approved it. What the steps do stands in
+# site/deploy, because agents may not change a workflow file: they can propose a change to it there, and that takes the same
+# approval as any other change.
 on:
   pull_request:
     paths:
@@ -157,7 +157,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   # Google's look signs in nowhere: only the deploy's identity may do anything in the site's project. It shows the files and the
-  # settings, and gives the mark that its deploy must come to. When the clock starts it, there is nothing live there to compare yet.
+  # settings, and gives the mark that its deploys must come to. It cannot see what is live there, so the clock compares nothing.
   look-gcp:
     if: ${{ github.event_name != 'pull_request' }}
     needs: build
@@ -254,8 +254,8 @@ jobs:
           path: site/out
       - run: python3 site/deploy/deploy.py apply aws
 
-  # To a preview channel that ends after a day; what is live on Google does not change. As site-deploy, which may only publish to
-  # Firebase Hosting in the site's project.
+  # To a preview channel that ends after a day; what is live on Google does not change here. As site-deploy, which may only
+  # publish to Firebase Hosting in the site's project.
   deploy-gcp:
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-gcp.result == 'success' && needs.look-gcp.outputs.newer != 'true' }}
     needs: [look-gcp, deploy-aws]
@@ -270,6 +270,9 @@ jobs:
       actions: read
       contents: read
       id-token: write
+    # The look's mark, passed on as it came, for the step to the live channel.
+    outputs:
+      fingerprint: ${{ needs.look-gcp.outputs.fingerprint }}
     env:
       GCP_SITE_PROJECT_ID: ${{ secrets.GCP_SITE_PROJECT_ID }}
       GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -286,3 +289,36 @@ jobs:
           name: site
           path: site/out
       - run: python3 site/deploy/deploy.py apply gcp
+
+  # Then the live channel takes exactly the version that the preview channel shows, if it is this run's, after an approval of
+  # its own: the person who approves it has seen the preview. Never made or uploaded anew here, so never something unseen.
+  release-gcp:
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.deploy-gcp.result == 'success' }}
+    needs: deploy-gcp
+    # One release at a time, and one that releases is never cancelled.
+    concurrency:
+      group: site-release-gcp
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      GCP_SITE_PROJECT_ID: ${{ secrets.GCP_SITE_PROJECT_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      FINGERPRINT: ${{ needs.deploy-gcp.outputs.fingerprint }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before any sign-in: an older run stops here once a newer one exists.
+      - run: python3 .github/scripts/superseded.py check
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: site/out
+      - run: python3 site/deploy/deploy.py apply gcp live
