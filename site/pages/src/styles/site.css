@@ -243,3 +243,13 @@ svg.nights .bar.ok rect { fill: var(--pen-green); }
 svg.nights .bar.red rect { fill: var(--pen-red); }
 svg.nights .bar.none rect.empty { fill: none; stroke: var(--ink-2); stroke-dasharray: 3 2; }
 svg.nights .bar.other rect { fill: var(--ink-2); }
+
+/* /at-a-glance/: what runs now, the skills with their evidence, and what is being built. */
+ul.inline { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+ul.inline a { display: inline-block; padding-block: 0.3rem; }
+.glance-live { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
+.glance-live > li { padding-block: 1rem; border-bottom: 1px solid var(--hair); }
+.glance-live p { margin: 0.25rem 0; }
+.glance-live .limit, .glance-skills .limit { color: var(--ink-2); }
+.glance-skills th, .glance-skills td { vertical-align: top; }
+.glance-skills th[scope="row"] { font-weight: 600; }

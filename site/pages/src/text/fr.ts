@@ -8,7 +8,7 @@ export const fr: SiteWords = {
   menu: "Menu principal",
   languages: "Langues",
   home: "Accueil",
-  nav: { proof: "Preuves", notes: "Notes", how: "Comment c'est fait", live: "En direct" },
+  nav: { glance: "En un coup d'œil", proof: "Preuves", notes: "Notes", how: "Comment c'est fait", live: "En direct" },
   live: {
     title: "En direct de GitHub",
     lead: "Ce qu'ont fait l'horloge et les pipelines de cloud-labs, et ce qu'ils auraient dû faire et n'ont pas fait.",
@@ -44,6 +44,7 @@ export const fr: SiteWords = {
     lead: (clouds) => `Les pires pannes ne font pas de bruit : un message traité deux fois, un total qui dérive, un contrôle qui passe pour la mauvaise raison. Ceci est un laboratoire public sur ${clouds} pour les attraper. Ici, rien n'est prouvé tant qu'un test qui pouvait échouer n'a pas réussi.`,
     proof: "Voir ce qui est prouvé",
     how: "Comment c'est fait",
+    glance: "En un coup d'œil",
   },
   recorder: {
     title: "Rejouer une vraie exécution",
@@ -267,6 +268,21 @@ export const fr: SiteWords = {
     },
     code: { title: "Le code", repositories: "Tous les dépôts", licence: "Le code de ce site est sous licence Apache 2.0." },
     reach: "Comment me joindre",
+  },
+  glance: {
+    title: "En un coup d'œil",
+    lead: "Ce que je sais faire, et où chaque partie est prouvée, sur une seule page. Chaque ligne mène à l'exécution, au test ou au changement qui la montre.",
+    who: { title: "Qui" },
+    live: { title: "En marche maintenant", lead: "Ce qui tourne aujourd'hui dans les clouds, pas une image de cela.", check: "Le contrôler soi-même" },
+    skills: { title: "Compétences, et où elles sont prouvées", lead: "Chaque ligne mène au changement, au test ou à l'exécution qui le montre. Là où une preuve s'arrête avant, la ligne le dit.", skill: "Compétence", done: "Ce qui a été fait", evidence: "Où le voir" },
+    claims: {
+      title: "Affirmations prouvées",
+      stand: (n, all) => `Des ${all} affirmations de la page des preuves, ${n.proven} ${n.proven <= 1 ? "est prouvée" : "sont prouvées"}, ${n.rehearsed} ${n.rehearsed <= 1 ? "essayée" : "essayées"}, ${n.shown} ${n.shown <= 1 ? "montrée" : "montrées"} et ${n.planned} encore à venir.`,
+      asOf: (day) => `Comptées à partir des exécutions gardées, jusqu'au ${day}. Une exécution plus tardive compte une fois reprise dans le site.`,
+      all: "Toutes les affirmations, avec leur preuve et leur limite",
+    },
+    building: { title: "En construction", lead: "Déjà publics, et pas encore prouvés." },
+    made: { title: "Comment c'est fait" },
   },
   footer: { part: (name) => `Fait partie du portfolio public de ${name}.`, text: "Le vrai est signalé comme vrai, les exemples comme exemples. Ni cookies ni suivi.", served: (clouds) => `Servi par ${clouds}`, source: "Code sur GitHub" },
   missing: { title: "Cette page n'est pas ici", text: "Rien de silencieux : cette adresse n'existe pas.", back: "Retour au début" },

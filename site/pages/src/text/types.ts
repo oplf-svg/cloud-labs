@@ -52,7 +52,7 @@ export interface SiteWords {
   menu: string;
   languages: string;
   home: string;
-  nav: { proof: string; notes: string; how: string; live: string };
+  nav: { glance: string; proof: string; notes: string; how: string; live: string };
   live: {
     title: string; lead: string; privacy: (receivers: string) => string; noscript: string; full: string; unknownWorkflow: string; utc: string;
     /** A copy kept with the site, and GitHub's own answer, each with its time. */
@@ -71,7 +71,7 @@ export interface SiteWords {
   };
   /** Before the owner's name, on every page. */
   by: string;
-  hero: { flag: string; quiet: string; loud: string; lead: (clouds: string) => string; proof: string; how: string };
+  hero: { flag: string; quiet: string; loud: string; lead: (clouds: string) => string; proof: string; how: string; glance: string };
   recorder: {
     title: string; lead: string; builtWith: string;
     /** With {kb} and {ms}. */
@@ -158,6 +158,23 @@ export interface SiteWords {
     rules: { title: string; list: string[] };
   };
   who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
+  /** The page that shows in a minute what the owner can do, and where each thing is proven (glance.ts holds its rows). */
+  glance: {
+    title: string; lead: string;
+    who: { title: string };
+    live: { title: string; lead: string; check: string };
+    skills: { title: string; lead: string; skill: string; done: string; evidence: string };
+    claims: {
+      title: string;
+      /** How many claims stand at each stage, of how many, counted from the runs on file. */
+      stand: (n: { proven: number; shown: number; rehearsed: number; planned: number }, all: number) => string;
+      /** The newest run that the count rests on. */
+      asOf: (day: string) => string;
+      all: string;
+    };
+    building: { title: string; lead: string };
+    made: { title: string };
+  };
   footer: { part: (name: string) => string; text: string; served: (clouds: string) => string; source: string };
   missing: { title: string; text: string; back: string };
 }

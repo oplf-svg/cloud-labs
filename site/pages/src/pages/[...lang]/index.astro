@@ -35,7 +35,8 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
       <h1><span class="quiet">{words.hero.quiet}</span> <span class="loud">{words.hero.loud}</span></h1>
       <p class="lead">{words.hero.lead(everyCloud(lang))}</p>
       <div class="actions">
-        <a class="button first" href={to(lang, "/proof/")}>{words.hero.proof}</a>
+        <a class="button first" href={to(lang, "/at-a-glance/")}>{words.hero.glance}</a>
+        <a class="button" href={to(lang, "/proof/")}>{words.hero.proof}</a>
         <a class="button" href={to(lang, "/how/")}>{words.hero.how}</a>
       </div>
     </div>

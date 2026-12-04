@@ -19,6 +19,7 @@ interface Props {
 const { lang, path, title, description } = Astro.props;
 const words = WORDS[lang];
 const pages = [
+  { path: "/at-a-glance/", text: words.nav.glance },
   { path: "/proof/", text: words.nav.proof },
   { path: "/notes/", text: words.nav.notes },
   { path: "/how/", text: words.nav.how },

@@ -1,4 +1,5 @@
 import { CLAIMS } from "../src/text/claims.ts";
+import { BUILDING, LIVE, SKILLS } from "../src/text/glance.ts";
 import { NOTES } from "../src/text/notes.ts";
 import { WORDS, recorderData } from "../src/text/recordings.ts";
 import { LANGS, type Lang, type Text } from "../src/text/types.ts";
@@ -38,6 +39,7 @@ const ASKED: Record<string, unknown[][]> = {
   line: [["X"]],
   part: [["X"]],
   asked: [["X"]],
+  stand: [[{ proven: 1, shown: 1, rehearsed: 1, planned: 0 }, 3], [{ proven: 2, shown: 2, rehearsed: 3, planned: 4 }, 11]],
   refused: [["X", "Y"]],
   attempt: [[2]],
   took: [[0], [5]],
@@ -86,4 +88,7 @@ export const everyText = (): [string, Text][] =>
     ...together(inEvery((lang) => recorderData(lang).recordings), "recordings"),
     ...apart(CLAIMS, "claims"),
     ...apart(NOTES, "notes"),
+    ...apart(LIVE, "glance.live"),
+    ...apart(SKILLS, "glance.skills"),
+    ...apart(BUILDING, "glance.building"),
   ].filter(([, text]) => new Set(Object.values(text)).size > 1);
