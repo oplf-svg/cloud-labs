@@ -34,6 +34,11 @@ const ASKED: Record<string, unknown[][]> = {
   on: [["X"]],
   failed: [["X"]],
   notYet: [["X"]],
+  // /proof/ 1: the lines that a claim stands on, one and more; the run they are from; a stage that moved; the folded runs.
+  lines: [[1], [3]],
+  at: [["X", "Y"]],
+  moved: [["X", "Y"]],
+  older: [[1], [4]],
   run: [[5]],
   lead: [["X"]],
   line: [["X"]],

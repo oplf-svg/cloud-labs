@@ -77,6 +77,19 @@ function answer(claim: Standing, cloud: string, world: World): "passed" | "faile
   return found.some((some) => some.length === 0) && !last.said.every((check) => check.ok) ? "failed" : "open";
 }
 
+/** /proof/ 1: the lines that its answer on one cloud stands on: of the newest run that asked there, those that its patterns
+ * name, with that run's time. None for a claim that no run shows, or where no run has asked yet. */
+export function linesOf(claim: Standing, cloud: string, world: World): { date: string; checks: Check[] } | undefined {
+  if (!claim.seen) return undefined;
+  const seen = claim.seen;
+  const last = newest(world, seen.kind, cloud);
+  if (!last) return undefined;
+  return { date: last.run.date, checks: last.said.filter((check) => seen.checks.some((one) => whole(one).test(check.what))) };
+}
+
+/** The world as it was at a time: only the runs that had been recorded by then. */
+export const asOf = (world: World, time: string): World => ({ ...world, runs: world.runs.filter((run) => run.date <= time) });
+
 /** Those of them on which the newest run that asked has shown it, and those on which it was wrong. */
 export const passed = (claim: Standing, world: World): string[] => wanted(claim, world).filter((cloud) => answer(claim, cloud, world) === "passed");
 export const failed = (claim: Standing, world: World): string[] => wanted(claim, world).filter((cloud) => answer(claim, cloud, world) === "failed");

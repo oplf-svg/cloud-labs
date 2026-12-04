@@ -170,11 +170,27 @@ td.num.big { font-size: 1.35rem; font-weight: 600; }
 .about { margin-bottom: 0.75rem; }
 .machines { margin-block: 0.4rem 2.5rem; }
 .claims { margin: 0 0 2.5rem; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
-.claims > li { display: grid; grid-template: auto auto 1fr / minmax(0, 1fr) 15rem; gap: 0.35rem 2rem; padding-block: 1.1rem; border-bottom: 1px solid var(--hair); }
+.claims > li { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; grid-auto-rows: auto; gap: 0.35rem 2rem; padding-block: 1.1rem; border-bottom: 1px solid var(--hair); }
 .claims > li[hidden] { display: none; }
 .claims .text { font-size: 1.1875rem; font-weight: 600; }
 .claims .limit { color: var(--ink-2); grid-column: 1; }
-.claims .proof { grid-column: 2; grid-row: 1 / span 3; font-size: 0.9375rem; }
+.claims .proof { grid-column: 2; grid-row: 1 / span 4; font-size: 0.9375rem; }
+/* /proof/ 1: a link to each claim, the lines its stage stands on, the count at each stage, what changed, the older runs. */
+.claims .anchor { display: inline-block; padding-block: 0.2rem; color: var(--ink-2); }
+.claims .lines { grid-column: 1; margin-top: 0.25rem; font-size: 0.9375rem; }
+.claims .lines ul { margin: 0.25rem 0 0.75rem; padding-left: 1.25rem; }
+.claims .lines p { margin: 0.5rem 0 0; color: var(--ink-2); }
+.tally { margin-block: 1rem 2rem; }
+.tally-bar { display: block; width: 100%; height: 0.75rem; border: 1px solid var(--ink-2); border-radius: 2px; }
+.tally-bar .proven { fill: var(--pen-green); }
+.tally-bar .shown { fill: var(--pen-blue); }
+.tally-bar .rehearsed { fill: var(--ink-2); }
+.tally-bar .planned { fill: var(--paper); }
+.tally-counts { margin-top: 0.5rem; }
+.tally-counts a { display: inline-flex; min-height: 2.75rem; align-items: center; gap: 0.35rem; }
+.changed h2 { font-size: 1.125rem; margin-top: 1.5rem; }
+.changed ul { padding-left: 1.25rem; }
+details.older > details { margin-left: 1.25rem; }
 .claims .proof ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }
 .claims .proof a { display: inline-block; padding-block: 0.2rem; }
 .group { margin-bottom: 0.75rem; }

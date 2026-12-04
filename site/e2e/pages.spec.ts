@@ -125,8 +125,15 @@ test("opens with the first real run, and says what its red mark was", async ({ p
 test("keeps the failed run on the list", async ({ page }) => {
   await page.goto("/proof/");
   const on = (file: string): unknown[] => JSON.parse(readFileSync(new URL(`../packages/core/data/${file}.json`, import.meta.url), "utf8")).runs;
-  await expect(page.locator("#runs summary")).toHaveCount(on("runs").length + on("deploys").length);
-  const first = page.locator("#runs details").first();
+  // One summary for each run, and one for the fold that holds all but the five newest on file.
+  const runs = on("runs").length + on("deploys").length;
+  await expect(page.locator("#runs details:not(.older) > summary")).toHaveCount(runs);
+  await expect(page.locator("#runs > details:not(.older)")).toHaveCount(Math.min(5, runs));
+  const older = page.locator("#runs details.older");
+  await expect(older.locator("> details")).toHaveCount(Math.max(0, runs - 5));
+  await expect(older.locator("> summary")).toHaveText(`${runs - 5} older runs`);
+  await older.locator("> summary").click();
+  const first = older.locator("> details").first();
   await expect(first.locator("summary")).toContainText("21 checks, 1 wrong answer");
   await first.locator("summary").click();
   await expect(first.locator("tr", { hasText: "read the state of webhook-platform" })).toContainText("Let in, but it should be refused");
@@ -265,4 +272,47 @@ test("says so when a page does not exist", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("This page isn't here");
   await expect(page.locator("main p[lang=fr]")).toContainText("Cette page n’est pas ici");
   expect(await page.locator("main p[lang=fr]").textContent()).not.toMatch(TYPED);
+});
+
+test("/proof/ 1: counts each stage, links to each claim, quotes the lines it stands on, and says what changed", async ({ page, request }) => {
+  const file = (await (await request.get("/status.json")).json()) as { claims: { id: string; stage: string }[] };
+  for (const prefix of Object.values(PREFIXES)) {
+    await page.goto(`${prefix}/proof/`);
+    // The count at each stage: as many as there are claims at it, and a link to its part of the page.
+    const counts = page.locator(".tally-counts a");
+    await expect(counts).toHaveCount(4);
+    let total = 0;
+    for (const stage of ["proven", "shown", "rehearsed", "planned"]) {
+      const link = page.locator(`.tally-counts a[href="#status-${stage}"]`);
+      const n = Number((await link.textContent())!.match(/(\d+)\s*$/)![1]);
+      expect(n, stage).toBe(file.claims.filter((one) => one.stage === stage).length);
+      await expect(page.locator(`#status-${stage}`)).toHaveCount(1);
+      total += n;
+    }
+    expect(total).toBe(file.claims.length);
+    expect(await page.locator(".tally-bar rect").evaluateAll((all) => all.reduce((sum, one) => sum + Number(one.getAttribute("width")), 0))).toBe(file.claims.length);
+    await expect(page.locator(".tally-bar")).toHaveAttribute("aria-hidden", "true");
+    // What changed: a heading with a day, and either the claims that moved, each a link to itself, or a sentence that none did.
+    const changed = page.locator("section.changed");
+    await expect(changed.locator("h2")).toHaveCount(1);
+    for (const link of await changed.locator("li a").all()) await expect(page.locator((await link.getAttribute("href"))!)).toHaveCount(1);
+    // What moved comes first; the claim follows whole, with its own full stop, and nothing after it.
+    for (const item of await changed.locator("li").all()) {
+      const text = (await item.textContent())!;
+      const claim = (await item.locator("a").textContent())!;
+      expect(text.endsWith(claim), text).toBe(true);
+      expect(text, text).not.toMatch(/\.\s*[:;,]/);
+    }
+    // A link to each claim, to itself.
+    for (const { id } of file.claims) await expect(page.locator(`li[id="${id}"] a.anchor`)).toHaveAttribute("href", `#${id}`);
+    // The lines: folded, and where a run shows the claim, every quoted line is there with its answer.
+    const lines = page.locator("li[id] details.lines");
+    expect(await lines.count()).toBeGreaterThan(3);
+    const first = lines.first();
+    await first.locator("summary").click();
+    const quoted = first.locator("li");
+    const n = Number((await first.locator("summary").textContent())!.match(/\d+/)![0]);
+    await expect(quoted).toHaveCount(n);
+    for (const line of await quoted.all()) await expect(line.locator("span[class^='k-']")).toHaveCount(1);
+  }
 });
