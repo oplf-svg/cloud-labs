@@ -263,6 +263,13 @@ class Plans(unittest.TestCase):
         self.assertEqual(deploy.changes(plan(('google_workflows_workflow.stop["one"]', ["delete", "create"], {}, {}))),
                          ['replace google_workflows_workflow.stop["one"]'])
 
+    def test_the_alerts_of_a_failed_stop_may_be_made_and_made_again(self):
+        for name in ("stop_failed", "stop_not_started"):
+            address = f'google_monitoring_alert_policy.{name}["one"]'
+            with self.subTest(name=name):
+                self.assertEqual(deploy.changes(plan((address, ["create"], None, {"display_name": "x"}))), [f"create {address}"])
+                self.assertEqual(deploy.changes(plan((address, ["delete", "create"], {}, {}))), [f"replace {address}"])
+
     def test_nothing_outside_the_stack(self):
         for address in ("google_project_iam_member.x", "google_service_account.x", 'google_cloud_run_v2_service_iam_member.x["one"]'):
             with self.subTest(address=address), self.assertRaises(deploy.Stop):

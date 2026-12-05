@@ -64,6 +64,8 @@ STACK = {
     "google_monitoring_alert_policy.errors[\"one\"]",
     "google_monitoring_alert_policy.requests[\"day\"]",
     "google_monitoring_alert_policy.requests[\"five-minutes\"]",
+    "google_monitoring_alert_policy.stop_failed[\"one\"]",
+    "google_monitoring_alert_policy.stop_not_started[\"one\"]",
     "google_workflows_workflow.stop[\"one\"]",
 }
 
@@ -71,7 +73,8 @@ STACK = {
 # or the service (GitHub's webhook and the site know its address).
 REMADE = {
     "google_eventarc_trigger.stop", "google_firestore_index.newest", "google_monitoring_alert_policy.errors",
-    "google_monitoring_alert_policy.requests", "google_workflows_workflow.stop",
+    "google_monitoring_alert_policy.requests", "google_monitoring_alert_policy.stop_failed",
+    "google_monitoring_alert_policy.stop_not_started", "google_workflows_workflow.stop",
 }
 
 # The owner's rule: no process goes from one cloud to another. A plan that names another cloud is not carried out.

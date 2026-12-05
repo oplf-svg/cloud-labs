@@ -9,8 +9,10 @@ It lives in the project showcase-live, where no tier of the night has any role, 
 - `infra/`: the database `(default)` and its one index, the service `live-receiver` (0 to 1 copy, 1 vCPU, 512 MiB, image by
   fingerprint, public only while on), two alerts on its requests (5 minutes, a day), an alert on its errors, and the stop: the
   alerts publish to the topic `live-stop`, Eventarc starts the workflow `live-stop`, which makes the ingress internal. From the
-  internet the service then answers 404, and nothing of ours runs. It makes no account and grants nothing: the bootstrap does
-  (`bootstrap/gcp/showcase.tf`).
+  internet the service then answers 404, and nothing of ours runs. A stop that does not stop mails, never silently: the alert
+  `live-stop-not-started` when the stop's message waits in Pub/Sub for more than ten minutes (Eventarc could not start the
+  workflow), and `live-stop-failed` when an execution of the workflow ends other than succeeded. It makes no account and grants
+  nothing: the bootstrap does (`bootstrap/gcp/showcase.tf`).
 - `deploy/deploy.py`: look, apply, stop, start. Checks GitHub's signature of the image before it signs in to Google. Cloud Run
   takes no federated token directly, so each step becomes a service account of showcase-live: the look `live-look`, the rest
   `live-deploy`. After an apply that leaves the receiver on, it asks the receiver as a stranger: one delivery with a
