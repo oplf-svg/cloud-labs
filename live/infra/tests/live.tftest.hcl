@@ -148,7 +148,7 @@ run "before_there_is_an_image" {
     condition = (
       length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles)
       + length(azapi_resource.stop) + length(azapi_resource_action.callback) + length(azapi_resource.action_group) + length(azapi_resource.alert)
-      + length(azapi_resource.mail) + length(azapi_resource.errors)
+      + length(azapi_resource.mail) + length(azapi_resource.errors) + length(azapi_resource.stop_failed)
     ) == 0
     error_message = "Without an image there are no programs, and nothing to stop."
   }
@@ -455,7 +455,7 @@ run "the_automatic_stop" {
   # Azure refuses any other time span for a metric alert (BadRequest "Invalid time span" at the first deploy, 2 December 2026).
   assert {
     condition = alltrue([
-      for alert in concat(values(azapi_resource.alert), azapi_resource.errors) :
+      for alert in concat(values(azapi_resource.alert), azapi_resource.errors, azapi_resource.stop_failed) :
       contains(["PT1M", "PT5M", "PT10M", "PT15M", "PT30M", "PT1H", "PT6H", "PT12H", "P1D"], alert.body.properties.windowSize)
       && contains(["PT1M", "PT5M", "PT15M", "PT30M", "PT1H"], alert.body.properties.evaluationFrequency)
     ])
@@ -484,6 +484,30 @@ run "the_automatic_stop" {
       && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.authentication.identity == "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
     )
     error_message = "The Logic App takes the API off the internet and lets it scale to 0, as id-live-stop, and does nothing else."
+  }
+
+  # A stop that ran and failed mails the owners, through the action group that only mails.
+  assert {
+    condition = (
+      azapi_resource.stop_failed[0].name == "alert-live-stop-failed"
+      && azapi_resource.stop_failed[0].body.properties.enabled == true
+      && azapi_resource.stop_failed[0].body.properties.scopes == [azapi_resource.stop[0].id]
+      && azapi_resource.stop_failed[0].body.properties.targetResourceType == "Microsoft.Logic/workflows"
+      && azapi_resource.stop_failed[0].body.properties.criteria.allOf == [{
+        criterionType   = "StaticThresholdCriterion"
+        name            = "failed"
+        metricNamespace = "Microsoft.Logic/workflows"
+        metricName      = "RunsFailed"
+        operator        = "GreaterThan"
+        threshold       = 0
+        timeAggregation = "Total"
+      }]
+      && [azapi_resource.stop_failed[0].body.properties.windowSize, azapi_resource.stop_failed[0].body.properties.evaluationFrequency] == ["PT5M", "PT1M"]
+      && azapi_resource.stop_failed[0].body.properties.actions == [{ actionGroupId = azapi_resource.mail[0].id }]
+      && !can(azapi_resource.mail[0].body.properties.logicAppReceivers)
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.limit == { timeout = "PT5M" }
+    )
+    error_message = "A stop that ran and failed, or hung for five minutes, mails the owners, and never starts the stop again."
   }
 }
 
