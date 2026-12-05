@@ -124,7 +124,7 @@ export const en: SiteWords = {
       kinds: { signIn: "Sign-in test", deploy: "Deploy of the site", receiver: "Receiver asked as a stranger" },
       none: "none on file yet", old: (days) => `more than ${days} days old`,
       stale: "These stages may be out of date; nothing re-checks them until the next import.",
-      limit: "These are the dates of the runs on file when this page was built. A scheduled re-import, which would keep them fresh, is a later change to the owner's workflow.",
+      limit: "These are the dates of the runs on file when this page was built. GitHub's clock is asked to re-import the evidence once a week, but may start it late or not at all. Each import is a pull request that the owner approves, so a week that is skipped, for either reason, shows the warning.",
     },
   },
   how: {

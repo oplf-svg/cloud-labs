@@ -124,7 +124,7 @@ export const es: SiteWords = {
       kinds: { signIn: "Prueba de inicio de sesión", deploy: "Despliegue del sitio", receiver: "Receptor preguntado como un extraño" },
       none: "aún no hay ninguna ejecución registrada", old: (days) => `de hace más de ${days} días`,
       stale: "Estas etapas pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación.",
-      limit: "Son las fechas de las ejecuciones registradas cuando se construyó esta página. Una reimportación programada, que las mantendría al día, es un cambio posterior en el workflow del dueño.",
+      limit: "Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al reloj de GitHub que reimporte las pruebas una vez por semana, pero puede empezar tarde o no empezar. Cada importación es una pull request que aprueba el dueño, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.",
     },
   },
   how: {
