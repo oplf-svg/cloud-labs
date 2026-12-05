@@ -117,7 +117,7 @@ export const en: SiteWords = {
     runs: { title: (signIn) => `${signIn}, and the site's deploys`, lead: "Failed runs stay on the list. The words are those of the test and of the deploy, in English; where one ended before it said anything, the site says so in its own words.", newer: (last) => `Sign-in runs after number ${last}, and later deploys, may not be here yet.`, list: "The full list on GitHub", run: (n) => `Run ${n}`, open: "Open on GitHub" },
     tally: "How many claims stand at each stage", link: "A link to this claim",
     lines: (n) => `What the runs said: ${n} ${n === 1 ? "line" : "lines"}`, at: (cloud, date) => `${cloud}: the run on file of ${date}`,
-    changed: { title: (since) => `Changed since ${since}`, lead: "The claims whose stage the runs recorded since then have moved.", none: "No claim has changed its stage since then.", moved: (from, to) => `From ${from} to ${to}` },
+    changed: { title: (since) => `Changed since ${since}`, lead: "The claims whose stage the runs recorded since then have moved.", none: "No claim has changed its stage since then.", moved: (from, to) => `From ${from} to ${to}`, counted: (cloud, from, before) => `${cloud}'s copy is counted from ${from}; before that, this page judged it on ${before}.` },
     older: (n) => `${n} older ${n === 1 ? "run" : "runs"}`,
     asOf: {
       title: "Evidence as of",
