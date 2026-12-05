@@ -58,7 +58,7 @@ describe("claims", () => {
 
   it("counts every claim in exactly one stage, worked out from what was recorded", () => {
     const at = (stage: string) => CLAIMS.filter((claim) => stageOf(claim) === stage).map(({ id }) => id);
-    // The deploys of 28 November (run 16 of site.yml) asked every address of both copies, and each was right.
+    // The deploys on file asked every address of the three copies, Google's too since 4 December, and each was right.
     expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "same-for-machines", "same-bytes", "pinned", "advisories", "newer"]);
     expect(at("shown")).toEqual(["no-borrowing"]);
     // /proof/ 2: the stop's own alarm on each cloud, rehearsed on 3 and 5 December; their histories are the clouds', not imported.
@@ -67,11 +67,12 @@ describe("claims", () => {
     const words = (id: string) => where(CLAIMS.find((claim) => claim.id === id)!, "en");
     expect(words("no-keys")).toEqual({ on: "AWS, Azure and Google Cloud", off: "", notYet: "" });
     expect(words("no-borrowing")).toEqual({ on: "AWS and Google Cloud", off: "", notYet: "Azure" });
-    expect(words("same-for-machines")).toEqual({ on: "AWS and Azure", off: "", notYet: "" });
+    expect(words("same-for-machines")).toEqual({ on: "AWS, Azure and Google Cloud", off: "", notYet: "" });
+    expect(words("only-what-was-seen")).toEqual({ on: "", off: "", notYet: "AWS, Azure and Google Cloud" });
     expect(words("pinned")).toEqual({ on: "", off: "", notYet: "" });
     expect(words("rollback")).toEqual({ on: "", off: "", notYet: "" });
     // A list without clouds would prove nothing.
-    expect([WORLD.clouds.length > 2, WORLD.site, WORLD.runs.length]).toEqual([true, ["aws", "azure"], RUNS.length + JSON.parse(read("packages/core/data/deploys.json")).runs.length + RECEIVER_RUNS.length]);
+    expect([WORLD.clouds.length > 2, WORLD.site, WORLD.runs.length]).toEqual([true, ["aws", "azure", "gcp"], RUNS.length + JSON.parse(read("packages/core/data/deploys.json")).runs.length + RECEIVER_RUNS.length]);
   });
 
   it("rests on what is typed here, and on nothing that moved by itself", () => {
@@ -134,13 +135,14 @@ describe("claims", () => {
     const world = (...runs: ReturnType<typeof said>[]) => ({ ...WORLD, runs: runs.map((checks, i) => ({ kind: "deploy", date: `2026-11-2${i}T10:00:00Z`, checks })) });
     const at = (id: string, ...runs: ReturnType<typeof said>[]) => stage(standing(claimOf(id)), world(...runs));
     for (const id of ["same-bytes", "same-for-machines"]) {
-      expect([at(id), at(id, said("azure")), at(id, said("azure"), said("aws")), at(id, [...said("azure"), ...said("aws")])], id).toEqual(["rehearsed", "shown", "proven", "proven"]);
-      expect(at(id, [...said("azure"), ...said("aws")], said("aws", "32 addresses with the bytes that were built")), id).toBe("shown");
+      // Google's copy serves the site too, so it is proven only once all three copies have said so.
+      expect([at(id), at(id, said("azure")), at(id, said("azure"), said("aws")), at(id, said("azure"), said("aws"), said("gcp")), at(id, [...said("azure"), ...said("aws"), ...said("gcp")])], id).toEqual(["rehearsed", "shown", "shown", "proven", "proven"]);
+      expect(at(id, [...said("azure"), ...said("aws"), ...said("gcp")], said("aws", "32 addresses with the bytes that were built")), id).toBe("shown");
     }
     expect([at("same-bytes", said("azure", "cookies")), at("same-bytes", said("azure", "headers that protect visitors")), at("same-for-machines", said("azure", "cookies")), at("same-for-machines", said("azure", "each with its own type"))]).toEqual(["rehearsed", "rehearsed", "shown", "rehearsed"]);
     // Where a newer deploy found something wrong, that is said, and not that it was never asked.
-    expect(where(claimOf("same-bytes"), "en", world([...said("azure"), ...said("aws")], said("aws", "cookies")))).toEqual({ on: "Azure", off: "AWS", notYet: "" });
-    expect(where(claimOf("same-bytes"), "en", world(said("azure")))).toEqual({ on: "Azure", off: "", notYet: "AWS" });
+    expect(where(claimOf("same-bytes"), "en", world([...said("azure"), ...said("aws"), ...said("gcp")], said("aws", "cookies")))).toEqual({ on: "Azure and Google Cloud", off: "AWS", notYet: "" });
+    expect(where(claimOf("same-bytes"), "en", world(said("azure")))).toEqual({ on: "Azure", off: "", notYet: "AWS and Google Cloud" });
     // No deploy has said anything about the plan yet, so it shows nothing of it.
     expect(at("no-runaway-bill", [...said("azure"), ...said("aws")])).toBe("rehearsed");
   });
