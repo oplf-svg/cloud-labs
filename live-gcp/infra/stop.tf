@@ -29,11 +29,12 @@ resource "google_monitoring_alert_policy" "requests" {
 
   display_name = "live-requests-${each.key}"
   combiner     = "OR"
+  severity     = "ERROR"
 
   conditions {
     display_name = "more than ${each.value.most} requests in ${each.value.window}"
     condition_prometheus_query_language {
-      query               = "sum(increase(${local.requests}[${each.value.window}])) > ${each.value.most}"
+      query               = "sum by (service_name) (increase(${local.requests}[${each.value.window}])) > ${each.value.most}"
       duration            = "0s"
       evaluation_interval = "60s"
     }
@@ -42,6 +43,7 @@ resource "google_monitoring_alert_policy" "requests" {
   notification_channels = [data.google_monitoring_notification_channel.stop.id, data.google_monitoring_notification_channel.mail.id]
 
   documentation {
+    subject = "live-requests-${each.key}: too many calls of the receiver, the stop was started"
     content = "Too many calls of the receiver: the stop was started. Its ingress is internal unless the workflow live-stop failed."
   }
 }
@@ -52,17 +54,23 @@ resource "google_monitoring_alert_policy" "errors" {
 
   display_name = "live-errors"
   combiner     = "OR"
+  severity     = "WARNING"
 
   conditions {
     display_name = "more than 2 answers of 5xx in 15 minutes"
     condition_prometheus_query_language {
-      query               = "sum(increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"live-receiver\",response_code_class=\"5xx\"}[15m])) > 2"
+      query               = "sum by (service_name) (increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"live-receiver\",response_code_class=\"5xx\"}[15m])) > 2"
       duration            = "0s"
       evaluation_interval = "60s"
     }
   }
 
   notification_channels = [data.google_monitoring_notification_channel.mail.id]
+
+  documentation {
+    subject = "live-errors: the receiver answers 5xx"
+    content = "The receiver fails: it may not reach its database or its secret."
+  }
 }
 
 # The runbook: one call, the ingress to internal, and nothing else. Its account may update this one service only (bootstrap).
@@ -119,11 +127,12 @@ resource "google_monitoring_alert_policy" "stop_not_started" {
 
   display_name = "live-stop-not-started"
   combiner     = "OR"
+  severity     = "CRITICAL"
 
   conditions {
     display_name = "the stop's message waits more than 10 minutes"
     condition_prometheus_query_language {
-      query               = "max(pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\",subscription_id=\"${regex("[^/]+$", google_eventarc_trigger.stop[each.key].transport[0].pubsub[0].subscription)}\"}) > 600"
+      query               = "max by (subscription_id) (pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\",subscription_id=\"${regex("[^/]+$", google_eventarc_trigger.stop[each.key].transport[0].pubsub[0].subscription)}\"}) > 600"
       duration            = "0s"
       evaluation_interval = "60s"
     }
@@ -132,6 +141,7 @@ resource "google_monitoring_alert_policy" "stop_not_started" {
   notification_channels = [data.google_monitoring_notification_channel.mail.id]
 
   documentation {
+    subject = "live-stop-not-started: the receiver is NOT off"
     content = "Eventarc could not start the stop of the receiver: it is NOT off. Run the workflow live-gcp, step stop."
   }
 }
@@ -143,11 +153,12 @@ resource "google_monitoring_alert_policy" "stop_failed" {
 
   display_name = "live-stop-failed"
   combiner     = "OR"
+  severity     = "CRITICAL"
 
   conditions {
     display_name = "an execution of live-stop ended other than SUCCEEDED"
     condition_prometheus_query_language {
-      query               = "sum(increase(workflows_googleapis_com:finished_execution_count{monitored_resource=\"workflows.googleapis.com/Workflow\",workflow_id=\"${google_workflows_workflow.stop[each.key].name}\",status!=\"SUCCEEDED\"}[10m])) > 0"
+      query               = "sum by (workflow_id) (increase(workflows_googleapis_com:finished_execution_count{monitored_resource=\"workflows.googleapis.com/Workflow\",workflow_id=\"${google_workflows_workflow.stop[each.key].name}\",status!=\"SUCCEEDED\"}[10m])) > 0"
       duration            = "0s"
       evaluation_interval = "60s"
     }
@@ -156,6 +167,7 @@ resource "google_monitoring_alert_policy" "stop_failed" {
   notification_channels = [data.google_monitoring_notification_channel.mail.id]
 
   documentation {
+    subject = "live-stop-failed: the receiver may NOT be off"
     content = "The workflow live-stop did not end well: the receiver may NOT be off. Run the workflow live-gcp, step stop."
   }
 }
