@@ -105,7 +105,14 @@ export interface SiteWords {
     runs: { title: (signIn: string) => string; lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
     /** /proof/ 1: the count at each stage, a link to each claim, the lines that its stage stands on, what changed, the older runs. */
     tally: string; link: string; lines: (n: number) => string; at: (cloud: string, date: string) => string;
-    changed: { title: (since: string) => string; lead: string; none: string; moved: (from: string, to: string) => string };
+    changed: {
+      title: (since: string) => string;
+      lead: string;
+      none: string;
+      moved: (from: string, to: string) => string;
+      /** Beside a claim that moved only because a cloud's copy was first asked after the day that "changed" counts from. */
+      counted: (cloud: string, from: string, before: string) => string;
+    };
     older: (n: number) => string;
     /** /proof/ 4: the date of the newest run on file of each kind, and a warning when one is more than some days old. */
     asOf: { title: string; kinds: Record<"signIn" | "deploy" | "receiver", string>; none: string; old: (days: number) => string; stale: string; limit: string };

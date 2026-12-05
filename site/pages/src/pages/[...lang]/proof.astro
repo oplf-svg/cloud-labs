@@ -8,8 +8,8 @@ import { EVIDENCE_AS_OF } from "../../text/asof.ts";
 import { AS_OF, NIGHT } from "../../text/machines.ts";
 import { day, everyLang } from "../../text/paths.ts";
 import { ALL_RUNS, DEPLOYED, RUNS, WORDS, asked, entryName, newerRuns, runsName, toMark, wrongIn } from "../../text/recordings.ts";
-import { CLOUDS } from "../../text/clouds.ts";
-import { changedFrom, changedSince, countOf, quoted, stageOf, whereSaid } from "../../text/stages.ts";
+import { CLOUDS, named } from "../../text/clouds.ts";
+import { WORLD, changedFrom, changedSince, countOf, quoted, stageOf, whereSaid } from "../../text/stages.ts";
 import { DOORS, STAGES, type Lang } from "../../text/types.ts";
 import { STALE_DAYS } from "../../text/stale.ts";
 import { colon } from "../../text/typeset.ts";
@@ -60,7 +60,12 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
       {moved.length > 0 ? (
         <>
           <p class="quiet-text">{proof.changed.lead}</p>
-          <ul>{moved.map(({ claim, before, now }) => <li>{proof.changed.moved(lower(proof.stages[before]), lower(proof.stages[now]))}{colon(lang)}<a href={`#${claim.id}`}>{claim.claim[lang]}</a></li>)}</ul>
+          <ul>{moved.map(({ claim, before, now, counted }) => (
+            <li>
+              {proof.changed.moved(lower(proof.stages[before]), lower(proof.stages[now]))}{colon(lang)}<a href={`#${claim.id}`}>{claim.claim[lang]}</a>
+              {counted.map(({ cloud, from }) => <> <span class="counted" data-counted={cloud}><CloudText text={proof.changed.counted(cloudName(cloud), day(lang, from), named(WORLD.site.filter((one) => !counted.some((late) => late.cloud === one)), lang))} /></span></>)}
+            </li>
+          ))}</ul>
         </>
       ) : <p class="quiet-text">{proof.changed.none}</p>}
     </section>
