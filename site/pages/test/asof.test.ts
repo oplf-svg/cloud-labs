@@ -14,8 +14,8 @@ it("/proof/ 4: dates each kind of evidence by the run on file that began after a
     { kind: "deploy", date: newest("deploys.json") },
     { kind: "receiver", date: newest("receiver-runs.json") },
   ]);
-  // Two files have runs, so two dates are compared; the receivers' has none until their deploys ask.
-  expect(EVIDENCE_AS_OF.filter(({ date }) => date !== null).length).toBeGreaterThanOrEqual(2);
+  // All three files have runs on file since the first import by import.yml, so no kind says "none on file yet".
+  expect(EVIDENCE_AS_OF.every(({ date }) => date !== null)).toBe(true);
 });
 
 it("calls a date old only after seven whole days, and one it cannot read old at once", () => {
