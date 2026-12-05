@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CLAIMS, RULES } from "../src/text/claims.ts";
+import { CLAIMS, RULES, STOP_ALARMS, stopLimit } from "../src/text/claims.ts";
+import { CLOUDS } from "../src/text/clouds.ts";
 import { NOTES } from "../src/text/notes.ts";
 import { DEPLOYED, FIRST, LATEST, RUNS, WORDS, asked, recorderData, entryName, toMark, type Check } from "../src/text/recordings.ts";
 import { RECEIVER_RUNS } from "../src/text/runs.ts";
@@ -60,7 +61,7 @@ describe("claims", () => {
     // The deploys of 28 November (run 16 of site.yml) asked every address of both copies, and each was right.
     expect(at("proven")).toEqual(["no-keys", "look-only", "blocked-terms", "two-builds", "log-words", "same-for-machines", "same-bytes", "pinned", "advisories", "newer"]);
     expect(at("shown")).toEqual(["no-borrowing"]);
-    // /proof/ 2: the stop's alarm on AWS, rehearsed on 3 December; its history is AWS's, not imported.
+    // /proof/ 2: the stop's own alarm on each cloud, rehearsed on 3 and 5 December; their histories are the clouds', not imported.
     expect(at("rehearsed")).toEqual(["early-yes", "expected-plan", "only-what-was-seen", "once", "no-runaway-bill", "stop-not-started"]);
     expect(at("planned").length).toBe(CLAIMS.length - 17);
     const words = (id: string) => where(CLAIMS.find((claim) => claim.id === id)!, "en");
@@ -160,6 +161,27 @@ describe("claims", () => {
     const files = CLAIMS.flatMap((claim) => claim.evidence).map((link) => link.href).filter((href) => href.startsWith(here));
     expect(files.length).toBeGreaterThan(10);
     for (const href of files) expect(existsSync(new URL(`../../../${href.slice(here.length)}`, import.meta.url)), href).toBe(true);
+  });
+
+  it("says the stop's own alarm cloud by cloud, for every cloud, and on none of them only", () => {
+    const limit = claimOf("stop-not-started").limit!;
+    expect(Object.keys(STOP_ALARMS)).toEqual(CLOUDS.map(({ id }) => id));
+    for (const lang of LANGS) {
+      // Each sentence names its own cloud and no other, and the limit has them in the order of clouds.json.
+      for (const cloud of CLOUDS) for (const other of CLOUDS) expect(STOP_ALARMS[cloud.id]![lang].includes(other.name), `${cloud.id} ${other.id} ${lang}`).toBe(cloud === other);
+      const at = CLOUDS.map(({ name }) => limit[lang].indexOf(name));
+      expect(at, lang).toEqual(at.toSorted((a, b) => a - b));
+      expect(at.every((one) => one >= 0), lang).toBe(true);
+      expect(limit[lang], lang).not.toMatch(/only:|Solo en|seulement :/u);
+    }
+    // Each names the alarm it rests on; Azure says what it does not see.
+    for (const [cloud, names] of [["aws", ["live-stop-not-started", "live-stop-failed"]], ["azure", ["alert-live-stop-failed"]], ["gcp", ["live-stop-not-started", "live-stop-failed"]]] as const) for (const lang of LANGS) for (const name of names) expect(STOP_ALARMS[cloud]![lang], `${cloud} ${lang}`).toContain(name);
+    expect(LANGS.map((lang) => /cannot reach|no logra llegar|n.atteint pas/u.test(STOP_ALARMS.azure![lang]))).toEqual([true, true, true]);
+    // The evidence: the tests and the rehearsal of each cloud.
+    const hrefs = claimOf("stop-not-started").evidence.map(({ href }) => href.replace("https://github.com/oplf-svg/cloud-labs/", ""));
+    expect(hrefs).toEqual(expect.arrayContaining(["blob/main/live-aws/infra/tests/live-aws.tftest.hcl", "blob/main/live/infra/tests/live.tftest.hcl", "blob/main/live-gcp/infra/tests/live-gcp.tftest.hcl", "pull/43", "pull/45", "pull/80", "pull/81"]));
+    // A cloud that joins without its sentence stops the build.
+    expect(() => stopLimit([...CLOUDS, { id: "oci", name: "Oracle Cloud", counts: true }])).toThrow(/no stop alarm is said for oci/);
   });
 
   it("has a claim behind every door, and no two with the same id", () => {
