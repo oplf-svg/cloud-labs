@@ -108,3 +108,54 @@ resource "google_eventarc_trigger" "stop" {
     workflow = google_workflows_workflow.stop["one"].id
   }
 }
+
+# A stop that did not stop must not be silent: the alert's mail alone says only that it was started. Two ways it can fail, and
+# each mails the owners through the mail channel only, never the stop's channel.
+#
+# Eventarc could not start the workflow (for example, live-trigger may no longer invoke it): Pub/Sub keeps the message and tries
+# again, so its age grows. Older than ten minutes counts as not started.
+resource "google_monitoring_alert_policy" "stop_not_started" {
+  for_each = local.service
+
+  display_name = "live-stop-not-started"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "the stop's message waits more than 10 minutes"
+    condition_prometheus_query_language {
+      query               = "max(pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\",subscription_id=\"${regex("[^/]+$", google_eventarc_trigger.stop[each.key].transport[0].pubsub[0].subscription)}\"}) > 600"
+      duration            = "0s"
+      evaluation_interval = "60s"
+    }
+  }
+
+  notification_channels = [data.google_monitoring_notification_channel.mail.id]
+
+  documentation {
+    content = "Eventarc could not start the stop of the receiver: it is NOT off. Run the workflow live-gcp, step stop."
+  }
+}
+
+# The workflow ran and did not end well (for example, live-stop may no longer update the service): the ingress may still be
+# public.
+resource "google_monitoring_alert_policy" "stop_failed" {
+  for_each = local.service
+
+  display_name = "live-stop-failed"
+  combiner     = "OR"
+
+  conditions {
+    display_name = "an execution of live-stop ended other than SUCCEEDED"
+    condition_prometheus_query_language {
+      query               = "sum(increase(workflows_googleapis_com:finished_execution_count{monitored_resource=\"workflows.googleapis.com/Workflow\",workflow_id=\"${google_workflows_workflow.stop[each.key].name}\",status!=\"SUCCEEDED\"}[10m])) > 0"
+      duration            = "0s"
+      evaluation_interval = "60s"
+    }
+  }
+
+  notification_channels = [data.google_monitoring_notification_channel.mail.id]
+
+  documentation {
+    content = "The workflow live-stop did not end well: the receiver may NOT be off. Run the workflow live-gcp, step stop."
+  }
+}
