@@ -1,5 +1,6 @@
 ---
 import "@recorder/core/recorder.css";
+import CloudText from "../../components/CloudText.astro";
 import Run from "../../components/RunEntry.astro";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
@@ -77,20 +78,20 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
         <ul class="claims">
           {CLAIMS.filter((claim) => stageOf(claim) === stage).map((claim) => ({ claim, said: whereSaid(claim, lang, proof) })).map(({ claim, said }) => (
             <li id={claim.id} data-doors={claim.doors.join(" ")}>
-              <p class="text">{claim.claim[lang]}</p>
+              <p class="text"><CloudText text={claim.claim[lang]} /></p>
               {said.length > 0 && <p class="where">{said.map((piece) => (piece.cloud ? <span class="cloud-name" data-cloud={piece.cloud}>{piece.text}</span> : piece.text))}</p>}
               <div class="proof">
                 <code>{claim.project}</code>
                 {claim.evidence.length > 0 && <ul aria-label={proof.evidence}>{claim.evidence.map((link) => <li><a href={link.href}>{link.text[lang]}</a></li>)}</ul>}
                 <a class="anchor" href={`#${claim.id}`}>{proof.link}</a>
               </div>
-              {claim.limit && <p class="limit">{proof.limit}{colon(lang)}{claim.limit[lang]}</p>}
+              {claim.limit && <p class="limit">{proof.limit}{colon(lang)}<CloudText text={claim.limit[lang]} /></p>}
               {quoted(claim).length > 0 && (
                 <details class="lines">
                   <summary>{proof.lines(quoted(claim).reduce((sum, { checks }) => sum + checks.length, 0))}</summary>
                   {quoted(claim).map(({ cloud, date, checks }) => (
                     <div>
-                      <p>{proof.at(cloudName(cloud), day(lang, date))}</p>
+                      <p><CloudText text={proof.at(cloudName(cloud), day(lang, date))} /></p>
                       <ul>
                         {checks.map((one) => {
                           // The world's runs are the imported ones, so each line is a check as recordings.ts reads it.

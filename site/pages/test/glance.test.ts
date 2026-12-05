@@ -45,7 +45,7 @@ describe("/at-a-glance/", () => {
     }
     const page = readFileSync(new URL("../src/pages/[...lang]/at-a-glance.astro", import.meta.url), "utf8");
     expect(page).toContain("<a href={go(link.href)} data-cloud={link.cloud}>");
-    expect(readFileSync(new URL("../src/styles/site.css", import.meta.url), "utf8")).toContain("ul.inline a[data-cloud] { text-decoration-color: var(--accent); }");
+    expect(readFileSync(new URL("../src/styles/site.css", import.meta.url), "utf8")).toContain("ul.inline a[data-cloud] { color: var(--accent); text-decoration-color: var(--accent); }");
   });
 
   it("names the repos that are being built, and counts the claims rather than saying a number", () => {

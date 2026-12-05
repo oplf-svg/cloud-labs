@@ -346,3 +346,27 @@ test("/proof/ 4: dates the evidence of each kind, and warns only when a date is 
     }
   }
 });
+
+test("colours B: each cloud is named in its colour on /at-a-glance/, /proof/ and /live/, light and dark", async ({ page }) => {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const prefix of Object.values(PREFIXES)) {
+      await page.goto(`${prefix}/at-a-glance/`);
+      const accent = (cloud: string) => page.evaluate((id) => getComputedStyle(document.documentElement).getPropertyValue(`--${id}`).trim(), cloud);
+      // The built CSS may shorten a colour (#ff9900 to #f90).
+      const rgb = (hex: string) => { const long = hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join("")}` : hex; return `rgb(${[1, 3, 5].map((i) => parseInt(long.slice(i, i + 2), 16)).join(", ")})`; };
+      for (const cloud of ["aws", "azure", "gcp"]) {
+        const links = page.locator(`.glance-live a[data-cloud="${cloud}"]`);
+        // A copy of the site, its /live/, and its receiver: Google's row is there since its receiver went live.
+        await expect(links).toHaveCount(3);
+        for (const link of await links.all()) await expect(link).toHaveCSS("color", rgb(await accent(cloud)));
+      }
+      await page.goto(`${prefix}/proof/`);
+      await expect(page.locator("#stop-not-started .limit .cloud-name")).toHaveCount(3);
+      expect(await page.locator("#stop-not-started .limit .cloud-name").evaluateAll((all) => all.map((one) => one.getAttribute("data-cloud")))).toEqual(["aws", "azure", "gcp"]);
+      await expect(page.locator("#stop-not-started .limit .cloud-name[data-cloud=gcp]")).toHaveCSS("color", rgb(await accent("gcp")));
+      await page.goto(`${prefix}/live/`);
+      expect(await page.locator("p.hosts .cloud-name").count()).toBeGreaterThanOrEqual(2);
+    }
+  }
+});
