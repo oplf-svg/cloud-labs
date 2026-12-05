@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import PLACES from "../../packages/core/data/places.json";
 import { CLAIMS } from "../src/text/claims.ts";
 import { BUILDING, COPIES, LIVE, RECEIVERS, SKILLS } from "../src/text/glance.ts";
 
@@ -31,11 +32,20 @@ describe("/at-a-glance/", () => {
     }
   });
 
-  it("shows both copies and both receivers", () => {
-    expect(COPIES.map(({ cloud }) => cloud)).toEqual(["aws", "azure"]);
+  it("shows every copy and every receiver, each link in its cloud's colour", () => {
+    expect(COPIES.map(({ cloud }) => cloud)).toEqual(["aws", "azure", "gcp"]);
     for (const { host } of COPIES) expect(host).toMatch(/^[a-z0-9.-]+$/);
-    // Google's receiver is on file; its row comes with the Google copy's own on /at-a-glance/.
     expect(Object.keys(RECEIVERS).sort()).toEqual(["aws", "azure", "gcp"]);
+    // The addresses that the newest deploy named, the same as the pages' own list of the copies.
+    expect(Object.fromEntries(COPIES.map(({ cloud, host }) => [cloud, host]))).toEqual(PLACES);
+    for (const id of ["copies", "live", "receivers"]) {
+      const links = LIVE.find((item) => item.id === id)!.links.filter((link) => !link.href.startsWith("/"));
+      expect(links.map((link) => link.cloud).toSorted(), id).toEqual(["aws", "azure", "gcp"]);
+      for (const link of links) expect(new URL(link.href).host, id).toBe(link.cloud && id === "receivers" ? new URL(RECEIVERS[link.cloud as "aws"]).host : PLACES[link.cloud as "aws"]);
+    }
+    const page = readFileSync(new URL("../src/pages/[...lang]/at-a-glance.astro", import.meta.url), "utf8");
+    expect(page).toContain("<a href={go(link.href)} data-cloud={link.cloud}>");
+    expect(readFileSync(new URL("../src/styles/site.css", import.meta.url), "utf8")).toContain("ul.inline a[data-cloud] { text-decoration-color: var(--accent); }");
   });
 
   it("names the repos that are being built, and counts the claims rather than saying a number", () => {

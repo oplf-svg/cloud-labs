@@ -206,8 +206,9 @@ describe("recordings", () => {
     }
     // On file: each deploy's check, as shown, ends with its answer, but where none was asked.
     const shown = DEPLOYED.flatMap((run) => run.checks).map((one) => asked(one, WORDS.en));
-    expect(shown.filter(({ own }) => own).map(({ text }) => text)).toEqual([WORDS.en.recorder.unsaid.off, WORDS.en.recorder.unsaid.none]);
-    expect(shown.filter(({ own, text }) => !own && !/: (?:all|none|404 and its page|moved there|moved to TLS|refused)$/.test(text))).toEqual([]);
+    expect([...new Set(shown.filter(({ own }) => own).map(({ text }) => text))]).toEqual([WORDS.en.recorder.unsaid.off, WORDS.en.recorder.unsaid.none]);
+    // Google's copy ignores what is sent to it, where the others refuse it.
+    expect(shown.filter(({ own, text }) => !own && !/: (?:all|none|404 and its page|moved there|moved to TLS|refused|ignored)$/.test(text))).toEqual([]);
     const page = readFileSync(new URL("../src/components/CheckList.astro", import.meta.url), "utf8");
     expect(page).toContain('{said.own ? said.text : <code lang="en">{said.text}</code>}');
   });

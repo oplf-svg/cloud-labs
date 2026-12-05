@@ -17,13 +17,15 @@ const platform = (path: string) => `${PLATFORM}/blob/${PLATFORM_AT}/${path}`;
 
 /** A name, the same in every language. */
 const same = (name: string): Text => ({ en: name, es: name, fr: name });
-const named = (href: string, name: string): Link => ({ href, text: same(name) });
+const named = (href: string, name: string, cloud?: Cloud): Link => ({ href, text: same(name), ...(cloud ? { cloud } : {}) });
 const claim = (id: string, text: Text = { en: "The claim, on the page of proof", es: "La afirmación, en la página de pruebas", fr: "L'affirmation, sur la page des preuves" }): Link => ({ href: `/proof/#${id}`, text });
 
-/** The newest deploy names the addresses of both copies. */
+type Cloud = "aws" | "azure" | "gcp";
+const CLOUDS: Cloud[] = ["aws", "azure", "gcp"];
+/** The newest deploy names the addresses of every copy. */
 const newest = deploys.runs.toSorted((a, b) => a.date.localeCompare(b.date)).at(-1)!;
-export const COPIES: { cloud: "aws" | "azure"; host: string }[] = (["aws", "azure"] as const).map((cloud) => ({ cloud, host: (newest.hosts as Record<string, string>)[cloud]! }));
-export const RECEIVERS = receivers as Record<"aws" | "azure" | "gcp", string>;
+export const COPIES: { cloud: Cloud; host: string }[] = CLOUDS.map((cloud) => ({ cloud, host: (newest.hosts as Record<string, string>)[cloud]! }));
+export const RECEIVERS = receivers as Record<Cloud, string>;
 
 export interface Live {
   id: string;
@@ -37,16 +39,16 @@ export const LIVE: Live[] = typeset<Live[]>([
   {
     id: "copies",
     what: {
-      en: "This site, built once and served from a copy in each cloud: by CloudFront and by Static Web Apps.",
-      es: "Este sitio, construido una vez y servido desde una copia en cada nube: por CloudFront y por Static Web Apps.",
-      fr: "Ce site, construit une fois et servi depuis une copie dans chaque cloud : par CloudFront et par Static Web Apps.",
+      en: "This site, built once and served from a copy in each cloud: by CloudFront, by Static Web Apps and by Firebase Hosting.",
+      es: "Este sitio, construido una vez y servido desde una copia en cada nube: por CloudFront, por Static Web Apps y por Firebase Hosting.",
+      fr: "Ce site, construit une fois et servi depuis une copie dans chaque cloud : par CloudFront, par Static Web Apps et par Firebase Hosting.",
     },
     check: {
-      en: "Open both. Each deploy asks both addresses as a visitor would, and keeps the answers on the page of proof.",
-      es: "Abre las dos. Cada despliegue pregunta a ambas direcciones como lo haría un visitante, y guarda las respuestas en la página de pruebas.",
-      fr: "Ouvrez les deux. Chaque déploiement interroge les deux adresses comme le ferait un visiteur, et garde les réponses sur la page des preuves.",
+      en: "Open all three. Each deploy asks its copy's addresses as a visitor would, and keeps the answers on the page of proof.",
+      es: "Abre las tres. Cada despliegue pregunta a las direcciones de su copia como lo haría un visitante, y guarda las respuestas en la página de pruebas.",
+      fr: "Ouvrez les trois. Chaque déploiement interroge les adresses de sa copie comme le ferait un visiteur, et garde les réponses sur la page des preuves.",
     },
-    links: [...COPIES.map(({ host }) => named(`https://${host}/`, host)), claim("same-bytes")],
+    links: [...COPIES.map(({ cloud, host }) => named(`https://${host}/`, host, cloud)), claim("same-bytes")],
   },
   {
     id: "live",
@@ -65,21 +67,21 @@ export const LIVE: Live[] = typeset<Live[]>([
       es: "Cada receptor conoce solo las ejecuciones que su propia nube oyó mientras estaba encendida.",
       fr: "Chaque récepteur ne connaît que les exécutions que son propre cloud a entendues pendant qu'il était allumé.",
     },
-    links: COPIES.map(({ host }) => named(`https://${host}/live/`, `${host}/live/`)),
+    links: COPIES.map(({ cloud, host }) => named(`https://${host}/live/`, `${host}/live/`, cloud)),
   },
   {
     id: "receivers",
     what: {
-      en: "A receiver in each cloud: one container on Container Apps with PostgreSQL, and a Lambda function with DynamoDB.",
-      es: "Un receptor en cada nube: un contenedor en Container Apps con PostgreSQL, y una función Lambda con DynamoDB.",
-      fr: "Un récepteur dans chaque cloud : un conteneur sur Container Apps avec PostgreSQL, et une fonction Lambda avec DynamoDB.",
+      en: "A receiver in each cloud: one container on Container Apps with PostgreSQL, a Lambda function with DynamoDB, and a Cloud Run service with Firestore.",
+      es: "Un receptor en cada nube: un contenedor en Container Apps con PostgreSQL, una función Lambda con DynamoDB, y un servicio de Cloud Run con Firestore.",
+      fr: "Un récepteur dans chaque cloud : un conteneur sur Container Apps avec PostgreSQL, une fonction Lambda avec DynamoDB, et un service Cloud Run avec Firestore.",
     },
     check: {
-      en: "Each gives its runs as JSON: open /live.json on either.",
-      es: "Cada uno da sus ejecuciones en JSON: abre /live.json en cualquiera de los dos.",
-      fr: "Chacun donne ses exécutions en JSON : ouvrez /live.json sur l'un ou l'autre.",
+      en: "Each gives its runs as JSON: open /live.json on any of them.",
+      es: "Cada uno da sus ejecuciones en JSON: abre /live.json en cualquiera de ellos.",
+      fr: "Chacun donne ses exécutions en JSON : ouvrez /live.json sur n'importe lequel.",
     },
-    links: (["azure", "aws"] as const).map((cloud) => named(`${RECEIVERS[cloud]}/live.json`, `${new URL(RECEIVERS[cloud]).host}/live.json`)),
+    links: (["azure", "aws", "gcp"] as const).map((cloud) => named(`${RECEIVERS[cloud]}/live.json`, `${new URL(RECEIVERS[cloud]).host}/live.json`, cloud)),
   },
 ]);
 

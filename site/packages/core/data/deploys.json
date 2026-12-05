@@ -2744,6 +2744,1391 @@
      "ok": true
     }
    ]
+  },
+  {
+   "number": 91,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47337889638/attempts/1",
+   "commit": "dbdb933",
+   "date": "2026-12-04T12:49:51Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 194367,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "number": 93,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47353491963/attempts/1",
+   "commit": "9908119",
+   "date": "2026-12-04T14:23:51Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230985,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "number": 97,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47365285492/attempts/1",
+   "commit": "860cef1",
+   "date": "2026-12-04T15:28:54Z",
+   "hosts": {},
+   "checks": [
+    {
+     "at": 0,
+     "lane": "aws",
+     "what": "0 addresses with the bytes that were built",
+     "got": "error",
+     "ok": false,
+     "wanted": "yes"
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "0 addresses with the bytes that were built",
+     "got": "error",
+     "ok": false,
+     "wanted": "yes"
+    }
+   ]
+  },
+  {
+   "number": 102,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47377313321/attempts/1",
+   "commit": "5bb10d6",
+   "date": "2026-12-04T16:33:37Z",
+   "hosts": {},
+   "checks": [
+    {
+     "at": 0,
+     "lane": "aws",
+     "what": "0 addresses with the bytes that were built",
+     "got": "error",
+     "ok": false,
+     "wanted": "yes"
+    }
+   ]
+  },
+  {
+   "number": 104,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47386033353/attempts/1",
+   "commit": "8351ba9",
+   "date": "2026-12-04T17:21:00Z",
+   "hosts": {},
+   "checks": [
+    {
+     "at": 0,
+     "lane": "aws",
+     "what": "0 addresses with the bytes that were built",
+     "got": "error",
+     "ok": false,
+     "wanted": "yes"
+    }
+   ]
+  },
+  {
+   "number": 107,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47401262071/attempts/1",
+   "commit": "82f41bd",
+   "date": "2026-12-04T18:46:24Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 230703,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "number": 110,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47406778393/attempts/1",
+   "commit": "5e05d86",
+   "date": "2026-12-04T19:17:40Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 172411,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "number": 114,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47413812086/attempts/1",
+   "commit": "6756992",
+   "date": "2026-12-04T19:58:35Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236099,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236099,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236099,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236099,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236099,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236100,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236100,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236100,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 236100,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "number": 116,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47422554366/attempts/1",
+   "commit": "02b2e58",
+   "date": "2026-12-04T20:49:55Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 277296,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "number": 119,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47430909346/attempts/1",
+   "commit": "de565dc",
+   "date": "2026-12-04T21:40:33Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205848,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205848,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205848,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205849,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205849,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205849,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205849,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205849,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 205849,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "gcp",
+     "what": "0 addresses with the bytes that were built",
+     "got": "error",
+     "ok": false,
+     "wanted": "yes"
+    }
+   ]
+  },
+  {
+   "number": 121,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47434258561/attempts/1",
+   "commit": "2bb342a",
+   "date": "2026-12-04T22:01:50Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 1,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 177307,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
+  },
+  {
+   "number": 123,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/47438711746/attempts/1",
+   "commit": "733f392",
+   "date": "2026-12-04T22:30:16Z",
+   "hosts": {
+    "aws": "d1uid3ba1puocj.cloudfront.net",
+    "azure": "ashy-bush-02adbbb10.8.azurestaticapps.net",
+    "gcp": "oplf-cloud-labs.web.app"
+   },
+   "checks": [
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 0,
+     "lane": "azure",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 204674,
+     "lane": "aws",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522368,
+     "lane": "gcp",
+     "what": "63 addresses with the bytes that were built",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "each with its own type",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "headers that protect visitors",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "cookies",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "sign-in pages",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "an address that does not exist",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "a page without its last slash",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "a visit without TLS",
+     "got": "yes",
+     "ok": true
+    },
+    {
+     "at": 522369,
+     "lane": "gcp",
+     "what": "something sent to it",
+     "got": "yes",
+     "ok": true
+    }
+   ]
   }
  ]
 }
