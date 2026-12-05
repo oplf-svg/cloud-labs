@@ -99,8 +99,11 @@ describe("B1 and B2, the nights by GitHub's clock", () => {
   });
 
   it("says up to which day it goes", () => {
-    expect(nights("en").asOf).toContain("December 3, 2026");
-    expect(nights("fr").asOf).toContain("3 décembre 2026");
+    // The last whole day before the file's end, which moves with each import.
+    const last = new Date(Date.parse(FILE.until) - 1);
+    expect(FILE.until).toMatch(/T00:00:00Z$/);
+    expect(nights("en").asOf).toContain(last.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }));
+    expect(nights("fr").asOf).toContain(last.toLocaleDateString("fr-FR", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }));
   });
 
   it("is of the night's workflow only", () => {

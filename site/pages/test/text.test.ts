@@ -105,8 +105,16 @@ describe("claims", () => {
     // Images come only with the receivers' runs: the importer of the site's deploys keeps none.
     expect(recorded([{ ...seen, image }], [{ ...seen, image }]).every((run) => !("image" in run))).toBe(true);
     expect(read("pages/src/text/stages.ts")).toContain("runs: recorded(RUNS, DEPLOYS, RECEIVER_RUNS),");
-    // Nothing on file yet: the deploys of the receivers do not ask them as strangers until their own commits come.
-    expect(RECEIVER_RUNS).toEqual([]);
+    // The receivers' deploys now ask them as strangers. Each run on file is kept only with an image whose attestation the
+    // importer checked, and says, of its own cloud only, the two sentences in their order.
+    expect(RECEIVER_RUNS.length).toBeGreaterThan(0);
+    const lanes: Record<string, string> = { "live.yml": "azure", "live-aws.yml": "aws", "live-gcp.yml": "gcp" };
+    for (const run of RECEIVER_RUNS) {
+      expect(run.image, run.url).toMatch(/^sha256:[0-9a-f]{64}$/);
+      expect(run.checks.map(({ lane, what }) => [lane, what]), run.url).toEqual(["a delivery with a wrong signature", "a delivery without a signature"].map((what) => [lanes[run.workflow], what]));
+    }
+    // No claim is shown by them yet: a claim moves by these runs only once it is given a `seen` of kind live.
+    expect(CLAIMS.filter((claim) => claim.seen?.kind === "live")).toEqual([]);
   });
 
   it("could show a signed claim by the receivers' runs, and only from a run whose image was checked", () => {
