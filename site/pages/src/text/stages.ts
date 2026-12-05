@@ -1,4 +1,5 @@
 import stacks from "../../../../stacks.json";
+import { WITHOUT_STACK } from "../pictures/alone.ts";
 import { CLAIMS } from "./claims.ts";
 import { CLOUDS, named } from "./clouds.ts";
 import { asOf, failed, linesOf, passed, stage, wanted, weakest, STAGES, type Check, type Recorded, type Stage, type Standing, type World } from "./stage.ts";
@@ -17,7 +18,8 @@ export const recorded = (signIns: Seen[], deploys: Seen[], receivers: Seen[] = [
 
 export const WORLD: World = {
   clouds: CLOUDS,
-  site: stacks.stacks.find(({ name }) => name === "site")!.clouds,
+  // The clouds that serve this site: those of its stack, then those whose copy no Terraform stack holds (Google's).
+  site: [...stacks.stacks.find(({ name }) => name === "site")!.clouds, ...(WITHOUT_STACK["site"] ?? [])],
   runs: recorded(RUNS, DEPLOYS, RECEIVER_RUNS),
 };
 

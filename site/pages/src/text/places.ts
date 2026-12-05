@@ -24,8 +24,8 @@ export function copiesOf(places: Record<string, string>, site: string[]): Copy[]
 /** The clouds whose copy is public. */
 export const onlyOn = (copies: Copy[]): string[] => copies.filter(({ host }) => host).map(({ id }) => id);
 
-/** The clouds that serve this site: those of its stack, then those whose copy no Terraform stack holds (Google's). */
-export const SERVING = [...WORLD.site, ...(WITHOUT_STACK["site"] ?? [])];
+/** The clouds that serve this site, the same that its claims are judged on (stages.ts). */
+export const SERVING = WORLD.site;
 export const COPIES = copiesOf(places, SERVING);
 /** The copies without a stack: put live only after a person has seen them on a preview channel. */
 export const SEEN_FIRST = COPIES.filter(({ id }) => (WITHOUT_STACK["site"] ?? []).includes(id)).map(({ id }) => id);

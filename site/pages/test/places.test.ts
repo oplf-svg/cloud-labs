@@ -14,7 +14,10 @@ const FORMS: Record<string, string> = { aws: "[a-z0-9]{8,20}\\.cloudfront\\.net"
 describe("where the copies are", () => {
   it("has an address for every copy, or says that it is off", () => {
     // The clouds of the site's stack, then Google's copy, which no stack holds: off until a deploy on file has put it live.
-    expect(SERVING).toEqual([...WORLD.site, "gcp"]);
+    // The same list is the one that the site's claims are judged on: one source, not two.
+    expect(SERVING).toBe(WORLD.site);
+    expect(SERVING).toEqual(["aws", "azure", "gcp"]);
+    expect(read("pages/src/text/stages.ts")).toContain('site: [...stacks.stacks.find(({ name }) => name === "site")!.clouds, ...(WITHOUT_STACK["site"] ?? [])],');
     expect(Object.keys(places)).toEqual(SERVING);
     for (const [id, host] of Object.entries(places)) expect(host, id).toMatch(new RegExp(`^(?:off|${FORMS[id]})$`));
     expect(ON.length).toBeGreaterThan(0);
