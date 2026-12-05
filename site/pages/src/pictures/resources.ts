@@ -51,7 +51,7 @@ export const SERVICES: [RegExp, Kind][] = [
   [/^Microsoft\.App\/(?:containerApps|jobs|managedEnvironments)$/, "app"],
   [/^Microsoft\.DBforPostgreSQL\/flexibleServers(?:\/administrators)?$/, "storage"],
   [/^Microsoft\.(?:KeyVault\/vaults(?:\/secrets)?|ManagedIdentity\/userAssignedIdentities|Authorization\/roleAssignments)$/, "access"],
-  [/^Microsoft\.(?:OperationalInsights\/workspaces|Insights\/(?:diagnosticSettings|actionGroups|metricAlerts)|Logic\/workflows(?:\/triggers)?)$/, "watch"],
+  [/^Microsoft\.(?:OperationalInsights\/workspaces|Insights\/(?:diagnosticSettings|actionGroups|metricAlerts|activityLogAlerts)|Logic\/workflows(?:\/triggers)?)$/, "watch"],
 ];
 const AZAPI = /^azapi_(?:resource|resource_action)$/;
 
