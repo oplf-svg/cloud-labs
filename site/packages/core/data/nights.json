@@ -2,7 +2,7 @@
   "repo": "oplf-svg/cloud-labs",
   "workflow": "nightly-destroy.yml",
   "since": "2026-11-24T23:11:58Z",
-  "until": "2026-12-04T00:00:00Z",
+  "until": "2026-12-05T00:00:00Z",
   "runs": [
     {
       "number": 2,
@@ -99,6 +99,20 @@
       "number": 15,
       "attempt": 1,
       "created": "2026-12-03T03:54:39Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 16,
+      "attempt": 1,
+      "created": "2026-12-04T03:06:36Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 17,
+      "attempt": 1,
+      "created": "2026-12-04T05:17:43Z",
       "conclusion": "success",
       "red": []
     }
