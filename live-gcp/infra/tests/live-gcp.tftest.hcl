@@ -132,3 +132,54 @@ run "image_waits_for_the_site" {
   variables { settings_file = "samples/no-origin.json" }
   expect_failures = [google_cloud_run_v2_service.receiver]
 }
+
+# A stop that does not start, or does not end well, mails: never through the stop's own channel, which would only start it again.
+run "a_stop_that_fails_mails" {
+  command = plan
+  variables { settings_file = "samples/on.json" }
+
+  # The stop's channel told apart from the mail channel.
+  override_data {
+    target = data.google_monitoring_notification_channel.stop
+    values = { id = "projects/example-live-1/notificationChannels/2" }
+  }
+
+  override_resource {
+    target          = google_eventarc_trigger.stop
+    override_during = plan
+    values = {
+      transport = { pubsub = { topic = "projects/example-live-1/topics/live-stop", subscription = "projects/example-live-1/subscriptions/eventarc-europe-west2-live-stop-sub-1" } }
+    }
+  }
+
+  assert {
+    condition     = google_monitoring_alert_policy.stop_not_started["one"].display_name == "live-stop-not-started" && google_monitoring_alert_policy.stop_failed["one"].display_name == "live-stop-failed"
+    error_message = "Both alerts of a failed stop must stand with the service."
+  }
+  assert {
+    condition     = google_monitoring_alert_policy.stop_not_started["one"].conditions[0].condition_prometheus_query_language[0].query == "max(pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\",subscription_id=\"eventarc-europe-west2-live-stop-sub-1\"}) > 600"
+    error_message = "Not started must be the trigger's own subscription holding a message longer than ten minutes."
+  }
+  assert {
+    condition     = google_monitoring_alert_policy.stop_failed["one"].conditions[0].condition_prometheus_query_language[0].query == "sum(increase(workflows_googleapis_com:finished_execution_count{monitored_resource=\"workflows.googleapis.com/Workflow\",workflow_id=\"live-stop\",status!=\"SUCCEEDED\"}[10m])) > 0"
+    error_message = "Failed must be any execution of live-stop that did not succeed."
+  }
+  assert {
+    condition = alltrue([for policy in [google_monitoring_alert_policy.stop_not_started["one"], google_monitoring_alert_policy.stop_failed["one"]] :
+    jsonencode(policy.notification_channels) == jsonencode(["projects/example-live-1/notificationChannels/1"])])
+    error_message = "A failed stop must mail, and only mail."
+  }
+  assert {
+    condition     = contains(google_monitoring_alert_policy.requests["day"].notification_channels, "projects/example-live-1/notificationChannels/2")
+    error_message = "The test must tell the stop's channel apart from the mail channel."
+  }
+}
+
+run "no_service_no_stop_alerts" {
+  command = plan
+  variables { settings_file = "samples/none.json" }
+  assert {
+    condition     = length(google_monitoring_alert_policy.stop_not_started) == 0 && length(google_monitoring_alert_policy.stop_failed) == 0
+    error_message = "Without a service there is no stop to watch."
+  }
+}
