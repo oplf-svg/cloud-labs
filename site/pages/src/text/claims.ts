@@ -1,5 +1,6 @@
+import { CLOUDS } from "./clouds.ts";
 import { LATEST } from "./runs.ts";
-import type { Claim, Link } from "./types.ts";
+import { LANGS, type Claim, type Link, type Text } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
 const LABS = "https://github.com/oplf-svg/cloud-labs";
@@ -19,6 +20,40 @@ const DEPLOYS: Link = { href: `${LABS}/actions/workflows/site.yml`, text: WORKFL
 /** A file that is named by its path, which is the same in every language. */
 const path = (name: string): Link => ({ href: file(`site/${name}`), text: { en: name, es: name, fr: name } });
 const tests = (path: string): Link => ({ href: file(path), text: { en: "The tests", es: "Las pruebas", fr: "Les tests" } });
+
+/**
+ * The stop's own alarm on each cloud, one sentence each: what sets it off, how it was rehearsed (each mail seen in the owner's
+ * inbox), and what it does not see. A cloud of clouds.json without one here stops the tests.
+ */
+export const STOP_ALARMS: Record<string, Text> = {
+  aws: {
+    en: "On AWS, the alarm live-stop-not-started mails when EventBridge cannot start the stop, and the rule live-stop-failed when the stop runs and fails. Rehearsed on 3 December: twice the stop's role was refused, and twice the alarm went off within two minutes, until the role was put right. That rehearsal covered only a stop that does not start.",
+    es: "En AWS, la alarma live-stop-not-started avisa por correo cuando EventBridge no puede arrancar la parada, y la regla live-stop-failed cuando la parada se ejecuta y falla. Ensayado el 3 de diciembre: dos veces se le negó el permiso al rol de la parada, y dos veces la alarma saltó en menos de dos minutos, hasta que se corrigió el rol. Ese ensayo cubrió solo una parada que no arranca.",
+    fr: "Sur AWS, l'alarme live-stop-not-started prévient par mail quand EventBridge ne peut pas démarrer l'arrêt, et la règle live-stop-failed quand l'arrêt s'exécute et échoue. Essayé le 3 décembre : deux fois le rôle de l'arrêt a été refusé, et deux fois l'alarme s'est déclenchée en moins de deux minutes, jusqu'à ce que le rôle soit corrigé. Cet essai n'a couvert qu'un arrêt qui ne démarre pas.",
+  },
+  azure: {
+    en: "On Azure, the alert alert-live-stop-failed mails when the stop runs and fails. Rehearsed on 5 December: a lock on the app refused the stop's change, and the mail came three and a half minutes after the stop ran; the receiver never went off. It does not see an alert that cannot reach the stop at all: the morning look finds a stop that is turned off or gone, within a day.",
+    es: "En Azure, la alerta alert-live-stop-failed avisa por correo cuando la parada se ejecuta y falla. Ensayado el 5 de diciembre: un bloqueo en la app rechazó el cambio de la parada, y el correo llegó tres minutos y medio después de ejecutarse la parada; el receptor no llegó a apagarse. No ve una alerta que no logra llegar a la parada: la revisión de la mañana encuentra una parada desactivada o borrada, en menos de un día.",
+    fr: "Sur Azure, l'alerte alert-live-stop-failed prévient par mail quand l'arrêt s'exécute et échoue. Essayé le 5 décembre : un verrou sur l'app a refusé le changement de l'arrêt, et le mail est arrivé trois minutes et demie après l'exécution de l'arrêt ; le récepteur ne s'est jamais éteint. Elle ne voit pas une alerte qui n'atteint pas du tout l'arrêt : la revue du matin trouve un arrêt désactivé ou supprimé, en moins d'un jour.",
+  },
+  gcp: {
+    en: "On Google Cloud, live-stop-not-started mails when the stop's message waits more than ten minutes, and live-stop-failed when the stop runs and fails. Both rehearsed on 5 December: without its trigger's right the stop did not start, and the mail came 17 minutes after it was set off; once the right was back, the waiting message took the receiver off. Without the stop's own right it ran and failed, and the mail came within four minutes.",
+    es: "En Google Cloud, live-stop-not-started avisa por correo cuando el mensaje de la parada espera más de diez minutos, y live-stop-failed cuando la parada se ejecuta y falla. Las dos ensayadas el 5 de diciembre: sin el permiso de su disparador la parada no arrancó, y el correo llegó 17 minutos después de dispararla; con el permiso de vuelta, el mensaje que esperaba apagó el receptor. Sin el permiso propio de la parada, se ejecutó y falló, y el correo llegó en menos de cuatro minutos.",
+    fr: "Sur Google Cloud, live-stop-not-started prévient par mail quand le message de l'arrêt attend plus de dix minutes, et live-stop-failed quand l'arrêt s'exécute et échoue. Les deux essayées le 5 décembre : sans le droit de son déclencheur l'arrêt n'a pas démarré, et le mail est arrivé 17 minutes après son déclenchement ; une fois le droit rendu, le message en attente a éteint le récepteur. Sans le droit propre de l'arrêt, il s'est exécuté et a échoué, et le mail est arrivé en moins de quatre minutes.",
+  },
+};
+
+const STOP_UNSEEN: Text = {
+  en: "None of these alarms watches the alarms on requests that set the stop off. Each history is kept by its own cloud, and this site does not import it.",
+  es: "Ninguna de estas alarmas vigila las alarmas de peticiones que disparan la parada. Cada historial lo guarda su propia nube, y este sitio no lo importa.",
+  fr: "Aucune de ces alarmes ne surveille les alarmes de requêtes qui déclenchent l'arrêt. Chaque historique est gardé par son propre cloud, et ce site ne l'importe pas.",
+};
+/** Each cloud's sentence, in the order of clouds.json, then what none of them sees. */
+export function stopLimit(clouds = CLOUDS): Text {
+  const missing = clouds.filter(({ id }) => !(id in STOP_ALARMS)).map(({ id }) => id);
+  if (missing.length > 0) throw new Error(`no stop alarm is said for ${missing.join(", ")}`);
+  return Object.fromEntries(LANGS.map((lang) => [lang, [...clouds.map(({ id }) => STOP_ALARMS[id]![lang]), STOP_UNSEEN[lang]].join(" ")])) as Text;
+}
 
 export const CLAIMS = typeset<Claim[]>([
   {
@@ -361,20 +396,20 @@ export const CLAIMS = typeset<Claim[]>([
   {
     id: "stop-not-started", doors: ["cloud", "leadership"], project: "cloud-labs", holds: "clouds",
     claim: {
-      en: "When a receiver's automatic stop cannot start, an alarm of its own mails the owner instead of failing in silence.",
-      es: "Cuando la parada automática de un receptor no puede arrancar, una alarma propia avisa al dueño por correo en lugar de fallar en silencio.",
-      fr: "Quand l'arrêt automatique d'un récepteur ne peut pas démarrer, une alarme à lui prévient le propriétaire par mail au lieu d'échouer en silence.",
+      en: "When a receiver's automatic stop does not take it off, an alarm of its own mails the owner instead of failing in silence.",
+      es: "Cuando la parada automática de un receptor no lo apaga, una alarma propia avisa al dueño por correo en lugar de fallar en silencio.",
+      fr: "Quand l'arrêt automatique d'un récepteur ne l'éteint pas, une alarme à lui prévient le propriétaire par mail au lieu d'échouer en silence.",
     },
-    limit: {
-      en: "On AWS only: the receivers on the other clouds mail when their stop is set off, but have no alarm of their own for a stop that does not start. Rehearsed on AWS on 3 December: twice the stop's role was refused, and twice the alarm live-stop-not-started went off within two minutes, until the role was put right. Its history is kept by AWS, and this site does not import it.",
-      es: "Solo en AWS: los receptores de las otras nubes avisan por correo cuando se dispara su parada, pero no tienen una alarma propia para una parada que no arranca. Ensayado en AWS el 3 de diciembre: dos veces se le negó el permiso al rol de la parada, y dos veces la alarma live-stop-not-started saltó en menos de dos minutos, hasta que se corrigió el rol. Su historial lo guarda AWS, y este sitio no lo importa.",
-      fr: "Sur AWS seulement : les récepteurs des autres clouds préviennent par mail quand leur arrêt est déclenché, mais n'ont pas d'alarme à eux pour un arrêt qui ne démarre pas. Essayé sur AWS le 3 décembre : deux fois le rôle de l'arrêt a été refusé, et deux fois l'alarme live-stop-not-started s'est déclenchée en moins de deux minutes, jusqu'à ce que le rôle soit corrigé. Son historique est gardé par AWS, et ce site ne l'importe pas.",
-    },
+    limit: stopLimit(),
     evidence: [
-      tests("live-aws/infra/tests/live-aws.tftest.hcl"),
-      { href: file("bootstrap/aws/tests/bootstrap.tftest.hcl"), text: { en: "The mail it may send", es: "El correo que puede enviar", fr: "Le mail qu'elle peut envoyer" } },
-      { href: `${LABS}/pull/43`, text: { en: "The first refusal, rehearsed", es: "La primera negativa, ensayada", fr: "Le premier refus, essayé" } },
-      { href: `${LABS}/pull/45`, text: { en: "The second refusal, rehearsed", es: "La segunda negativa, ensayada", fr: "Le second refus, essayé" } },
+      { href: file("live-aws/infra/tests/live-aws.tftest.hcl"), text: { en: "The tests on AWS", es: "Las pruebas en AWS", fr: "Les tests sur AWS" } },
+      { href: file("live/infra/tests/live.tftest.hcl"), text: { en: "The tests on Azure", es: "Las pruebas en Azure", fr: "Les tests sur Azure" } },
+      { href: file("live-gcp/infra/tests/live-gcp.tftest.hcl"), text: { en: "The tests on Google Cloud", es: "Las pruebas en Google Cloud", fr: "Les tests sur Google Cloud" } },
+      { href: file("bootstrap/aws/tests/bootstrap.tftest.hcl"), text: { en: "The mail it may send on AWS", es: "El correo que puede enviar en AWS", fr: "Le mail qu'elle peut envoyer sur AWS" } },
+      { href: `${LABS}/pull/43`, text: { en: "The first refusal on AWS, rehearsed", es: "La primera negativa en AWS, ensayada", fr: "Le premier refus sur AWS, essayé" } },
+      { href: `${LABS}/pull/45`, text: { en: "The second refusal on AWS, rehearsed", es: "La segunda negativa en AWS, ensayada", fr: "Le second refus sur AWS, essayé" } },
+      { href: `${LABS}/pull/81`, text: { en: "The alarm on Azure", es: "La alarma en Azure", fr: "L'alarme sur Azure" } },
+      { href: `${LABS}/pull/80`, text: { en: "The alarms on Google Cloud", es: "Las alarmas en Google Cloud", fr: "Les alarmes sur Google Cloud" } },
     ],
   },
   {
