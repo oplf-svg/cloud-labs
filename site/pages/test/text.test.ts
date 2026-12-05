@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CLAIMS, RULES } from "../src/text/claims.ts";
 import { NOTES } from "../src/text/notes.ts";
 import { DEPLOYED, FIRST, LATEST, RUNS, WORDS, asked, recorderData, entryName, toMark, type Check } from "../src/text/recordings.ts";
+import { RECEIVER_RUNS } from "../src/text/runs.ts";
 import { stage } from "../src/text/stage.ts";
 import { claimOf, recorded, stageOf, stageOfAll, standing, where, WORLD } from "../src/text/stages.ts";
 import { DOORS, LANGS, STAGES } from "../src/text/types.ts";
@@ -69,7 +70,7 @@ describe("claims", () => {
     expect(words("pinned")).toEqual({ on: "", off: "", notYet: "" });
     expect(words("rollback")).toEqual({ on: "", off: "", notYet: "" });
     // A list without clouds would prove nothing.
-    expect([WORLD.clouds.length > 2, WORLD.site, WORLD.runs.length]).toEqual([true, ["aws", "azure"], RUNS.length + JSON.parse(read("packages/core/data/deploys.json")).runs.length]);
+    expect([WORLD.clouds.length > 2, WORLD.site, WORLD.runs.length]).toEqual([true, ["aws", "azure"], RUNS.length + JSON.parse(read("packages/core/data/deploys.json")).runs.length + RECEIVER_RUNS.length]);
   });
 
   it("rests on what is typed here, and on nothing that moved by itself", () => {
@@ -96,10 +97,27 @@ describe("claims", () => {
     expect([FIRST.number, claimOf("no-keys").evidence[0]!.href]).toEqual([1, LATEST.url]);
   });
 
-  it("takes both kinds of runs that are on file", () => {
+  it("takes every kind of run that is on file, and a receiver's image only where the importer kept it", () => {
     const seen = { date: "2026-11-27T10:00:00Z", checks: [] };
-    expect(recorded([seen], [seen, seen]).map(({ kind }) => kind)).toEqual(["sign-in", "deploy", "deploy"]);
-    expect(read("pages/src/text/stages.ts")).toContain("runs: recorded(RUNS, DEPLOYS),");
+    const image = "sha256:" + "a".repeat(64);
+    expect(recorded([seen], [seen, seen], [seen, { ...seen, image }]).map(({ kind, image }) => [kind, image ?? null])).toEqual([["sign-in", null], ["deploy", null], ["deploy", null], ["live", null], ["live", image]]);
+    // Images come only with the receivers' runs: the importer of the site's deploys keeps none.
+    expect(recorded([{ ...seen, image }], [{ ...seen, image }]).every((run) => !("image" in run))).toBe(true);
+    expect(read("pages/src/text/stages.ts")).toContain("runs: recorded(RUNS, DEPLOYS, RECEIVER_RUNS),");
+    // Nothing on file yet: the deploys of the receivers do not ask them as strangers until their own commits come.
+    expect(RECEIVER_RUNS).toEqual([]);
+  });
+
+  it("could show a signed claim by the receivers' runs, and only from a run whose image was checked", () => {
+    const refused = (lane: string, ok = true) => [{ lane, what: "a delivery with a wrong signature", got: ok ? "yes" : "error", ok }, { lane, what: "a delivery without a signature", got: "yes", ok: true }];
+    const claim = { holds: "clouds" as const, tests: 1, signed: true, seen: { kind: "live", checks: ["a delivery with a wrong signature", "a delivery without a signature"], got: "yes" } };
+    const image = "sha256:" + "b".repeat(64);
+    const world = (...runs: { checks: ReturnType<typeof refused>; image?: string }[]) => ({ ...WORLD, runs: runs.map((run, i) => ({ kind: "live", date: `2026-12-0${i + 5}T10:00:00Z`, ...run })) });
+    const counted = WORLD.clouds.filter((cloud) => cloud.counts).map((cloud) => cloud.id);
+    expect(stage(claim, world({ checks: refused("aws") }))).toBe("rehearsed");
+    expect(stage(claim, world({ checks: refused("aws"), image }))).toBe(counted.length > 1 ? "shown" : "proven");
+    expect(stage(claim, world(...counted.map((lane) => ({ checks: refused(lane), image }))))).toBe("proven");
+    expect(stage(claim, world(...counted.map((lane) => ({ checks: refused(lane), image })), { checks: refused("aws", false), image }))).toBe(counted.length > 1 ? "shown" : "rehearsed");
   });
 
   it("lets what is said about the site be shown by its deploys, and fall back", () => {
