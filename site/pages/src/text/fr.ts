@@ -124,7 +124,7 @@ export const fr: SiteWords = {
       kinds: { signIn: "Test de connexion", deploy: "Déploiement du site", receiver: "Récepteur interrogé comme un inconnu" },
       none: "aucune exécution enregistrée pour l'instant", old: (days) => `vieux de plus de ${days} jours`,
       stale: "Ces étapes sont peut-être dépassées ; rien ne les contrôle à nouveau avant la prochaine importation.",
-      limit: "Ce sont les dates des exécutions enregistrées quand cette page a été construite. Une réimportation planifiée, qui les garderait à jour, est un changement ultérieur du workflow du propriétaire.",
+      limit: "Ce sont les dates des exécutions enregistrées quand cette page a été construite. L'horloge de GitHub est chargée de réimporter les preuves une fois par semaine, mais peut démarrer en retard ou pas du tout. Chaque importation est une pull request que le propriétaire approuve : une semaine sautée, pour l'une ou l'autre raison, fait donc apparaître l'avertissement.",
     },
   },
   how: {

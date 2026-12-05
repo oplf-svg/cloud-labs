@@ -42,6 +42,8 @@ it("says on the page each date and the limit, and hands the words of the warning
     expect(asOf.old(STALE_DAYS), lang).toContain("7");
     // The owner's words: what may be out of date, and that nothing re-checks it before the next import.
     expect(asOf.stale, lang).toMatch({ en: /may be out of date; nothing re-checks them until the next import/, es: /pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación/, fr: /peut-être dépassées.*rien ne les contrôle à nouveau avant la prochaine importation/ }[lang]);
-    expect(asOf.limit, lang).toMatch({ en: /scheduled re-import.*later change to the owner's workflow/, es: /reimportación programada.*cambio posterior en el workflow del dueño/, fr: /réimportation planifiée.*changement ultérieur du workflow du propriétaire/ }[lang]);
+    // Asked of GitHub's clock once a week, which may not start it; each import a pull request the owner approves; a skipped week shows the warning.
+    expect(asOf.limit, lang).toMatch({ en: /re-import the evidence once a week, but may start it late or not at all\. Each import is a pull request that the owner approves.*skipped.*shows the warning/, es: /reimporte las pruebas una vez por semana, pero puede empezar tarde o no empezar\. Cada importación es una pull request que aprueba el dueño.*se salta.*muestra el aviso/, fr: /réimporter les preuves une fois par semaine, mais peut démarrer en retard ou pas du tout\. Chaque importation est une pull request que le propriétaire approuve.*sautée.*apparaître l.avertissement/ }[lang]);
+    expect(asOf.limit, lang).not.toMatch(/later change|cambio posterior|changement ultérieur/);
   }
 });
