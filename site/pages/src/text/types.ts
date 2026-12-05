@@ -174,7 +174,7 @@ export interface SiteWords {
     };
     rules: { title: string; list: string[] };
   };
-  who: { title: string; first: (name: string) => string; lead: (name: string) => string; line: string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
+  who: { title: string; first: (name: string) => string; portfolio: string; lead: (name: string) => string; line: string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
   /** The page that shows in a minute what the owner can do, and where each thing is proven (glance.ts holds its rows). */
   glance: {
     title: string; lead: string;

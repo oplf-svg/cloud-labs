@@ -263,6 +263,7 @@ export const es: SiteWords = {
   who: {
     title: "Quién hizo esto",
     first: (name) => `Soy ${name}. Diseño y opero sistemas de backend, nube, datos e IA, y demuestro cada afirmación con una prueba que podría fallar.`,
+    portfolio: "Este es mi portafolio público, y el «yo» de estas páginas soy yo.",
     lead: (name) => `Soy ${name} y este es mi portafolio público. El «yo» de estas páginas soy yo.`,
     line: "Yo fijo el rumbo, diseño las comprobaciones y apruebo cada merge y cada despliegue. Claude, un agente de IA, escribe el código y las pruebas con su propia identidad en GitHub.",
     mine: {

@@ -263,6 +263,7 @@ export const fr: SiteWords = {
   who: {
     title: "Qui a fait ce portfolio",
     first: (name) => `Je suis ${name}. Je conçois et j'exploite des systèmes backend, cloud, données et IA, et je prouve chaque affirmation par un test qui pourrait échouer.`,
+    portfolio: "Voici mon portfolio public, et le « je » de ces pages, c'est moi.",
     lead: (name) => `Je suis ${name}, et voici mon portfolio public. Le « je » de ces pages, c'est moi.`,
     line: "Je fixe la direction, je conçois les contrôles et j'approuve chaque merge et chaque déploiement. Claude, un agent d'IA, écrit le code et les tests sous sa propre identité GitHub.",
     mine: {

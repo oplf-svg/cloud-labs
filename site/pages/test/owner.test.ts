@@ -48,7 +48,7 @@ describe("whose portfolio it is", () => {
 
   it("says in every language who, what is the owner's, what is Claude's and how to reach the owner", () => {
     const page = read("pages/src/pages/[...lang]/who.astro");
-    for (const part of ["<h1>{who.title}</h1>", '<p class="lead">{who.first(OWNER.name)}</p>', '<p class="after">{who.lead(OWNER.name)}</p>', '<p class="after">{who.line}</p>', "who.mine.title", "who.mine.list", "who.claude.title", "who.claude.list", "<a href={OWNER.repositories}>{who.code.repositories}</a>", "<a href={OWNER.licence}>{who.code.licence}</a>", "who.reach", "OWNER.reach"]) expect(page, part).toContain(part);
+    for (const part of ["<h1>{who.title}</h1>", '<p class="lead">{who.first(OWNER.name)}</p>', '<p class="after">{who.portfolio}</p>', '<p class="after">{who.line}</p>', "who.mine.title", "who.mine.list", "who.claude.title", "who.claude.list", "<a href={OWNER.repositories}>{who.code.repositories}</a>", "<a href={OWNER.licence}>{who.code.licence}</a>", "who.reach", "OWNER.reach"]) expect(page, part).toContain(part);
     for (const lang of LANGS) {
       const { who, by, how, footer } = WORDS[lang];
       for (const say of [who.first, who.lead, footer.part]) expect(say("Somebody Else"), lang).toContain("Somebody Else");
@@ -62,7 +62,7 @@ describe("whose portfolio it is", () => {
       expect(how.rules.list.join(" "), lang).not.toMatch(/private names|nombres privados|noms privés/);
     }
     for (const [a, b] of [["en", "es"], ["en", "fr"], ["es", "fr"]] as const) {
-      for (const [one, other] of [[WORDS[a].who.title, WORDS[b].who.title], [WORDS[a].who.reach, WORDS[b].who.reach], [WORDS[a].who.lead("X"), WORDS[b].who.lead("X")]]) expect(one).not.toBe(other);
+      for (const [one, other] of [[WORDS[a].who.title, WORDS[b].who.title], [WORDS[a].who.reach, WORDS[b].who.reach], [WORDS[a].who.lead("X"), WORDS[b].who.lead("X")], [WORDS[a].who.portfolio, WORDS[b].who.portfolio]]) expect(one).not.toBe(other);
     }
   });
 
@@ -72,7 +72,7 @@ describe("whose portfolio it is", () => {
     const refused = { en: /\b(?:cannot|can't|can not|may not|never|unable to)\b[^.]*\b(?:approv|merg)/i, es: /\b(?:no puede|no pueden|nunca)\b[^.]*(?:aprob|aprueb|fusion)/i, fr: /\bne (?:peut|peuvent|pas|jamais)\b[^.]*(?:approuv|fusionn)/i };
     for (const lang of LANGS) {
       const { who, how, by, footer } = WORDS[lang];
-      const said = [by, footer.part("X"), who.first("X"), who.lead("X"), who.line, WORDS[lang].hero.who("X", "Y"), ...who.mine.list, ...who.claude.list, ...how.ai.text];
+      const said = [by, footer.part("X"), who.first("X"), who.portfolio, who.lead("X"), who.line, WORDS[lang].hero.who("X", "Y"), ...who.mine.list, ...who.claude.list, ...how.ai.text];
       for (const text of said) expect(text, lang).not.toMatch(refused[lang]);
     }
     // These have to be refused, otherwise the line above finds nothing.

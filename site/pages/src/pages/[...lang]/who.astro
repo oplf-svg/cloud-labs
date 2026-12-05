@@ -11,11 +11,11 @@ const { lang } = Astro.props as { lang: Lang };
 const { who } = WORDS[lang];
 ---
 
-<Page lang={lang} path="/who/" title={who.title} description={who.lead(OWNER.name)}>
+<Page lang={lang} path="/who/" title={who.title} description={who.first(OWNER.name)}>
   <div class="wide page-head">
     <h1>{who.title}</h1>
     <p class="lead">{who.first(OWNER.name)}</p>
-    <p class="after">{who.lead(OWNER.name)}</p>
+    <p class="after">{who.portfolio}</p>
     <p class="after">{who.line}</p>
   </div>
   <Part id="mine" title={who.mine.title}>
