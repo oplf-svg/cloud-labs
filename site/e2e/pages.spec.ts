@@ -316,3 +316,33 @@ test("/proof/ 1: counts each stage, links to each claim, quotes the lines it sta
     for (const line of await quoted.all()) await expect(line.locator("span[class^='k-']")).toHaveCount(1);
   }
 });
+
+test("/proof/ 4: dates the evidence of each kind, and warns only when a date is more than seven days old", async ({ browser }) => {
+  const DAY = 24 * 60 * 60 * 1000;
+  for (const prefix of Object.values(PREFIXES)) {
+    const look = await browser.newContext({ javaScriptEnabled: false });
+    const plain = await look.newPage();
+    await plain.goto(`http://localhost:4330${prefix}/proof/`);
+    const kinds = plain.locator("section.as-of li");
+    await expect(kinds).toHaveCount(3);
+    const dates = (await plain.locator("section.as-of time[data-as-of]").evaluateAll((all) => all.map((one) => one.getAttribute("datetime")!))).map((date) => Date.parse(date));
+    expect(dates.length).toBeGreaterThanOrEqual(2);
+    for (const date of dates) expect(Number.isNaN(date)).toBe(false);
+    // Without the script: the dates alone, never a warning.
+    await expect(plain.locator("#stale")).toHaveCount(0);
+    await expect(plain.locator(".stale-mark")).toHaveCount(0);
+    await expect(plain.locator("section.as-of .quiet-text")).toBeVisible();
+    await look.close();
+    for (const [now, old] of [[Math.min(...dates) + DAY, 0], [Math.max(...dates) + 8 * DAY, dates.length]] as const) {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await page.clock.install({ time: now });
+      await page.goto(`http://localhost:4330${prefix}/proof/`);
+      await expect(page.locator("section.as-of time + .stale-mark")).toHaveCount(old);
+      for (const mark of await page.locator(".stale-mark").all()) await expect(mark).toBeVisible();
+      await expect(page.locator("#stale")).toHaveCount(old > 0 ? 1 : 0);
+      if (old > 0) await expect(page.locator("#stale")).toBeVisible();
+      await context.close();
+    }
+  }
+});

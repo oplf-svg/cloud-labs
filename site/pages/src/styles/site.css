@@ -189,6 +189,10 @@ td.num.big { font-size: 1.35rem; font-weight: 600; }
 .tally-counts { margin-top: 0.5rem; }
 .tally-counts a { display: inline-flex; min-height: 2.75rem; align-items: center; gap: 0.35rem; }
 .changed h2 { font-size: 1.125rem; margin-top: 1.5rem; }
+.as-of h2 { font-size: 1.125rem; margin-top: 1.5rem; }
+.as-of ul { padding-left: 1.25rem; }
+.as-of .stale-mark, .as-of .stale { color: var(--pen-red); }
+.as-of .stale { border-left: 3px solid var(--pen-red); padding-left: 0.75rem; }
 .changed ul { padding-left: 1.25rem; }
 details.older > details { margin-left: 1.25rem; }
 .claims .proof ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }

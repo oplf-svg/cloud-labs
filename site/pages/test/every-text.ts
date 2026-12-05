@@ -41,6 +41,7 @@ const ASKED: Record<string, unknown[][]> = {
   at: [["X", "Y"]],
   moved: [["X", "Y"]],
   older: [[1], [4]],
+  old: [[7]],
   run: [[5]],
   lead: [["X"]],
   line: [["X"]],

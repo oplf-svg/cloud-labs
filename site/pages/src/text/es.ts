@@ -119,6 +119,13 @@ export const es: SiteWords = {
     lines: (n) => `Lo que dijeron las ejecuciones: ${n} ${n === 1 ? "línea" : "líneas"}`, at: (cloud, date) => `${cloud}: la ejecución registrada del ${date}`,
     changed: { title: (since) => `Cambios desde el ${since}`, lead: "Las afirmaciones cuya etapa han movido las ejecuciones registradas desde entonces.", none: "Ninguna afirmación ha cambiado de etapa desde entonces.", moved: (from, to) => `De ${from} a ${to}` },
     older: (n) => `${n} ${n === 1 ? "ejecución anterior" : "ejecuciones anteriores"}`,
+    asOf: {
+      title: "Fecha de las pruebas",
+      kinds: { signIn: "Prueba de inicio de sesión", deploy: "Despliegue del sitio", receiver: "Receptor preguntado como un extraño" },
+      none: "aún no hay ninguna ejecución registrada", old: (days) => `de hace más de ${days} días`,
+      stale: "Estas etapas pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación.",
+      limit: "Son las fechas de las ejecuciones registradas cuando se construyó esta página. Una reimportación programada, que las mantendría al día, es un cambio posterior en el workflow del dueño.",
+    },
   },
   how: {
     title: "Cómo está hecho",
