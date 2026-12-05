@@ -321,7 +321,7 @@ svg.nights .bar.other rect { fill: var(--ink-2); }
 ul.inline { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
 ul.inline a { display: inline-block; padding-block: 0.3rem; }
 /* A link to a cloud's copy or receiver is underlined in that cloud's colour, a mark beside text that stays in ink. */
-ul.inline a[data-cloud] { text-decoration-color: var(--accent); }
+ul.inline a[data-cloud] { color: var(--accent); text-decoration-color: var(--accent); }
 .glance-live { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
 .glance-live > li { padding-block: 1rem; border-bottom: 1px solid var(--hair); }
 .glance-live p { margin: 0.25rem 0; }

@@ -1,0 +1,7 @@
+---
+// A text with each cloud's name in that cloud's colour, as /proof/ says "Passed on …" (colours A). The words are the same.
+import { cloudPieces } from "../text/cloudtext.ts";
+
+const { text } = Astro.props as { text: string };
+---
+{cloudPieces(text).map((piece) => (piece.cloud ? <span class="cloud-name" data-cloud={piece.cloud}>{piece.text}</span> : piece.text))}

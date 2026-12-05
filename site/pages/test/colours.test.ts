@@ -75,3 +75,44 @@ describe("Colours A, each cloud's own colour", () => {
     expect(named).toBeGreaterThan(0);
   });
 });
+
+describe("Colours B, every cloud named where it is named", async () => {
+  const { cloudPieces } = await import("../src/text/cloudtext.ts");
+  const { LIVE, SKILLS } = await import("../src/text/glance.ts");
+  const page = (name: string) => readFileSync(new URL(`../src/pages/[...lang]/${name}.astro`, import.meta.url), "utf8");
+
+  it("cuts out each whole name of a cloud, and leaves the text the same to the letter", () => {
+    expect(cloudPieces("On AWS, Azure and Google Cloud.")).toEqual([{ text: "On " }, { text: "AWS", cloud: "aws" }, { text: ", " }, { text: "Azure", cloud: "azure" }, { text: " and " }, { text: "Google Cloud", cloud: "gcp" }, { text: "." }]);
+    // Not inside a word, a path or an address, and not half a name.
+    for (const text of ["aws/live.tf", "bootstrap/azure/live.tf", "AWSome", "aws.amazon.com", "Google Cloudy", "Google alone", "live-AWS", "the cloud azure"]) expect(cloudPieces(text), text).toEqual([{ text }]);
+    expect(cloudPieces("")).toEqual([]);
+  });
+
+  it("names each cloud in its colour in every text that /proof/, /at-a-glance/ and /live/ put through it", () => {
+    const texts = LANGS.flatMap((lang) => [
+      ...CLAIMS.flatMap((claim) => [claim.claim[lang], claim.limit?.[lang] ?? ""]),
+      ...LIVE.flatMap((item) => [item.what[lang], item.check[lang], item.limit?.[lang] ?? ""]),
+      ...SKILLS.flatMap((row) => [row.done[lang], row.limit?.[lang] ?? ""]),
+      WORDS[lang].live.privacy("AWS a.example, Azure b.example"),
+    ]);
+    let named = 0;
+    for (const text of texts) {
+      const pieces = cloudPieces(text);
+      expect(pieces.map((piece) => piece.text).join(""), text).toBe(text);
+      for (const piece of pieces.filter((one) => one.cloud)) {
+        expect(piece.text).toBe(CLOUDS.find((cloud) => cloud.id === piece.cloud)!.name);
+        named += 1;
+      }
+    }
+    // /proof/ 2 names every cloud in its limit, in each language.
+    for (const lang of LANGS) expect(cloudPieces(CLAIMS.find((claim) => claim.id === "stop-not-started")!.limit![lang]).filter((one) => one.cloud).map((one) => one.cloud), lang).toEqual(CLOUDS.map(({ id }) => id));
+    expect(named).toBeGreaterThan(20);
+    // Where the pages put them.
+    expect(page("proof")).toContain("<p class=\"limit\">{proof.limit}{colon(lang)}<CloudText text={claim.limit[lang]} /></p>");
+    expect(page("proof")).toContain("<p><CloudText text={proof.at(cloudName(cloud), day(lang, date))} /></p>");
+    for (const part of ["<p><CloudText text={item.what[lang]} /></p>", "<CloudText text={item.check[lang]} />", "<CloudText text={item.limit[lang]} />", "<CloudText text={row.done[lang]} />", "<CloudText text={row.limit[lang]} />"]) expect(page("at-a-glance"), part).toContain(part);
+    expect(page("live")).toContain('<p class="after quiet-text hosts"><CloudText text={live.privacy(');
+    // A link to a copy or a receiver says its host in its cloud's colour (text, 4.5:1, which the test above holds).
+    expect(CSS).toContain("ul.inline a[data-cloud] { color: var(--accent); text-decoration-color: var(--accent); }");
+  });
+});

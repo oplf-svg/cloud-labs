@@ -1,4 +1,5 @@
 ---
+import CloudText from "../../components/CloudText.astro";
 import Part from "../../components/Part.astro";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
@@ -39,10 +40,10 @@ const go = (href: string) => (href.startsWith("/") ? to(lang, href) : href);
     <ul class="glance-live">
       {LIVE.map((item) => (
         <li id={item.id}>
-          <p>{item.what[lang]}</p>
+          <p><CloudText text={item.what[lang]} /></p>
           <ul class="inline hosts">{item.links.map((link) => <li><a href={go(link.href)} data-cloud={link.cloud}>{link.text[lang]}</a></li>)}</ul>
-          <p class="quiet-text">{glance.live.check}{colon(lang)}{item.check[lang]}</p>
-          {item.limit && <p class="limit">{proof.limit}{colon(lang)}{item.limit[lang]}</p>}
+          <p class="quiet-text">{glance.live.check}{colon(lang)}<CloudText text={item.check[lang]} /></p>
+          {item.limit && <p class="limit">{proof.limit}{colon(lang)}<CloudText text={item.limit[lang]} /></p>}
         </li>
       ))}
     </ul>
@@ -58,8 +59,8 @@ const go = (href: string) => (href.startsWith("/") ? to(lang, href) : href);
           <tr id={row.id}>
             <th scope="row">{row.skill[lang]}</th>
             <td class="long" data-label={glance.skills.done}>
-              {row.done[lang]}
-              {row.limit && <span class="limit"> {proof.limit}{colon(lang)}{row.limit[lang]}</span>}
+              <CloudText text={row.done[lang]} />
+              {row.limit && <span class="limit"> {proof.limit}{colon(lang)}<CloudText text={row.limit[lang]} /></span>}
             </td>
             <td class="long" data-label={glance.skills.evidence}>
               <ul class="inline hosts">{row.evidence.map((link) => <li><a href={go(link.href)}>{link.text[lang]}</a></li>)}</ul>
