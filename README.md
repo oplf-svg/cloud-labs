@@ -21,6 +21,8 @@ Built once, and served by three clouds:
 All get the same bytes once their deploys are approved; each deploy is approved on its own, and on Google a second
 approval moves the version from a preview to the live address.
 [Claims and their proof](https://d1uid3ba1puocj.cloudfront.net/proof/) says which claims are proven, and by which test.
+Its evidence is fetched again on Mondays by `import.yml`, which only offers a pull request of the App oplf-svg-import;
+nothing changes until the owner approves it, and a skipped week shows on the page as evidence more than 7 days old.
 [Live from GitHub](https://d1uid3ba1puocj.cloudfront.net/live/) shows what GitHub's scheduler and the pipelines of
 cloud-labs did, and what they should have done and did not. Each copy's `/live/` reads no receiver but its own cloud's.
 
