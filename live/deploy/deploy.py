@@ -15,6 +15,7 @@ so it prints its own words, the names of resources, and short error codes.
 import argparse
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import pathlib
@@ -24,7 +25,10 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
+import uuid
 
 LIVE = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = LIVE.parent / "bootstrap" / "scripts"
@@ -215,6 +219,19 @@ class Azure:
         listed = self("GET", f"{GROUP}/{SERVER}/{server}/firewallRules", DATABASES, what="read the database's firewall").get("value") or []
         return {rule.get("name"): ((rule.get("properties") or {}).get("startIpAddress"), (rule.get("properties") or {}).get("endIpAddress")) for rule in listed}
 
+    def address(self, name="ca-live"):
+        """Where the program answers from the internet, or None while it is off the internet. Never printed."""
+        app = self("GET", f"{GROUP}/providers/Microsoft.App/containerApps/{name}", APPS, what="read the programs", missing=True)
+        if app is None:
+            raise Stop(f"{name} is not there, so it was not asked as a stranger.")
+        ingress = (((app.get("properties") or {}).get("configuration") or {}).get("ingress")) or {}
+        if ingress.get("external") is not True:
+            return None
+        host = str(ingress.get("fqdn"))
+        if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.azurecontainerapps\.io", host) or ".internal." in host:
+            raise Stop(f"Azure gave {name} no address on the internet, so it was not asked as a stranger.")
+        return f"https://{host}"
+
     def standing(self):
         """Whether each program is on the internet and how many replicas it may have, by name. None where it does not exist."""
         found = {}
@@ -315,6 +332,101 @@ def describe(state):
     external, replicas = state
     reach = "" if external is None else ("on the internet, " if external else "off the internet, ")
     return f"{reach}at least {replicas} replica{'s' if replicas != 1 else ''}"
+
+
+# The receiver, asked as a stranger. The lines are read by site/scripts/import-receivers.mjs: change their words only with it.
+
+HOOK = "/hooks/github-cloud-labs"
+# A made-up event: no real run has these ids. Only its shape matters, since both deliveries are turned away before it is read.
+STRANGER_EVENT = json.dumps({
+    "action": "completed",
+    "workflow_run": {
+        "id": 1, "run_number": 1, "run_attempt": 1, "name": "stranger", "event": "push", "status": "completed", "conclusion": "success",
+        "head_branch": "main", "head_sha": "0" * 40, "created_at": "2026-12-05T00:00:00Z", "updated_at": "2026-12-05T00:00:00Z",
+    },
+    "repository": {"id": 1, "full_name": f"{OWNER}/{REPO}"},
+}, separators=(",", ":")).encode()
+# Each delivery is tried again while the receiver wakes from 0: no answer, or 502, 503 or 504. Any other answer is final.
+STRANGER_TRIES, STRANGER_PAUSE, WAKING = 6, 10, (502, 503, 504)
+
+
+class Unfollowed(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def direct(method, url, headers=None, body=None):
+    """Sends one delivery to exactly this address: no proxy, and a redirect is an answer of its own, not followed elsewhere."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Unfollowed())
+    request = urllib.request.Request(url, data=body, method=method, headers=headers or {})
+    try:
+        with opener.open(request, timeout=30) as response:
+            return response.status, response.headers, response.read()
+    except urllib.error.HTTPError as error:
+        with error:
+            return error.code, error.headers, error.read()
+
+
+def one_key(pairs):
+    """A JSON object, refused if a key comes twice: the receiver's word has to be its only one."""
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise ValueError("a key twice")
+    return dict(pairs)
+
+
+def delivery(signed, key):
+    """The headers of one delivery. Signed means with a well-formed signature by a key that the receiver cannot have."""
+    headers = {"Content-Type": "application/json", "X-GitHub-Event": "workflow_run", "X-GitHub-Delivery": str(uuid.uuid4())}
+    if signed:
+        headers["X-Hub-Signature-256"] = "sha256=" + hmac.new(key, STRANGER_EVENT, "sha256").hexdigest()
+    return headers
+
+
+def final_answer(url, headers, send, sleep):
+    """(status, body) of the last try, or None when no try got an answer."""
+    for left in reversed(range(STRANGER_TRIES)):
+        try:
+            status, _, body = send("POST", url, headers, STRANGER_EVENT)
+        except (OSError, http.client.HTTPException):
+            status, body = None, b""
+        if status is not None and status not in WAKING:
+            return status, body
+        if left:
+            sleep(STRANGER_PAUSE)
+    return None if status is None else (status, body)
+
+
+def judged(found, status, result):
+    """What the receiver answered, in the words of the spec: the result's word when it is right, or what came instead."""
+    if found is None:
+        return "no answer"
+    got, body = found
+    if got != status:
+        return f"HTTP {got}"
+    try:
+        said = json.loads(body, object_pairs_hook=one_key)
+    except (ValueError, RecursionError):
+        said = None
+    return result if said == {"result": result} else f"HTTP {status}, another answer"
+
+
+def ask_as_stranger(base, send, sleep, key=None):
+    """Sends a wrongly signed and an unsigned delivery, prints a line for each, and stops after both if either was let in.
+    The key is made here and thrown away, so the deploy holds no secret and never sends a delivery that the receiver could take."""
+    if base is None:
+        print("The receiver is off, so it was not asked as a stranger.", flush=True)
+        return
+    key = key if key is not None else os.urandom(32)
+    asked = [
+        ("a delivery with a wrong signature", True, 401, "refused"),
+        ("a delivery without a signature", False, 400, "malformed"),
+    ]
+    found = [(what, wanted, judged(final_answer(base + HOOK, delivery(signed, key), send, sleep), status, wanted)) for what, signed, status, wanted in asked]
+    print("The receiver, asked as a stranger:")
+    for what, wanted, got in found:
+        print(f"ok   {what}: {got}" if got == wanted else f"FAIL {what}: {got}, should be {wanted}", flush=True)
+    if any(wanted != got for _, wanted, got in found):
+        raise Stop("The receiver did not turn a stranger away as it should.")
 
 
 # Terraform
@@ -571,6 +683,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             fit_firewall(azure, sleep)
             for name, state in azure.standing().items():
                 print(f"{name}: {describe(state)}")
+            ask_as_stranger(azure.address(), direct if send is answer else send, sleep)
     except (Stop, Unusable) as problem:
         print(f"Stopped. {problem}")
         return 1
