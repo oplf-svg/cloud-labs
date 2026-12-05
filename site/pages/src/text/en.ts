@@ -119,6 +119,13 @@ export const en: SiteWords = {
     lines: (n) => `What the runs said: ${n} ${n === 1 ? "line" : "lines"}`, at: (cloud, date) => `${cloud}: the run on file of ${date}`,
     changed: { title: (since) => `Changed since ${since}`, lead: "The claims whose stage the runs recorded since then have moved.", none: "No claim has changed its stage since then.", moved: (from, to) => `From ${from} to ${to}` },
     older: (n) => `${n} older ${n === 1 ? "run" : "runs"}`,
+    asOf: {
+      title: "Evidence as of",
+      kinds: { signIn: "Sign-in test", deploy: "Deploy of the site", receiver: "Receiver asked as a stranger" },
+      none: "none on file yet", old: (days) => `more than ${days} days old`,
+      stale: "These stages may be out of date; nothing re-checks them until the next import.",
+      limit: "These are the dates of the runs on file when this page was built. A scheduled re-import, which would keep them fresh, is a later change to the owner's workflow.",
+    },
   },
   how: {
     title: "How it's built",

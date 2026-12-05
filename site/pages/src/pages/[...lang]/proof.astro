@@ -3,12 +3,14 @@ import "@recorder/core/recorder.css";
 import Run from "../../components/RunEntry.astro";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
+import { EVIDENCE_AS_OF } from "../../text/asof.ts";
 import { AS_OF, NIGHT } from "../../text/machines.ts";
 import { day, everyLang } from "../../text/paths.ts";
 import { ALL_RUNS, DEPLOYED, RUNS, WORDS, asked, entryName, newerRuns, runsName, toMark, wrongIn } from "../../text/recordings.ts";
 import { CLOUDS } from "../../text/clouds.ts";
 import { changedFrom, changedSince, countOf, quoted, stageOf, whereSaid } from "../../text/stages.ts";
 import { DOORS, STAGES, type Lang } from "../../text/types.ts";
+import { STALE_DAYS } from "../../text/stale.ts";
 import { colon } from "../../text/typeset.ts";
 
 export const getStaticPaths = everyLang;
@@ -20,6 +22,8 @@ const all = [...RUNS.map((run) => ({ run, workflow: "sign-in.yml" })), ...DEPLOY
 const SHOWN_RUNS = 5;
 const [older, newest] = [all.slice(0, -SHOWN_RUNS), all.slice(-SHOWN_RUNS)];
 const counts = countOf(CLAIMS);
+/** /proof/ 4: the words of the warning, for the script that says it; without the script, none of them is on the page. */
+const staleWords = JSON.stringify({ old: proof.asOf.old(STALE_DAYS), stale: proof.asOf.stale }).replaceAll("<", "\\u003c");
 const since = changedFrom();
 const moved = changedSince(CLAIMS, since);
 const cloudName = (id: string) => CLOUDS.find((cloud) => cloud.id === id)!.name;
@@ -40,6 +44,16 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
     <ul class="inline tally-counts" aria-label={proof.tally}>
       {STAGES.map((stage) => <li><a href={`#status-${stage}`}><span class={`status ${stage}`}>{proof.stages[stage]}</span> {counts[stage]}</a></li>)}
     </ul>
+    <section class="as-of" aria-labelledby="as-of-title">
+      <h2 id="as-of-title">{proof.asOf.title}</h2>
+      <ul>
+        {EVIDENCE_AS_OF.map(({ kind, date }) => (
+          <li data-kind={kind}>{proof.asOf.kinds[kind]}{colon(lang)}{date ? <time datetime={date} data-as-of>{day(lang, date)}</time> : proof.asOf.none}</li>
+        ))}
+      </ul>
+      <script type="application/json" id="stale-words" set:html={staleWords} is:inline />
+      <p class="quiet-text">{proof.asOf.limit}</p>
+    </section>
     <section class="changed" aria-labelledby="changed-title">
       <h2 id="changed-title">{proof.changed.title(day(lang, since))}</h2>
       {moved.length > 0 ? (
@@ -113,4 +127,5 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
 
 <script>
   import "../../scripts/filter.ts";
+  import "../../scripts/stale.ts";
 </script>

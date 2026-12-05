@@ -107,6 +107,8 @@ export interface SiteWords {
     tally: string; link: string; lines: (n: number) => string; at: (cloud: string, date: string) => string;
     changed: { title: (since: string) => string; lead: string; none: string; moved: (from: string, to: string) => string };
     older: (n: number) => string;
+    /** /proof/ 4: the date of the newest run on file of each kind, and a warning when one is more than some days old. */
+    asOf: { title: string; kinds: Record<"signIn" | "deploy" | "receiver", string>; none: string; old: (days: number) => string; stale: string; limit: string };
   };
   how: {
     title: string; lead: string;

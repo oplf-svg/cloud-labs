@@ -119,6 +119,13 @@ export const fr: SiteWords = {
     lines: (n) => `Ce que les exécutions ont dit : ${n} ${n === 1 ? "ligne" : "lignes"}`, at: (cloud, date) => `${cloud} : l'exécution enregistrée du ${date}`,
     changed: { title: (since) => `Changements depuis le ${since}`, lead: "Les affirmations dont les exécutions enregistrées depuis ont changé l'étape.", none: "Aucune affirmation n'a changé d'étape depuis.", moved: (from, to) => `Était ${from}, maintenant ${to}` },
     older: (n) => `${n} ${n === 1 ? "exécution plus ancienne" : "exécutions plus anciennes"}`,
+    asOf: {
+      title: "Date des preuves",
+      kinds: { signIn: "Test de connexion", deploy: "Déploiement du site", receiver: "Récepteur interrogé comme un inconnu" },
+      none: "aucune exécution enregistrée pour l'instant", old: (days) => `vieux de plus de ${days} jours`,
+      stale: "Ces étapes sont peut-être dépassées ; rien ne les contrôle à nouveau avant la prochaine importation.",
+      limit: "Ce sont les dates des exécutions enregistrées quand cette page a été construite. Une réimportation planifiée, qui les garderait à jour, est un changement ultérieur du workflow du propriétaire.",
+    },
   },
   how: {
     title: "Comment c'est fait",
