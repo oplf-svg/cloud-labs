@@ -49,6 +49,8 @@ resource "azapi_resource" "stop" {
               off = {
                 type     = "Http"
                 runAfter = {}
+                # A change that hangs fails the run, and so mails (alert-live-stop-failed below), instead of waiting for days.
+                limit = { timeout = "PT5M" }
                 inputs = {
                   method         = "PATCH"
                   uri            = "https://management.azure.com${azapi_resource.app[0].id}?api-version=2024-03-01"
@@ -199,6 +201,50 @@ resource "azapi_resource" "errors" {
           threshold       = 2
           timeAggregation = "Total"
           dimensions      = [{ name = "statusCodeCategory", operator = "Include", values = ["5xx"] }]
+        }]
+      }
+      actions = [{ actionGroupId = azapi_resource.mail[0].id }]
+    }
+  }
+}
+
+# A stop that did not stop must not be silent: the mail of the alert above says only that the stop was started. Here the Logic
+# App ran and failed, for example because id-live-stop may no longer change the app, the app is locked, or Azure refused the
+# change: then the API is NOT off, and the owners get a mail within minutes. Its HTTP action tries again only on 408, 429 and 5xx,
+# at most four times, 5 to 45 seconds apart (Azure's default), within five minutes in all: a refusal fails the run at once, a stop
+# that keeps failing or hangs within five minutes.
+# What this does not see: an action group that cannot reach the Logic App at all (disabled, deleted, a stale address). Azure
+# keeps no count of that. The morning look sees the first two as a change against main and turns red.
+resource "azapi_resource" "stop_failed" {
+  count = length(local.apps)
+
+  type      = "Microsoft.Insights/metricAlerts@2018-03-01"
+  name      = "alert-live-stop-failed"
+  parent_id = local.group
+  location  = "global"
+  tags      = local.tags
+
+  body = {
+    properties = {
+      description          = "The stop of the API ran and failed: the API is NOT off. Run the workflow live, step stop."
+      severity             = 1
+      enabled              = true
+      scopes               = [azapi_resource.stop[0].id]
+      targetResourceType   = "Microsoft.Logic/workflows"
+      targetResourceRegion = local.region
+      evaluationFrequency  = "PT1M"
+      windowSize           = "PT5M"
+      autoMitigate         = true
+      criteria = {
+        "odata.type" = "Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria"
+        allOf = [{
+          criterionType   = "StaticThresholdCriterion"
+          name            = "failed"
+          metricNamespace = "Microsoft.Logic/workflows"
+          metricName      = "RunsFailed"
+          operator        = "GreaterThan"
+          threshold       = 0
+          timeAggregation = "Total"
         }]
       }
       actions = [{ actionGroupId = azapi_resource.mail[0].id }]

@@ -19,6 +19,7 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 | `log-live` | Logs, at most 0.1 GB a day, kept 30 days | |
 | `alert-live-requests-five-minutes`, `alert-live-requests-day`, `ag-live-stop`, `logic-live-stop` | The automatic stop | |
 | `alert-live-errors`, `ag-live-mail` | A mail when the app answers with errors | |
+| `alert-live-stop-failed` | A mail through `ag-live-mail` when the stop ran and failed | |
 
 Every program runs `ghcr.io/oplf-svg/webhook-platform` by its fingerprint, named with its commit in [live.json](live.json). Before
 each look and deploy, `gh attestation verify` has to show that webhook-platform's `image.yml` built and signed it from `main` at
@@ -50,7 +51,16 @@ Azure bills each request that reaches a container app, also with one replica, an
 2. **By hand:** the workflow `live`, step `stop`, after the owner's approval: the same.
 3. **On again:** the workflow `live`, step `start`, or any deploy, after the owner's approval. The look names what a deploy
    changes, path by path: `body.properties.configuration.ingress.external` means that it turns the API on again.
-4. **The budget,** 10 a month on the group, mails the owners at 80 % spent and at 100 % expected. It stops nothing.
+4. **A stop that failed is not silent.** The mail of step 1 says only that the stop was started. If `logic-live-stop` runs and
+   fails, for example because `id-live-stop` may no longer change the app, the app is locked, or Azure refused the change, the
+   API is NOT off: `alert-live-stop-failed` (failed runs of the Logic App, more than 0 in five minutes, checked every minute)
+   mails the owners through `ag-live-mail`, which only mails and never starts the stop again. Then run the workflow `live`, step
+   `stop`. The Logic App tries its change again only on 408, 429 and 5xx, at most four times, 5 to 45 seconds apart (Azure's
+   default), and gives it five minutes in all: a refusal fails the run at once, a change that hangs after five minutes. A run
+   that succeeds is not checked again: if Azure accepted the change and never made it, no mail comes. **What it does not see:** an action group that cannot reach the Logic App at
+   all (Logic App disabled or deleted, or its address no longer valid). Azure keeps no count of such calls. The morning look
+   sees a disabled or deleted Logic App as a change against `main` and turns red, so that is found within a day, not minutes.
+5. **The budget,** 10 a month on the group, mails the owners at 80 % spent and at 100 % expected. It stops nothing.
 
 Two watches that stop nothing: more than two answers with an error (5xx) in 15 minutes mail the owners (`alert-live-errors`), and
 each morning the workflow `live` looks once by itself and turns red if what is live is not what `main` says (also when it is
@@ -104,7 +114,7 @@ network later. Not done, for that cost.
 |---|---|---|
 | The app, 0.25 vCPU and 0.5 GiB, one replica, idle | 0.000004 per vCPU-second and per GiB-second idle; 180,000 vCPU-s and 360,000 GiB-s free a month | 5.72 (7.88 if the free amount does not count against idle time) |
 | Each `/live/` page kept open all month | active vCPU 0.000034 per second while it is asked | up to about 4 |
-| Three metric alerts | 0.10 per time series a month | at most 0.30 |
+| Four metric alerts, one time series each | 0.10 per time series a month | at most 0.40 |
 | Key Vault, about 5,000 reads a month | 0.03 per 10,000 | about 0.02 |
 | Logs, at most 0.03 GB a day | 2.88 per GB beyond 5 GB a month free for the whole billing account | 0, at most 2.60 if others use the free 5 GB |
 | Logic App, a few runs | about 0.0002 per action | about 0 |
@@ -176,5 +186,7 @@ itself. This stack uses none of those. The first bill shows whether that holds.
   (Microsoft's pages name none).
 - Whether Azure's Entra functions answer in the database `postgres` as the job expects; the first run shows it.
 - Whether the stop's identity needs more than its three rights to change an app; the rehearsal shows it.
+- Whether `alert-live-stop-failed` mails when the Logic App fails: tested against a stand-in only, until its rehearsal (a lock
+  on `ca-live` that refuses the stop's change, a run of the Logic App, the mail, the lock taken away).
 - GitHub's deliveries that fail while the API is off are lost until somebody sends them again; a morning check of lost deliveries
   needs a new right of the App and comes later.
