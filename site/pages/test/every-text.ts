@@ -40,6 +40,7 @@ const ASKED: Record<string, unknown[][]> = {
   lines: [[1], [3]],
   at: [["X", "Y"]],
   moved: [["X", "Y"]],
+  counted: [["Google Cloud", "December 5, 2026", "AWS and Azure"]],
   older: [[1], [4]],
   old: [[7]],
   run: [[5]],

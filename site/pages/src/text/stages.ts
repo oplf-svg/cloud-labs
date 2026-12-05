@@ -87,8 +87,31 @@ export const changedFrom = (world = WORLD): string => {
   const newest = world.runs.map((run) => run.date).toSorted().at(-1)!;
   return new Date(Date.parse(newest) - CHANGED_DAYS * 86_400_000).toISOString();
 };
-/** /proof/ 1: the claims whose stage is another now than with the runs recorded by then, in the order of the claims. */
-export function changedSince(claims: Claim[], time: string, world = WORLD): { claim: Claim; before: Stage; now: Stage }[] {
+/** The first run on file that asked a cloud's copy of this site: a deploy with a line of that cloud. Null: none yet. */
+export const firstAsked = (cloud: string, world = WORLD): string | null =>
+  world.runs.filter((run) => run.kind === "deploy" && run.checks.some(({ lane }) => lane === cloud)).map(({ date }) => date).toSorted()[0] ?? null;
+
+/** A cloud that serves this site, counted only from the first run on file that asked its copy. */
+export interface Counted {
+  cloud: string;
+  from: string;
+}
+
+/** /proof/ 1: the claims whose stage is another now than with the runs recorded by then, in the order of the claims. Where a
+ * claim of the site moved only because a cloud's copy was first asked after then, `counted` names those clouds and that day:
+ * without them, it would not have moved. The stages are the same either way; this is only what the page says beside them. */
+export function changedSince(claims: Claim[], time: string, world = WORLD): { claim: Claim; before: Stage; now: Stage; counted: Counted[] }[] {
   const then = asOf(world, time);
-  return claims.map((claim) => ({ claim, before: stage(standing(claim), then), now: stage(standing(claim), world) })).filter(({ before, now }) => before !== now);
+  const late = world.site.flatMap((cloud) => {
+    const from = firstAsked(cloud, world);
+    return from !== null && from > time ? [{ cloud, from }] : [];
+  });
+  const earlier = { ...world, site: world.site.filter((cloud) => !late.some((one) => one.cloud === cloud)) };
+  return claims
+    .map((claim) => {
+      const [before, now] = [stage(standing(claim), then), stage(standing(claim), world)];
+      const onlyBy = claim.holds === "site" && late.length > 0 && earlier.site.length > 0 && stage(standing(claim), asOf(earlier, time)) === stage(standing(claim), earlier);
+      return { claim, before, now, counted: onlyBy ? late : [] };
+    })
+    .filter(({ before, now }) => before !== now);
 }

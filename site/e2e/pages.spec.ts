@@ -296,11 +296,14 @@ test("/proof/ 1: counts each stage, links to each claim, quotes the lines it sta
     const changed = page.locator("section.changed");
     await expect(changed.locator("h2")).toHaveCount(1);
     for (const link of await changed.locator("li a").all()) await expect(page.locator((await link.getAttribute("href"))!)).toHaveCount(1);
-    // What moved comes first; the claim follows whole, with its own full stop, and nothing after it.
+    // What moved comes first; the claim follows whole, with its own full stop, and after it at most the notes on a cloud whose
+    // copy is counted later, each a sentence of its own.
     for (const item of await changed.locator("li").all()) {
       const text = (await item.textContent())!;
       const claim = (await item.locator("a").textContent())!;
-      expect(text.endsWith(claim), text).toBe(true);
+      const notes = (await item.locator("span.counted").allTextContents()).map((note) => ` ${note}`).join("");
+      expect(text.endsWith(claim + notes), text).toBe(true);
+      for (const note of await item.locator("span.counted").allTextContents()) expect(note, note).toMatch(/^\p{Lu}.*\.$/u);
       expect(text, text).not.toMatch(/\.\s*[:;,]/);
     }
     // A link to each claim, to itself.
