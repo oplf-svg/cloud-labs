@@ -27,7 +27,7 @@ export const UNSAID = { ended: "end with an answer", none: "0 addresses with the
 
 export const RUNS: Run[] = byTime(file.runs as Run[]);
 export const DEPLOYS: Deploy[] = byTime(deploys.runs as Deploy[]);
-/** What each receiver's deploy asked its receiver as a stranger (scripts/import-receivers.mjs). None until the deploys print it. */
+/** What each receiver's deploy asked its receiver as a stranger (scripts/import-receivers.mjs), on file since the first import by import.yml. */
 export interface ReceiverRun {
   workflow: string;
   number: number;
