@@ -13,7 +13,9 @@ It lives in the project showcase-live, where no tier of the night has any role, 
   (`bootstrap/gcp/showcase.tf`).
 - `deploy/deploy.py`: look, apply, stop, start. Checks GitHub's signature of the image before it signs in to Google. Cloud Run
   takes no federated token directly, so each step becomes a service account of showcase-live: the look `live-look`, the rest
-  `live-deploy`.
+  `live-deploy`. After an apply that leaves the receiver on, it asks the receiver as a stranger: one delivery with a
+  well-formed wrong signature (must be 401 `refused`) and one without (must be 400 `malformed`), with a key made in the run and
+  no secret. It prints `ok`/`FAIL` lines that the site imports; a `FAIL` makes the job red.
 - `deploy/workflow.yml`: the workflow, which the owner copies to `.github/workflows/live-gcp.yml` unchanged.
 
 On again after a stop: the workflow live-gcp with start (a person approves it), once the last five minutes and the last day

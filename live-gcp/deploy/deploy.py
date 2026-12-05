@@ -2,7 +2,7 @@
 """Deploys the live feed's receiver to Google Cloud, and switches it off and on.
 
   deploy.py look     says what would change, and changes nothing
-  deploy.py apply    does that if it is still the same
+  deploy.py apply    does that if it is still the same; then, if the receiver is on, asks it as a stranger would
   deploy.py stop     makes the service's ingress internal, as the automatic stop does: from the internet it answers 404
   deploy.py start    makes it public again, only while live-gcp.json says on, and only once the stop's windows are quiet
 
@@ -18,6 +18,7 @@ import argparse
 import contextlib
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import pathlib
@@ -27,6 +28,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+import uuid
 
 LIVE = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS = LIVE.parent / "bootstrap" / "scripts"
@@ -374,6 +376,89 @@ class Terraform:
         # GitHub's webhook and the site need it. It is public: whoever has it can only send what GitHub signs, or read /live.json.
         address = json.loads(self("output", "-no-color", "-json")).get("address", {}).get("value")
         print(f"The service's address: {address or 'none yet'}")
+        return address
+
+
+# The receiver, asked as a stranger. After an apply that leaves it on, two deliveries go to its own GitHub feed: one with a
+# well-formed but wrong signature, one without any. Neither can be right, so no secret is read or needed: the wrong signature is
+# made with a key that exists only for this run. The lines are read by the site (site/scripts/import-receivers.mjs) and must keep
+# exactly this form; see the spec "the lines a receiver's deploy prints after asking its receiver as a stranger".
+
+HOOK = "/hooks/github-cloud-labs"
+TRIES, BETWEEN = 6, 10
+WAKING = {502, 503, 504}
+STRANGER = [
+    ("a delivery with a wrong signature", True, 401, "refused"),
+    ("a delivery without a signature", False, 400, "malformed"),
+]
+
+
+def made_up_run():
+    """A workflow_run event of no real run: ids that no run of cloud-labs has."""
+    return json.dumps({
+        "action": "completed",
+        "repository": {"id": 1, "full_name": f"{OWNER}/{REPO}"},
+        "workflow_run": {
+            "id": 1, "run_attempt": 1, "name": "stranger", "path": ".github/workflows/stranger.yml", "event": "push",
+            "head_branch": "main", "head_sha": "0" * 40, "status": "completed", "conclusion": "success",
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+        },
+    }, separators=(",", ":")).encode()
+
+
+def delivery(signed, body):
+    headers = {"Content-Type": "application/json", "X-GitHub-Event": "workflow_run", "X-GitHub-Delivery": str(uuid.uuid4())}
+    if signed:
+        # Well formed, so that the receiver reaches its check of the signature: with a key made here and thrown away.
+        headers["X-Hub-Signature-256"] = "sha256=" + hmac.new(os.urandom(32), body, "sha256").hexdigest()
+    return headers
+
+
+def asked(send, url, headers, body, sleep):
+    """The final answer, (status, body), or None. No answer and 502, 503 or 504 are tried again while the receiver wakes."""
+    last = None
+    for attempt in range(TRIES):
+        if attempt:
+            sleep(BETWEEN)
+        try:
+            status, _, answered = send("POST", url, headers, body)
+        except (OSError, http.client.HTTPException):
+            last = None
+            continue
+        last = (status, answered)
+        if status not in WAKING:
+            break
+    return last
+
+
+def judged(final, status, word):
+    """None when the answer is right, otherwise what came, in the spec's few words: never the body, an address or an id."""
+    if final is None:
+        return "no answer"
+    got, body = final
+    if got != status:
+        return f"HTTP {int(got):03d}"
+    try:
+        said = json.loads(body or b"")
+    except ValueError:
+        said = None
+    return None if said == {"result": word} else f"HTTP {got}, another answer"
+
+
+def as_a_stranger(address, state, send, sleep):
+    """Prints the stranger lines and says whether both were right. Nothing is asked while the receiver is off."""
+    if state != PUBLIC:
+        print("The receiver is off, so it was not asked as a stranger.", flush=True)
+        return True
+    if not address:
+        raise Stop("The service is on but has no address.")
+    url, body, right = address.rstrip("/") + HOOK, made_up_run(), True
+    print("The receiver, asked as a stranger:")
+    for what, signed, status, word in STRANGER:
+        got = judged(asked(send, url, delivery(signed, body), body, sleep), status, word)
+        print(f"ok   {what}: {word}" if got is None else f"FAIL {what}: {got}, should be {word}", flush=True)
+        right = right and got is None
+    return right
 
 
 # The parts of a plan that are read here, or that cannot change anything. A plan with any other part is not carried out.
@@ -514,8 +599,12 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if settings["on"] and standing(google, env) == INTERNAL:
                 # Switched on by a deploy: the same wait as for a start, before anything changes.
                 quiet_enough(google, env, settings, now())
-            terraform.apply()
-            print(f"{SERVICE}: {describe(standing(google, env))}")
+            address = terraform.apply()
+            state = standing(google, env)
+            print(f"{SERVICE}: {describe(state)}", flush=True)
+            if not as_a_stranger(address, state, send, sleep):
+                # Red only after both lines are printed. Nothing more is printed: the lines say what was wrong.
+                return 1
     except (Stop, Unusable) as problem:
         print(f"Stopped. {problem}")
         return 1
