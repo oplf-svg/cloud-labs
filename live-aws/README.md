@@ -83,6 +83,12 @@ another right, to someone else, or without its condition and its value,
 if anything makes Lambda call it (a queue or a stream), or if a rule of the stop has a second target: Terraform reads only what it
 made, so these would not show in a plan. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
 
+After each deploy that leaves the function on, the deploy asks it as a stranger would, at its own `hooks/github-cloud-labs`: once
+with a well-formed signature made with a key that is thrown away (it must answer 401 `{"result":"refused"}`), once without a
+signature (400 `{"result":"malformed"}`). No secret is read for it. Each is tried up to six times, ten seconds apart, while the
+function wakes (no answer, 502, 503, 504). The lines it prints are read word for word by the site's importer; a `FAIL` line makes
+the deploy red. While the function is off (it answers 429) it is not asked, and the deploy says so.
+
 ## What it costs (AWS's price pages, read on 1 December 2026)
 
 | | Price read | A month |

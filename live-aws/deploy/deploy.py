@@ -2,7 +2,7 @@
 """Deploys the live feed's receiver to AWS, and switches it off and on.
 
   deploy.py look     says what would change, and changes nothing
-  deploy.py apply    does that if it is still the same
+  deploy.py apply    does that if it is still the same, then asks the receiver as a stranger, if it is on
   deploy.py stop     sets the function's concurrency to 0, as the automatic stop does
   deploy.py start    puts it back as live-aws/infra declares it, only while live-aws.json says on, and arms the automatic stop again
 
@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import hashlib
 import hmac
+import http.client
 import json
 import os
 import pathlib
@@ -25,6 +26,9 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
+import uuid
 import zipfile
 
 LIVE = pathlib.Path(__file__).resolve().parents[1]
@@ -420,6 +424,7 @@ class Terraform:
         # GitHub's webhook and the site need it. It is public: whoever has it can only send what GitHub signs, or read /live.json.
         address = json.loads(self("output", "-no-color", "-json")).get("address", {}).get("value")
         print(f"The function's address: {address or 'none yet'}")
+        return address
 
 
 # The parts of a plan that are read here, or that cannot change anything. A plan with any other part is not carried out.
@@ -505,6 +510,101 @@ def prepare(token, env, run, work, settings, lock):
     return aws, terraform, plan, terraform.mark(plan, settings, env)
 
 
+# The receiver, asked as a stranger (the site's spec, spec-live-stranger-lines v1). The site's importer reads these lines word
+# for word, so they change only together with it.
+
+FEED = "hooks/github-cloud-labs"
+# Only the function's own public address in London: the deploy sends nothing anywhere else.
+ADDRESS = re.compile(r"https://[a-z0-9]{20,64}\.lambda-url\.eu-west-2\.on\.aws/?")
+# A made-up run that no real run is: GitHub's ids start far above 1.
+MADE_UP = json.dumps({
+    "action": "completed",
+    "workflow_run": {"id": 1, "run_attempt": 1, "name": "made up", "status": "completed", "conclusion": "success", "head_branch": "main",
+                     "event": "push", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"},
+    "repository": {"full_name": f"{OWNER}/{REPO}"},
+}, separators=(",", ":")).encode()
+ASKED = (
+    ("a delivery with a wrong signature", True, 401, "refused"),
+    ("a delivery without a signature", False, 400, "malformed"),
+)
+TRIES, APART = 6, 10
+# What a function that is waking up may answer. Any other answer is final.
+WAKING = {502, 503, 504}
+
+
+def post(url, body, headers, timeout=30):
+    """Status and at most 4 KB of body, or None when nothing answered. Never follows a redirect."""
+
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_):
+            return None
+
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        try:
+            got = urllib.request.build_opener(Stay).open(request, timeout=timeout)
+        except urllib.error.HTTPError as refusal:
+            got = refusal
+        with got:
+            # An answer cut off on the way is no answer, like none at all.
+            return got.status, got.read(4096)
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
+        return None
+
+
+def stranger(url, signed, send, sleep):
+    """One delivery as somebody without the secret would send it: well formed, signed with a key made here and thrown away, or
+    not signed at all. Tried while the function wakes. The final answer, or None."""
+    headers = {"Content-Type": "application/json", "X-GitHub-Event": "workflow_run", "X-GitHub-Delivery": str(uuid.uuid4()),
+               "User-Agent": "cloud-labs-live-aws-deploy"}
+    if signed:
+        headers["X-Hub-Signature-256"] = "sha256=" + hmac.new(os.urandom(32), MADE_UP, "sha256").hexdigest()
+    last = None
+    for attempt in range(TRIES):
+        if attempt:
+            sleep(APART)
+        answered = send(url, MADE_UP, headers)
+        if answered is not None and answered[0] not in WAKING:
+            return answered
+        # "no answer" only when no try got one at all.
+        last = answered or last
+    return last
+
+
+def judged(answered, status, result):
+    """'ok', or what came instead, in the words of the spec: never the body, an address or an id."""
+    if answered is None:
+        return "no answer"
+    got, body = answered
+    if got != status:
+        return f"HTTP {got}"
+    try:
+        same = json.loads(body) == {"result": result}
+    except ValueError:
+        same = False
+    return "ok" if same else f"HTTP {status}, another answer"
+
+
+def ask_as_stranger(address, state, send, sleep):
+    """After the final state: the receiver, asked twice as a stranger, if it is on. True when both answers were right."""
+    if state in (None, 0):
+        print("The receiver is off, so it was not asked as a stranger.")
+        return True
+    if not address or not ADDRESS.fullmatch(address):
+        raise Stop("The function is on, but its address is not a function's address in London, so it was not asked.")
+    url = address.rstrip("/") + "/" + FEED
+    print("The receiver, asked as a stranger:")
+    right = True
+    for what, signed, status, result in ASKED:
+        got = judged(stranger(url, signed, send, sleep), status, result)
+        if got == "ok":
+            print(f"ok   {what}: {result}", flush=True)
+        else:
+            right = False
+            print(f"FAIL {what}: {got}, should be {result}", flush=True)
+    return right
+
+
 def sign_in_with_github(step, env, send):
     needed, audience, _ = CLOUDS["aws"]
     if env.get("GITHUB_REPOSITORY") != f"{OWNER}/{REPO}":
@@ -518,7 +618,7 @@ def sign_in_with_github(step, env, send):
     return token
 
 
-def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):
+def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time, deliver=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
     args = parser.parse_args(argv)
@@ -575,10 +675,13 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if settings["on"] and standing(aws) == 0:
                 # Switched on by a deploy: the same wait as for a start, before anything changes.
                 quiet_enough(aws, settings, now())
-            terraform.apply()
+            address = terraform.apply()
             if settings["on"]:
                 rearm(aws)
-            print(f"{FUNCTION}: {describe(standing(aws))}")
+            state = standing(aws)
+            print(f"{FUNCTION}: {describe(state)}")
+            if not ask_as_stranger(address, state, deliver or post, sleep):
+                raise Stop("The receiver did not answer a stranger as it should.")
     except (Stop, Unusable) as problem:
         print(f"Stopped. {problem}")
         return 1
