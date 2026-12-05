@@ -8,7 +8,7 @@ export const fr: SiteWords = {
   menu: "Menu principal",
   languages: "Langues",
   home: "Accueil",
-  nav: { glance: "En un coup d'œil", proof: "Preuves", notes: "Notes", how: "Comment c'est fait", live: "En direct" },
+  nav: { glance: "En un coup d'œil", proof: "Preuves", notes: "Notes", how: "Comment c'est fait", live: "En direct", who: "Qui" },
   live: {
     title: "En direct de GitHub",
     lead: "Ce qu'ont fait l'horloge et les pipelines de cloud-labs, et ce qu'ils auraient dû faire et n'ont pas fait.",
@@ -41,6 +41,7 @@ export const fr: SiteWords = {
     flag: "Une vraie exécution : qu'était sa marque rouge ?",
     quiet: "Pannes silencieuses,",
     loud: "rendues visibles.",
+    who: (name, clouds) => `Je suis ${name}. Ici : un backend de webhooks qui traite chaque commande une seule fois, ce site sur ${clouds}, et les alarmes et tests qui attrapent ce qui échoue en silence.`,
     lead: (clouds) => `Les pires pannes ne font pas de bruit : un message traité deux fois, un total qui dérive, un contrôle qui passe pour la mauvaise raison. Ceci est un laboratoire public sur ${clouds} pour les attraper. Ici, rien n'est prouvé tant qu'un test qui pouvait échouer n'a pas réussi.`,
     proof: "Voir ce qui est prouvé",
     how: "Comment c'est fait",
@@ -261,8 +262,10 @@ export const fr: SiteWords = {
   },
   who: {
     title: "Qui a fait ce portfolio",
+    first: (name) => `Je suis ${name}. Je conçois et j'exploite des systèmes backend, cloud, données et IA, et je prouve chaque affirmation par un test qui pourrait échouer.`,
+    portfolio: "Voici mon portfolio public, et le « je » de ces pages, c'est moi.",
     lead: (name) => `Je suis ${name}, et voici mon portfolio public. Le « je » de ces pages, c'est moi.`,
-    line: (name) => `Dirigé et approuvé par ${name}. Le code, les tests et les textes sont écrits par Claude, un agent IA qui propose ses modifications sous sa propre identité.`,
+    line: "Je fixe la direction, je conçois les contrôles et j'approuve chaque merge et chaque déploiement. Claude, un agent d'IA, écrit le code et les tests sous sa propre identité GitHub.",
     mine: {
       title: "Ma part",
       list: [
