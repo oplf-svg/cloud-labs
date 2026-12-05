@@ -7,37 +7,48 @@ that passes for the wrong reason. The projects of this lab are built to catch th
 Nothing here counts as proven until a test that could have failed didn't.
 
 This repo holds what the other projects stand on: how GitHub Actions gets short-lived access to the three clouds, the
-checks of that access, and a site that shows what was found. The site runs on AWS and Azure. On Google Cloud there are
-the access and its checks, and nothing is deployed there yet.
+checks of that access, a site that shows what was found, and the live feed behind its page `/live/`. The site and a
+receiver of its own run on each of AWS, Azure and Google Cloud.
 
 ## The site
 
-Built once, and served by two clouds:
+Built once, and served by three clouds:
 
 - on AWS: https://d1uid3ba1puocj.cloudfront.net/
 - on Azure: https://ashy-bush-02adbbb10.8.azurestaticapps.net/
+- on Google Cloud: https://oplf-cloud-labs.web.app/ (Firebase Hosting, in a project of its own that has no billing)
 
-Both get the same bytes once both deploys are approved; each deploy is approved on its own.
+All get the same bytes once their deploys are approved; each deploy is approved on its own, and on Google a second
+approval moves the version from a preview to the live address.
 [Claims and their proof](https://d1uid3ba1puocj.cloudfront.net/proof/) says which claims are proven, and by which test.
 [Live from GitHub](https://d1uid3ba1puocj.cloudfront.net/live/) shows what GitHub's scheduler and the pipelines of
-cloud-labs did, and what they should have done and did not.
+cloud-labs did, and what they should have done and did not. Each copy's `/live/` reads no receiver but its own cloud's.
 
 ## What lives where
 
 | Folder | What it is |
 |---|---|
 | [bootstrap](bootstrap) | How GitHub Actions gets short-lived access to AWS, Azure and Google Cloud, which identities there are and what each may do, where Terraform state lives, and the night run |
-| [site](site) | The site, with its two deploys and their tests |
-| [live](live) | The receiver of GitHub's news of each run, for the page `/live/`: webhook-platform on Azure, in one container, staying through the night like the site and live-aws, with its automatic stop. Live since 3 December 2026; the stop was rehearsed |
-| [live-aws](live-aws) | The same receiver for the AWS copy of the site: webhook-platform's function on AWS Lambda, with a table, a secret and a stop of its own, and nothing shared with Azure. Live since 3 December 2026; the stop was rehearsed |
-| [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, and the site's deploy |
-| [stacks.json](stacks.json) | Every stack, the clouds it is on, and whether it stays or is destroyed |
+| [site](site) | The site, with its deploys to the three clouds and their tests |
+| [live](live) | The receiver of GitHub's news of each run, for the Azure copy of `/live/`: webhook-platform on Azure Container Apps, in one container. Live since 3 December 2026 |
+| [live-aws](live-aws) | The same receiver for the AWS copy: webhook-platform's function on AWS Lambda. Live since 3 December 2026 |
+| [live-gcp](live-gcp) | The same receiver for the Google copy: webhook-platform on Cloud Run, with Firestore. Live since 4 December 2026, and destroyed with both Google projects by 14 February 2027 |
+| [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, the site's deploy and the receivers' deploys |
+| [stacks.json](stacks.json) | Every stack, the clouds it is on, and whether it stays or is destroyed. The site's Google copy has no Terraform stack, so it is not listed there |
+
+The receivers share nothing: each has its own secret, state, identity and data, and none reaches another cloud. Each
+stays through the night like the site, and each has a budget of its own and a stop that needs no person: alerts on its
+requests switch it off. The stop was rehearsed on each cloud; on Google it was set off by hand and through its alerts'
+topic, not yet by the alerts themselves. [live](live) and [live-aws](live-aws) say what they cost; live-gcp does not
+yet.
 
 The night run compares the states with `stacks.json`, checks where each identity's rights end, and checks that the rules
-on GitHub are still in place. It destroys nothing yet.
+on GitHub are still in place. It destroys nothing yet. On Google it also checks that its identity is refused the Cloud
+Run services of the receiver's project, and once the Google receiver's end date in `stacks.json` has passed, its night
+turns red until it is gone.
 
-Every apply needs a person: from GitHub, only jobs in the `production` environment may deploy, and that environment
-waits for a reviewer. Nothing is deployed from a pull request. The bootstrap itself is applied by hand, with `run.sh`.
+Every apply needs a person: from GitHub, only jobs in an environment with a reviewer may deploy (`production` for the
+site, one environment per receiver). Nothing is deployed from a pull request. The bootstrap itself is applied by hand, with `run.sh`.
 
 ## Who made it
 
