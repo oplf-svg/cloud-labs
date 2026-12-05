@@ -21,7 +21,7 @@ export interface Job {
 }
 
 /** Secrets and variables that belong to no cloud. A new one has to be named here before any picture can be drawn. */
-export const NEUTRAL = ["PRIVATE_TERMS"];
+export const NEUTRAL = ["IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS"];
 /** The clouds' own sign-in actions: a job that uses one reaches that cloud, with or without a secret. */
 export const SIGN_IN: Record<string, string> = { "aws-actions/configure-aws-credentials": "aws", "azure/login": "azure", "google-github-actions/auth": "gcp" };
 /** Commands and literal names in a workflow that reach a cloud without a secret. Not every way there is: see the page's limits. */
@@ -43,13 +43,26 @@ const code = (lines: string[]) => lines.filter((line) => !line.trim().startsWith
 /** The artifacts that a job uploads or downloads, by their names. A download without a name takes them all, which stops the build. */
 function artifacts(file: string, id: string, lines: string[], action: "upload" | "download"): string[] {
   const names: string[] = [];
+  const indent = (line: string) => line.search(/\S/);
   lines.forEach((line, i) => {
-    if (!new RegExp(`uses:\\s*["']?actions/${action}-artifact@`).test(line)) return;
-    const indent = line.search(/\S/);
-    const after = lines.slice(i + 1).findIndex((next) => next.search(/\S/) <= indent);
-    const block = lines.slice(i + 1, after < 0 ? undefined : i + 1 + after);
-    const named = block.map((one) => /^\s*name:\s*([a-z0-9_.-]+)\s*$/.exec(one)?.[1]).filter((one) => one !== undefined);
-    if (named.length !== 1 || block.some((one) => /^\s*pattern:/.test(one))) fail(file, `an ${action} of ${id} without exactly one name`);
+    const uses = new RegExp(`^(\\s*(?:-\\s+)?)uses:\\s*["']?actions/${action}-artifact@`).exec(line);
+    if (!uses) return;
+    // The step's keys start where `uses` starts. Its first line is the one with the step's dash: this one, or one above it, as
+    // when the step's `if:` or `name:` comes first.
+    const column = uses[1]!.length;
+    const dash = (one: string) => /^(\s*)-\s+/.exec(one)?.[0].length === column;
+    let first = i;
+    while (first > 0 && !dash(lines[first]!) && indent(lines[first - 1]!) >= column - 2) first--;
+    if (!dash(lines[first]!)) fail(file, `an ${action} of ${id} without exactly one name`);
+    const after = lines.slice(first + 1).findIndex((next) => indent(next) < column);
+    const step = lines.slice(first, after < 0 ? undefined : first + 1 + after);
+    // Its inputs: the lines under its one `with:`.
+    const key = (one: string) => (dash(one) ? one.slice(column) : indent(one) === column ? one.trim() : null);
+    const withs = step.flatMap((one, j) => (/^with:\s*(?:#.*)?$/.test(key(one) ?? "") ? [j] : []));
+    const end = withs.length === 1 ? step.slice(withs[0]! + 1).findIndex((next) => indent(next) <= column) : -1;
+    const inputs = withs.length === 1 ? step.slice(withs[0]! + 1, end < 0 ? undefined : withs[0]! + 1 + end) : [];
+    const named = inputs.map((one) => /^\s*name:\s*([a-z0-9_.-]+)\s*$/.exec(one)?.[1]).filter((one) => one !== undefined);
+    if (named.length !== 1 || inputs.some((one) => /^\s*pattern:/.test(one))) fail(file, `an ${action} of ${id} without exactly one name`);
     names.push(named[0]!);
   });
   return names;

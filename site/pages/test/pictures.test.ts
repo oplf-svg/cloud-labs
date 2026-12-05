@@ -61,6 +61,10 @@ describe("the workflows, as the pictures read them", () => {
     // Google's live channel takes the mark through its deploy to the preview channel, and the files.
     expect(workflow("site.yml").jobs.find((one) => one.id === "release-gcp")!.reads).toEqual(["build", "deploy-gcp"]);
     expect(workflow("nightly-destroy.yml").jobs.find((one) => one.id === "tell")!.reads).toEqual(["aws", "azure", "gcp", "github"]);
+    // The import: fetch reads with no key, and propose, in its own environment, takes fetch's artifact and output.
+    const [fetch, propose] = workflow("import.yml").jobs;
+    expect([fetch!.id, fetch!.environment, fetch!.secrets, fetch!.clouds]).toEqual(["fetch", null, [], []]);
+    expect([propose!.id, propose!.needs, propose!.environment, propose!.reads, propose!.clouds]).toEqual(["propose", ["fetch"], "import", ["fetch"], []]);
   });
 
   it("stops at any form that it does not read, instead of leaving something out", () => {
@@ -126,6 +130,11 @@ describe("the workflows, as the pictures read them", () => {
     // An artifact is taken from the job that uploads it, also through the jobs in between.
     const made = yaml({ a: ["    steps:", "      - uses: actions/upload-artifact@v7", "        with:", "          name: site", "          path: out"], b: ["    needs: a"], c: ["    needs: b", "    steps:", "      - uses: actions/download-artifact@v8", "        with:", "          name: site"] });
     expect(readJobs(made, "x", CLOUDS)[2]!.reads).toEqual(["a"]);
+    // A step whose `if:` or `name:` comes before its `uses:` is read whole; the step's own name is not the artifact's.
+    const late = made.replace("      - uses: actions/upload-artifact@v7", "      - if: ${{ always() }}\n        name: Upload\n        uses: actions/upload-artifact@v7");
+    expect(readJobs(late, "x", CLOUDS)[2]!.reads).toEqual(["a"]);
+    expect(() => readJobs(late.replace("          name: site\n          path: out", "          path: out"), "x", CLOUDS)).toThrow(/upload of a without exactly one name/);
+    expect(() => readJobs(late.replace("        with:\n          name: site\n          path: out", "        with:\n          name: site\n        with:\n          path: out"), "x", CLOUDS)).toThrow(/upload of a without exactly one name/);
     expect(() => readJobs(made.replace("    needs: b\n", ""), "x", CLOUDS)).toThrow(/takes something from a without waiting/);
     expect(readJobs(yaml({ a: ["    steps:", "      - run: python3 site/deploy/deploy.py  apply aws"] }), "x", CLOUDS)[0]!.deploys).toBe(true);
   });
