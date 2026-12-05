@@ -8,7 +8,7 @@ export const en: SiteWords = {
   menu: "Main menu",
   languages: "Languages",
   home: "Home",
-  nav: { glance: "At a glance", proof: "Proof", notes: "Notes", how: "How it's built", live: "Live" },
+  nav: { glance: "At a glance", proof: "Proof", notes: "Notes", how: "How it's built", live: "Live", who: "Who" },
   live: {
     title: "Live from GitHub",
     lead: "What the clock and the pipelines of cloud-labs did, and what they should have done and did not.",
@@ -41,6 +41,7 @@ export const en: SiteWords = {
     flag: "A real run: what was its red mark?",
     quiet: "Silent failures,",
     loud: "made visible.",
+    who: (name, clouds) => `I'm ${name}. Here: a webhook backend that handles each order once, this site on ${clouds}, and the alarms and tests that catch what fails quietly.`,
     lead: (clouds) => `The worst failures make no noise: a message handled twice, a total that drifts, a check that passes for the wrong reason. This is a public lab on ${clouds} for catching them. Nothing here counts as proven until a test that could have failed didn't.`,
     proof: "See what is proven",
     how: "How it's built",
@@ -261,8 +262,9 @@ export const en: SiteWords = {
   },
   who: {
     title: "Who made this",
+    first: (name) => `I'm ${name}. I design and run systems across backend, cloud, data and AI, and I prove each claim with a test that could fail.`,
     lead: (name) => `I am ${name}, and this is my public portfolio. The “I” on these pages is me.`,
-    line: (name) => `Directed and approved by ${name}. Code, tests and texts are written by Claude, an AI agent that proposes its changes under an identity of its own.`,
+    line: "I set the direction, design the checks, and approve every merge and every deploy. Claude, an AI agent, writes the code and tests under its own identity on GitHub.",
     mine: {
       title: "What is mine",
       list: [

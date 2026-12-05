@@ -8,7 +8,7 @@ export const es: SiteWords = {
   menu: "Menú principal",
   languages: "Idiomas",
   home: "Inicio",
-  nav: { glance: "De un vistazo", proof: "Pruebas", notes: "Notas", how: "Cómo está hecho", live: "En directo" },
+  nav: { glance: "De un vistazo", proof: "Pruebas", notes: "Notas", how: "Cómo está hecho", live: "En directo", who: "Quién" },
   live: {
     title: "En directo desde GitHub",
     lead: "Lo que hicieron el reloj y las pipelines de cloud-labs, y lo que debieron hacer y no hicieron.",
@@ -41,6 +41,7 @@ export const es: SiteWords = {
     flag: "Una ejecución real: ¿qué era su marca roja?",
     quiet: "Fallas silenciosas,",
     loud: "a la vista.",
+    who: (name, clouds) => `Soy ${name}. Aquí: un backend de webhooks que procesa cada pedido una sola vez, este sitio en ${clouds}, y las alarmas y pruebas que detectan lo que falla en silencio.`,
     lead: (clouds) => `Las peores fallas no hacen ruido: un mensaje procesado dos veces, un total que se desvía, una comprobación que pasa por la razón equivocada. Este es un laboratorio público en ${clouds} para atraparlas. Aquí nada cuenta como probado hasta que una prueba que podía fallar no falló.`,
     proof: "Ver lo que está probado",
     how: "Cómo está hecho",
@@ -261,8 +262,9 @@ export const es: SiteWords = {
   },
   who: {
     title: "Quién hizo esto",
+    first: (name) => `Soy ${name}. Diseño y opero sistemas de backend, nube, datos e IA, y demuestro cada afirmación con una prueba que podría fallar.`,
     lead: (name) => `Soy ${name} y este es mi portafolio público. El «yo» de estas páginas soy yo.`,
-    line: (name) => `Dirigido y aprobado por ${name}. El código, las pruebas y los textos los escribe Claude, un agente de IA que propone sus cambios con una identidad propia.`,
+    line: "Yo fijo el rumbo, diseño las comprobaciones y apruebo cada merge y cada despliegue. Claude, un agente de IA, escribe el código y las pruebas con su propia identidad en GitHub.",
     mine: {
       title: "Lo que es mío",
       list: [

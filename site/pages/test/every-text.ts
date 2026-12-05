@@ -46,6 +46,8 @@ const ASKED: Record<string, unknown[][]> = {
   run: [[5]],
   lead: [["X"]],
   line: [["X"]],
+  first: [["X"]],
+  who: [["X", "Y"]],
   part: [["X"]],
   asked: [["X"]],
   stand: [[{ proven: 1, shown: 1, rehearsed: 1, planned: 0 }, 3], [{ proven: 2, shown: 2, rehearsed: 3, planned: 4 }, 11]],

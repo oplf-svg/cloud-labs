@@ -8,6 +8,7 @@ import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
 import { everyCloud } from "../../text/clouds.ts";
+import { OWNER } from "../../text/owner.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { LATEST, WORDS, recorderData, runsName, scoreTitle, wrongIn } from "../../text/recordings.ts";
 import { countOf } from "../../text/stages.ts";
@@ -33,6 +34,7 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
   <div class="hero">
     <div class="wide">
       <h1><span class="quiet">{words.hero.quiet}</span> <span class="loud">{words.hero.loud}</span></h1>
+      <p class="who">{words.hero.who(OWNER.name, everyCloud(lang))}</p>
       <p class="lead">{words.hero.lead(everyCloud(lang))}</p>
       <div class="actions">
         <a class="button first" href={to(lang, "/at-a-glance/")}>{words.hero.glance}</a>
