@@ -60,16 +60,28 @@ class LiveApart(unittest.TestCase):
         live = without_comments(text("bootstrap/azure/live.tf"))
         # What is given on the group and the container, and to whom.
         given = re.findall(r'resource "azurerm_role_assignment" "([a-z_]+)" \{(.*?)\n\}', live, re.S)
-        self.assertEqual({name for name, _ in given}, {"live", "live_grants", "live_register", "live_state", "live_look", "live_look_state", "live_stop"})
+        self.assertEqual({name for name, _ in given}, {"live", "live_grants", "live_register", "live_state", "live_look", "live_look_state", "live_stop", "live_see_look"})
         for name, body in given:
             with self.subTest(name):
                 self.assertNotRegex(body, r"destroy|nightly|census")
-                principal = re.search(r"principal_id\s*=\s*(\S+)", body).group(1)
-                self.assertIn(principal, {
-                    "azurerm_user_assigned_identity.live.principal_id",
-                    'azurerm_user_assigned_identity.ci["cloud-labs/plan"].principal_id',
-                    "azurerm_user_assigned_identity.live_stop.principal_id",
-                })
+                principals = re.findall(r"(?:principal_id\s*=|^\s*[a-z]+\s*=)\s*(azurerm_user_assigned_identity\S+\.principal_id|each\.value)\s*$", body, re.M)
+                if name == "live_see_look":
+                    # The one assignment for two: the live feed's identity and cloud-labs' plan, which may only read the plan identity.
+                    self.assertEqual(principals[-1], "each.value")
+                    principals = principals[:-1]
+                    self.assertEqual(len(principals), 2)
+                    self.assertIn('scope              = azurerm_user_assigned_identity.ci["cloud-labs/plan"].id', body)
+                    self.assertIn("azurerm_role_definition.live_see_look.", body)
+                    role = re.search(r'resource "azurerm_role_definition" "live_see_look" \{(.*?)\n\}', live, re.S).group(1)
+                    self.assertRegex(role, r'actions\s*=\s*\["Microsoft\.ManagedIdentity/userAssignedIdentities/read"\]')
+                else:
+                    self.assertEqual(len(principals), 1)
+                for principal in principals:
+                    self.assertIn(principal, {
+                        "azurerm_user_assigned_identity.live.principal_id",
+                        'azurerm_user_assigned_identity.ci["cloud-labs/plan"].principal_id',
+                        "azurerm_user_assigned_identity.live_stop.principal_id",
+                    })
         # The plan identity only reads there.
         for name in ("live_look", "live_look_state"):
             body = dict(given)[name]
