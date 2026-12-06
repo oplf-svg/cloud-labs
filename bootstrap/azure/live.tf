@@ -90,35 +90,6 @@ resource "azurerm_role_assignment" "live_look_state" {
   depends_on = [azurerm_storage_container.state]
 }
 
-# live/infra makes a Postgres role for cloud-labs' plan identity, so that the look before each deploy can read the inbox. It finds
-# that identity's object id by its name when it plans, so that no id is in the repo. So both identities that plan live/infra, the
-# live feed's own and cloud-labs' plan, may read that one identity: not the other identities in this group, not its credentials.
-# A role of its own rather than Reader, which would also read the identity's federated credentials.
-# The group's lock (state.tf) holds these two assignments too: to remove them, the lock comes off first, as for the state's.
-resource "azurerm_role_definition" "live_see_look" {
-  name              = "Live feed: see the look identity"
-  description       = "Reads one user-assigned identity, to learn its object id. Nothing else."
-  scope             = azurerm_resource_group.bootstrap.id
-  assignable_scopes = [azurerm_resource_group.bootstrap.id]
-
-  permissions {
-    actions     = ["Microsoft.ManagedIdentity/userAssignedIdentities/read"]
-    not_actions = []
-  }
-}
-
-resource "azurerm_role_assignment" "live_see_look" {
-  for_each = {
-    live = azurerm_user_assigned_identity.live.principal_id
-    look = azurerm_user_assigned_identity.ci["cloud-labs/plan"].principal_id
-  }
-
-  scope              = azurerm_user_assigned_identity.ci["cloud-labs/plan"].id
-  role_definition_id = azurerm_role_definition.live_see_look.role_definition_resource_id
-  principal_id       = each.value
-  principal_type     = "ServicePrincipal"
-}
-
 # The automatic stop. An alert starts a Logic App in the group, which acts as this identity. It can read container apps and
 # change them, in this group only. The pipelines cannot give such a role, so it is given here.
 resource "azurerm_user_assigned_identity" "live_stop" {

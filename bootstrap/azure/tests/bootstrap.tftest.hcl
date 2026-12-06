@@ -75,11 +75,6 @@ override_resource {
   values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000018" }
 }
 
-override_resource {
-  target = azurerm_role_definition.live_see_look
-  values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000019" }
-}
-
 # So has the census role, and so has the one identity that may hold it.
 override_resource {
   target = azurerm_role_definition.census
@@ -483,21 +478,6 @@ run "live" {
       && azurerm_role_assignment.live_look_state.role_definition_name == "Storage Blob Data Reader"
     )
     error_message = "cloud-labs' plan identity may look at the live feed, and only read."
-  }
-
-  # Both identities that plan live/infra may read cloud-labs' plan identity, to find its object id: that one identity, and only read it.
-  assert {
-    condition = (
-      azurerm_role_definition.live_see_look.permissions[0].actions == tolist(["Microsoft.ManagedIdentity/userAssignedIdentities/read"])
-      && length(azurerm_role_definition.live_see_look.permissions[0].not_actions) == 0
-      && length(coalesce(azurerm_role_definition.live_see_look.permissions[0].data_actions, [])) == 0
-      && azurerm_role_definition.live_see_look.assignable_scopes == tolist([azurerm_resource_group.bootstrap.id])
-      && toset([for a in values(azurerm_role_assignment.live_see_look) : a.principal_id]) == toset(["00000000-0000-0000-0000-000000000013", "00000000-0000-0000-0000-000000000016"])
-      && alltrue([for a in values(azurerm_role_assignment.live_see_look) : a.scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-github-bootstrap/providers/Microsoft.ManagedIdentity/userAssignedIdentities/plan"])
-      && alltrue([for a in values(azurerm_role_assignment.live_see_look) : a.principal_type == "ServicePrincipal"])
-      && alltrue([for a in values(azurerm_role_assignment.live_see_look) : a.role_definition_id == "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000019"])
-    )
-    error_message = "The live feed's identity and cloud-labs' plan may read cloud-labs' plan identity, that one only, and only read."
   }
 
   assert {
