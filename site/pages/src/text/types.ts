@@ -26,6 +26,8 @@ export interface Claim {
   project: string;
   /** Where it has to hold. How far it is follows from that, from its evidence and from what was recorded, see stage.ts. */
   holds: Holds;
+  /** A few words that tell this claim apart, as the text of the link to it. */
+  name: Text;
   signed?: true;
   often?: { kind: string; times: number; checks: string[] };
   seen?: { kind: string; checks: string[]; got: string };
