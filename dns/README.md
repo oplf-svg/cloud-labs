@@ -4,8 +4,9 @@ The owner's domain, `oplf.dev`, is registered with Cloudflare's registrar, and i
 what is in the zone and two looks at it. The domain stands in [names.json](names.json) and as the stack's default; a test keeps
 the two the same. The front door will be at the apex, decided later; the copies are at `aws.`, `azure.` and `gcp.oplf.dev`.
 
-Nothing here is applied yet, and no workflow runs it: agents do not change `.github/workflows`, so the jobs are for the owner to
-add (see the end of this page).
+Nothing here is applied yet, and no workflow runs it: agents do not change `.github/workflows`. The workflow is drafted as
+[deploy/workflow.yml](deploy/workflow.yml), which the owner copies to `.github/workflows/dns.yml` unchanged, once the bootstrap
+has the identity for it (see the end of this page).
 
 ## What the stack makes ([infra](infra))
 
@@ -70,14 +71,29 @@ resolvers. With no copy named yet it is red, because it checked no name.
 ## The token
 
 Cloudflare's token for the stack may only do this, for this one zone: Zone Read, DNS Write (records and DNSSEC), Zone Settings
-Write (always HTTPS, TLS), and SSL and Certificates Write (Universal SSL off). The looks take another, which may only read: Zone Read and DNS Read. Each is a secret of the environment
-`dns`, never in a variable of Terraform, so it is in no plan and no state.
+Write (always HTTPS, TLS), and SSL and Certificates Write (Universal SSL off). The looks take another, which may only read: Zone
+Read, DNS Read, Zone Settings Read, and SSL and Certificates Read (the plan reads what the stack sets). The stack's is a secret of the
+environment `dns`, the looks' of the environment `plan`; neither is ever a variable of Terraform, so it is in no plan and no state.
 
 ## What the owner adds
 
-- The environment `dns`: approval by the owner for every job, `main` only; the two tokens as secrets;
-  `DNS_COPIES` (and `DNS_HOMES` for Google's copy) once a copy answers for its name, and `DNS_PROOFS` as the clouds ask.
-- A workflow that plans and, after approval, applies [infra](infra), and a morning job that runs both looks.
+- The environment `dns`: approval by the owner for every job, `main` only; the token that changes the zone as `CLOUDFLARE_API_TOKEN`.
+- In bootstrap/aws: the role `gha-cloud-labs-dns` (only a job of this repo in `dns`, on `main`), with rights to read and write
+  `cloud-labs-dns/*` and nothing else; reading `cloud-labs-dns/*` for cloud-labs' plan role; and `bootstrap/dns.json` with its
+  subject, without which [deploy.py](deploy/deploy.py) does not apply. Until then the workflow is not registered with the tests
+  of the workflows (bootstrap/scripts/test_workflows.py), which need that subject.
+- The secret `CLOUDFLARE_LOOK_TOKEN` in the environment `plan`, and the variables `DNS_COPIES`, `DNS_HOMES` and `DNS_PROOFS` in
+  the repo.
+- [deploy/workflow.yml](deploy/workflow.yml) as `.github/workflows/dns.yml`: on a push to `main` that changes `dns/`, a look
+  (as cloud-labs' plan role, with the token that reads) and, after approval in `dns`, the apply of exactly what the look showed;
+  each morning the look alone, red if the zone is not what `main` says or if either look of the zone is red.
+
+## If the front door goes through Cloudflare
+
+The owner is weighing it: proxied names, Bot Fight Mode, a block of AI crawlers, a rate rule, and each copy reachable only through
+Cloudflare. Nothing of that is built. It would change, together: `proxied` of the names, from fixed to a setting; Universal SSL
+on again and Cloudflare's CAs in names.json; the looks' expectations (a proxied name is then right, and HSTS comes from the zone
+setting); and each copy's own wall, which only its cloud can hold.
 
 ```bash
 ./checks.sh   # everything that can be tested without Cloudflare

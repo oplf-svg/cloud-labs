@@ -11,6 +11,7 @@ if [ -n "${CI:-}" ]; then
 fi
 
 python3 -m unittest discover --start-directory look
+python3 -m unittest discover --start-directory deploy
 
 (
   cd infra
