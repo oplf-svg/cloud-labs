@@ -119,7 +119,7 @@ export const fr: SiteWords = {
     machines: { before: "La même chose pour les machines :", after: "Il ne dit rien qui ne soit pas sur ces pages." },
     night: { asOf: "Ce fichier, à la date du", run: "L'exécution de nuit qu'il lit", jobs: "Ses tâches" },
     runs: { title: (signIn) => `${signIn}, et les déploiements du site`, lead: "Les exécutions échouées restent dans la liste. Les mots sont ceux du test et du déploiement, en anglais ; là où l'un s'est terminé avant de rien dire, le site le dit avec ses propres mots.", newer: (last) => `Les exécutions de la connexion après la ${last}, et les déploiements suivants, ne sont peut-être pas encore ici.`, list: "La liste complète sur GitHub", run: (n) => `Exécution ${n}`, open: "Ouvrir sur GitHub" },
-    tally: "Combien d'affirmations à chaque étape", link: "Un lien vers cette affirmation",
+    tally: "Combien d'affirmations à chaque étape", link: "Lien",
     lines: (n) => `Ce que les exécutions ont dit : ${n} ${n === 1 ? "ligne" : "lignes"}`, at: (cloud, date) => `${cloud} : l'exécution enregistrée du ${date}`,
     changed: { title: (since) => `Changements depuis le ${since}`, lead: "Les affirmations dont les exécutions enregistrées depuis ont changé l'étape.", none: "Aucune affirmation n'a changé d'étape depuis.", moved: (from, to) => `Était ${from}, maintenant ${to}`, counted: (cloud, from, before) => `La copie de ${cloud} est comptée depuis le ${from} ; avant, cette page la jugeait sur ${before}.` },
     older: (n) => `${n} ${n === 1 ? "exécution plus ancienne" : "exécutions plus anciennes"}`,

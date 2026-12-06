@@ -222,6 +222,14 @@ does to it: `destroyed`, or `stays` with the reason why. A state that is not in 
 deployed which nobody declared, and the run fails, so no other stack can be deployed until that is settled. It looks at
 the names of the states only: what was made without one, or by hand, is for the budget alerts.
 
+A stack that the night should destroy has its Terraform in `<name>/infra/<cloud>`, or `<name>/infra` for one cloud, and
+that folder's backend must set the very place of its state, so a folder of the same name that is something else, such as
+a receiver whose state is out of the night's reach, is not destroyed from. The night also gives Terraform that place
+itself. The night installs the pinned Terraform, inits with the state it found, runs `terraform destroy` as `destroy`,
+and lists the state again: the stack is destroyed only when nothing is left in it. Terraform's own words are not
+printed, because they name accounts and resources; the log says which step failed, or how many resources are left. The
+first such stack is [nothing-left](../nothing-left).
+
 It also looks at GitHub, without any identity ([night_github.py](scripts/night_github.py)): whether the environments
 of all five repos, their subject templates and the protection of `main` are still as they should be. That notices a
 rule that is gone, and cannot prevent it. It is the only thing that sees a lost reviewer of `production`, because no

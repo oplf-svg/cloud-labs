@@ -3,6 +3,7 @@
 // site start with a slash and get the language of the page; everything else is a full address.
 import deploys from "../../../packages/core/data/deploys.json";
 import receivers from "../../../packages/core/data/receivers.json";
+import { CLOUDS as NAMED } from "./clouds.ts";
 import type { Link, Text } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
@@ -27,6 +28,13 @@ const newest = deploys.runs.toSorted((a, b) => a.date.localeCompare(b.date)).at(
 export const COPIES: { cloud: Cloud; host: string }[] = CLOUDS.map((cloud) => ({ cloud, host: (newest.hosts as Record<string, string>)[cloud]! }));
 export const RECEIVERS = receivers as Record<Cloud, string>;
 
+const cloudName = (cloud: Cloud) => NAMED.find(({ id }) => id === cloud)!.name;
+/** A link named in words, never by its address: the address is what a reader sees on hover. */
+const where = (href: string, cloud: Cloud, words: (name: string) => Text): Link => ({ href, text: words(cloudName(cloud)), cloud });
+const copy = (name: string): Text => ({ en: `The copy on ${name}`, es: `La copia en ${name}`, fr: `La copie sur ${name}` });
+const livePage = (name: string): Text => ({ en: `/live/ on ${name}`, es: `/live/ en ${name}`, fr: `/live/ sur ${name}` });
+const receiverOn = (name: string): Text => ({ en: `The receiver on ${name}`, es: `El receptor en ${name}`, fr: `Le récepteur sur ${name}` });
+
 export interface Live {
   id: string;
   what: Text;
@@ -48,7 +56,7 @@ export const LIVE: Live[] = typeset<Live[]>([
       es: "Abre las tres. Cada despliegue pregunta a las direcciones de su copia como lo haría un visitante, y guarda las respuestas en la página de evidencias.",
       fr: "Ouvrez les trois. Chaque déploiement interroge les adresses de sa copie comme le ferait un visiteur, et garde les réponses sur la page des preuves.",
     },
-    links: [...COPIES.map(({ cloud, host }) => named(`https://${host}/`, host, cloud)), claim("same-bytes")],
+    links: [...COPIES.map(({ cloud, host }) => where(`https://${host}/`, cloud, copy)), claim("same-bytes")],
   },
   {
     id: "live",
@@ -67,7 +75,7 @@ export const LIVE: Live[] = typeset<Live[]>([
       es: "Cada receptor conoce solo las ejecuciones que su propia nube oyó mientras estaba encendida.",
       fr: "Chaque récepteur ne connaît que les exécutions que son propre cloud a entendues pendant qu'il était allumé.",
     },
-    links: COPIES.map(({ cloud, host }) => named(`https://${host}/live/`, `${host}/live/`, cloud)),
+    links: COPIES.map(({ cloud, host }) => where(`https://${host}/live/`, cloud, livePage)),
   },
   {
     id: "receivers",
@@ -81,7 +89,7 @@ export const LIVE: Live[] = typeset<Live[]>([
       es: "Cada uno da sus ejecuciones en JSON: abre /live.json en cualquiera de ellos.",
       fr: "Chacun donne ses exécutions en JSON : ouvrez /live.json sur n'importe lequel.",
     },
-    links: (["azure", "aws", "gcp"] as const).map((cloud) => named(`${RECEIVERS[cloud]}/live.json`, `${new URL(RECEIVERS[cloud]).host}/live.json`, cloud)),
+    links: (["azure", "aws", "gcp"] as const).map((cloud) => where(`${RECEIVERS[cloud]}/live.json`, cloud, receiverOn)),
   },
 ]);
 
