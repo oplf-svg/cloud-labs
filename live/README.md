@@ -182,6 +182,9 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 8. In the portal: `job-live-roles` → Run now (the roles and the database); when it has succeeded, `job-live-migrate` → Run now
    (the tables); then `job-live-roles` once more (the app's rights on the tables). Then a pull request with `on` `true`; merge,
    look, approve: the app starts. After an image that brings a new table: `job-live-migrate`, then `job-live-roles`.
+   `job-live-roles` also makes the role `id-live-look` and gives it its columns, for `job-live-once`, which then counts every
+   morning by itself. Where the live feed was there before that job (December 2026): after the apply that makes it,
+   `job-live-roles` → Run now once; then `job-live-once` → Run now, and its log in Azure shows the three numbers.
 9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge and approve. Open `/live.json`
    a few times. Within minutes the API is off the internet and the mail is there. Then a pull request back to 50000; merge and
    approve, which also puts it back.

@@ -22,12 +22,13 @@ locals {
 
   # Nobody signs in to the database with a password: the server takes only tokens of Microsoft Entra ID (authConfig below).
   # Each program signs in as the identity that it runs as, with the identity's name as the database role. id-live-admin is the
-  # server's Entra administrator and is used by the job roles alone, to make the other two roles. id-live-migrate owns the
+  # server's Entra administrator and is used by the job roles alone, to make the other roles. id-live-migrate owns the
   # database platform and its tables. id-live-app is the app's role, which live/roles.sql gives what it may do. The API runs the
-  # worker in its own process, so they share one.
+  # worker in its own process, so they share one. id-live-look is the job once's: it may only read what the count needs.
   logins = {
     app     = { pool = 10 }
     migrate = { pool = 2 }
+    look    = { pool = 1 }
   }
   identities = toset(concat(keys(local.logins), ["admin"]))
 

@@ -88,6 +88,14 @@ override_resource {
 }
 
 override_resource {
+  target = azapi_resource.identity["look"]
+  values = {
+    id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-look"
+    output = { principal = "00000000-0000-0000-0000-0000000000ee", client = "00000000-0000-0000-0000-00000000eeeeee" }
+  }
+}
+
+override_resource {
   target = azapi_resource.identity["admin"]
   values = {
     id     = "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin"
@@ -146,7 +154,7 @@ run "before_there_is_an_image" {
 
   assert {
     condition = (
-      length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles)
+      length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles) + length(azapi_resource.once)
       + length(azapi_resource.stop) + length(azapi_resource_action.callback) + length(azapi_resource.action_group) + length(azapi_resource.alert)
       + length(azapi_resource.mail) + length(azapi_resource.errors) + length(azapi_resource.stop_failed) + length(azapi_resource.stop_gone)
     ) == 0
@@ -395,14 +403,34 @@ run "with_an_image" {
         PLATFORM_ROLES_MIGRATION_OBJECT_ID = "00000000-0000-0000-0000-0000000000bb"
         PLATFORM_ROLES_APP                 = "id-live-app"
         PLATFORM_ROLES_APP_OBJECT_ID       = "00000000-0000-0000-0000-0000000000aa"
+        PLATFORM_ROLES_LOOK                = "id-live-look"
+        PLATFORM_ROLES_LOOK_OBJECT_ID      = "00000000-0000-0000-0000-0000000000ee"
       })
     )
-    error_message = "The job roles is webhook-platform's own program from the same image: as id-live-admin it makes the roles and the database, as id-live-migrate the grants, each with a token of its own identity, and no password."
+    error_message = "The job roles is webhook-platform's own program from the same image: as id-live-admin it makes the roles and the database, as id-live-migrate the grants, each with a token of its own identity, and no password; and the look's role for id-live-look."
+  }
+
+  assert {
+    condition = (
+      azapi_resource.once[0].name == "job-live-once"
+      && azapi_resource.once[0].body.properties.template.containers[0].image == "ghcr.io/oplf-svg/webhook-platform@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      && jsonencode(azapi_resource.once[0].body.properties.template.containers[0].command) == jsonencode(["/usr/bin/dotnet"])
+      && jsonencode(azapi_resource.once[0].body.properties.template.containers[0].args) == jsonencode(["/app/worker/Platform.Worker.dll", "once"])
+      && azapi_resource.once[0].identity[0].identity_ids == tolist(["/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-look"])
+      && jsonencode({ for setting in azapi_resource.once[0].body.properties.template.containers[0].env : setting.name => setting.value }) == jsonencode({
+        PLATFORM_DATABASE          = "Host=psql-live-${substr(sha256(var.subscription_id), 0, 8)}.postgres.database.azure.com;Port=5432;Database=platform;Username=id-live-look;SSL Mode=VerifyFull;Maximum Pool Size=1"
+        PLATFORM_DATABASE_IDENTITY = "00000000-0000-0000-0000-00000000eeeeee"
+      })
+      && azapi_resource.once[0].body.properties.configuration.triggerType == "Schedule"
+      && azapi_resource.once[0].body.properties.configuration.scheduleTriggerConfig.cronExpression == "8 7 * * *"
+      && !can(azapi_resource.once[0].body.properties.configuration.secrets)
+    )
+    error_message = "The job once counts every morning before the look, as id-live-look alone, with its token and no password, and reads nothing from the vault."
   }
 
   assert {
     condition = alltrue([
-      for one in [azapi_resource.app[0], azapi_resource.migrate[0]] : !contains(one.identity[0].identity_ids, "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin")
+      for one in [azapi_resource.app[0], azapi_resource.migrate[0], azapi_resource.once[0]] : !contains(one.identity[0].identity_ids, "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin")
     ])
     error_message = "Only the job roles may act as the server's Entra administrator."
   }

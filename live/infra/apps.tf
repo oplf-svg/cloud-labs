@@ -175,7 +175,53 @@ resource "azapi_resource" "roles" {
             { name = "PLATFORM_ROLES_MIGRATION_OBJECT_ID", value = azapi_resource.identity["migrate"].output.principal },
             { name = "PLATFORM_ROLES_APP", value = "id-live-app" },
             { name = "PLATFORM_ROLES_APP_OBJECT_ID", value = azapi_resource.identity["app"].output.principal },
+            { name = "PLATFORM_ROLES_LOOK", value = "id-live-look" },
+            { name = "PLATFORM_ROLES_LOOK_OBJECT_ID", value = azapi_resource.identity["look"].output.principal },
           ])
+        }]
+      }
+    }
+  }
+
+  depends_on = [azapi_resource.administrator]
+}
+
+# The claim once, counted beside the database, because the database takes only Azure's own addresses and the look runs on
+# GitHub. Every morning at 07:08 UTC, 15 minutes before the look (live/deploy/workflow.yml), on its own: the look's identity only
+# reads its runs, and starts nothing. webhook-platform's own program, as id-live-look, which may only read inbox (feed, state,
+# body) and runs (repository, run_id, seen). It writes three numbers to its log and fails on a mismatch (live/deploy/once.py).
+# Seconds a day, so it costs nothing worth counting. It counts also while the app is stopped: it only reads.
+resource "azapi_resource" "once" {
+  count = length(local.apps)
+
+  type      = "Microsoft.App/jobs@2024-03-01"
+  name      = "job-live-once"
+  parent_id = local.group
+  location  = local.region
+  tags      = local.tags
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azapi_resource.identity["look"].id]
+  }
+
+  body = {
+    properties = {
+      environmentId = azapi_resource.environment.id
+      configuration = {
+        triggerType           = "Schedule"
+        replicaTimeout        = 120
+        replicaRetryLimit     = 0
+        scheduleTriggerConfig = { cronExpression = "8 7 * * *", parallelism = 1, replicaCompletionCount = 1 }
+      }
+      template = {
+        containers = [{
+          name      = "once"
+          image     = local.apps.one
+          command   = ["/usr/bin/dotnet"]
+          args      = ["/app/worker/Platform.Worker.dll", "once"]
+          resources = local.size
+          env       = local.signs_in.look
         }]
       }
     }

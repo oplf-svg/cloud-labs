@@ -67,6 +67,7 @@ STACK = {
     "azapi_resource.logs",
     "azapi_resource.mail[0]",
     "azapi_resource.migrate[0]",
+    "azapi_resource.once[0]",
     "azapi_resource.roles[0]",
     "azapi_resource.server",
     "azapi_resource.stop[0]",
@@ -74,14 +75,14 @@ STACK = {
     "azapi_resource.stop_gone[0]",
     "azapi_resource.vault",
     "azapi_resource_action.callback[0]",
-    *(f'azapi_resource.identity["{name}"]' for name in ("admin", "app", "migrate")),
+    *(f'azapi_resource.identity["{name}"]' for name in ("admin", "app", "look", "migrate")),
     'azapi_resource.reads["app/feeds-json"]',
 }
 
 # What holds no data and no address that someone else knows, and so may be made again.
 REMADE = {
     "azapi_resource.action_group", "azapi_resource.alert", "azapi_resource.app", "azapi_resource.environment_logs", "azapi_resource.errors",
-    "azapi_resource.mail", "azapi_resource.migrate", "azapi_resource.roles", "azapi_resource.stop", "azapi_resource.stop_failed",
+    "azapi_resource.mail", "azapi_resource.migrate", "azapi_resource.once", "azapi_resource.roles", "azapi_resource.stop", "azapi_resource.stop_failed",
     "azapi_resource.stop_gone", "azapi_resource_action.callback",
 }
 

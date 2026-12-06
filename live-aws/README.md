@@ -39,7 +39,9 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
   ([bootstrap/aws/live.tf](../bootstrap/aws/live.tf)). It makes and changes no role and no right: the receiver's three roles
   and what they may do are the bootstrap's, where the owner reads them in the plan. It may only hand each to its service.
 - AWS gives the night's role delete rights in the whole account. So a deny, `live-aws-apart`, on all 15 roles of the three tiers
-  lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items.
+  lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items. One
+  exception: cloud-labs' plan role, which looks before each deploy, may Scan the table, to check that each stored delivery was
+  worked on once. Nothing else of the items, and no other role.
 - The workload boundary, which every role that a pipeline makes carries, denies everything on the receiver to every role but the
   receiver's three. So no pipeline can make a role of another name that reaches it. To fit AWS's limit, the boundary names the
   receiver by pattern: **in CloudWatch, Lambda, EventBridge, CloudWatch Logs, Systems Manager, SNS and IAM roles under

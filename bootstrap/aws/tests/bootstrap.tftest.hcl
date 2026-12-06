@@ -584,7 +584,7 @@ run "live_aws" {
       && length(aws_iam_role_policy_attachment.live_aws_apart) == 15
       && alltrue([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Effect == "Deny"])
       && contains(one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"]), "arn:aws:dynamodb:eu-west-2:111122223333:table/live")
-      && alltrue([for a in ["dynamodb:DeleteTable", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:Scan", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory", "lambda:InvokeFunction", "lambda:UpdateFunctionCode", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "logs:GetLogEvents", "logs:FilterLogEvents", "cloudwatch:SetAlarmState"] :
+      && alltrue([for a in ["dynamodb:DeleteTable", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:BatchGetItem", "dynamodb:PartiQLSelect", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory", "lambda:InvokeFunction", "lambda:UpdateFunctionCode", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "logs:GetLogEvents", "logs:FilterLogEvents", "cloudwatch:SetAlarmState"] :
         !anytrue([for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
       ])
       && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoReachAround"]) == { Sid = "NoReachAround", Effect = "Deny", Action = ["events:UpdateEventBus", "ssm:GetParametersByPath"], Resource = ["arn:aws:events:eu-west-2:111122223333:event-bus/default", "arn:aws:ssm:eu-west-2:111122223333:parameter/", "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver"] }
@@ -598,6 +598,25 @@ run "live_aws" {
       }
     )
     error_message = "Every other role of the pipelines, the night's too, may only look at the receiver: never delete it, call it, read its items or its secret, also not by path."
+  }
+
+  # The one read of its items: a Scan of the table, for cloud-labs' plan role alone, to check seen == stored before each deploy.
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "OnlyThePlanCountsItsItems"]) == {
+        Sid       = "OnlyThePlanCountsItsItems"
+        Effect    = "Deny"
+        Action    = "dynamodb:Scan"
+        Resource  = ["arn:aws:dynamodb:eu-west-2:111122223333:table/live", "arn:aws:dynamodb:eu-west-2:111122223333:table/live/*"]
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-plan" } }
+      }
+      # The first deny leaves Scan, and only Scan, to the second.
+      && [for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : d if startswith(d, "dynamodb:")] == ["dynamodb:Describe*", "dynamodb:GetResourcePolicy", "dynamodb:List*", "dynamodb:Scan"]
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws_look.policy).Statement : s if s.Sid == "CountItsItems"]) == { Sid = "CountItsItems", Effect = "Allow", Action = ["dynamodb:Scan"], Resource = "arn:aws:dynamodb:eu-west-2:111122223333:table/live" }
+      && aws_iam_role_policy.live_aws_look.role == aws_iam_role.ci["cloud-labs/plan"].name
+      && length([for s in jsondecode(aws_iam_role_policy.live_aws_look.policy).Statement : s if s.Effect == "Allow" && anytrue([for a in flatten([s.Action]) : can(regex("^dynamodb:(GetItem|BatchGetItem|Query|PartiQL|GetRecords|\\*)", a))])]) == 0
+    )
+    error_message = "Of the receiver's items, only cloud-labs' plan role may read anything, and only by a Scan of the table."
   }
 
   # Else an apply role could make a workload role of another name, with rights on the receiver.
