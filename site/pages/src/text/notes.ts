@@ -96,4 +96,42 @@ export const NOTES = typeset<Note[]>([
     },
     evidence: [pull(3)],
   },
+  {
+    slug: "the-alarm-mail-that-went-nowhere",
+    date: "2026-12-06",
+    title: { en: "The alarm mail that went nowhere", es: "El correo de alarma que no iba a ninguna parte", fr: "Le mail d'alarme qui n'allait nulle part" },
+    summary: {
+      en: "On AWS, every alert went to a mail topic that had no address on it.",
+      es: "En AWS, cada alerta iba a un tema de correo que no tenía ninguna dirección.",
+      fr: "Sur AWS, chaque alerte allait vers un sujet de mail qui n'avait aucune adresse.",
+    },
+    happened: [
+      {
+        en: "On AWS, the alerts of this site go to one mail topic: the budget, the receiver's alarm on requests, and the two alarms of its stop. On 6 December a stop that starts and fails was rehearsed, and its mail was looked for and not found. The topic had no address to deliver to. It had published eight messages since 3 December and delivered none.",
+        es: "En AWS, las alertas de este sitio van a un mismo tema de correo: el presupuesto, la alarma de peticiones del receptor y las dos alarmas de su parada. El 6 de diciembre se ensayó una parada que arranca y falla, y se buscó su correo sin encontrarlo. El tema no tenía ninguna dirección a la que entregar. Había publicado ocho mensajes desde el 3 de diciembre y no había entregado ninguno.",
+        fr: "Sur AWS, les alertes de ce site vont vers un même sujet de mail : le budget, l'alarme de requêtes du récepteur et les deux alarmes de son arrêt. Le 6 décembre, un arrêt qui démarre et échoue a été essayé, et son mail a été cherché sans être trouvé. Le sujet n'avait aucune adresse où livrer. Il avait publié huit messages depuis le 3 décembre et n'en avait livré aucun.",
+      },
+      {
+        en: "So the two rehearsals of 3 December had shown that the alarm goes off and publishes, not that a mail arrives. The proof page said that it mailed.",
+        es: "Así que los dos ensayos del 3 de diciembre habían mostrado que la alarma salta y publica, no que llega un correo. La página de evidencias decía que avisaba por correo.",
+        fr: "Les deux essais du 3 décembre avaient donc montré que l'alarme se déclenche et publie, pas qu'un mail arrive. La page des preuves disait qu'elle prévenait par mail.",
+      },
+    ],
+    silent: {
+      en: "Everything AWS shows was in order: the alarm went off, the topic took the message, nothing failed. A mail that never comes is not an error anywhere; only someone waiting for it would miss it. The address is put on the topic by hand, so that no address is in the code, and nothing looked whether it had been.",
+      es: "Todo lo que muestra AWS estaba en orden: la alarma saltó, el tema aceptó el mensaje, nada falló. Un correo que nunca llega no es un error en ninguna parte; solo lo echaría de menos alguien que lo esperara. La dirección se pone a mano en el tema, para que ninguna dirección esté en el código, y nada miraba si se había puesto.",
+      fr: "Tout ce que montre AWS était en ordre : l'alarme s'est déclenchée, le sujet a pris le message, rien n'a échoué. Un mail qui n'arrive jamais n'est une erreur nulle part ; seul quelqu'un qui l'attend le remarquerait. L'adresse est mise à la main sur le sujet, pour qu'aucune adresse ne soit dans le code, et rien ne regardait si elle l'avait été.",
+    },
+    now: {
+      en: "On 6 December the owner put an address on the topic and confirmed it, and a test message reached the inbox. The stop that starts and fails was then rehearsed again, and its mail came two seconds after the stop failed. The proof page now says what the rehearsals on AWS showed and what they did not. A guard that turns AWS's morning look red when the topic has no confirmed address is being built; until it is in, nothing stops this from happening again.",
+      es: "El 6 de diciembre el dueño puso una dirección en el tema y la confirmó, y un mensaje de prueba llegó al buzón. Después se volvió a ensayar la parada que arranca y falla, y su correo llegó dos segundos después de que fallara la parada. La página de evidencias dice ahora lo que mostraron los ensayos en AWS y lo que no. Se está construyendo una guarda que pone en rojo la revisión de la mañana de AWS cuando el tema no tiene una dirección confirmada; hasta que esté puesta, nada impide que vuelva a pasar.",
+      fr: "Le 6 décembre, le propriétaire a mis une adresse sur le sujet et l'a confirmée, et un message d'essai est arrivé dans la boîte. L'arrêt qui démarre et échoue a ensuite été essayé de nouveau, et son mail est arrivé deux secondes après l'échec de l'arrêt. La page des preuves dit maintenant ce que les essais sur AWS ont montré et ce qu'ils n'ont pas montré. Un garde-fou qui fait passer au rouge la revue du matin d'AWS quand le sujet n'a aucune adresse confirmée est en cours ; tant qu'il n'est pas en place, rien n'empêche que cela recommence.",
+    },
+    evidence: [
+      { href: `${LABS}/blob/main/bootstrap/aws/live.tf`, text: { en: "The topic, with no address in the code", es: "El tema, sin ninguna dirección en el código", fr: "Le sujet, sans aucune adresse dans le code" } },
+      { href: `${LABS}/blob/main/live-aws/infra/stop.tf`, text: { en: "The alarms of the stop on AWS", es: "Las alarmas de la parada en AWS", fr: "Les alarmes de l'arrêt sur AWS" } },
+      pull(43),
+      pull(45),
+    ],
+  },
 ]);

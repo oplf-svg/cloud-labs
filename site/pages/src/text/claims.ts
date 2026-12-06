@@ -22,14 +22,14 @@ const path = (name: string): Link => ({ href: file(`site/${name}`), text: { en: 
 const tests = (path: string): Link => ({ href: file(path), text: { en: "The tests", es: "Las pruebas", fr: "Les tests" } });
 
 /**
- * The stop's own alarm on each cloud, one sentence each: what sets it off, how it was rehearsed (each mail seen in the owner's
- * inbox), and what it does not see. A cloud of clouds.json without one here stops the tests.
+ * The stop's own alarm on each cloud, one sentence each: what sets it off, how it was rehearsed, and what it does not see. A mail
+ * is said to have come only where it was seen in the owner's inbox; on AWS until 6 December one was published and never delivered. A cloud of clouds.json without one here stops the tests.
  */
 export const STOP_ALARMS: Record<string, Text> = {
   aws: {
-    en: "On AWS, the alarm live-stop-not-started mails when EventBridge cannot start the stop, and the rule live-stop-failed when the stop runs and fails. Rehearsed on 3 December: twice the stop's role was refused, and twice the alarm went off within two minutes, until the role was put right. That rehearsal covered only a stop that does not start.",
-    es: "En AWS, la alarma live-stop-not-started avisa por correo cuando EventBridge no puede arrancar la parada, y la regla live-stop-failed cuando la parada se ejecuta y falla. Ensayado el 3 de diciembre: dos veces se le negó el permiso al rol de la parada, y dos veces la alarma saltó en menos de dos minutos, hasta que se corrigió el rol. Ese ensayo cubrió solo una parada que no arranca.",
-    fr: "Sur AWS, l'alarme live-stop-not-started prévient par mail quand EventBridge ne peut pas démarrer l'arrêt, et la règle live-stop-failed quand l'arrêt s'exécute et échoue. Essayé le 3 décembre : deux fois le rôle de l'arrêt a été refusé, et deux fois l'alarme s'est déclenchée en moins de deux minutes, jusqu'à ce que le rôle soit corrigé. Cet essai n'a couvert qu'un arrêt qui ne démarre pas.",
+    en: "On AWS, the alarm live-stop-not-started goes off when EventBridge cannot start the stop, and the rule live-stop-failed when the stop runs and fails; both publish to one mail topic. Rehearsed on 3 December: twice the stop's role was refused, and twice the alarm went off and published within two minutes, until the role was put right; no mail reached anyone, because the topic had no address to deliver to until 6 December. Rehearsed on 6 December, once the address was on, with a stop that starts and fails: the stop was refused the change it makes, the mail of live-stop-failed came two seconds after the stop failed, and the receiver stayed on. A mail of live-stop-not-started has not been seen yet.",
+    es: "En AWS, la alarma live-stop-not-started salta cuando EventBridge no puede arrancar la parada, y la regla live-stop-failed cuando la parada se ejecuta y falla; las dos publican en un mismo tema de correo. Ensayado el 3 de diciembre: dos veces se le negó el permiso al rol de la parada, y dos veces la alarma saltó y publicó en menos de dos minutos, hasta que se corrigió el rol; ningún correo llegó a nadie, porque el tema no tuvo una dirección a la que entregar hasta el 6 de diciembre. Ensayado el 6 de diciembre, ya con la dirección puesta, con una parada que arranca y falla: a la parada se le negó el cambio que hace, el correo de live-stop-failed llegó dos segundos después de que fallara la parada, y el receptor siguió encendido. Todavía no se ha visto un correo de live-stop-not-started.",
+    fr: "Sur AWS, l'alarme live-stop-not-started se déclenche quand EventBridge ne peut pas démarrer l'arrêt, et la règle live-stop-failed quand l'arrêt s'exécute et échoue ; les deux publient sur un même sujet de mail. Essayé le 3 décembre : deux fois le rôle de l'arrêt a été refusé, et deux fois l'alarme s'est déclenchée et a publié en moins de deux minutes, jusqu'à ce que le rôle soit corrigé ; aucun mail n'a atteint personne, parce que le sujet n'a eu aucune adresse où livrer jusqu'au 6 décembre. Essayé le 6 décembre, une fois l'adresse en place, avec un arrêt qui démarre et échoue : l'arrêt s'est vu refuser le changement qu'il fait, le mail de live-stop-failed est arrivé deux secondes après l'échec de l'arrêt, et le récepteur est resté allumé. Aucun mail de live-stop-not-started n'a encore été vu.",
   },
   azure: {
     en: "On Azure, the alert alert-live-stop-failed mails when the stop runs and fails. Rehearsed on 5 December: a lock on the app refused the stop's change, and the mail came three and a half minutes after the stop ran; the receiver never went off. It does not see an alert that cannot reach the stop at all: the morning look finds a stop that is turned off or gone, within a day.",
@@ -53,6 +53,47 @@ export function stopLimit(clouds = CLOUDS): Text {
   const missing = clouds.filter(({ id }) => !(id in STOP_ALARMS)).map(({ id }) => id);
   if (missing.length > 0) throw new Error(`no stop alarm is said for ${missing.join(", ")}`);
   return Object.fromEntries(LANGS.map((lang) => [lang, [...clouds.map(({ id }) => STOP_ALARMS[id]![lang]), STOP_UNSEEN[lang]].join(" ")])) as Text;
+}
+
+/** What the claim once says before and after its counts on each cloud. */
+const ONCE_BEFORE: Text = {
+  en: "It holds for what is in that database: calls to other systems come later. 106 of 106 deliberate mistakes are noticed, 105 of them for the right reason. The run of pull request 8 notices all 179 that there are now. Since 3 December it answers /live/ in each cloud of this site, but no storm has been run there yet. On 5 December GitHub's real delivery about run 47570220886 of this site's deploy was sent again by hand from the webhook's settings: the receiver in each cloud of this site answered \"already here\", and /live.json stayed the same, with no run in it twice. That is written here by hand, this once: GitHub keeps those answers on a page that only the owner can see, and nothing imports them.",
+  es: "Vale para lo que está en esa base de datos: las llamadas a otros sistemas vendrán después. Se detectan 106 de 106 errores deliberados, 105 de ellos por la razón correcta. La ejecución de la pull request 8 detecta los 179 que hay ahora. Desde el 3 de diciembre responde a /live/ en cada nube de este sitio, pero allí aún no se ha lanzado ninguna tormenta. El 5 de diciembre se volvió a enviar a mano, desde la configuración del webhook, la entrega real de GitHub sobre la ejecución 47570220886 del despliegue de este sitio: el receptor de cada nube de este sitio respondió «already here», y /live.json no cambió, sin ninguna ejecución dos veces. Eso se escribe aquí a mano, esta vez: GitHub guarda esas respuestas en una página que solo ve el propietario, y nada las importa.",
+  fr: "Cela vaut pour ce qui est dans cette base de données : les appels à d'autres systèmes viendront plus tard. 106 erreurs volontaires sur 106 sont repérées, dont 105 pour la bonne raison. L'exécution de la pull request 8 repère les 179 qu'il y a maintenant. Depuis le 3 décembre, il répond à /live/ dans chaque cloud de ce site, mais aucune tempête n'y a encore été lancée. Le 5 décembre, la vraie livraison de GitHub sur l'exécution 47570220886 du déploiement de ce site a été renvoyée à la main depuis les réglages du webhook : le récepteur de chaque cloud de ce site a répondu « already here », et /live.json est resté le même, sans aucune exécution deux fois. C'est écrit ici à la main, cette fois : GitHub garde ces réponses sur une page que seul le propriétaire voit, et rien ne les importe.",
+};
+const ONCE_ON: Text = {
+  en: "On 6 December, run by run, what each receiver counted was compared with the deliveries in its own store.",
+  es: "El 6 de diciembre se comparó, ejecución por ejecución, lo que contó cada receptor con las entregas de su propio almacén.",
+  fr: "Le 6 décembre, exécution par exécution, ce que chaque récepteur a compté a été comparé aux livraisons de son propre stockage.",
+};
+/** Each cloud's count of 6 December, one sentence each, written by hand from its look's log. A cloud without one stops the tests. */
+export const ONCE_COUNTS: Record<string, Text> = {
+  aws: {
+    en: "On AWS, read by its look: 316 runs, 316 equal, no mismatch.",
+    es: "En AWS, leído por su revisión: 316 ejecuciones, 316 iguales, ninguna diferencia.",
+    fr: "Sur AWS, lu par sa revue : 316 exécutions, 316 égales, aucun écart.",
+  },
+  azure: {
+    en: "On Azure the same count runs inside Azure, as a job of its own, because the database takes no address from outside; the job succeeded on 6 December, and the look reads only whether it succeeded.",
+    es: "En Azure el mismo recuento se hace dentro de Azure, con una tarea propia, porque la base de datos no acepta ninguna dirección de fuera; la tarea salió bien el 6 de diciembre, y la revisión solo lee si salió bien.",
+    fr: "Sur Azure, le même compte se fait dans Azure, par une tâche à part, parce que la base de données n'accepte aucune adresse de l'extérieur ; la tâche a réussi le 6 décembre, et la revue lit seulement si elle a réussi.",
+  },
+  gcp: {
+    en: "On Google Cloud, read by its look: 189 runs, 189 equal, no mismatch.",
+    es: "En Google Cloud, leído por su revisión: 189 ejecuciones, 189 iguales, ninguna diferencia.",
+    fr: "Sur Google Cloud, lu par sa revue : 189 exécutions, 189 égales, aucun écart.",
+  },
+};
+const ONCE_AFTER: Text = {
+  en: "It does not show a crash in the middle of a delivery, which only the storms in CI do, nor a delivery sent again after the receiver has forgotten it.",
+  es: "No muestra una caída a mitad de una entrega, que solo muestran las tormentas en CI, ni una entrega reenviada cuando el receptor ya la ha olvidado.",
+  fr: "Cela ne montre ni un plantage au milieu d'une livraison, que seules les tempêtes en CI montrent, ni une livraison renvoyée après que le récepteur l'a oubliée.",
+};
+/** The limit of the claim once: what it says, then each cloud's count in the order of clouds.json, then what it does not show. */
+export function onceLimit(clouds = CLOUDS): Text {
+  const missing = clouds.filter(({ id }) => !(id in ONCE_COUNTS)).map(({ id }) => id);
+  if (missing.length > 0) throw new Error(`no count of once is said for ${missing.join(", ")}`);
+  return Object.fromEntries(LANGS.map((lang) => [lang, [ONCE_BEFORE[lang], ONCE_ON[lang], ...clouds.map(({ id }) => ONCE_COUNTS[id]![lang]), ONCE_AFTER[lang]].join(" ")])) as Text;
 }
 
 export const CLAIMS = typeset<Claim[]>([
@@ -256,11 +297,7 @@ export const CLAIMS = typeset<Claim[]>([
       es: "Ningún evento se pierde ni se procesa dos veces, y los falsificados se rechazan.",
       fr: "Aucun événement n'est perdu ni traité deux fois, et les faux sont refusés.",
     },
-    limit: {
-      en: "It holds for what is in that database: calls to other systems come later. 106 of 106 deliberate mistakes are noticed, 105 of them for the right reason. The run of pull request 8 notices all 179 that there are now. Since 3 December it answers /live/ in each cloud of this site, but no storm has been run there yet. On 5 December GitHub's real delivery about run 47570220886 of this site's deploy was sent again by hand from the webhook's settings: the receiver in each cloud of this site answered \"already here\", and /live.json stayed the same, with no run in it twice. That is written here by hand, this once: GitHub keeps those answers on a page that only the owner can see, and nothing imports them. It does not show a crash in the middle of a delivery, which only the storms in CI do, nor a delivery sent again after the receiver has forgotten it.",
-      es: "Vale para lo que está en esa base de datos: las llamadas a otros sistemas vendrán después. Se detectan 106 de 106 errores deliberados, 105 de ellos por la razón correcta. La ejecución de la pull request 8 detecta los 179 que hay ahora. Desde el 3 de diciembre responde a /live/ en cada nube de este sitio, pero allí aún no se ha lanzado ninguna tormenta. El 5 de diciembre se volvió a enviar a mano, desde la configuración del webhook, la entrega real de GitHub sobre la ejecución 47570220886 del despliegue de este sitio: el receptor de cada nube de este sitio respondió «already here», y /live.json no cambió, sin ninguna ejecución dos veces. Eso se escribe aquí a mano, esta vez: GitHub guarda esas respuestas en una página que solo ve el propietario, y nada las importa. No muestra una caída a mitad de una entrega, que solo muestran las tormentas en CI, ni una entrega reenviada cuando el receptor ya la ha olvidado.",
-      fr: "Cela vaut pour ce qui est dans cette base de données : les appels à d'autres systèmes viendront plus tard. 106 erreurs volontaires sur 106 sont repérées, dont 105 pour la bonne raison. L'exécution de la pull request 8 repère les 179 qu'il y a maintenant. Depuis le 3 décembre, il répond à /live/ dans chaque cloud de ce site, mais aucune tempête n'y a encore été lancée. Le 5 décembre, la vraie livraison de GitHub sur l'exécution 47570220886 du déploiement de ce site a été renvoyée à la main depuis les réglages du webhook : le récepteur de chaque cloud de ce site a répondu « already here », et /live.json est resté le même, sans aucune exécution deux fois. C'est écrit ici à la main, cette fois : GitHub garde ces réponses sur une page que seul le propriétaire voit, et rien ne les importe. Cela ne montre ni un plantage au milieu d'une livraison, que seules les tempêtes en CI montrent, ni une livraison renvoyée après que le récepteur l'a oubliée.",
-    },
+    limit: onceLimit(),
     evidence: [
       { href: `${ONCE}/actions/runs/45502320270`, text: { en: "The run", es: "La ejecución", fr: "L'exécution" } },
       { href: `${ONCE}/actions/runs/47173088332`, text: { en: "The run of pull request 8", es: "La ejecución de la pull request 8", fr: "L'exécution de la pull request 8" } },
@@ -269,6 +306,8 @@ export const CLAIMS = typeset<Claim[]>([
       { href: `${ONCE}/blob/${ONCE_AT}/crash/count.py`, text: { en: "Counted from outside", es: "Contado desde fuera", fr: "Compté de l'extérieur" } },
       { href: `${ONCE}/blob/${ONCE_AT}/crash/wrong.py`, text: { en: "The mistakes it noticed", es: "Los errores que detectó", fr: "Les erreurs repérées" } },
       { href: `${ONCE}/actions/runs/45492467609`, text: { en: "The red run before it", es: "La ejecución roja anterior", fr: "L'exécution rouge d'avant" } },
+      { href: `${LABS}/actions/runs/47689250700`, text: { en: "The count on AWS, 6 December", es: "El recuento en AWS, 6 de diciembre", fr: "Le compte sur AWS, 6 décembre" } },
+      { href: `${LABS}/actions/runs/47689250686`, text: { en: "The count on Google Cloud, 6 December", es: "El recuento en Google Cloud, 6 de diciembre", fr: "Le compte sur Google Cloud, 6 décembre" } },
     ],
   },
   {
@@ -438,6 +477,7 @@ export const CLAIMS = typeset<Claim[]>([
       { href: file("bootstrap/aws/tests/bootstrap.tftest.hcl"), text: { en: "The mail it may send on AWS", es: "El correo que puede enviar en AWS", fr: "Le mail qu'elle peut envoyer sur AWS" } },
       { href: `${LABS}/pull/43`, text: { en: "The first refusal on AWS, rehearsed", es: "La primera negativa en AWS, ensayada", fr: "Le premier refus sur AWS, essayé" } },
       { href: `${LABS}/pull/45`, text: { en: "The second refusal on AWS, rehearsed", es: "La segunda negativa en AWS, ensayada", fr: "Le second refus sur AWS, essayé" } },
+      { href: file("live-aws/infra/stop.tf"), text: { en: "The rule on AWS for a stop that fails", es: "La regla en AWS para una parada que falla", fr: "La règle sur AWS pour un arrêt qui échoue" } },
       { href: `${LABS}/pull/81`, text: { en: "The alarm on Azure", es: "La alarma en Azure", fr: "L'alarme sur Azure" } },
       { href: `${LABS}/pull/80`, text: { en: "The alarms on Google Cloud", es: "Las alarmas en Google Cloud", fr: "Les alarmes sur Google Cloud" } },
     ],

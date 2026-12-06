@@ -77,8 +77,8 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     if (path.startsWith("/fr/")) await isPrintedFrench(page);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  // Ten pages, in three languages, the file for machines and the licences of what others wrote.
-  expect(seen.size).toBe(32);
+  // Eleven pages, in three languages, the file for machines and the licences of what others wrote.
+  expect(seen.size).toBe(35);
   expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual(["/builds/third-party.txt", "/status.json"]);
 });
 
