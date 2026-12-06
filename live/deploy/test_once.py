@@ -69,19 +69,20 @@ class Once(unittest.TestCase):
         _, broken = checked(Pretended([ran("Succeeded", "2026-12-07T05:23:31Z")]))
         self.assertIsNone(broken)
 
-    def test_a_job_that_never_ran_is_red_once_it_is_old_enough(self):
+    def test_a_job_that_never_ran_is_red(self):
         _, broken = checked(Pretended([], made="2026-12-01T10:00:00Z"))
-        self.assertEqual(broken, "once was not counted: the job has no run that ended in the last 26 hours.")
+        self.assertEqual(broken, "once was not counted: the job has no run that ended.")
 
-    def test_a_job_made_today_that_has_not_run_yet_is_not_red(self):
+    def test_a_job_made_today_that_has_not_run_yet_is_red_too(self):
+        # Nobody counted yet, so nothing may pass as held: after the apply, the runbook starts the job by hand.
         out, broken = checked(Pretended([ran("Running", "2026-12-08T07:20:00Z")], made="2026-12-08T06:00:00Z"))
-        self.assertIsNone(broken)
-        self.assertIn("has not counted yet", out)
+        self.assertEqual(broken, "once was not counted: the job has no run that ended.")
+        self.assertNotIn("counted at", out)
 
-    def test_no_job_yet_is_nothing_to_check(self):
+    def test_no_job_is_red(self):
         out, broken = checked(Pretended(job=False))
-        self.assertIsNone(broken)
-        self.assertIn("no job yet", out)
+        self.assertEqual(broken, "once was not counted: there is no job job-live-once.")
+        self.assertEqual(out, "")
 
     def test_a_run_without_a_time_is_red(self):
         _, broken = checked(Pretended([ran("Succeeded", None)]))
@@ -122,6 +123,11 @@ class Morning(unittest.TestCase):
         code, out = self.look(Pretended([ran("Failed", "2026-12-08T07:08:02Z")]))
         self.assertEqual(code, 1)
         self.assertIn("Stopped. once does not hold, or could not be counted: the job's newest run says Failed.", out)
+
+    def test_no_job_is_red(self):
+        code, out = self.look(Pretended(job=False))
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. once was not counted: there is no job job-live-once.", out)
 
 
 class Fixed(datetime.datetime):

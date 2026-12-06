@@ -83,7 +83,8 @@ morning at 07:08 UTC, 15 minutes before the look: webhook-platform's own program
 `id-live-look`, which may only read `inbox (feed, state, body)` and `runs (repository, run_id, seen)` (the job `roles` makes it).
 For each run it counts the worker's `seen` against the done deliveries of GitHub's feeds about it, writes `runs checked N,
 seen==stored N, mismatches N` to its log in Azure, and fails on any mismatch. The look only reads the job's runs: red when the
-newest one that ended did not succeed, or is older than 26 hours. The three numbers stay in Azure's log, which the look's
+newest one that ended did not succeed, or is older than 26 hours, and also when there is no job or no run of it that ended
+(what nobody counted does not pass as held). The three numbers stay in Azure's log, which the look's
 identity may not read; the job runs for seconds a day, so it costs nothing worth counting.
 
 The address that starts the Logic App carries a signature. Whoever has it can only switch the API off. It is in the state and in
