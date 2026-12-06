@@ -104,7 +104,7 @@ export const fr: SiteWords = {
   },
   proof: {
     title: "Les affirmations et leurs preuves",
-    lead: "Une affirmation monte par étapes : essayée, montrée, prouvée. Chacune demande un test public qui aurait pu échouer et n'a pas échoué. Une affirmation peut redescendre : sa dernière exécution décide.",
+    lead: "Une affirmation monte par étapes : essayée, montrée, prouvée. Chacune demande un test public qui aurait pu échouer et n'a pas échoué. Une affirmation redescend si une exécution ultérieure échoue.",
     filter: "Afficher les affirmations pour", everyone: "Tout le monde",
     stages: { proven: "Prouvée", shown: "Montrée", rehearsed: "Essayée", planned: "À venir" },
     about: {
@@ -125,7 +125,8 @@ export const fr: SiteWords = {
       kinds: { signIn: "Test de connexion", deploy: "Déploiement du site", receiver: "Récepteur interrogé comme un inconnu" },
       none: "aucune exécution enregistrée pour l'instant", old: (days) => `vieux de plus de ${days} jours`,
       stale: "Ces étapes sont peut-être dépassées ; rien ne les contrôle à nouveau avant la prochaine importation.",
-      limit: "Ce sont les dates des exécutions enregistrées quand cette page a été construite. L'horloge de GitHub est chargée de réimporter les preuves une fois par semaine, mais peut démarrer en retard ou pas du tout. Chaque importation est une pull request que le propriétaire approuve : une semaine sautée, pour l'une ou l'autre raison, fait donc apparaître l'avertissement.",
+      at: (day, time) => `le ${day} à ${time} UTC`,
+      limit: (when) => `Ce sont les dates des exécutions enregistrées quand cette page a été construite. L'horloge de GitHub est chargée de réimporter les preuves ${when}, mais peut démarrer en retard ou pas du tout. Chaque importation est une pull request que le propriétaire approuve : une semaine sautée, pour l'une ou l'autre raison, fait donc apparaître l'avertissement.`,
     },
   },
   how: {

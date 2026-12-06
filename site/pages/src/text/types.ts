@@ -115,7 +115,11 @@ export interface SiteWords {
     };
     older: (n: number) => string;
     /** /proof/ 4: the date of the newest run on file of each kind, and a warning when one is more than some days old. */
-    asOf: { title: string; kinds: Record<"signIn" | "deploy" | "receiver", string>; none: string; old: (days: number) => string; stale: string; limit: string };
+    asOf: { title: string; kinds: Record<"signIn" | "deploy" | "receiver", string>; none: string; old: (days: number) => string; stale: string;
+      /** When GitHub's clock is asked to import, from import.yml: the day of the week and the time in UTC. */
+      at: (day: string, time: string) => string;
+      limit: (when: string) => string;
+    };
   };
   how: {
     title: string; lead: string;

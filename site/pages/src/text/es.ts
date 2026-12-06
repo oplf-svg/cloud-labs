@@ -104,7 +104,7 @@ export const es: SiteWords = {
   },
   proof: {
     title: "Las afirmaciones y sus pruebas",
-    lead: "Una afirmación sube por etapas: ensayada, mostrada, probada. Cada una necesita una prueba pública que podía haber fallado y no falló. Una afirmación puede bajar: decide su ejecución más reciente.",
+    lead: "Una afirmación sube por etapas: ensayada, mostrada, probada. Cada una necesita una prueba pública que podía haber fallado y no falló. Una afirmación baja si una ejecución posterior falla.",
     filter: "Mostrar las afirmaciones para", everyone: "Todos",
     stages: { proven: "Probada", shown: "Mostrada", rehearsed: "Ensayada", planned: "Por venir" },
     about: {
@@ -125,7 +125,8 @@ export const es: SiteWords = {
       kinds: { signIn: "Prueba de inicio de sesión", deploy: "Despliegue del sitio", receiver: "Receptor preguntado como un extraño" },
       none: "aún no hay ninguna ejecución registrada", old: (days) => `de hace más de ${days} días`,
       stale: "Estas etapas pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación.",
-      limit: "Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al reloj de GitHub que reimporte las pruebas una vez por semana, pero puede empezar tarde o no empezar. Cada importación es una pull request que aprueba el dueño, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.",
+      at: (day, time) => `los ${day} a las ${time} UTC`,
+      limit: (when) => `Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al reloj de GitHub que reimporte las pruebas ${when}, pero puede empezar tarde o no empezar. Cada importación es una pull request que aprueba el dueño, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.`,
     },
   },
   how: {
