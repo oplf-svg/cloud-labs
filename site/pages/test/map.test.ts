@@ -17,7 +17,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(185);
+    expect(RESOURCES.length).toBe(183);
     expect(RESOURCES.filter((one) => one.stack === "site/infra/aws").map((one) => `${one.type}.${one.name}`).toSorted()).toEqual([
       "aws_cloudfront_distribution.site", "aws_cloudfront_function.edge", "aws_cloudfront_function.headers", "aws_cloudfront_origin_access_control.site", "aws_s3_bucket.site", "aws_s3_bucket_lifecycle_configuration.site",
       "aws_s3_bucket_ownership_controls.site", "aws_s3_bucket_policy.site", "aws_s3_bucket_public_access_block.site", "aws_s3_bucket_versioning.site",
