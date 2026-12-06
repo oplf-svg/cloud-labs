@@ -863,18 +863,125 @@ class State(unittest.TestCase):
             deploy.has_state(aws, ENV)
 
 
+TOPIC = "arn:aws:sns:eu-west-2:111122223333:live-aws-mail"
+# The look must never print where a mail goes.
+ADDRESS_OF_THE_OWNER = "owner@example.com"
+
+
+def subscription(arn, endpoint=ADDRESS_OF_THE_OWNER):
+    return {"SubscriptionArn": arn, "Owner": "111122223333", "Protocol": "email", "Endpoint": endpoint, "TopicArn": TOPIC}
+
+
+CONFIRMED = subscription(f"{TOPIC}:0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0")
+
+
+class Mails(unittest.TestCase):
+    """The stop mails through the topic live-aws-mail, and only a subscription that the owner confirmed by hand delivers them."""
+
+    def ask(self, answer):
+        asked = []
+
+        def aws(*arguments, missing=None):
+            asked.append((arguments, missing))
+            if isinstance(answer, Exception):
+                raise answer
+            if answer is None:
+                return None
+            return {"Subscriptions": answer}
+
+        out = io.StringIO()
+        with redirect_stdout(out):
+            try:
+                deploy.someone_hears_the_mails(aws, "111122223333")
+                problem = None
+            except deploy.Stop as stopped:
+                problem = stopped
+        self.assertEqual(asked, [(("sns", "list-subscriptions-by-topic", "--topic-arn", TOPIC), {"NotFound"})])
+        self.assertNotIn(ADDRESS_OF_THE_OWNER, out.getvalue() + str(problem))
+        return problem, out.getvalue()
+
+    def test_a_confirmed_subscription_is_counted_and_not_shown(self):
+        self.assertEqual(self.ask([CONFIRMED]), (None, "live-aws-mail: 1 confirmed subscription.\n"))
+        second = subscription(f"{TOPIC}:1b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0", "other@example.com")
+        self.assertEqual(self.ask([CONFIRMED, subscription("PendingConfirmation"), second])[1], "live-aws-mail: 2 confirmed subscriptions.\n")
+
+    def test_none_confirmed_is_red(self):
+        # As it was from 2 to 6 December 2026: no subscription at all. Then one made and never confirmed, one taken away, one of
+        # another topic that AWS would never list here, and answers without a name.
+        for subscriptions in ([], [subscription("PendingConfirmation")], [subscription("Deleted")],
+                              [subscription("arn:aws:sns:eu-west-2:111122223333:live-aws-mail-other:0b1c2d3e")],
+                              [subscription("arn:aws:sns:eu-west-2:444455556666:live-aws-mail:0b1c2d3e")], [{}], [subscription(None)]):
+            with self.subTest(subscriptions=subscriptions):
+                problem, out = self.ask(subscriptions)
+                self.assertIsInstance(problem, deploy.Stop)
+                self.assertIn("no confirmed subscription", str(problem))
+                self.assertEqual(out, "live-aws-mail: 0 confirmed subscriptions.\n")
+
+    def test_no_topic_is_red(self):
+        problem, out = self.ask(None)
+        self.assertIn("is not there", str(problem))
+        self.assertEqual(out, "")
+
+    def test_a_refusal_is_red_and_says_only_its_code(self):
+        # Until the owner has applied bootstrap/aws, AWS refuses the plan role this read. Through the real helper: what AWS writes
+        # besides the code is never shown, even if it held an address.
+        def run(command, **_):
+            if command[1] == "sts":
+                return subprocess.CompletedProcess(command, 0, json.dumps({"Credentials": {"AccessKeyId": "a", "SecretAccessKey": "b", "SessionToken": "c"}}), "")
+            return subprocess.CompletedProcess(command, 254, "", f"An error occurred (AuthorizationError) when calling ListSubscriptionsByTopic: {ADDRESS_OF_THE_OWNER}")
+
+        out = io.StringIO()
+        with deploy.workplace(ENV) as work, redirect_stdout(out), self.assertRaises(deploy.Refused) as refused:
+            deploy.someone_hears_the_mails(deploy.sign_in_to_aws("token", ENV, run, work)[1], ENV["AWS_ACCOUNT_ID"])
+        self.assertEqual(str(refused.exception), "AWS refused sns list-subscriptions-by-topic: AuthorizationError.")
+        self.assertEqual(out.getvalue(), "")
+
+    def test_the_real_aws_command_prints_nothing_of_the_answer(self):
+        answer = json.dumps({"Subscriptions": [CONFIRMED]})
+
+        def run(command, **_):
+            if command[1] == "sts":
+                return subprocess.CompletedProcess(command, 0, json.dumps({"Credentials": {"AccessKeyId": "a", "SecretAccessKey": "b", "SessionToken": "c"}}), "")
+            self.assertEqual(command[1:5], ["sns", "list-subscriptions-by-topic", "--topic-arn", TOPIC])
+            return subprocess.CompletedProcess(command, 0, answer, "")
+
+        out = io.StringIO()
+        with deploy.workplace(ENV) as work, redirect_stdout(out):
+            deploy.someone_hears_the_mails(deploy.sign_in_to_aws("token", ENV, run, work)[1], ENV["AWS_ACCOUNT_ID"])
+        self.assertEqual(out.getvalue(), "live-aws-mail: 1 confirmed subscription.\n")
+
+
 class Morning(unittest.TestCase):
-    def look(self, the_plan, once=None):
+    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule"):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
         once = once or (lambda aws: print(deploy.once.line(1, 1, 0)))
         out = io.StringIO()
         with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
-                mock.patch.object(deploy, "prepare", lambda *a, **k: (None, None, the_plan, "f" * 64)), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (lambda *a, **k: {"Subscriptions": list(subscriptions)}, None, the_plan, "f" * 64)), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(deploy.once, "check", once):
-            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": "schedule", "GITHUB_OUTPUT": output.name}, run=world.run, send=world.send, fetch=lambda path: None)
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, run=world.run, send=world.send, fetch=lambda path: None)
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
+
+    def test_every_look_counts_who_hears_the_mails(self):
+        for event in ("schedule", "push"):
+            with self.subTest(event=event):
+                code, out, _ = self.look(plan(), event=event)
+                self.assertEqual(code, 0)
+                self.assertIn("live-aws-mail: 1 confirmed subscription.\n", out)
+                code, out, written = self.look(plan(), subscriptions=[subscription("PendingConfirmation")], event=event)
+                self.assertEqual((code, written), (1, ""))
+                self.assertIn("Stopped. Nobody would get a mail of the stop", out)
+                self.assertNotIn(ADDRESS_OF_THE_OWNER, out)
+
+    def test_a_red_once_does_not_hide_the_mails(self):
+        def broken(aws):
+            raise deploy.once.Broken("once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
+
+        code, out, _ = self.look(plan(), once=broken, subscriptions=[])
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. Nobody would get a mail of the stop", out)
 
     def test_all_well_is_green_and_gives_no_fingerprint(self):
         self.assertEqual(self.look(plan())[0::2], (0, ""))

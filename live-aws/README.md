@@ -85,6 +85,9 @@ another right, to someone else, or without its condition and its value,
 if anything makes Lambda call it (a queue or a stream), or if a rule of the stop has a second target: Terraform reads only what it
 made, so these would not show in a plan. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
 
+Every look is also red if the topic `live-aws-mail` has no confirmed subscription: then nobody would get the stop's mails
+(as from 2 to 6 December 2026). It prints only how many there are, never where they go. Then: subscribe and confirm (step 4 below).
+
 Every look also reads the claim `once` from the table itself ([deploy/once.py](deploy/once.py)): one scan, three fields, and for
 each run the receiver's count `seen` against the deliveries stored about it. It prints only `runs checked N, seen==stored N,
 mismatches N`, and any mismatch makes it red: a delivery worked on twice, or lost. The look's role needs `dynamodb:Scan` on the
@@ -123,8 +126,8 @@ They are written into the release's windows B to D.
    `gha-cloud-labs-live-aws`, the receiver's three roles (`live-receiver`, `live-stop`, `live-start-stop`) with their rights,
    the deny `live-aws-apart` on the 15 roles, two new denies in the workload boundary, the bucket's statements, the topic
    `live-aws-mail` and the budget `live-aws`.
-4. In the console, SNS → Topics → `live-aws-mail` → Create subscription → Email, your address; confirm from the mail. Billing →
-   Cost allocation tags → activate `stack` (AWS takes up to a day).
+4. In the console, SNS → Topics → `live-aws-mail` → Create subscription → Email, your address; confirm from the mail. Every
+   look is red until one is confirmed. Billing → Cost allocation tags → activate `stack` (AWS takes up to a day).
 5. Merge. Add the workflow: copy [deploy/workflow.yml](deploy/workflow.yml) unchanged to `.github/workflows/live-aws.yml` and
    push it. `test_workflows.py` holds both to the same rules and fails if they differ.
 6. The secret for GitHub, a new one, never the one of any other receiver: on the Mac `openssl rand -hex 32 | pbcopy`. In the

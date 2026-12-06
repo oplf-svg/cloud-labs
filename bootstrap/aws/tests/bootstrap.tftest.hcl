@@ -619,6 +619,28 @@ run "live_aws" {
     error_message = "Of the receiver's items, only cloud-labs' plan role may read anything, and only by a Scan of the table."
   }
 
+  # Where the stop's mails go: only cloud-labs' plan role may list the subscriptions, and only of the topic live-aws-mail, so that
+  # every look can count them.
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_iam_role_policy.live_aws_look.policy).Statement : s if s.Sid == "CountWhoHearsTheMails"]) == {
+        Sid = "CountWhoHearsTheMails", Effect = "Allow", Action = ["sns:ListSubscriptionsByTopic"], Resource = "arn:aws:sns:eu-west-2:111122223333:live-aws-mail"
+      }
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "OnlyThePlanCountsWhoHearsTheMails"]) == {
+        Sid       = "OnlyThePlanCountsWhoHearsTheMails"
+        Effect    = "Deny"
+        Action    = "sns:ListSubscriptionsByTopic"
+        Resource  = ["arn:aws:sns:eu-west-2:111122223333:live-*"]
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-plan" } }
+      }
+      # The first deny leaves this one list of SNS, and nothing else that could change or reach the topic, to the second.
+      && [for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : d if startswith(d, "sns:")] == ["sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:ListSubscriptionsByTopic"]
+      # No other right on SNS for the plan role.
+      && length([for s in jsondecode(aws_iam_role_policy.live_aws_look.policy).Statement : s if s.Effect == "Allow" && s.Sid != "LookAtTheReceiver" && anytrue([for a in flatten([s.Action]) : startswith(a, "sns:")])]) == 1
+    )
+    error_message = "Only cloud-labs' plan role may list who gets the stop's mails, only on live-aws-mail, and nothing more on SNS."
+  }
+
   # Else an apply role could make a workload role of another name, with rights on the receiver.
   assert {
     condition = (
