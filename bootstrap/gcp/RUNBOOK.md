@@ -197,7 +197,7 @@ service account (`roles/iam.workloadIdentityUser`, through the IAM Credentials A
 |---|---|---|
 | the live feed's deploy (`live-gcp.json`, environment `live-gcp`) | `live-deploy` | manage Cloud Run services (`run.developer`), Firestore (`datastore.owner`), the secret's metadata (never its value), Monitoring's alerts (it reads the two channels, which are made here), Pub/Sub (`pubsub.editor`), Eventarc (`eventarc.developer`) and Workflows (`workflows.editor`); hand each of the three accounts below to its part; set a policy on Cloud Run services only (`run.services.setIamPolicy`, which Google asks for to switch Cloud Run's invoker check off: GitHub cannot sign in to Google, so its signature is the wall); change its state under `cloud-labs-live-gcp/` |
 | cloud-labs' site deploy (environment `production`) | `site-deploy`, in `showcase-site` | publish to Firebase Hosting (`firebasehosting.admin`), and nothing else |
-| cloud-labs' plan (environment `plan`) | `live-look` | read the configuration only: Cloud Run, Firestore's databases and indexes, Monitoring, Eventarc, Workflows, the secret's metadata; read the state under `cloud-labs-live-gcp/` |
+| cloud-labs' plan (environment `plan`) | `live-look` | read the configuration: Cloud Run, Firestore's databases and indexes, Monitoring, Eventarc, Workflows, the secret's metadata; read and count Firestore's documents, for the check before each deploy that each stored delivery was worked on once (never the secret's value); read the state under `cloud-labs-live-gcp/` |
 
 None of these roles makes a role or a key, or turns a service on or off. No repo's own state prefix covers
 `cloud-labs-live-gcp/`. The three accounts of the receiver's parts:

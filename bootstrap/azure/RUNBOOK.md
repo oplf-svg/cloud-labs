@@ -4,7 +4,7 @@ Run once, as Owner of the subscription, in Cloud Shell. Nothing here needs a key
 
 | You run | It creates | Cost |
 |---|---|---|
-| `terraform apply`, once | 18 managed identities (17 with one federated credential each, and the live feed's stop), 7 custom roles, 50 role assignments, the live feed's group and budget | Free |
+| `terraform apply`, once | 18 managed identities (17 with one federated credential each, and the live feed's stop), 8 custom roles, 52 role assignments, the live feed's group and budget | Free |
 | | 1 resource group for the bootstrap, locked against deletion, and 1 empty one per repo | Free |
 | | 1 storage account for state, 6 containers: encrypted, versioned, no public access, no keys | Under 0.05 USD a month |
 
