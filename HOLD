@@ -1,1 +1,0 @@
-Waits for the Azure job job-live-once to exist and to have counted: webhook-platform PR 11 merged and its image signed, then cloud-labs PR 106 merged and applied, and job-live-roles and job-live-once started once by hand. Until then this look is red on Azure on purpose, since what nobody counted does not pass as held. The AWS and Google read rights (bootstrap PR 103) are applied.
