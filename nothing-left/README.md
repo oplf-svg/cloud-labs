@@ -5,9 +5,9 @@ It has not run against a cloud yet.
 
 | Cloud | What | What it costs |
 |---|---|---|
-| [aws](aws) | An empty S3 bucket in London, closed to the public as S3 closes every new bucket | Nothing while it is empty |
-| [azure](azure) | A network security group without rules or network, in `rg-cloud-labs`, in London | Nothing |
-| [gcp](gcp) | An empty Cloud Storage bucket in London, closed to the public, that keeps nothing deleted | Nothing while it is empty |
+| [aws](infra/aws) | An empty S3 bucket in London, closed to the public as S3 closes every new bucket | Nothing while it is empty |
+| [azure](infra/azure) | A network security group without rules or network, in `rg-cloud-labs`, in London | Nothing |
+| [gcp](infra/gcp) | An empty Cloud Storage bucket in London, closed to the public, that keeps nothing deleted | Nothing while it is empty |
 
 [stacks.json](../stacks.json) says that the night destroys it. Once it is built, [night.py](../bootstrap/scripts/night.py)
 finds its state under this repo's own name each night, runs `terraform destroy` with the identity that can read and delete

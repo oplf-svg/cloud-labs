@@ -6,7 +6,7 @@
 Every stack stands in stacks.json, with the clouds it is on and what the night does to it. A state that is
 not listed there means that something was deployed which nobody declared, and the run fails. What no state
 knows is not seen here. It also checks where the identity's rights end. A stack that a night should destroy
-has its Terraform in <name>/<cloud>: the night destroys the state it found with Terraform, as its own identity,
+has its Terraform in <name>/infra/<cloud>, or <name>/infra for one cloud: the night destroys the state it found with Terraform, as its own identity,
 and then reads that state again, which must be empty. A stack to destroy without that folder fails the run. A
 stack with an end date ("until") makes the run of its clouds fail from the day after it, until it is gone from
 stacks.json: its projects are to be deleted by then.
@@ -126,15 +126,17 @@ class Destroyer:
         return self.installed
 
     def __call__(self, name):
-        folder = ROOT / name / self.cloud
-        if not (folder / "versions.tf").is_file():
+        # As every stack's folder: <name>/infra/<cloud>, or <name>/infra for a stack of one cloud.
+        folder = next((place for place in (ROOT / name / "infra" / self.cloud, ROOT / name / "infra") if (place / "versions.tf").is_file()), None)
+        if folder is None:
             return "no way to yet"
         # The folder has to say that it is this stack, with the very place of its state: a folder of the same name that is
         # something else, such as bootstrap/aws, is never destroyed from.
-        field = "key" if self.cloud != "gcp" else "prefix"
-        said = rf'(?m)^\s*{field}\s*=\s*"{re.escape(self.backend(name)[field])}"\s*$'
-        if not re.search(said, (folder / "versions.tf").read_text(encoding="utf-8")):
-            return f"not destroyed: {name}/{self.cloud} keeps its state elsewhere"
+        # On Azure the key has no repo in it, so the container has to be this repo's too.
+        fields = {"aws": ["key"], "azure": ["container_name", "key"], "gcp": ["prefix"]}[self.cloud]
+        text = (folder / "versions.tf").read_text(encoding="utf-8")
+        if not all(re.search(rf'(?m)^\s*{field}\s*=\s*"{re.escape(self.backend(name)[field])}"\s*$', text) for field in fields):
+            return f"not destroyed: {folder.relative_to(ROOT)} keeps its state elsewhere"
         path = self.install()
         if not path:
             return "Terraform could not be installed"

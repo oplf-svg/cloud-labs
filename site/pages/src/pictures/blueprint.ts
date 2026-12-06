@@ -55,6 +55,8 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   { stack: /^bootstrap\/gcp$/, type: /^google_monitoring_notification_channel$/, node: "alerts", place: "monitoring", glyph: "chart", product: "Cloud Monitoring" },
   { stack: /^bootstrap\/gcp$/, type: /^google_billing_budget$/, node: "budget", place: "cost", glyph: "coin", product: "Cloud Billing" },
   { stack: /^bootstrap\//, type: /^(?:random_id|azurerm_resource_group|azurerm_management_lock)$/, node: "other", place: "other", glyph: "box", product: "" },
+  // The stack that the night destroys (nothing-left): one empty thing per cloud, there by day only, and part of nothing that serves.
+  { stack: /^nothing-left\/infra\/(?:aws|azure|gcp)$/, type: /^(?:aws_s3_bucket|azapi_resource|google_storage_bucket|random_id)$/, node: "nothing-left", place: "other", glyph: "box", product: "Destroyed by the night" },
 ];
 
 export const LAYERS: Layer[] = ["delivery", "compute", "data"];

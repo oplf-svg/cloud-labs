@@ -76,7 +76,7 @@ class Destroys(unittest.TestCase):
                 self.assertEqual((code, output[-2:]), (0, [f"ok   destroy {STACK}: destroyed", "ok   find states that nobody declared: none"]), output)
                 self.assertEqual(world.installed, 1)
                 self.assertNotIn("secret-place", "\n".join(output))
-                folder = f"-chdir={night.ROOT / STACK / cloud}"
+                folder = "-chdir=" + str(night.ROOT / STACK / "infra" / cloud)
                 self.assertEqual(
                     [command for command, _ in world.terraform],
                     [
@@ -116,22 +116,29 @@ class Destroys(unittest.TestCase):
         self.assertNotIn("secret-place", "\n".join(output))
 
     def test_a_folder_of_that_name_that_keeps_its_state_elsewhere_is_not_destroyed_from(self):
-        # bootstrap/aws is the bootstrap of the account, with a state of its own: never a stack of the night's. A folder that
-        # names the place only in a comment is not this stack either.
-        world = Destroying(["bootstrap/terraform.tfstate"])
-        code, output = self.go("aws", world, declared("aws", "bootstrap"))
-        self.assertEqual((code, "FAIL destroy bootstrap: not destroyed: bootstrap/aws keeps its state elsewhere, should be destroyed" in output), (1, True), output)
+        # live-aws/infra is the receiver on AWS, with its state out of the night's reach: if a state of that name turned up
+        # under this repo's own, its folder would still not be the stack of that state.
+        world = Destroying(["live-aws/terraform.tfstate"])
+        code, output = self.go("aws", world, declared("aws", "live-aws"))
+        self.assertEqual((code, "FAIL destroy live-aws: not destroyed: live-aws/infra keeps its state elsewhere, should be destroyed" in output), (1, True), output)
+        self.assertEqual((world.installed, world.terraform), (0, []))
+
+    def test_on_azure_the_container_has_to_be_this_repos_too(self):
+        # live/infra is the Azure receiver: its key is live/terraform.tfstate, but in a container of its own.
+        world = Destroying(["live/terraform.tfstate"])
+        code, output = self.go("azure", world, declared("azure", "live"))
+        self.assertEqual((code, "FAIL destroy live: not destroyed: live/infra keeps its state elsewhere, should be destroyed" in output), (1, True), output)
         self.assertEqual((world.installed, world.terraform), (0, []))
 
     def test_the_place_has_to_be_set_and_not_only_said(self):
         for text, got in (
-            (f'# key = "{REPO}/{STACK}/terraform.tfstate"\n', f"not destroyed: {STACK}/aws keeps its state elsewhere"),
-            (f'backend "s3" {{\n  key = "{REPO}/{STACK}/terraform.tfstate.old"\n}}\n', f"not destroyed: {STACK}/aws keeps its state elsewhere"),
+            (f'# key = "{REPO}/{STACK}/terraform.tfstate"\n', f"not destroyed: {STACK}/infra/aws keeps its state elsewhere"),
+            (f'backend "s3" {{\n  key = "{REPO}/{STACK}/terraform.tfstate.old"\n}}\n', f"not destroyed: {STACK}/infra/aws keeps its state elsewhere"),
             (f'backend "s3" {{\n  key          = "{REPO}/{STACK}/terraform.tfstate"\n}}\n', "destroyed"),
         ):
             with self.subTest(text), tempfile.TemporaryDirectory() as root:
-                pathlib.Path(root, STACK, "aws").mkdir(parents=True)
-                pathlib.Path(root, STACK, "aws", "versions.tf").write_text(text)
+                pathlib.Path(root, STACK, "infra", "aws").mkdir(parents=True)
+                pathlib.Path(root, STACK, "infra", "aws", "versions.tf").write_text(text)
                 with mock.patch.object(night, "ROOT", pathlib.Path(root)):
                     code, output = self.go("aws", Destroying([STATES["aws"]]), declared("aws"))
                 self.assertIn(f"{'ok  ' if got == 'destroyed' else 'FAIL'} destroy {STACK}: {got}", "\n".join(output))
@@ -147,7 +154,7 @@ class Destroys(unittest.TestCase):
         stack = {one["name"]: one for one in night.listed()}[STACK]
         self.assertEqual((sorted(stack["clouds"]), stack["night"]), (sorted(night.NIGHTS), night.DESTROYED))
         for cloud, (_, place) in ((cloud, backend[-1].split("=", 2)[1:]) for cloud, backend in BACKENDS.items()):
-            self.assertIn(f'"{place}"', (night.ROOT / STACK / cloud / "versions.tf").read_text(encoding="utf-8"), cloud)
+            self.assertIn(f'"{place}"', (night.ROOT / STACK / "infra" / cloud / "versions.tf").read_text(encoding="utf-8"), cloud)
 
 
 if __name__ == "__main__":

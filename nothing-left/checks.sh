@@ -12,7 +12,7 @@ fi
 
 for stack in aws azure gcp; do
   (
-    cd "$stack"
+    cd "infra/$stack"
     # -lockfile=readonly works only where the lock file has that platform's own checksums.
     if [ -n "${CI:-}" ]; then
       terraform providers lock -platform=linux_amd64 -platform=linux_arm64 -platform=darwin_arm64

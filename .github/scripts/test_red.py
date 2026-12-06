@@ -347,7 +347,7 @@ class Site(unittest.TestCase):
     def test_every_test_file_is_found_by_its_runner(self):
         # A test file that no runner finds never runs, and nothing turns red. So each kind lies where its runner looks.
         vitest = [pattern_of(glob) for glob in re.findall(r'"([^"]+)"', VITEST[VITEST.index("include: ["):].split("]")[0])]
-        stacks = {f"{stack}/tests" for stack in ("bootstrap/aws", "bootstrap/azure", "bootstrap/gcp", "site/infra/aws", "site/infra/azure", "live/infra", "live-aws/infra", "live-gcp/infra", "nothing-left/aws", "nothing-left/azure", "nothing-left/gcp")}
+        stacks = {f"{stack}/tests" for stack in ("bootstrap/aws", "bootstrap/azure", "bootstrap/gcp", "site/infra/aws", "site/infra/azure", "live/infra", "live-aws/infra", "live-gcp/infra", "nothing-left/infra/aws", "nothing-left/infra/azure", "nothing-left/infra/gcp")}
         found = []
         for path in files():
             if str(path) == "site/vitest.config.ts" or not any(re.search(r"test|spec|e2e", part, re.I) for part in path.parts):
