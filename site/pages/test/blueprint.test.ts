@@ -26,9 +26,9 @@ describe("A3, the blueprint of each cloud", () => {
       expect(nodes.flatMap((node) => node.resources).toSorted(), cloud).toEqual(of(cloud).map(key).toSorted());
     }
     // Counted by a person from the .tf files: every IAM block, the cost role's and the receiver's too, is identity (21 on AWS;
-    // on Azure the bootstrap's 33 and the receiver's own identity and role assignment); each receiver has its own nodes.
+    // on Azure the bootstrap's 31 and the receiver's own identity and role assignment); each receiver has its own nodes.
     expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["alerts:monitoring:2", "cdn:delivery:2", "cost:cost:1", "edge:compute:2", "feed:data:1", "files:data:6", "identity:identity:21", "nothing-left:other:1", "other:other:1", "receiver:compute:4", "schedule:monitoring:4", "state:state:7", "stop:monitoring:1", "watch:monitoring:4"]);
-    expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "cost:1", "feed:2", "identity:35", "nothing-left:1", "other:5", "receiver:5", "state:3", "stop:2", "vault:2", "watch:8"]);
+    expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "cost:1", "feed:2", "identity:33", "nothing-left:1", "other:5", "receiver:5", "state:3", "stop:2", "vault:2", "watch:8"]);
     // Google's showcase apart, by the project that each block names (counted by a person from bootstrap/gcp/showcase.tf: in
     // showcase-live 5 roles, 9 grants, the receivers' accounts and GitHub's, and 3 grants on them; in showcase-site 1 grant,
     // site-deploy and GitHub's grant on it). And the receiver's own stack, live-gcp/infra, all in showcase-live (counted from its
