@@ -54,7 +54,8 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       }
       for (const width of [320, 768, 1440]) {
         await page.setViewportSize({ width, height: 800 });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBe(0);
+        // Nothing wider than the window. The gutter kept for the scrollbar can make the page narrower than the window, never wider.
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
       }
       expect(problems).toEqual([]);
     });
