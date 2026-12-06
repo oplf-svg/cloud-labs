@@ -10,8 +10,9 @@ const { lang } = Astro.props as { lang: Lang };
   {NOTES.map((note) => (
     <li>
       <div class="row">
-        <span class="date">{day(lang, note.date)}</span>
         <span><a class="name" href={to(lang, `/notes/${note.slug}/`)}>{note.title[lang]}</a><span class="quiet-text">{note.summary[lang]}</span></span>
+        <span class="date">{day(lang, note.date)}</span>
+        <span class="go" aria-hidden="true">→</span>
       </div>
     </li>
   ))}
