@@ -46,7 +46,7 @@ it("says on the page each date and the limit, and hands the words of the warning
     // request the owner approves; a skipped week shows the warning.
     const when = asOf.at(weekday(lang, IMPORT_AT.weekday), IMPORT_AT.time);
     expect(when, lang).toBe({ en: "on Mondays at 06:00 UTC", es: "los lunes a las 06:00 UTC", fr: "le lundi à 06:00 UTC" }[lang]);
-    expect(asOf.limit(when), lang).toMatch({ en: /re-import the evidence on Mondays at 06:00 UTC, but may start it late or not at all\. Each import is a pull request that the owner approves.*skipped.*shows the warning/, es: /reimporte las pruebas los lunes a las 06:00 UTC, pero puede empezar tarde o no empezar\. Cada importación es una pull request que aprueba el dueño.*se salta.*muestra el aviso/, fr: /réimporter les preuves le lundi à 06:00 UTC, mais peut démarrer en retard ou pas du tout\. Chaque importation est une pull request que le propriétaire approuve.*sautée.*apparaître l.avertissement/ }[lang]);
+    expect(asOf.limit(when), lang).toMatch({ en: /re-import the evidence on Mondays at 06:00 UTC, but may start it late or not at all\. Each import is a pull request that the owner approves.*skipped.*shows the warning/, es: /reimporte las evidencias los lunes a las 06:00 UTC, pero puede empezar tarde o no empezar\. Cada importación es una pull request que aprueba el dueño.*se salta.*muestra el aviso/, fr: /réimporter les preuves le lundi à 06:00 UTC, mais peut démarrer en retard ou pas du tout\. Chaque importation est une pull request que le propriétaire approuve.*sautée.*apparaître l.avertissement/ }[lang]);
     expect(asOf.limit("X"), lang).not.toMatch(/later change|cambio posterior|changement ultérieur/);
   }
 });
