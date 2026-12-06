@@ -103,7 +103,7 @@ export interface SiteWords {
     title: string; lead: string; filter: string; everyone: string; stages: Record<Stage, string>; about: Record<Exclude<Stage, "planned">, string>;
     on: (clouds: string) => string; failed: (clouds: string) => string; notYet: (clouds: string) => string;
     limit: string; evidence: string; project: string; none: string;
-    machines: { before: string; after: string };
+    machines: { before: string; after: string }; night: { asOf: string; run: string; jobs: string };
     runs: { title: (signIn: string) => string; lead: string; newer: (last: number) => string; list: string; run: (n: number) => string; open: string };
     /** /proof/ 1: the count at each stage, a link to each claim, the lines that its stage stands on, what changed, the older runs. */
     tally: string; link: string; lines: (n: number) => string; at: (cloud: string, date: string) => string;

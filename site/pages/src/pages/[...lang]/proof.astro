@@ -116,7 +116,7 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
       </section>
     ))}
     <p class="quiet-text">{proof.machines.before} <a href="/status.json">status.json</a>. {proof.machines.after}</p>
-    <p class="quiet-text machines"><code>{AS_OF}</code> <a href={`https://github.com/${NIGHT.repo}/actions/workflows/${NIGHT.workflow}`}><code>{NIGHT.repo}</code> <code>{NIGHT.workflow}</code></a> <code>{NIGHT.jobs.join(", ")}</code></p>
+    <p class="quiet-text machines">{proof.night.asOf}{colon(lang)}<code>{AS_OF}</code>. {proof.night.run}{colon(lang)}<a href={`https://github.com/${NIGHT.repo}/actions/workflows/${NIGHT.workflow}`}><code>{NIGHT.repo}</code> <code>{NIGHT.workflow}</code></a>. {proof.night.jobs}{colon(lang)}<code>{NIGHT.jobs.join(", ")}</code>.</p>
   </div>
   <section class="wide" id="runs" aria-labelledby="runs-title">
     <h2 id="runs-title">{proof.runs.title(runsName(lang))}</h2>

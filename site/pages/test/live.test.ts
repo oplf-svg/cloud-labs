@@ -212,7 +212,7 @@ describe("what the page says", () => {
   it("names a run that was tried twice, and a workflow that is off", () => {
     const words = WORDS.en;
     const shown = view({ asked: AT, runs: [run({ id: "6", attempt: 2, result: "failure" })], states: { "nightly-destroy": "disabled_inactivity", site: "active" }, full: false }, EXPECTED, "en", words);
-    expect(shown.rows[0]).toMatchObject({ result: "red, attempt 2", how: "the clock", workflow: "nightly-destroy" });
+    expect(shown.rows[0]).toMatchObject({ result: "red, attempt 2", how: "GitHub's scheduler", workflow: "nightly-destroy" });
     expect(shown.off).toEqual(["nightly-destroy is switched off by GitHub after 60 days without a change."]);
     expect(view({ asked: AT, runs: [], states: {}, full: false }, EXPECTED, "en", words).off).toEqual(["nightly-destroy is in a state that the page does not know.", "site is in a state that the page does not know."]);
   });

@@ -128,9 +128,9 @@ export const CLAIMS = typeset<Claim[]>([
     id: "only-what-was-seen", doors: ["cloud", "security", "agents", "leadership"], project: "cloud-labs", holds: "site",
     name: { en: "a deploy does only what was shown", es: "un despliegue hace solo lo que se mostró", fr: "un déploiement ne fait que ce qui a été montré" },
     claim: {
-      en: "A deploy does only what its look has shown, and stops if anything is different by then.",
-      es: "Un despliegue hace solo lo que su vista previa mostró, y se detiene si en ese momento algo es distinto.",
-      fr: "Un déploiement ne fait que ce que son aperçu a montré, et s'arrête si quelque chose est différent à ce moment-là.",
+      en: "A deploy does only what its preview (the Terraform plan) has shown, and stops if anything is different by then.",
+      es: "Un despliegue hace solo lo que su vista previa (el plan de Terraform) mostró, y se detiene si en ese momento algo es distinto.",
+      fr: "Un déploiement ne fait que ce que son aperçu (le plan Terraform) a montré, et s'arrête si quelque chose est différent à ce moment-là.",
     },
     limit: {
       en: "Differences were tried against stand-ins for the clouds. In public it has stopped once, because no night run had succeeded yet.",

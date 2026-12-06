@@ -42,11 +42,11 @@ it("says on the page each date and the limit, and hands the words of the warning
     expect(asOf.old(STALE_DAYS), lang).toContain("7");
     // The owner's words: what may be out of date, and that nothing re-checks it before the next import.
     expect(asOf.stale, lang).toMatch({ en: /may be out of date; nothing re-checks them until the next import/, es: /pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación/, fr: /peut-être dépassées.*rien ne les contrôle à nouveau avant la prochaine importation/ }[lang]);
-    // Asked of GitHub's clock on the day and at the time that import.yml says, which may not start it; each import a pull
-    // request the owner approves; a skipped week shows the warning.
+    // Asked of GitHub's scheduler on the day and at the time that import.yml says, which may not start it; each import a pull
+    // request that I approve; a skipped week shows the warning.
     const when = asOf.at(weekday(lang, IMPORT_AT.weekday), IMPORT_AT.time);
     expect(when, lang).toBe({ en: "on Mondays at 06:00 UTC", es: "los lunes a las 06:00 UTC", fr: "le lundi à 06:00 UTC" }[lang]);
-    expect(asOf.limit(when), lang).toMatch({ en: /re-import the evidence on Mondays at 06:00 UTC, but may start it late or not at all\. Each import is a pull request that the owner approves.*skipped.*shows the warning/, es: /reimporte las evidencias los lunes a las 06:00 UTC, pero puede empezar tarde o no empezar\. Cada importación es una pull request que aprueba el dueño.*se salta.*muestra el aviso/, fr: /réimporter les preuves le lundi à 06:00 UTC, mais peut démarrer en retard ou pas du tout\. Chaque importation est une pull request que le propriétaire approuve.*sautée.*apparaître l.avertissement/ }[lang]);
+    expect(asOf.limit(when), lang).toMatch({ en: /re-import the evidence on Mondays at 06:00 UTC, but may start it late or not at all\. Each import is a pull request that I approve.*skipped.*shows the warning/, es: /reimporte las evidencias los lunes a las 06:00 UTC, pero puede empezar tarde o no empezar\. Cada importación es una pull request que apruebo yo.*se salta.*muestra el aviso/, fr: /réimporter les preuves le lundi à 06:00 UTC, mais peut démarrer en retard ou pas du tout\. Chaque importation est une pull request que j.approuve.*sautée.*apparaître l.avertissement/ }[lang]);
     expect(asOf.limit("X"), lang).not.toMatch(/later change|cambio posterior|changement ultérieur/);
   }
 });
