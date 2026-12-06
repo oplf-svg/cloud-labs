@@ -107,9 +107,9 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
     <ul class="rows">
       {DOORS.map((door) => (
         <li>
-          <a class="row" href={`${to(lang, "/proof/")}?for=${door}`}>
-            <span class="name">{doors.names[door]}</span><span>{doors.lines[door]}</span><span class="count">{count(door)}</span>
-          </a>
+          <div class="row">
+            <a class="name" href={`${to(lang, "/proof/")}?for=${door}`}>{doors.names[door]}</a><span>{doors.lines[door]}</span><span class="count">{count(door)}</span>
+          </div>
         </li>
       ))}
     </ul>

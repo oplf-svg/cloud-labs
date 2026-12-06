@@ -140,15 +140,18 @@ td.num.big { font-size: 1.35rem; font-weight: 600; }
 
 .rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
 .rows > li { border-bottom: 1px solid var(--hair); }
-.rows a.row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 15rem); gap: 0.15rem 1.5rem; align-items: baseline; padding-block: 1rem; text-decoration: none; }
-.rows a.row:hover { background: var(--panel); color: inherit; }
-.rows a.row:hover .name { text-decoration: underline; text-decoration-color: var(--pen-blue); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+.rows .row { position: relative; display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 15rem); gap: 0.15rem 1.5rem; align-items: baseline; padding-block: 1rem; text-decoration: none; }
+.rows .row:hover { background: var(--panel); }
+/* Only the name is the link, so a reader hears a few words; the whole row still takes the click. */
+.rows a.name { color: inherit; text-decoration: none; }
+.rows a.name::after { content: ""; position: absolute; inset: 0; }
+.rows .row:hover .name, .rows a.name:focus-visible { text-decoration: underline; text-decoration-color: var(--pen-blue); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
 .rows .name { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.01em; }
 .rows .count { font-size: 0.9375rem; font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.rows.notes a.row { grid-template-columns: 11rem minmax(0, 1fr); }
+.rows.notes .row { grid-template-columns: 11rem minmax(0, 1fr); }
 .rows.notes .date { font-size: 0.9375rem; color: var(--ink-2); }
 .rows.notes .name { display: block; }
-@media (max-width: 60rem) { .rows a.row, .rows.notes a.row { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 60rem) { .rows .row, .rows.notes .row { grid-template-columns: minmax(0, 1fr); } }
 
 .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .chips button { font: inherit; color: inherit; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--hair); border-radius: 3px; background: var(--panel); cursor: pointer; }
