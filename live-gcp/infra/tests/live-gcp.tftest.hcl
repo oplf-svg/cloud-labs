@@ -157,11 +157,11 @@ run "a_stop_that_fails_mails" {
     error_message = "Both alerts of a failed stop must stand with the service."
   }
   assert {
-    condition     = google_monitoring_alert_policy.stop_not_started["one"].conditions[0].condition_prometheus_query_language[0].query == "max(pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\",subscription_id=\"eventarc-europe-west2-live-stop-sub-1\"}) > 600"
+    condition     = google_monitoring_alert_policy.stop_not_started["one"].conditions[0].condition_prometheus_query_language[0].query == "max by (subscription_id) (pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\",subscription_id=\"eventarc-europe-west2-live-stop-sub-1\"}) > 600"
     error_message = "Not started must be the trigger's own subscription holding a message longer than ten minutes."
   }
   assert {
-    condition     = google_monitoring_alert_policy.stop_failed["one"].conditions[0].condition_prometheus_query_language[0].query == "sum(increase(workflows_googleapis_com:finished_execution_count{monitored_resource=\"workflows.googleapis.com/Workflow\",workflow_id=\"live-stop\",status!=\"SUCCEEDED\"}[10m])) > 0"
+    condition     = google_monitoring_alert_policy.stop_failed["one"].conditions[0].condition_prometheus_query_language[0].query == "sum by (workflow_id) (increase(workflows_googleapis_com:finished_execution_count{monitored_resource=\"workflows.googleapis.com/Workflow\",workflow_id=\"live-stop\",status!=\"SUCCEEDED\"}[10m])) > 0"
     error_message = "Failed must be any execution of live-stop that did not succeed."
   }
   assert {
@@ -181,5 +181,34 @@ run "no_service_no_stop_alerts" {
   assert {
     condition     = length(google_monitoring_alert_policy.stop_not_started) == 0 && length(google_monitoring_alert_policy.stop_failed) == 0
     error_message = "Without a service there is no stop to watch."
+  }
+}
+
+# The mail says what fired: every query keeps the label that names its resource, and every alert has a subject and a severity.
+run "every_alert_says_what_fired" {
+  command = plan
+  variables { settings_file = "samples/on.json" }
+
+  override_resource {
+    target          = google_eventarc_trigger.stop
+    override_during = plan
+    values = {
+      transport = { pubsub = { topic = "projects/example-live-1/topics/live-stop", subscription = "projects/example-live-1/subscriptions/eventarc-europe-west2-live-stop-sub-1" } }
+    }
+  }
+
+  assert {
+    condition = alltrue([for policy in concat(values(google_monitoring_alert_policy.requests), values(google_monitoring_alert_policy.errors)) :
+    startswith(policy.conditions[0].condition_prometheus_query_language[0].query, "sum by (service_name) (")])
+    error_message = "The receiver's alerts must keep service_name, or the mail says __missing__."
+  }
+  assert {
+    condition     = google_monitoring_alert_policy.stop_not_started["one"].severity == "CRITICAL" && google_monitoring_alert_policy.stop_failed["one"].severity == "CRITICAL"
+    error_message = "A stop that did not stop is critical."
+  }
+  assert {
+    condition = alltrue([for policy in concat(values(google_monitoring_alert_policy.requests), values(google_monitoring_alert_policy.errors), values(google_monitoring_alert_policy.stop_not_started), values(google_monitoring_alert_policy.stop_failed)) :
+    policy.severity != null && startswith(policy.documentation[0].subject, policy.display_name)])
+    error_message = "Every alert must have a severity and a subject that starts with its name."
   }
 }
