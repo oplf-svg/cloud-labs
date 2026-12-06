@@ -4,7 +4,7 @@ import CloudText from "../../components/CloudText.astro";
 import Run from "../../components/RunEntry.astro";
 import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
-import { EVIDENCE_AS_OF } from "../../text/asof.ts";
+import { EVIDENCE_AS_OF, IMPORT_AT, weekday } from "../../text/asof.ts";
 import { AS_OF, NIGHT } from "../../text/machines.ts";
 import { day, everyLang } from "../../text/paths.ts";
 import { ALL_RUNS, DEPLOYED, RUNS, WORDS, asked, entryName, newerRuns, runsName, toMark, wrongIn } from "../../text/recordings.ts";
@@ -53,7 +53,7 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
         ))}
       </ul>
       <script type="application/json" id="stale-words" set:html={staleWords} is:inline />
-      <p class="quiet-text">{proof.asOf.limit}</p>
+      <p class="quiet-text">{proof.asOf.limit(proof.asOf.at(weekday(lang, IMPORT_AT.weekday), IMPORT_AT.time))}</p>
     </section>
     <section class="changed" aria-labelledby="changed-title">
       <h2 id="changed-title">{proof.changed.title(day(lang, since))}</h2>

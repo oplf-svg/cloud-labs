@@ -35,6 +35,7 @@ cloud-labs did, and what they should have done and did not. Each copy's `/live/`
 | [live](live) | The receiver of GitHub's news of each run, for the Azure copy of `/live/`: webhook-platform on Azure Container Apps, in one container. Live since 3 December 2026 |
 | [live-aws](live-aws) | The same receiver for the AWS copy: webhook-platform's function on AWS Lambda. Live since 3 December 2026 |
 | [live-gcp](live-gcp) | The same receiver for the Google copy: webhook-platform on Cloud Run, with Firestore. Live since 4 December 2026, and destroyed with both Google projects by 14 February 2027 |
+| [nothing-left](nothing-left) | One empty thing per cloud that costs nothing, for the night to destroy. The code is here; nothing is built yet |
 | [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, the site's deploy and the receivers' deploys |
 | [stacks.json](stacks.json) | Every stack, the clouds it is on, and whether it stays or is destroyed. The site's Google copy has no Terraform stack, so it is not listed there |
 
@@ -45,17 +46,18 @@ topic, not yet by the alerts themselves. [live](live) and [live-aws](live-aws) s
 yet.
 
 The night run compares the states with `stacks.json`, checks where each identity's rights end, and checks that the rules
-on GitHub are still in place. It destroys nothing yet. On Google it also checks that its identity is refused the Cloud
-Run services of the receiver's project, and once the Google receiver's end date in `stacks.json` has passed, its night
-turns red until it is gone.
+on GitHub are still in place. It has code to destroy a stack that `stacks.json` says it should, and then to read that
+stack's state, which must be empty. The first such stack, [nothing-left](nothing-left), is not built yet, so the night has
+destroyed nothing. On Google it also checks that its identity is refused the Cloud Run services of the receiver's
+project, and once the Google receiver's end date in `stacks.json` has passed, its night turns red until it is gone.
 
 Every apply needs a person: from GitHub, only jobs in an environment with a reviewer may deploy (`production` for the
 site, one environment per receiver). Nothing is deployed from a pull request. The bootstrap itself is applied by hand, with `run.sh`.
 
 ## Who made it
 
-Directed and approved by Luis Orozco. Code, tests and texts are written by Claude, an AI agent that proposes its changes
-under an identity of its own.
+I set the direction, design the checks, and approve every merge and every deploy. Claude, an AI agent, writes the code
+and tests under its own identity on GitHub.
 
 ## Licence
 

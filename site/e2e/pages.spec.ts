@@ -370,7 +370,7 @@ test("colours B: each cloud is named in its colour on /at-a-glance/, /proof/ and
       expect(await page.locator("#stop-not-started .limit .cloud-name").evaluateAll((all) => all.map((one) => one.getAttribute("data-cloud")))).toEqual(["aws", "azure", "gcp"]);
       await expect(page.locator("#stop-not-started .limit .cloud-name[data-cloud=gcp]")).toHaveCSS("color", rgb(await accent("gcp")));
       await page.goto(`${prefix}/live/`);
-      expect(await page.locator("p.hosts .cloud-name").count()).toBeGreaterThanOrEqual(2);
+      expect(await page.locator("table.receivers .cloud-name").count()).toBeGreaterThanOrEqual(2);
     }
   }
 });

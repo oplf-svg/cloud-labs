@@ -93,7 +93,6 @@ describe("Colours B, every cloud named where it is named", async () => {
       ...CLAIMS.flatMap((claim) => [claim.claim[lang], claim.limit?.[lang] ?? ""]),
       ...LIVE.flatMap((item) => [item.what[lang], item.check[lang], item.limit?.[lang] ?? ""]),
       ...SKILLS.flatMap((row) => [row.done[lang], row.limit?.[lang] ?? ""]),
-      WORDS[lang].live.privacy("AWS a.example, Azure b.example"),
     ]);
     let named = 0;
     for (const text of texts) {
@@ -111,7 +110,7 @@ describe("Colours B, every cloud named where it is named", async () => {
     expect(page("proof")).toContain("<p class=\"limit\">{proof.limit}{colon(lang)}<CloudText text={claim.limit[lang]} /></p>");
     expect(page("proof")).toContain("<p><CloudText text={proof.at(cloudName(cloud), day(lang, date))} /></p>");
     for (const part of ["<p><CloudText text={item.what[lang]} /></p>", "<CloudText text={item.check[lang]} />", "<CloudText text={item.limit[lang]} />", "<CloudText text={row.done[lang]} />", "<CloudText text={row.limit[lang]} />"]) expect(page("at-a-glance"), part).toContain(part);
-    expect(page("live")).toContain('<p class="after quiet-text hosts"><CloudText text={live.privacy(');
+    expect(page("live")).toContain('<th scope="row"><CloudText text={named([cloud], lang)} /></th>');
     // A link to a copy or a receiver says its host in its cloud's colour (text, 4.5:1, which the test above holds).
     expect(CSS).toContain("ul.inline a[data-cloud] { color: var(--accent); text-decoration-color: var(--accent); }");
   });

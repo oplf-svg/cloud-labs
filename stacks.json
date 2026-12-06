@@ -24,6 +24,12 @@
       "night": "stays",
       "until": "2027-02-14",
       "why": "The same receiver on Google for the Google copy of the site, with its own secret and nothing shared with another cloud; Cloud Run and Firestore in a project of its own where no tier of the night has any role, with an automatic stop. Both projects of the showcase are deleted by its end date"
+    },
+    {
+      "name": "nothing-left",
+      "clouds": ["aws", "azure", "gcp"],
+      "night": "destroyed",
+      "why": "One empty thing per cloud that costs nothing, made by day and destroyed by the night as its identity that can only delete; the night then reads the state, which must be empty"
     }
   ]
 }

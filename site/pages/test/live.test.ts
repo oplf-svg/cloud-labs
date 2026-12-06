@@ -6,7 +6,7 @@ import FLOWS from "../fixtures/github/workflows-2026-12-01.json";
 import { EXPECTED } from "../src/live/clock.ts";
 import COPY from "../src/live/copy.json";
 import { API, PAGE, cronTimes, filterRuns, filterWorkflows, isFull, matchDays, runUrl, type Run } from "../src/live/feed.ts";
-import { change, stamp, view, type Answer } from "../src/live/view.ts";
+import { change, fold, stamp, view, type Answer, type SlotRow } from "../src/live/view.ts";
 import { WORDS } from "../src/text/recordings.ts";
 import { LANGS } from "../src/text/types.ts";
 import { copy } from "../../scripts/import-live.mjs";
@@ -264,5 +264,23 @@ describe("the page's rules for the browser", () => {
     const script = read("site/pages/src/live/client.ts");
     expect(script).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/);
     expect(script).toContain('credentials: "omit"');
+  });
+});
+
+describe("the rows of times that no answer could know", () => {
+  const row = (due: string, kind: SlotRow["kind"], workflow = "night.yml"): SlotRow => ({ workflow, due, what: kind, kind, url: null });
+
+  it("fold into one line from the first time to the last, and only when they are next to each other", () => {
+    const rows = fold([row("00:17", "unheard"), row("02:17", "unheard", "sign-in.yml"), row("04:17", "unheard"), row("06:41", "not-started"), row("08:17", "unheard"), row("09:17", "outside"), row("10:17", "outside")]);
+    expect(rows.map((one) => [one.due, one.workflow, one.kind])).toEqual([
+      ["00:17–04:17", "night.yml, sign-in.yml", "unheard"],
+      ["06:41", "night.yml", "not-started"],
+      ["08:17", "night.yml", "unheard"],
+      ["09:17–10:17", "night.yml", "outside"],
+    ]);
+  });
+
+  it("never fold a time that something happened at", () => {
+    expect(fold([row("00:17", "not-started"), row("02:17", "not-started")])).toHaveLength(2);
   });
 });

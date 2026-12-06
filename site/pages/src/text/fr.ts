@@ -8,14 +8,16 @@ export const fr: SiteWords = {
   menu: "Menu principal",
   languages: "Langues",
   home: "Accueil",
-  nav: { glance: "En un coup d'œil", proof: "Preuves", notes: "Notes", how: "Comment c'est fait", live: "En direct" },
+  nav: { glance: "En un coup d'œil", proof: "Preuves", notes: "Notes", how: "Comment c'est fait", live: "En direct", who: "Qui" },
   live: {
     title: "En direct de GitHub",
     lead: "Ce qu'ont fait l'horloge et les pipelines de cloud-labs, et ce qu'ils auraient dû faire et n'ont pas fait.",
-    privacy: (receivers) => `Pour l'afficher, votre navigateur interroge, tant que la page est ouverte, le récepteur du cloud où se trouve cette copie (${receivers}), et GitHub quand celui-ci ne répond pas. Celui qui est interrogé voit votre adresse. Aucune autre page de ce site ne le fait.`,
+    privacy: "Pour l'afficher, votre navigateur interroge, tant que la page est ouverte, le récepteur du cloud où se trouve cette copie, et GitHub quand celui-ci ne répond pas. Celui qui est interrogé voit votre adresse. Aucune autre page de ce site ne le fait.",
+    receivers: { cloud: "Cloud", at: "Son récepteur" },
     noscript: "Sans JavaScript, cette page n'affiche que la copie, avec son heure.",
     full: "GitHub a envoyé autant d'exécutions qu'une réponse peut en contenir : les heures antérieures à la plus ancienne ne sont pas jugées.",
     unknownWorkflow: "un workflow que la page ne connaît pas",
+    otherWorkflow: "Autre workflow",
     utc: "UTC",
     copy: (time) => `Une copie de la réponse de GitHub du ${time}, gardée avec le site.`,
     asked: (time) => `La réponse de GitHub du ${time}.`,
@@ -41,6 +43,7 @@ export const fr: SiteWords = {
     flag: "Une vraie exécution : qu'était sa marque rouge ?",
     quiet: "Pannes silencieuses,",
     loud: "rendues visibles.",
+    who: (name, clouds) => `Je suis ${name}. Ici : un backend de webhooks qui traite chaque commande une seule fois, ce site sur ${clouds}, et les alarmes et tests qui attrapent ce qui échoue en silence.`,
     lead: (clouds) => `Les pires pannes ne font pas de bruit : un message traité deux fois, un total qui dérive, un contrôle qui passe pour la mauvaise raison. Ceci est un laboratoire public sur ${clouds} pour les attraper. Ici, rien n'est prouvé tant qu'un test qui pouvait échouer n'a pas réussi.`,
     proof: "Voir ce qui est prouvé",
     how: "Comment c'est fait",
@@ -103,7 +106,7 @@ export const fr: SiteWords = {
   },
   proof: {
     title: "Les affirmations et leurs preuves",
-    lead: "Une affirmation monte par étapes : essayée, montrée, prouvée. Chacune demande un test public qui aurait pu échouer et n'a pas échoué. Une affirmation peut redescendre : sa dernière exécution décide.",
+    lead: "Une affirmation monte par étapes : essayée, montrée, prouvée. Chacune demande un test public qui aurait pu échouer et n'a pas échoué. Une affirmation redescend si une exécution ultérieure échoue.",
     filter: "Afficher les affirmations pour", everyone: "Tout le monde",
     stages: { proven: "Prouvée", shown: "Montrée", rehearsed: "Essayée", planned: "À venir" },
     about: {
@@ -124,7 +127,8 @@ export const fr: SiteWords = {
       kinds: { signIn: "Test de connexion", deploy: "Déploiement du site", receiver: "Récepteur interrogé comme un inconnu" },
       none: "aucune exécution enregistrée pour l'instant", old: (days) => `vieux de plus de ${days} jours`,
       stale: "Ces étapes sont peut-être dépassées ; rien ne les contrôle à nouveau avant la prochaine importation.",
-      limit: "Ce sont les dates des exécutions enregistrées quand cette page a été construite. L'horloge de GitHub est chargée de réimporter les preuves une fois par semaine, mais peut démarrer en retard ou pas du tout. Chaque importation est une pull request que le propriétaire approuve : une semaine sautée, pour l'une ou l'autre raison, fait donc apparaître l'avertissement.",
+      at: (day, time) => `le ${day} à ${time} UTC`,
+      limit: (when) => `Ce sont les dates des exécutions enregistrées quand cette page a été construite. L'horloge de GitHub est chargée de réimporter les preuves ${when}, mais peut démarrer en retard ou pas du tout. Chaque importation est une pull request que le propriétaire approuve : une semaine sautée, pour l'une ou l'autre raison, fait donc apparaître l'avertissement.`,
     },
   },
   how: {
@@ -261,8 +265,10 @@ export const fr: SiteWords = {
   },
   who: {
     title: "Qui a fait ce portfolio",
+    first: (name) => `Je suis ${name}. Je conçois et j'exploite des systèmes backend, cloud, données et IA, et je prouve chaque affirmation par un test qui pourrait échouer.`,
+    portfolio: "Voici mon portfolio public, et le « je » de ces pages, c'est moi.",
     lead: (name) => `Je suis ${name}, et voici mon portfolio public. Le « je » de ces pages, c'est moi.`,
-    line: (name) => `Dirigé et approuvé par ${name}. Le code, les tests et les textes sont écrits par Claude, un agent IA qui propose ses modifications sous sa propre identité.`,
+    line: "Je fixe la direction, je conçois les contrôles et j'approuve chaque merge et chaque déploiement. Claude, un agent d'IA, écrit le code et les tests sous sa propre identité GitHub.",
     mine: {
       title: "Ma part",
       list: [

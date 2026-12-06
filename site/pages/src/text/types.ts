@@ -56,9 +56,9 @@ export interface SiteWords {
   menu: string;
   languages: string;
   home: string;
-  nav: { glance: string; proof: string; notes: string; how: string; live: string };
+  nav: { glance: string; proof: string; notes: string; how: string; live: string; who: string };
   live: {
-    title: string; lead: string; privacy: (receivers: string) => string; noscript: string; full: string; unknownWorkflow: string; utc: string;
+    title: string; lead: string; privacy: string; receivers: { cloud: string; at: string }; noscript: string; full: string; unknownWorkflow: string; otherWorkflow: string; utc: string;
     /** A copy kept with the site, and GitHub's own answer, each with its time. */
     copy: (time: string) => string; asked: (time: string) => string;
     /** L1: an answer of this copy's own receiver, and which of the two the page shows. */
@@ -75,7 +75,7 @@ export interface SiteWords {
   };
   /** Before the owner's name, on every page. */
   by: string;
-  hero: { flag: string; quiet: string; loud: string; lead: (clouds: string) => string; proof: string; how: string; glance: string };
+  hero: { flag: string; quiet: string; loud: string; who: (name: string, clouds: string) => string; lead: (clouds: string) => string; proof: string; how: string; glance: string };
   recorder: {
     title: string; lead: string; builtWith: string;
     /** With {kb} and {ms}. */
@@ -117,7 +117,11 @@ export interface SiteWords {
     };
     older: (n: number) => string;
     /** /proof/ 4: the date of the newest run on file of each kind, and a warning when one is more than some days old. */
-    asOf: { title: string; kinds: Record<"signIn" | "deploy" | "receiver", string>; none: string; old: (days: number) => string; stale: string; limit: string };
+    asOf: { title: string; kinds: Record<"signIn" | "deploy" | "receiver", string>; none: string; old: (days: number) => string; stale: string;
+      /** When GitHub's clock is asked to import, from import.yml: the day of the week and the time in UTC. */
+      at: (day: string, time: string) => string;
+      limit: (when: string) => string;
+    };
   };
   how: {
     title: string; lead: string;
@@ -176,7 +180,7 @@ export interface SiteWords {
     };
     rules: { title: string; list: string[] };
   };
-  who: { title: string; lead: (name: string) => string; line: (name: string) => string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
+  who: { title: string; first: (name: string) => string; portfolio: string; lead: (name: string) => string; line: string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
   /** The page that shows in a minute what the owner can do, and where each thing is proven (glance.ts holds its rows). */
   glance: {
     title: string; lead: string;

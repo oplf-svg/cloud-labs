@@ -10,9 +10,9 @@ import { LANGS, STAGES } from "../src/text/types.ts";
 // comes. So the site names the runs that it shows by their numbers and days.
 const NEWEST = /(?<!\p{L})(?:latest|newest|most[\s-]+recent|last|últim[oa]s?|más\s+recientes?|recientes?|derni(?:er|ère)s?|plus\s+récente?s?|récente?s?)(?!\p{L})/iu;
 const EVERY = /(?<!\p{L})(?:all|every|each)\s+(?:[\p{L}-]+\s+){0,3}runs?(?!\p{L})|(?<!\p{L})(?:tod[ao]s\s+(?:l[ao]s\s+)?|cada\s+)(?:[\p{L}-]+\s+){0,3}ejecuci(?:ón|ones)(?!\p{L})|(?<!\p{L})(?:tou(?:te)?s\s+(?:les\s+)?|chaque\s+)(?:[\p{L}-]+\s+){0,3}exécutions?(?!\p{L})/iu;
-// What may say "last": the last item in stock, which is no run. And the rule of the stages on /proof/ (text 26, approved by the
-// owner on 25 November), which says how a claim is judged and names no run as the newest.
-const ITEM = /last item|último artículo|dernier article|its newest run decides|decide su ejecución más reciente|sa dernière exécution décide/giu;
+// What may say "last": the last item in stock, which is no run. Since 5 December the rule of the stages on /proof/ says "a
+// later run" (finding 7.12), so no run is called the newest anywhere.
+const ITEM = /last item|último artículo|dernier article/giu;
 
 // What a function is given, so that each of its branches says something: no, one and two of something, and counts of each stage.
 const counts = (n: number) => Object.fromEntries(STAGES.map((stage) => [stage, n]));

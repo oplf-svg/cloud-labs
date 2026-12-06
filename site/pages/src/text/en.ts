@@ -8,14 +8,16 @@ export const en: SiteWords = {
   menu: "Main menu",
   languages: "Languages",
   home: "Home",
-  nav: { glance: "At a glance", proof: "Proof", notes: "Notes", how: "How it's built", live: "Live" },
+  nav: { glance: "At a glance", proof: "Proof", notes: "Notes", how: "How it's built", live: "Live", who: "Who" },
   live: {
     title: "Live from GitHub",
     lead: "What the clock and the pipelines of cloud-labs did, and what they should have done and did not.",
-    privacy: (receivers) => `To show this, your browser asks, while the page is open, the receiver of the cloud that this copy is on (${receivers}), and GitHub when that one does not answer. Whoever is asked sees your address. No other page of this site does that.`,
+    privacy: "To show this, your browser asks, while the page is open, the receiver of the cloud that this copy is on, and GitHub when that one does not answer. Whoever is asked sees your address. No other page of this site does that.",
+    receivers: { cloud: "Cloud", at: "Its receiver" },
     noscript: "Without JavaScript this page shows only the copy, with its time.",
     full: "GitHub sent as many runs as one answer holds, so the times before the oldest of them are not judged.",
     unknownWorkflow: "a workflow that the page does not know",
+    otherWorkflow: "Other workflow",
     utc: "UTC",
     copy: (time) => `A copy of GitHub's answer from ${time}, kept with the site.`,
     asked: (time) => `GitHub's answer at ${time}.`,
@@ -41,6 +43,7 @@ export const en: SiteWords = {
     flag: "A real run: what was its red mark?",
     quiet: "Silent failures,",
     loud: "made visible.",
+    who: (name, clouds) => `I'm ${name}. Here: a webhook backend that handles each order once, this site on ${clouds}, and the alarms and tests that catch what fails quietly.`,
     lead: (clouds) => `The worst failures make no noise: a message handled twice, a total that drifts, a check that passes for the wrong reason. This is a public lab on ${clouds} for catching them. Nothing here counts as proven until a test that could have failed didn't.`,
     proof: "See what is proven",
     how: "How it's built",
@@ -103,7 +106,7 @@ export const en: SiteWords = {
   },
   proof: {
     title: "Claims and their proof",
-    lead: "A claim climbs in stages: rehearsed, shown, proven. Each one needs a public test that could have failed and didn't. A claim can fall back: its newest run decides.",
+    lead: "A claim climbs in stages: rehearsed, shown, proven. Each one needs a public test that could have failed and didn't. A claim falls back if a later run fails.",
     filter: "Show the claims for", everyone: "Everyone",
     stages: { proven: "Proven", shown: "Shown", rehearsed: "Rehearsed", planned: "To come" },
     about: {
@@ -124,7 +127,8 @@ export const en: SiteWords = {
       kinds: { signIn: "Sign-in test", deploy: "Deploy of the site", receiver: "Receiver asked as a stranger" },
       none: "none on file yet", old: (days) => `more than ${days} days old`,
       stale: "These stages may be out of date; nothing re-checks them until the next import.",
-      limit: "These are the dates of the runs on file when this page was built. GitHub's clock is asked to re-import the evidence once a week, but may start it late or not at all. Each import is a pull request that the owner approves, so a week that is skipped, for either reason, shows the warning.",
+      at: (day, time) => `on ${day}s at ${time} UTC`,
+      limit: (when) => `These are the dates of the runs on file when this page was built. GitHub's clock is asked to re-import the evidence ${when}, but may start it late or not at all. Each import is a pull request that the owner approves, so a week that is skipped, for either reason, shows the warning.`,
     },
   },
   how: {
@@ -261,8 +265,10 @@ export const en: SiteWords = {
   },
   who: {
     title: "Who made this",
+    first: (name) => `I'm ${name}. I design and run systems across backend, cloud, data and AI, and I prove each claim with a test that could fail.`,
+    portfolio: "This is my public portfolio, and the “I” on these pages is me.",
     lead: (name) => `I am ${name}, and this is my public portfolio. The “I” on these pages is me.`,
-    line: (name) => `Directed and approved by ${name}. Code, tests and texts are written by Claude, an AI agent that proposes its changes under an identity of its own.`,
+    line: "I set the direction, design the checks, and approve every merge and every deploy. Claude, an AI agent, writes the code and tests under its own identity on GitHub.",
     mine: {
       title: "What is mine",
       list: [

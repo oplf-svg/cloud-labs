@@ -8,14 +8,16 @@ export const es: SiteWords = {
   menu: "Menú principal",
   languages: "Idiomas",
   home: "Inicio",
-  nav: { glance: "De un vistazo", proof: "Pruebas", notes: "Notas", how: "Cómo está hecho", live: "En directo" },
+  nav: { glance: "De un vistazo", proof: "Pruebas", notes: "Notas", how: "Cómo está hecho", live: "En directo", who: "Quién" },
   live: {
     title: "En directo desde GitHub",
     lead: "Lo que hicieron el reloj y las pipelines de cloud-labs, y lo que debieron hacer y no hicieron.",
-    privacy: (receivers) => `Para mostrarlo, tu navegador pregunta, mientras la página está abierta, al receptor de la nube en la que está esta copia (${receivers}), y a GitHub cuando ese no responde. Quien recibe la pregunta ve tu dirección. Ninguna otra página de este sitio lo hace.`,
+    privacy: "Para mostrarlo, tu navegador pregunta, mientras la página está abierta, al receptor de la nube en la que está esta copia, y a GitHub cuando ese no responde. Quien recibe la pregunta ve tu dirección. Ninguna otra página de este sitio lo hace.",
+    receivers: { cloud: "Nube", at: "Su receptor" },
     noscript: "Sin JavaScript, esta página muestra solo la copia, con su hora.",
     full: "GitHub envió tantas ejecuciones como caben en una respuesta, así que las horas anteriores a la más antigua no se juzgan.",
     unknownWorkflow: "un workflow que la página no conoce",
+    otherWorkflow: "Otro workflow",
     utc: "UTC",
     copy: (time) => `Una copia de la respuesta de GitHub del ${time}, guardada con el sitio.`,
     asked: (time) => `La respuesta de GitHub del ${time}.`,
@@ -41,6 +43,7 @@ export const es: SiteWords = {
     flag: "Una ejecución real: ¿qué era su marca roja?",
     quiet: "Fallas silenciosas,",
     loud: "a la vista.",
+    who: (name, clouds) => `Soy ${name}. Aquí: un backend de webhooks que procesa cada pedido una sola vez, este sitio en ${clouds}, y las alarmas y pruebas que detectan lo que falla en silencio.`,
     lead: (clouds) => `Las peores fallas no hacen ruido: un mensaje procesado dos veces, un total que se desvía, una comprobación que pasa por la razón equivocada. Este es un laboratorio público en ${clouds} para atraparlas. Aquí nada cuenta como probado hasta que una prueba que podía fallar no falló.`,
     proof: "Ver lo que está probado",
     how: "Cómo está hecho",
@@ -103,7 +106,7 @@ export const es: SiteWords = {
   },
   proof: {
     title: "Las afirmaciones y sus pruebas",
-    lead: "Una afirmación sube por etapas: ensayada, mostrada, probada. Cada una necesita una prueba pública que podía haber fallado y no falló. Una afirmación puede bajar: decide su ejecución más reciente.",
+    lead: "Una afirmación sube por etapas: ensayada, mostrada, probada. Cada una necesita una prueba pública que podía haber fallado y no falló. Una afirmación baja si una ejecución posterior falla.",
     filter: "Mostrar las afirmaciones para", everyone: "Todos",
     stages: { proven: "Probada", shown: "Mostrada", rehearsed: "Ensayada", planned: "Por venir" },
     about: {
@@ -124,7 +127,8 @@ export const es: SiteWords = {
       kinds: { signIn: "Prueba de inicio de sesión", deploy: "Despliegue del sitio", receiver: "Receptor preguntado como un extraño" },
       none: "aún no hay ninguna ejecución registrada", old: (days) => `de hace más de ${days} días`,
       stale: "Estas etapas pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación.",
-      limit: "Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al reloj de GitHub que reimporte las pruebas una vez por semana, pero puede empezar tarde o no empezar. Cada importación es una pull request que aprueba el dueño, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.",
+      at: (day, time) => `los ${day} a las ${time} UTC`,
+      limit: (when) => `Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al reloj de GitHub que reimporte las pruebas ${when}, pero puede empezar tarde o no empezar. Cada importación es una pull request que aprueba el dueño, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.`,
     },
   },
   how: {
@@ -261,8 +265,10 @@ export const es: SiteWords = {
   },
   who: {
     title: "Quién hizo esto",
+    first: (name) => `Soy ${name}. Diseño y opero sistemas de backend, nube, datos e IA, y demuestro cada afirmación con una prueba que podría fallar.`,
+    portfolio: "Este es mi portafolio público, y el «yo» de estas páginas soy yo.",
     lead: (name) => `Soy ${name} y este es mi portafolio público. El «yo» de estas páginas soy yo.`,
-    line: (name) => `Dirigido y aprobado por ${name}. El código, las pruebas y los textos los escribe Claude, un agente de IA que propone sus cambios con una identidad propia.`,
+    line: "Yo fijo el rumbo, diseño las comprobaciones y apruebo cada merge y cada despliegue. Claude, un agente de IA, escribe el código y las pruebas con su propia identidad en GitHub.",
     mine: {
       title: "Lo que es mío",
       list: [
