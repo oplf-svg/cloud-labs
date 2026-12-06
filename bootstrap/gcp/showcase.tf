@@ -25,12 +25,17 @@ locals {
   deploy_member  = local.github_members["deploy"]
   look_member    = local.github_members["look"]
 
-  # What live-look may read: the configuration of what live-deploy makes, never data, logs or the secret's value.
+  # What live-look may read: the configuration of what live-deploy makes, never logs or the secret's value. Of the data, only
+  # Firestore's documents, to read and count them: the check before each deploy that every delivery the receiver stored was
+  # worked on once (seen == stored per run). Google asks for get and list for a query and for a count alike. Narrower than
+  # roles/datastore.viewer, which also reads statistics, namespaces and schemas.
   look_roles = ["roles/eventarc.viewer", "roles/monitoring.viewer", "roles/run.viewer", "roles/workflows.viewer"]
   look_permissions = [
     "datastore.databases.get",
     "datastore.databases.getMetadata",
     "datastore.databases.list",
+    "datastore.entities.get",
+    "datastore.entities.list",
     "datastore.indexes.get",
     "datastore.indexes.list",
     "secretmanager.secrets.get",
@@ -124,7 +129,7 @@ resource "google_service_account_iam_member" "federated" {
   depends_on = [google_service_account.github, google_iam_workload_identity_pool_provider.github]
 }
 
-# live-look: configuration only.
+# live-look: configuration, and Firestore's documents to count them (look_permissions).
 resource "google_project_iam_member" "look" {
   for_each = toset(local.look_roles)
 
@@ -139,7 +144,7 @@ resource "google_project_iam_custom_role" "look" {
   project     = var.live_project_id
   role_id     = "liveLook"
   title       = "Live feed: look"
-  description = "Sees Firestore's databases and indexes and the secret's metadata. No data, no value."
+  description = "Sees Firestore's databases, indexes and documents and the secret's metadata. Changes nothing; no secret value."
   permissions = local.look_permissions
 }
 

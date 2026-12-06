@@ -700,11 +700,11 @@ run "showcase" {
       toset([for a in values(google_service_account.github) : a.account_id]) == toset(["live-deploy", "live-look"])
       && alltrue([for a in values(google_service_account.github) : a.project == "example-live-1"])
       && toset([for m in values(google_project_iam_member.look) : m.role]) == toset(["roles/eventarc.viewer", "roles/monitoring.viewer", "roles/run.viewer", "roles/workflows.viewer"])
-      && google_project_iam_custom_role.look.permissions == toset(["datastore.databases.get", "datastore.databases.getMetadata", "datastore.databases.list", "datastore.indexes.get", "datastore.indexes.list", "secretmanager.secrets.get"])
+      && google_project_iam_custom_role.look.permissions == toset(["datastore.databases.get", "datastore.databases.getMetadata", "datastore.databases.list", "datastore.entities.get", "datastore.entities.list", "datastore.indexes.get", "datastore.indexes.list", "secretmanager.secrets.get"])
       && google_project_iam_member.look_custom.member == "serviceAccount:live-look@example-live-1.iam.gserviceaccount.com"
       && alltrue([for p in google_project_iam_custom_role.look.permissions : can(regex("[.](get|getMetadata|list)$", p))])
     )
-    error_message = "live-look reads configuration only: no data, no secret value, nothing it could change."
+    error_message = "live-look reads configuration and Firestore's documents only: no secret value, nothing it could change."
   }
 
   assert {

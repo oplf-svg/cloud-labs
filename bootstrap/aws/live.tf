@@ -4,6 +4,7 @@
 # AWS gives the night's role delete rights in the whole account, so a deny keeps it off them, and the boundary of every role that
 # a pipeline makes carries the same deny. The receiver's three roles and their rights are made here, where the owner reads them
 # in the plan: its own role may hand them to Lambda, EventBridge and SSM, and change none of them.
+# The one read of the receiver's data by another role: cloud-labs' plan role may Scan the table, for the check before each deploy.
 
 locals {
   live_aws_subject = jsondecode(file("${path.module}/../live-aws.json"))["cloud-labs"]["live-aws"]
@@ -293,7 +294,9 @@ resource "aws_iam_role_policy" "live_aws" {
   })
 }
 
-# cloud-labs' plan role looks at the receiver before each deploy, as at the site: configuration, not data.
+# cloud-labs' plan role looks at the receiver before each deploy, as at the site: its configuration, and of its data only a Scan
+# of the table, for the check that every delivery the receiver stored was worked on once (seen == stored per run). Not GetItem,
+# Query or the index, not the secret, not the logs.
 resource "aws_iam_role_policy" "live_aws_look" {
   name = "look-at-live-receiver"
   role = aws_iam_role.ci["cloud-labs/plan"].name
@@ -308,6 +311,12 @@ resource "aws_iam_role_policy" "live_aws_look" {
         Resource = local.live_aws_all
       },
       {
+        Sid      = "CountItsItems"
+        Effect   = "Allow"
+        Action   = ["dynamodb:Scan"]
+        Resource = local.live_aws_arns.table[0]
+      },
+      {
         Sid      = "ReadItsState"
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
@@ -318,7 +327,8 @@ resource "aws_iam_role_policy" "live_aws_look" {
 }
 
 # Every other role of the pipelines, the night's too, may only look at the receiver: not change it, delete it, call it, read its
-# secret or its items. Attached to the 15 roles of the three tiers.
+# secret or its items. Attached to the 15 roles of the three tiers. The one exception is the Scan above, for cloud-labs' plan role
+# alone: the first deny leaves Scan to the second, which keeps it from every other role, on the table and its index.
 resource "aws_iam_policy" "live_aws_apart" {
   name        = "live-aws-apart"
   path        = local.ci_path
@@ -330,8 +340,15 @@ resource "aws_iam_policy" "live_aws_apart" {
       {
         Sid       = "OnlyLookAtTheReceiver"
         Effect    = "Deny"
-        NotAction = local.live_aws_reads
+        NotAction = concat(local.live_aws_reads, ["dynamodb:Scan"])
         Resource  = local.live_aws_all
+      },
+      {
+        Sid       = "OnlyThePlanCountsItsItems"
+        Effect    = "Deny"
+        Action    = "dynamodb:Scan"
+        Resource  = local.live_aws_arns.table
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] } }
       },
       local.live_aws_no_path_reads,
       local.live_aws_no_secret,
