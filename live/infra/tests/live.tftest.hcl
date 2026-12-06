@@ -148,7 +148,7 @@ run "before_there_is_an_image" {
     condition = (
       length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles)
       + length(azapi_resource.stop) + length(azapi_resource_action.callback) + length(azapi_resource.action_group) + length(azapi_resource.alert)
-      + length(azapi_resource.mail) + length(azapi_resource.errors) + length(azapi_resource.stop_failed)
+      + length(azapi_resource.mail) + length(azapi_resource.errors) + length(azapi_resource.stop_failed) + length(azapi_resource.stop_gone)
     ) == 0
     error_message = "Without an image there are no programs, and nothing to stop."
   }
@@ -508,6 +508,59 @@ run "the_automatic_stop" {
       && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.limit == { timeout = "PT5M" }
     )
     error_message = "A stop that ran and failed, or hung for five minutes, mails the owners, and never starts the stop again."
+  }
+
+  # A stop that Azure took but that left the API on the internet fails the run, and so mails through alert-live-stop-failed.
+  assert {
+    condition = (
+      azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.runAfter == { off = ["Succeeded"] }
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.limit == { count = 40, timeout = "PT10M" }
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.expression == "@or(equals(body('look')?['properties']?['provisioningState'], 'Succeeded'), equals(body('look')?['properties']?['provisioningState'], 'Failed'), equals(body('look')?['properties']?['provisioningState'], 'Canceled'))"
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.actions.look.limit == { timeout = "PT1M" }
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.actions.pause == {
+        type     = "Wait"
+        runAfter = { look = ["Succeeded", "Failed", "TimedOut"] }
+        inputs   = { interval = { count = 15, unit = "Second" } }
+      }
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.actions.look.inputs.method == "GET"
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.actions.look.inputs.uri == azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.uri
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.actions.look.inputs.authentication == azapi_resource.stop[0].body.properties.definition.actions.fired.actions.off.inputs.authentication
+      && !can(azapi_resource.stop[0].body.properties.definition.actions.fired.actions.check.actions.look.inputs.body)
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.verdict.runAfter == { check = ["Succeeded", "Failed", "TimedOut"] }
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.verdict.expression == {
+        and = [
+          { equals = ["@body('look')?['properties']?['provisioningState']", "Succeeded"] },
+          { equals = ["@body('look')?['properties']?['configuration']?['ingress']?['external']", false] },
+        ]
+      }
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.verdict.actions == {}
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.verdict.else.actions.still_on.type == "Terminate"
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.verdict.else.actions.still_on.inputs.runStatus == "Failed"
+      && azapi_resource.stop[0].body.properties.definition.actions.fired.actions.verdict.else.actions.still_on.runAfter == {}
+    )
+    error_message = "After the change, the stop reads the app back, and a run fails unless Azure finished the change and the API is off the internet."
+  }
+
+  # The stop switched off or deleted mails the owners, and a deploy that only changes it does not.
+  assert {
+    condition = (
+      azapi_resource.stop_gone[0].name == "alert-live-stop-gone"
+      && azapi_resource.stop_gone[0].type == "Microsoft.Insights/activityLogAlerts@2020-10-01"
+      && azapi_resource.stop_gone[0].body.properties.enabled == true
+      && azapi_resource.stop_gone[0].body.properties.condition.allOf == [
+        { field = "category", equals = "Administrative" },
+        { field = "resourceId", equals = azapi_resource.stop[0].id },
+        { field = "status", equals = "Succeeded" },
+        {
+          anyOf = [
+            { field = "operationName", equals = "Microsoft.Logic/workflows/disable/action" },
+            { field = "operationName", equals = "Microsoft.Logic/workflows/delete" },
+          ]
+        },
+      ]
+      && azapi_resource.stop_gone[0].body.properties.actions == { actionGroups = [{ actionGroupId = azapi_resource.mail[0].id }] }
+    )
+    error_message = "Switching the stop off or deleting it mails the owners within minutes; a write, as every deploy makes, never does."
   }
 }
 
