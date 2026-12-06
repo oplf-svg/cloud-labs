@@ -340,6 +340,25 @@ def switch(aws, on, sleep, tries=20):
     print(f"{FUNCTION}: {describe(wanted)}")
 
 
+# The topic that the bootstrap made. The stop's mails reach a person only through a subscription that the owner made and confirmed
+# by hand: from 2 to 6 December 2026 there was none, and AWS kept every mail of the stop to itself.
+MAIL = "live-aws-mail"
+
+
+def someone_hears_the_mails(aws, account):
+    """Red unless the topic of the stop's mails has a confirmed subscription. It counts them only: where a mail goes is never
+    printed. AWS names a confirmed one by the topic's ARN and an id, one still waiting "PendingConfirmation"."""
+    topic = f"arn:aws:sns:{REGION}:{account}:{MAIL}"
+    found = aws("sns", "list-subscriptions-by-topic", "--topic-arn", topic, missing={"NotFound"})
+    if found is None:
+        raise Stop(f"The topic {MAIL} is not there, so nobody would get a mail of the stop.")
+    confirmed = sum(1 for subscription in found.get("Subscriptions", []) if str(subscription.get("SubscriptionArn", "")).startswith(f"{topic}:"))
+    print(f"{MAIL}: {confirmed} confirmed subscription{'' if confirmed == 1 else 's'}.")
+    if not confirmed:
+        raise Stop(f"Nobody would get a mail of the stop: the topic {MAIL} has no confirmed subscription. Subscribe an address to it "
+                   "and confirm it from the mail (live-aws/README.md, the owner's step 4).")
+
+
 def rearm(aws):
     """Puts the alarms of the automatic stop back to OK. EventBridge starts the stop only when an alarm turns to ALARM, so one that
     stayed in ALARM after a stop would not stop the function again. If the calls are still too many, the alarm turns again within
@@ -662,6 +681,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             check_image(settings["image"], env, run, work)
             aws, terraform, plan, mark = prepare(token, env, run, work, settings, lock=args.step == "apply")
             if args.step == "look":
+                # First, so that a red once never hides it: red if nobody would get the stop's mails.
+                someone_hears_the_mails(aws, env["AWS_ACCOUNT_ID"])
                 # The claim once, from the store itself: red if any run's count is not the number of its stored deliveries.
                 once.check(aws)
             if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":

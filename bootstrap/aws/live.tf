@@ -5,6 +5,7 @@
 # a pipeline makes carries the same deny. The receiver's three roles and their rights are made here, where the owner reads them
 # in the plan: its own role may hand them to Lambda, EventBridge and SSM, and change none of them.
 # The one read of the receiver's data by another role: cloud-labs' plan role may Scan the table, for the check before each deploy.
+# It alone may also list the subscriptions of the topic live-aws-mail, so that every look counts whether anyone gets the stop's mails.
 
 locals {
   live_aws_subject = jsondecode(file("${path.module}/../live-aws.json"))["cloud-labs"]["live-aws"]
@@ -322,13 +323,22 @@ resource "aws_iam_role_policy" "live_aws_look" {
         Action   = ["s3:GetObject"]
         Resource = "${local.bucket_arn}/cloud-labs-live/*"
       },
+      {
+        # The owner subscribes to the stop's mails by hand, so no address is in this repo; from 2 to 6 December 2026 nobody had,
+        # and nothing said so. Every look counts the confirmed subscriptions (live-aws/deploy/deploy.py) and prints only the number.
+        Sid      = "CountWhoHearsTheMails"
+        Effect   = "Allow"
+        Action   = ["sns:ListSubscriptionsByTopic"]
+        Resource = local.live_aws_mail
+      },
     ]
   })
 }
 
 # Every other role of the pipelines, the night's too, may only look at the receiver: not change it, delete it, call it, read its
-# secret or its items. Attached to the 15 roles of the three tiers. The one exception is the Scan above, for cloud-labs' plan role
-# alone: the first deny leaves Scan to the second, which keeps it from every other role, on the table and its index.
+# secret or its items. Attached to the 15 roles of the three tiers. The exceptions are the Scan above and the list of the mail's
+# subscriptions (it shows where the mails go), for cloud-labs' plan role alone: the first deny leaves each to a deny of its own,
+# which keeps it from every other role.
 resource "aws_iam_policy" "live_aws_apart" {
   name        = "live-aws-apart"
   path        = local.ci_path
@@ -340,7 +350,7 @@ resource "aws_iam_policy" "live_aws_apart" {
       {
         Sid       = "OnlyLookAtTheReceiver"
         Effect    = "Deny"
-        NotAction = concat(local.live_aws_reads, ["dynamodb:Scan"])
+        NotAction = concat(local.live_aws_reads, ["dynamodb:Scan", "sns:ListSubscriptionsByTopic"])
         Resource  = local.live_aws_all
       },
       {
@@ -348,6 +358,13 @@ resource "aws_iam_policy" "live_aws_apart" {
         Effect    = "Deny"
         Action    = "dynamodb:Scan"
         Resource  = local.live_aws_arns.table
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] } }
+      },
+      {
+        Sid       = "OnlyThePlanCountsWhoHearsTheMails"
+        Effect    = "Deny"
+        Action    = "sns:ListSubscriptionsByTopic"
+        Resource  = local.live_aws_arns.topics
         Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] } }
       },
       local.live_aws_no_path_reads,
@@ -397,6 +414,7 @@ resource "aws_iam_role_policy" "live_receiver" {
 locals {
   live_aws_role_services = { function = "lambda.amazonaws.com", stop = "ssm.amazonaws.com", start_stop = "events.amazonaws.com" }
   live_aws_parameter     = "arn:aws:ssm:${local.live_aws}:parameter/live-receiver/github-secret"
+  live_aws_mail          = "arn:aws:sns:${local.live_aws}:live-aws-mail"
 
   live_aws_role_rights = {
     # Its own table and index, its one parameter, its own logs. No reads of single items, no scans.

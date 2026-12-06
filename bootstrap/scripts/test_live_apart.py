@@ -96,7 +96,13 @@ class LiveApart(unittest.TestCase):
         live = without_comments(text("bootstrap/aws/live.tf"))
         apart = re.search(r'resource "aws_iam_policy" "live_aws_apart" \{(.*?)\n\}', live, re.S).group(1)
         self.assertRegex(apart, r'Effect\s*=\s*"Deny"')
-        self.assertRegex(apart, r'NotAction\s*=\s*concat\(local\.live_aws_reads, \["dynamodb:Scan"\]\)')
+        self.assertRegex(apart, r'NotAction\s*=\s*concat\(local\.live_aws_reads, \["dynamodb:Scan", "sns:ListSubscriptionsByTopic"\]\)')
+        # The list of the mail's subscriptions too, on the receiver's topics: it shows where the stop's mails go.
+        mails = re.search(r'Sid\s*=\s*"OnlyThePlanCountsWhoHearsTheMails"(.*?)\n\s*\}', apart, re.S).group(1)
+        self.assertRegex(mails, r'Effect\s*=\s*"Deny"')
+        self.assertRegex(mails, r'Action\s*=\s*"sns:ListSubscriptionsByTopic"')
+        self.assertRegex(mails, r"Resource\s*=\s*local\.live_aws_arns\.topics\n")
+        self.assertIn('ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] }', mails)
         # Scan is left to a deny of its own, which spares cloud-labs' plan role alone: on the table and its index.
         scan = re.search(r'Sid\s*=\s*"OnlyThePlanCountsItsItems"(.*?)\n\s*\}', apart, re.S).group(1)
         self.assertRegex(scan, r'Effect\s*=\s*"Deny"')
