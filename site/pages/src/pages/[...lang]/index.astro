@@ -44,11 +44,11 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
       <path class="rest" d={rest("hero")}></path>
       {first.marks.map((mark) => <path class={`k-${mark.kind}`} d={swing(mark.kind, mark.at, first.length)}></path>)}
     </svg>
-    <svg class="flags" width="100%">
-      <foreignObject x="0" y="0" width={`${Math.round(place(wrong.at, first.length) * 1000) / 10}%`} height="100%">
-        <p class="flag"><a href={to(lang, "/notes/the-check-that-proved-nothing/")}>{words.hero.flag}</a></p>
-      </foreignObject>
-    </svg>
+    {/* The flag ends where the wrong mark is: an empty picture takes the room to its right, sized by an attribute, since the page allows no style written into it. */}
+    <div class="flags">
+      <p class="flag"><a href={to(lang, "/notes/the-check-that-proved-nothing/")}>{words.hero.flag}</a></p>
+      <svg class="room" width={`${Math.round((1 - place(wrong.at, first.length)) * 1000) / 10}%`} height="1" aria-hidden="true"></svg>
+    </div>
   </div>
 
   <Part id="recorder-title" title={recorder.title} lead={recorder.lead}>

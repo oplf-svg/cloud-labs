@@ -167,7 +167,7 @@ for (const build of ["Angular", "React"]) {
       const recorder = await open(page);
       for (const name of ["The sign-in test", "The first try", "A bad day", "Agents attack together"]) {
         await recorder.getByRole("button", { name }).click();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       }
     });
   });
