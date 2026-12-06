@@ -48,10 +48,13 @@ describe("whose portfolio it is", () => {
 
   it("says in every language who, what is the owner's, what is Claude's and how to reach the owner", () => {
     const page = read("pages/src/pages/[...lang]/who.astro");
-    for (const part of ["<h1>{who.title}</h1>", '<p class="lead">{who.lead(OWNER.name)}</p>', '<p class="after">{who.line(OWNER.name)}</p>', "who.mine.title", "who.mine.list", "who.claude.title", "who.claude.list", "<a href={OWNER.repositories}>{who.code.repositories}</a>", "<a href={OWNER.licence}>{who.code.licence}</a>", "who.reach", "OWNER.reach"]) expect(page, part).toContain(part);
+    for (const part of ["<h1>{who.title}</h1>", '<p class="lead">{who.first(OWNER.name)}</p>', '<p class="after">{who.portfolio}</p>', '<p class="after">{who.line}</p>', "who.mine.title", "who.mine.list", "who.claude.title", "who.claude.list", "<a href={OWNER.repositories}>{who.code.repositories}</a>", "<a href={OWNER.licence}>{who.code.licence}</a>", "who.reach", "OWNER.reach"]) expect(page, part).toContain(part);
     for (const lang of LANGS) {
       const { who, by, how, footer } = WORDS[lang];
-      for (const say of [who.lead, who.line, footer.part]) expect(say("Somebody Else"), lang).toContain("Somebody Else");
+      for (const say of [who.first, who.lead, footer.part]) expect(say("Somebody Else"), lang).toContain("Somebody Else");
+      expect(WORDS[lang].hero.who("Somebody Else", "X"), lang).toContain("Somebody Else");
+      // The line on who does what speaks as the owner, so it names nobody: the page around it does.
+      expect(who.line, lang).not.toContain(OWNER.name);
       expect([who.mine.list.length, who.claude.list.length, by.trim().length > 0], lang).toEqual([WORDS.en.who.mine.list.length, WORDS.en.who.claude.list.length, true]);
       expect(who.claude.list.join(" "), lang).toMatch(/Claude.*Anthropic.*oplf-svg-agent/);
       // It stays on the site that Claude writes the code.
@@ -59,7 +62,7 @@ describe("whose portfolio it is", () => {
       expect(how.rules.list.join(" "), lang).not.toMatch(/private names|nombres privados|noms privés/);
     }
     for (const [a, b] of [["en", "es"], ["en", "fr"], ["es", "fr"]] as const) {
-      for (const [one, other] of [[WORDS[a].who.title, WORDS[b].who.title], [WORDS[a].who.reach, WORDS[b].who.reach], [WORDS[a].who.lead("X"), WORDS[b].who.lead("X")]]) expect(one).not.toBe(other);
+      for (const [one, other] of [[WORDS[a].who.title, WORDS[b].who.title], [WORDS[a].who.reach, WORDS[b].who.reach], [WORDS[a].who.lead("X"), WORDS[b].who.lead("X")], [WORDS[a].who.portfolio, WORDS[b].who.portfolio]]) expect(one).not.toBe(other);
     }
   });
 
@@ -69,7 +72,7 @@ describe("whose portfolio it is", () => {
     const refused = { en: /\b(?:cannot|can't|can not|may not|never|unable to)\b[^.]*\b(?:approv|merg)/i, es: /\b(?:no puede|no pueden|nunca)\b[^.]*(?:aprob|aprueb|fusion)/i, fr: /\bne (?:peut|peuvent|pas|jamais)\b[^.]*(?:approuv|fusionn)/i };
     for (const lang of LANGS) {
       const { who, how, by, footer } = WORDS[lang];
-      const said = [by, footer.part("X"), who.lead("X"), who.line("X"), ...who.mine.list, ...who.claude.list, ...how.ai.text];
+      const said = [by, footer.part("X"), who.first("X"), who.portfolio, who.lead("X"), who.line, WORDS[lang].hero.who("X", "Y"), ...who.mine.list, ...who.claude.list, ...how.ai.text];
       for (const text of said) expect(text, lang).not.toMatch(refused[lang]);
     }
     // These have to be refused, otherwise the line above finds nothing.
@@ -86,7 +89,7 @@ describe("whose portfolio it is", () => {
     expect(readme[2]).toBe(`Part of the public portfolio of ${OWNER.name}.`);
     expect(WORDS.en.footer.part(OWNER.name)).toBe(readme[2]);
     // A paragraph of Markdown may be wrapped over several lines.
-    expect(readme.join("\n").split(/\n{2,}/).map((paragraph) => paragraph.replace(/\n/g, " "))).toContain(WORDS.en.who.line(OWNER.name));
+    expect(readme.join("\n").split(/\n{2,}/).map((paragraph) => paragraph.replace(/\n/g, " "))).toContain(WORDS.en.who.line);
   });
 
   it("says in the README that the service icons are not under the repo's licence, where they are", () => {

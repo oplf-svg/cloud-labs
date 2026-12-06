@@ -54,8 +54,8 @@ site, one environment per receiver). Nothing is deployed from a pull request. Th
 
 ## Who made it
 
-Directed and approved by Luis Orozco. Code, tests and texts are written by Claude, an AI agent that proposes its changes
-under an identity of its own.
+I set the direction, design the checks, and approve every merge and every deploy. Claude, an AI agent, writes the code
+and tests under its own identity on GitHub.
 
 ## Licence
 
