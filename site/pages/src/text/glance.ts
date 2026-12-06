@@ -19,7 +19,7 @@ const platform = (path: string) => `${PLATFORM}/blob/${PLATFORM_AT}/${path}`;
 /** A name, the same in every language. */
 const same = (name: string): Text => ({ en: name, es: name, fr: name });
 const named = (href: string, name: string, cloud?: Cloud): Link => ({ href, text: same(name), ...(cloud ? { cloud } : {}) });
-const claim = (id: string, text: Text = { en: "The claim, on the page of proof", es: "La afirmación, en la página de pruebas", fr: "L'affirmation, sur la page des preuves" }): Link => ({ href: `/proof/#${id}`, text });
+const claim = (id: string, text: Text = { en: "The claim, on the page of proof", es: "La afirmación, en la página de evidencias", fr: "L'affirmation, sur la page des preuves" }): Link => ({ href: `/proof/#${id}`, text });
 
 type Cloud = "aws" | "azure" | "gcp";
 const CLOUDS: Cloud[] = ["aws", "azure", "gcp"];
@@ -53,7 +53,7 @@ export const LIVE: Live[] = typeset<Live[]>([
     },
     check: {
       en: "Open all three. Each deploy asks its copy's addresses as a visitor would, and keeps the answers on the page of proof.",
-      es: "Abre las tres. Cada despliegue pregunta a las direcciones de su copia como lo haría un visitante, y guarda las respuestas en la página de pruebas.",
+      es: "Abre las tres. Cada despliegue pregunta a las direcciones de su copia como lo haría un visitante, y guarda las respuestas en la página de evidencias.",
       fr: "Ouvrez les trois. Chaque déploiement interroge les adresses de sa copie comme le ferait un visiteur, et garde les réponses sur la page des preuves.",
     },
     links: [...COPIES.map(({ cloud, host }) => where(`https://${host}/`, cloud, copy)), claim("same-bytes")],

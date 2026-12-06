@@ -71,7 +71,7 @@ export const NOTES = typeset<Note[]>([
   {
     slug: "the-refusal-that-looked-like-nothing",
     date: "2026-11-24",
-    title: { en: "The refusal that looked like nothing", es: "La negativa que parecía nada", fr: "Le refus qui ressemblait à rien" },
+    title: { en: "The refusal that looked like nothing", es: "La negativa que no parecía nada", fr: "Le refus qu'on a pris pour du vide" },
     summary: {
       en: "“You may not ask” was read as “there is none”.",
       es: "«No puedes preguntar» se leyó como «no hay ninguno».",

@@ -8,7 +8,7 @@ export const es: SiteWords = {
   menu: "Menú principal",
   languages: "Idiomas",
   home: "Inicio",
-  nav: { glance: "De un vistazo", proof: "Pruebas", notes: "Notas", how: "Cómo está hecho", live: "En directo", who: "Quién" },
+  nav: { glance: "De un vistazo", proof: "Evidencias", notes: "Notas", how: "Cómo está hecho", live: "En directo", who: "Quién" },
   live: {
     title: "En directo desde GitHub",
     lead: "Lo que hicieron el reloj y las pipelines de cloud-labs, y lo que debieron hacer y no hicieron.",
@@ -27,7 +27,7 @@ export const es: SiteWords = {
     refused: (why, next) => `GitHub no respondió: ${why}. Se mantiene la respuesta anterior, y la página vuelve a preguntar a las ${next}.`,
     why: { limit: "pide a esta dirección que espere", network: "sin conexión", answer: "una respuesta que la página no puede leer" },
     feed: { title: "Ejecuciones en GitHub", lead: "Una fila por ejecución, en el orden de GitHub. Su resultado es el que muestra GitHub.", workflow: "Workflow", how: "Iniciada por", result: "Resultado", started: "Inicio", took: "Duración", open: "Abrir en GitHub" },
-    events: { schedule: "el reloj", push: "un merge", workflow_dispatch: "una persona", pull_request: "un pull request", unknown: "algo que la página no conoce" },
+    events: { schedule: "el reloj", push: "un merge", workflow_dispatch: "una persona", pull_request: "una pull request", unknown: "algo que la página no conoce" },
     results: { success: "verde", failure: "roja", cancelled: "cancelada", skipped: "omitida", timed_out: "fuera de tiempo", action_required: "esperando una aprobación", startup_failure: "roja antes de empezar", neutral: "neutra", stale: "caducada", running: "en curso", waiting: "en espera", unknown: "algo que la página no conoce" },
     states: { active: "activo", disabled_manually: "apagado a mano", disabled_inactivity: "apagado por GitHub tras 60 días sin cambios", unknown: "en un estado que la página no conoce" },
     attempt: (n) => `intento ${n}`,
@@ -87,7 +87,7 @@ export const es: SiteWords = {
   },
   doors: {
     title: "Entra por tu propia puerta", lead: "Un solo sistema, ocho maneras de mirarlo.",
-    names: { backend: "Backend", frontend: "Front end", cloud: "Nube", data: "Datos", ai: "IA", security: "Seguridad", agents: "Agentes seguros", leadership: "Liderazgo" },
+    names: { backend: "Backend", frontend: "Front end", cloud: "Nube", data: "Datos", ai: "IA", security: "Seguridad", agents: "Agentes con límites", leadership: "Liderazgo" },
     lines: {
       backend: "Hace lo correcto una sola vez, aunque se lo pidan dos.",
       frontend: "El mismo registrador en React y en Angular, con las mismas pruebas.",
@@ -102,10 +102,10 @@ export const es: SiteWords = {
   },
   notes: {
     title: "Atrapadas hasta ahora", lead: "Fallas que no hicieron ruido, todas al construir esto.",
-    happened: "Qué pasó", silent: "Por qué nadie lo habría notado", now: "Qué lo impide ahora", evidence: "Evidencia", all: "Todas las notas",
+    happened: "Qué pasó", silent: "Por qué nadie lo habría notado", now: "Qué lo impide ahora", evidence: "Evidencias", all: "Todas las notas",
   },
   proof: {
-    title: "Las afirmaciones y sus pruebas",
+    title: "Las afirmaciones y sus evidencias",
     lead: "Una afirmación sube por etapas: ensayada, mostrada, probada. Cada una necesita una prueba pública que podía haber fallado y no falló. Una afirmación baja si una ejecución posterior falla.",
     filter: "Mostrar las afirmaciones para", everyone: "Todos",
     stages: { proven: "Probada", shown: "Mostrada", rehearsed: "Ensayada", planned: "Por venir" },
@@ -115,7 +115,7 @@ export const es: SiteWords = {
       rehearsed: "La prueba pasó en las máquinas de GitHub, y todavía en ninguna nube.",
     },
     on: (clouds) => `Pasó en ${clouds}.`, failed: (clouds) => `Falló en ${clouds}.`, notYet: (clouds) => `Todavía no en ${clouds}.`,
-    limit: "Límite", evidence: "Evidencia", project: "Proyecto", none: "Aún sin evidencia",
+    limit: "Límite", evidence: "Evidencias", project: "Proyecto", none: "Aún sin evidencias",
     machines: { before: "Lo mismo para máquinas:", after: "No dice nada que no esté en estas páginas." },
     runs: { title: (signIn) => `${signIn}, y los despliegues del sitio`, lead: "Las ejecuciones fallidas se quedan en la lista. Las palabras son las de la prueba y las del despliegue, en inglés; donde uno terminó antes de decir nada, el sitio lo dice con sus propias palabras.", newer: (last) => `Puede que las ejecuciones del inicio de sesión posteriores a la ${last}, y los despliegues siguientes, todavía no estén aquí.`, list: "La lista completa en GitHub", run: (n) => `Ejecución ${n}`, open: "Abrir en GitHub" },
     tally: "Cuántas afirmaciones hay en cada etapa", link: "Enlace",
@@ -123,12 +123,12 @@ export const es: SiteWords = {
     changed: { title: (since) => `Cambios desde el ${since}`, lead: "Las afirmaciones cuya etapa han movido las ejecuciones registradas desde entonces.", none: "Ninguna afirmación ha cambiado de etapa desde entonces.", moved: (from, to) => `De ${from} a ${to}`, counted: (cloud, from, before) => `La copia de ${cloud} se cuenta desde el ${from}; antes, esta página la juzgaba en ${before}.` },
     older: (n) => `${n} ${n === 1 ? "ejecución anterior" : "ejecuciones anteriores"}`,
     asOf: {
-      title: "Fecha de las pruebas",
+      title: "Fecha de las evidencias",
       kinds: { signIn: "Prueba de inicio de sesión", deploy: "Despliegue del sitio", receiver: "Receptor preguntado como un extraño" },
       none: "aún no hay ninguna ejecución registrada", old: (days) => `de hace más de ${days} días`,
       stale: "Estas etapas pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación.",
       at: (day, time) => `los ${day} a las ${time} UTC`,
-      limit: (when) => `Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al reloj de GitHub que reimporte las pruebas ${when}, pero puede empezar tarde o no empezar. Cada importación es una pull request que aprueba el dueño, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.`,
+      limit: (when) => `Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al reloj de GitHub que reimporte las evidencias ${when}, pero puede empezar tarde o no empezar. Cada importación es una pull request que aprueba el dueño, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.`,
     },
   },
   how: {
@@ -172,7 +172,7 @@ export const es: SiteWords = {
       title: "IA con límites",
       text: [
         "Hasta ahora Claude escribe el código. Sus sesiones no tienen credenciales de ninguna nube, así que no puede desplegar nada. Yo apruebo cada paso y ejecuto la preparación en las nubes personalmente.",
-        "Lo que escribe pasa por las mismas pruebas y los mismos pull requests públicos que todo lo demás. Sus errores están en las notas, junto a los míos.",
+        "Lo que escribe pasa por las mismas pruebas y las mismas pull requests públicas que todo lo demás. Sus errores están en las notas, junto a los míos.",
       ],
     },
     builds: {
@@ -283,7 +283,7 @@ export const es: SiteWords = {
       list: [
         "Hasta ahora, el código y las pruebas. Claude es un modelo de IA hecho por Anthropic.",
         "La primera versión de estos textos. Los leo antes de que se publiquen.",
-        "En GitHub trabaja con una identidad propia, oplf-svg-agent, desde el pull request 6 de cloud-labs.",
+        "En GitHub trabaja con una identidad propia, oplf-svg-agent, desde la pull request 6 de cloud-labs.",
         "Los commits anteriores llevan mi nombre, con Claude como coautor.",
       ],
     },
@@ -295,12 +295,12 @@ export const es: SiteWords = {
     lead: "Lo que sé hacer, y dónde está probada cada parte, en una sola página. Cada línea lleva a la ejecución, la prueba o el cambio que la respalda.",
     who: { title: "Quién" },
     live: { title: "En marcha ahora", lead: "Lo que funciona hoy en las nubes, no una imagen de ello.", check: "Cómo comprobarlo" },
-    skills: { title: "Habilidades, y dónde están probadas", lead: "Cada fila enlaza al cambio, la prueba o la ejecución que lo muestra. Donde una prueba se queda corta, la fila lo dice.", skill: "Habilidad", done: "Qué se hizo", evidence: "Dónde verlo" },
+    skills: { title: "Habilidades, y dónde están probadas", lead: "Cada fila enlaza al cambio, la prueba o la ejecución que lo muestra. Donde una evidencia se queda corta, la fila lo dice.", skill: "Habilidad", done: "Qué se hizo", evidence: "Dónde verlo" },
     claims: {
       title: "Afirmaciones probadas",
-      stand: (n, all) => `De las ${all} afirmaciones de la página de pruebas, ${n.proven} ${n.proven === 1 ? "está probada" : "están probadas"}, ${n.rehearsed} ${n.rehearsed === 1 ? "ensayada" : "ensayadas"}, ${n.shown} ${n.shown === 1 ? "mostrada" : "mostradas"} y ${n.planned} aún por venir.`,
+      stand: (n, all) => `De las ${all} afirmaciones de la página de evidencias, ${n.proven} ${n.proven === 1 ? "está probada" : "están probadas"}, ${n.rehearsed} ${n.rehearsed === 1 ? "ensayada" : "ensayadas"}, ${n.shown} ${n.shown === 1 ? "mostrada" : "mostradas"} y ${n.planned} aún por venir.`,
       asOf: (day) => `Contadas a partir de las ejecuciones guardadas, hasta el ${day}. Una ejecución posterior cuenta cuando se incorpora al sitio.`,
-      all: "Todas las afirmaciones, con su prueba y su límite",
+      all: "Todas las afirmaciones, con sus evidencias y su límite",
     },
     building: { title: "En construcción", lead: "Ya públicos, y aún sin probar." },
     made: { title: "Cómo está hecho" },

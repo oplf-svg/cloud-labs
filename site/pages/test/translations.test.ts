@@ -70,6 +70,7 @@ const TERMS: { term: string; en: RegExp; es?: RegExp; fr: RegExp; also?: RegExp;
   { term: "claim", en: /\bclaim/i, es: /\bafirma/i, fr: /\baffirm/i, never: /\bdéclaration/i },
   { term: "setup", en: /\bsetup\b/i, es: /\bpreparación\b/i, fr: /\bmise en place\b/i, also: /\bsetting this up\b/i, never: /\binstallation/i },
   { term: "stand-in", en: /\bstand-ins?\b/i, es: /\bsustitutos?\b/i, fr: /\bdoublures?\b/i },
+  { term: "proof", en: /\bproof\b|\bevidence\b/i, es: /\bevidencias?\b/i, fr: /\bpreuves?\b/i },
 ];
 
 describe("one term, one translation", () => {
@@ -90,4 +91,10 @@ describe("one term, one translation", () => {
       }
     });
   }
+});
+
+describe("Spanish keeps one gender", () => {
+  it("says la pull request, never el pull request", () => {
+    for (const [path, text] of everyText()) expect(text.es, path).not.toMatch(/\b(?:el|un|los|unos|del|al|este|ese|mismos?|primeros?|nuevos?|públicos?)\s+pull\s+requests?\b/i);
+  });
 });
