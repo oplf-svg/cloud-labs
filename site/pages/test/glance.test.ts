@@ -59,3 +59,18 @@ describe("/at-a-glance/", () => {
     expect(readFileSync(new URL("../src/pages/[...lang]/index.astro", import.meta.url), "utf8")).toContain('to(lang, "/at-a-glance/")');
   });
 });
+
+describe("links say where they go in words", () => {
+  it("names no link on this page by its address", () => {
+    const hosts = [...COPIES.map(({ host }) => host), ...Object.values(RECEIVERS).map((url) => new URL(url).host)];
+    for (const item of LIVE) for (const link of item.links) for (const lang of ["en", "es", "fr"] as const) for (const host of hosts) expect(link.text[lang], link.href).not.toContain(host);
+  });
+
+  it("gives every claim a short name of its own, so no two links to claims read the same", () => {
+    for (const lang of ["en", "es", "fr"] as const) {
+      const names = CLAIMS.map((claim) => claim.name[lang]);
+      expect(new Set(names).size, lang).toBe(CLAIMS.length);
+      for (const name of names) expect(name.length, name).toBeLessThanOrEqual(50);
+    }
+  });
+});

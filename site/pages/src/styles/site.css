@@ -62,6 +62,8 @@ a:hover { color: var(--pen-blue); }
 code { font-family: var(--mono); font-size: 0.94em; overflow-wrap: anywhere; }
 /* The receivers' addresses are long names without a place to break; on a narrow screen they break anywhere. */
 .hosts { overflow-wrap: anywhere; }
+table.receivers { width: auto; margin-top: 0.5rem; }
+table.receivers th, table.receivers td { padding: 0.2rem 1.5rem 0.2rem 0; text-align: start; }
 .wide { max-width: 76rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
 .skip { position: absolute; left: -999px; top: 0; z-index: 2; background: var(--ink); color: var(--paper); padding: 0.75rem 1rem; }
 .skip:focus { left: 0; }
@@ -142,15 +144,18 @@ td.num.big { font-size: 1.35rem; font-weight: 600; }
 
 .rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--ink); }
 .rows > li { border-bottom: 1px solid var(--hair); }
-.rows a.row { display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 15rem); gap: 0.15rem 1.5rem; align-items: baseline; padding-block: 1rem; text-decoration: none; }
-.rows a.row:hover { background: var(--panel); color: inherit; }
-.rows a.row:hover .name { text-decoration: underline; text-decoration-color: var(--pen-blue); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+.rows .row { position: relative; display: grid; grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 15rem); gap: 0.15rem 1.5rem; align-items: baseline; padding-block: 1rem; text-decoration: none; }
+.rows .row:hover { background: var(--panel); }
+/* Only the name is the link, so a reader hears a few words; the whole row still takes the click. */
+.rows a.name { color: inherit; text-decoration: none; }
+.rows a.name::after { content: ""; position: absolute; inset: 0; }
+.rows .row:hover .name, .rows a.name:focus-visible { text-decoration: underline; text-decoration-color: var(--pen-blue); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
 .rows .name { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.01em; }
 .rows .count { font-size: 0.9375rem; font-variant-numeric: tabular-nums; color: var(--ink-2); }
-.rows.notes a.row { grid-template-columns: 11rem minmax(0, 1fr); }
+.rows.notes .row { grid-template-columns: 11rem minmax(0, 1fr); }
 .rows.notes .date { font-size: 0.9375rem; color: var(--ink-2); }
 .rows.notes .name { display: block; }
-@media (max-width: 60rem) { .rows a.row, .rows.notes a.row { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 60rem) { .rows .row, .rows.notes .row { grid-template-columns: minmax(0, 1fr); } }
 
 .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .chips button { font: inherit; color: inherit; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--hair); border-radius: 3px; background: var(--panel); cursor: pointer; }

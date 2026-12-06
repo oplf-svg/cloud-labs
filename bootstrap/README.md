@@ -222,6 +222,14 @@ does to it: `destroyed`, or `stays` with the reason why. A state that is not in 
 deployed which nobody declared, and the run fails, so no other stack can be deployed until that is settled. It looks at
 the names of the states only: what was made without one, or by hand, is for the budget alerts.
 
+A stack that the night should destroy has its Terraform in `<name>/infra/<cloud>`, or `<name>/infra` for one cloud, and
+that folder's backend must set the very place of its state, so a folder of the same name that is something else, such as
+a receiver whose state is out of the night's reach, is not destroyed from. The night also gives Terraform that place
+itself. The night installs the pinned Terraform, inits with the state it found, runs `terraform destroy` as `destroy`,
+and lists the state again: the stack is destroyed only when nothing is left in it. Terraform's own words are not
+printed, because they name accounts and resources; the log says which step failed, or how many resources are left. The
+first such stack is [nothing-left](../nothing-left).
+
 It also looks at GitHub, without any identity ([night_github.py](scripts/night_github.py)): whether the environments
 of all five repos, their subject templates and the protection of `main` are still as they should be. That notices a
 rule that is gone, and cannot prevent it. It is the only thing that sees a lost reviewer of `production`, because no
@@ -272,6 +280,18 @@ Suspending the App stops every agent at once.
 
 This holds only where agents run without a person's sign-in: no `gh` login, no GitHub credential in another program, and
 no signed-in browser that an agent can drive.
+
+[drill_identity.py](scripts/drill_identity.py) tries it, on the Mac, with the App's key:
+- It asks GitHub for the App's own rights, which must be exactly those that as_agent.py asks for.
+- With the agents' token, it first reads main, which is allowed, so that a refusal later is not only a broken token.
+- It then tries to read main's protection, to list the repo's secrets and those of `production`, and to write a workflow
+  file on a branch of its own. Each try counts only if GitHub answers 403 and says that the App has no right to it (a 404
+  can also mean that nothing is there). The branch is deleted again.
+
+The App's key is only in the Mac's Keychain, so no job on GitHub's machines can run the drill.
+On 5 December 2026 (22:17 UTC) in `cloud-labs`, the App had those rights and no more, and GitHub refused all four tries.
+Not tried yet: approving its own pull request, and merging one that nobody approved. That needs a pull request that is
+green and harmless if merged.
 
 ## Known limits
 

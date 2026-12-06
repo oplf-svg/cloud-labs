@@ -69,6 +69,7 @@ STACK = {
     "azapi_resource.server",
     "azapi_resource.stop[0]",
     "azapi_resource.stop_failed[0]",
+    "azapi_resource.stop_gone[0]",
     "azapi_resource.vault",
     "azapi_resource_action.callback[0]",
     *(f'azapi_resource.identity["{name}"]' for name in ("admin", "app", "migrate")),
@@ -79,7 +80,7 @@ STACK = {
 REMADE = {
     "azapi_resource.action_group", "azapi_resource.alert", "azapi_resource.app", "azapi_resource.environment_logs", "azapi_resource.errors",
     "azapi_resource.mail", "azapi_resource.migrate", "azapi_resource.roles", "azapi_resource.stop", "azapi_resource.stop_failed",
-    "azapi_resource_action.callback",
+    "azapi_resource.stop_gone", "azapi_resource_action.callback",
 }
 
 # What Azure has to have turned on for it. Registering is free, and only these may be.
