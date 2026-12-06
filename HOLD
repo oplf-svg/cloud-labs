@@ -1,0 +1,1 @@
+Waits for webhook-platform PR 11 (the word once and the look's role) to be merged and its image signed: the next push names that image in live/live.json. With the image of now, job-live-once would not know the word, and job-live-roles would not make the look's role.
