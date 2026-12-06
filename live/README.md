@@ -77,11 +77,14 @@ each morning the workflow `live` looks once by itself and turns red if what is l
 switched off) or if the database's firewall holds anything but its one rule. Either way: run `live`, step `start`, which
 puts the firewall right again. GitHub does not send again what failed in the meantime.
 
-Every look also reads the claim `once` from the database itself ([deploy/once.py](deploy/once.py)), signed in with an Entra token
-as the role `live-look`, over TLS that checks the server. The database counts, for each run, the worker's `seen` against the done
-deliveries of GitHub's feeds about it, and gives back three numbers: `runs checked N, seen==stored N, mismatches N`. Any mismatch,
-or a database that cannot be asked, makes the look red. The role may only read the columns that the query names; the job
-`roles` makes it.
+Every look also reads the claim `once` ([deploy/once.py](deploy/once.py)). The database takes only Azure's own addresses, so a
+runner of GitHub's cannot ask it, and its firewall is not opened for that. Instead the job `job-live-once` counts beside it every
+morning at 07:08 UTC, 15 minutes before the look: webhook-platform's own program, signed in with an Entra token as the role
+`id-live-look`, which may only read `inbox (feed, state, body)` and `runs (repository, run_id, seen)` (the job `roles` makes it).
+For each run it counts the worker's `seen` against the done deliveries of GitHub's feeds about it, writes `runs checked N,
+seen==stored N, mismatches N` to its log in Azure, and fails on any mismatch. The look only reads the job's runs: red when the
+newest one that ended did not succeed, or is older than 26 hours. The three numbers stay in Azure's log, which the look's
+identity may not read; the job runs for seconds a day, so it costs nothing worth counting.
 
 The address that starts the Logic App carries a signature. Whoever has it can only switch the API off. It is in the state and in
 the action group, which this repo's identities that look and deploy can read, and nobody else's.

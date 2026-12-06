@@ -1,1 +1,1 @@
-Waits for the read rights (AWS dynamodb:Scan and Google's datastore.entities.get/list in bootstrap, PR 103; the Postgres role live-look on Azure, made by the job roles) and the owner applying them; without them every look is red.
+Waits for the read rights on AWS (dynamodb:Scan) and Google (datastore.entities.get/list), merged in bootstrap as PR 103, and the owner applying them; without them those looks are red. Azure needs nothing here: until the job job-live-once exists (the next pull request in live/infra), its look says there is nothing to check yet.

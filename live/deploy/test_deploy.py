@@ -461,7 +461,7 @@ class Morning(unittest.TestCase):
                 mock.patch.object(deploy, "prepare", lambda *a, **k: (None, None, the_plan, "f" * 64)), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
-                mock.patch.object(deploy, "look_at_once", lambda *a: print(deploy.once.line(1, 1, 0))):
+                mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")):
             code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": "schedule", "GITHUB_OUTPUT": output.name}, send=world.send, fetch=fine_rules)
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written

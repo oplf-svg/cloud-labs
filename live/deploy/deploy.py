@@ -603,9 +603,9 @@ def prepare(token, env, run, send, work, settings, lock):
     return azure, terraform, plan, terraform.mark(plan, settings, env)
 
 
-def look_at_once(azure, token, env, send, run):
-    """The claim once, asked of the database as the look's identity, with a token for Azure's PostgreSQL servers."""
-    once.check(azure.server(), sign_in_to_azure(token, env, send, once.RESOURCE), env, run, call)
+def look_at_once(azure):
+    """The claim once, as the job beside the database counted it (once.py)."""
+    once.check(azure, GROUP, APPS)
 
 
 def register(azure, sleep):
@@ -666,8 +666,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             check_image(settings["image"], env, run, work)
             azure, terraform, plan, mark = prepare(token, env, run, send, work, settings, lock=args.step == "apply")
             if args.step == "look":
-                # The claim once, from the database itself: red if any run's count is not the number of its done deliveries.
-                look_at_once(azure, token, env, send, run)
+                # The claim once, as the job in Azure counted it: red if its newest run failed or is too old.
+                look_at_once(azure)
             if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
                 # Each morning: red if what is live is not what main says (also when it was switched off), or if the database's
                 # firewall holds anything but its one rule. Nobody deploys what the clock started.

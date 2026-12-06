@@ -1,78 +1,67 @@
-"""The claim `once`, read from the database as the look's identity: for each run, the worker's count `seen` against the deliveries
-that are stored and done about it.
+"""The claim `once` on Azure, as the look sees it: whether the job job-live-once counted it lately, and whether the count held.
 
-The database platform holds each delivery once in `inbox`, keyed by its feed and the SHA-256 of its body, and each run once in
-`runs`, with `seen`, the number of deliveries that the worker applied to it (webhook-platform, db/001_inbox.sql, db/003_runs.sql,
-db/run.sql). A delivery is applied in the same transaction that marks it done, so for every run `seen` is the number of done
-deliveries of GitHub's feeds about it. If not, a delivery was worked on twice or lost: `once` is broken, and the look is red. A
-delivery stored twice cannot show as two rows, because the key refuses it; it shows here.
+The database takes only Azure's own addresses, and the look runs on GitHub. So the count runs beside the database, in the job
+JOB, every morning before the look (live/infra/apps.tf). The job is webhook-platform's own program (`Platform.Worker.dll once`,
+db/once.sql there): signed in as the role id-live-look, which may read only inbox (feed, state, body) and runs (repository,
+run_id, seen), it counts for each run the worker's `seen` against the done deliveries of GitHub's feeds about it, writes
+`runs checked N, seen==stored N, mismatches N` to its log in Azure, and ends with 1 on any mismatch.
 
-The database does the counting, and gives back three numbers only. No run, no delivery and no body leaves it, and the job log,
-which is public, shows the three numbers. The look signs in to the database with an Entra token as the role ROLE, which may only
-read the columns that the query names (the job roles makes it). TLS checks the server against the system's certificates.
+The look only reads the job's runs (its identity reads configuration, never logs or data): red when the newest finished run did
+not succeed, or is older than HOURS hours, so that a job that stopped running cannot look like one that holds. A job made less
+than HOURS hours ago that has not run yet is not red. The numbers stay in Azure's log, which the look may not read.
 """
 
-import re
+import datetime
 
-ROLE = "live-look"
-DATABASE = "platform"
-# Azure's resource for tokens of its PostgreSQL servers.
-RESOURCE = "https://ossrdbms-aad.database.windows.net"
-
-# Waiting and set-aside deliveries have not been applied (yet), so only done ones count. A GitHub delivery without a run (the
-# ping) is about no run.
-QUERY = """
-with stored as (
-  select body #>> '{repository,full_name}' as repository, (body #>> '{workflow_run,id}')::bigint as run_id, count(*) as deliveries
-    from (select convert_from(body, 'UTF8')::jsonb as body from inbox where feed like 'github-%' and state = 'done') as done
-   where body ? 'workflow_run'
-   group by 1, 2
-)
-select count(runs.run_id),
-       count(*) filter (where runs.run_id is not null and runs.seen = coalesce(stored.deliveries, 0)),
-       count(*) filter (where runs.run_id is null or runs.seen <> coalesce(stored.deliveries, 0))
-  from runs full join stored on stored.repository = runs.repository and stored.run_id = runs.run_id
-"""
+JOB = "job-live-once"
+HOURS = 26
+# What Azure says of a run that has ended. Running and Processing ones are not looked at yet.
+ENDED = {"Succeeded", "Failed", "Stopped", "Degraded", "Unknown"}
 
 
 class Broken(Exception):
-    """`once` does not hold, or it could not be read. The message holds no value."""
+    """`once` does not hold, or nobody counted it lately. The message holds no value of Azure's."""
 
 
-def line(runs, equal, mismatches):
-    return f"runs checked {runs}, seen==stored {equal}, mismatches {mismatches}"
+def moment(text):
+    """Azure's time, as UTC. None if there is none or it cannot be read."""
+    try:
+        found = datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return found.astimezone(datetime.timezone.utc) if found.tzinfo else None
 
 
-def numbers(output):
-    """psql's one line, "N|N|N", as three numbers."""
-    found = re.fullmatch(r"\s*([0-9]{1,12})\|([0-9]{1,12})\|([0-9]{1,12})\s*", output)
-    if not found:
-        raise Broken("once could not be read: the database's answer was not three numbers.")
-    return tuple(int(group) for group in found.groups())
+def said(when):
+    return when.strftime("%Y-%m-%d %H:%M UTC")
 
 
-def check(server, key, env, run, call):
-    """Asks the database once and says the three numbers. Red on any mismatch, and when it cannot be asked. server: the
-    database's name, or None before there is one; key: an Entra token for RESOURCE."""
-    if server is None:
-        print("once: there is no database yet, so nothing to check.")
+def check(azure, group, version, now=None):
+    """Reads the job and its runs, says what the newest ended one says, and is red if it failed or is too old."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    path = f"{group}/providers/Microsoft.App/jobs/{JOB}"
+    job = azure("GET", path, version, what="read the job once", missing=True)
+    if job is None:
+        print("once: there is no job yet, so nothing to check.")
         return
-    own = {
-        "PATH": env["PATH"],
-        "PGPASSWORD": key,
-        "PGSSLMODE": "verify-full",
-        "PGSSLROOTCERT": "system",
-        "PGCONNECT_TIMEOUT": "20",
-        "PGAPPNAME": "once",
-    }
-    command = ["psql", "--no-psqlrc", "--no-align", "--tuples-only", "--set", "ON_ERROR_STOP=1",
-               "--host", f"{server}.postgres.database.azure.com", "--port", "5432", "--username", ROLE, "--dbname", DATABASE,
-               "--command", QUERY]
-    done = call(run, command, own, timeout=120)
-    if done.returncode:
-        # Not what psql said: it can name the host and the role.
-        raise Broken(f"once could not be read: psql stopped with {done.returncode}.")
-    runs, equal, mismatches = numbers(done.stdout)
-    print(f"once: {line(runs, equal, mismatches)}", flush=True)
-    if mismatches:
-        raise Broken(f"once does not hold: {line(runs, equal, mismatches)}.")
+    listed = (azure("GET", f"{path}/executions", version, what="read the runs of the job once", missing=True) or {}).get("value") or []
+    ended = sorted(
+        ((moment((run.get("properties") or {}).get("startTime")), (run.get("properties") or {}).get("status")) for run in listed
+         if (run.get("properties") or {}).get("status") in ENDED),
+        key=lambda pair: pair[0] or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc),
+    )
+    too_old = now - datetime.timedelta(hours=HOURS)
+    if not ended:
+        made = moment((job.get("systemData") or {}).get("createdAt"))
+        if made is not None and made > too_old:
+            print(f"once: the job was made at {said(made)} and has not counted yet.")
+            return
+        raise Broken(f"once was not counted: the job has no run that ended in the last {HOURS} hours.")
+    when, status = ended[-1]
+    if when is None:
+        raise Broken("once was not counted: Azure gave the newest run of the job no time.")
+    print(f"once: the job counted at {said(when)}: {status}. Its three numbers are in its log in Azure.", flush=True)
+    if when <= too_old:
+        raise Broken(f"once was not counted: the newest run of the job is older than {HOURS} hours.")
+    if status != "Succeeded":
+        raise Broken(f"once does not hold, or could not be counted: the job's newest run says {status}. Its log in Azure says which.")
