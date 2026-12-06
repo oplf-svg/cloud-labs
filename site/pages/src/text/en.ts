@@ -12,10 +12,12 @@ export const en: SiteWords = {
   live: {
     title: "Live from GitHub",
     lead: "What the clock and the pipelines of cloud-labs did, and what they should have done and did not.",
-    privacy: (receivers) => `To show this, your browser asks, while the page is open, the receiver of the cloud that this copy is on (${receivers}), and GitHub when that one does not answer. Whoever is asked sees your address. No other page of this site does that.`,
+    privacy: "To show this, your browser asks, while the page is open, the receiver of the cloud that this copy is on, and GitHub when that one does not answer. Whoever is asked sees your address. No other page of this site does that.",
+    receivers: { cloud: "Cloud", at: "Its receiver" },
     noscript: "Without JavaScript this page shows only the copy, with its time.",
     full: "GitHub sent as many runs as one answer holds, so the times before the oldest of them are not judged.",
     unknownWorkflow: "a workflow that the page does not know",
+    otherWorkflow: "Other workflow",
     utc: "UTC",
     copy: (time) => `A copy of GitHub's answer from ${time}, kept with the site.`,
     asked: (time) => `GitHub's answer at ${time}.`,
