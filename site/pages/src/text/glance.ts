@@ -114,9 +114,9 @@ export const SKILLS: Skill[] = typeset<Skill[]>([
     id: "delivery",
     skill: { en: "CI/CD with an approval for each deploy", es: "CI/CD con una aprobación por despliegue", fr: "CI/CD avec une approbation par déploiement" },
     done: {
-      en: "Each cloud's deploy waits for its own approval, after a look that shows exactly what would change. A deploy stops if main has moved on since, and a newer push cancels the older runs that still wait.",
-      es: "El despliegue de cada nube espera su propia aprobación, tras una revisión que muestra exactamente qué cambiaría. Un despliegue se detiene si main ha avanzado desde entonces, y un push más nuevo cancela las ejecuciones anteriores que aún esperan.",
-      fr: "Le déploiement de chaque cloud attend sa propre approbation, après un examen qui montre exactement ce qui changerait. Un déploiement s'arrête si main a avancé depuis, et un push plus récent annule les exécutions plus anciennes qui attendent encore.",
+      en: "Each cloud's deploy waits for its own approval, after a preview (the Terraform plan) that shows exactly what would change. A deploy stops if main has moved on since, and a newer push cancels the older runs that still wait.",
+      es: "El despliegue de cada nube espera su propia aprobación, tras una vista previa (el plan de Terraform) que muestra exactamente qué cambiaría. Un despliegue se detiene si main ha avanzado desde entonces, y un push más nuevo cancela las ejecuciones anteriores que aún esperan.",
+      fr: "Le déploiement de chaque cloud attend sa propre approbation, après un aperçu (le plan Terraform) qui montre exactement ce qui changerait. Un déploiement s'arrête si main a avancé depuis, et un push plus récent annule les exécutions plus anciennes qui attendent encore.",
     },
     evidence: [
       named(file(".github/workflows/site.yml"), "site.yml"),
