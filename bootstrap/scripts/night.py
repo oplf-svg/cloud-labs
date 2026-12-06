@@ -6,8 +6,10 @@
 Every stack stands in stacks.json, with the clouds it is on and what the night does to it. A state that is
 not listed there means that something was deployed which nobody declared, and the run fails. What no state
 knows is not seen here. It also checks where the identity's rights end. A stack that a night should destroy
-needs code here first, and until then the run fails too. A stack with an end date ("until") makes the run of
-its clouds fail from the day after it, until it is gone from stacks.json: its projects are to be deleted by then.
+has its Terraform in <name>/<cloud>: the night destroys the state it found with Terraform, as its own identity,
+and then reads that state again, which must be empty. A stack to destroy without that folder fails the run. A
+stack with an end date ("until") makes the run of its clouds fail from the day after it, until it is gone from
+stacks.json: its projects are to be deleted by then.
 
 github is another part of the night, see night_github.py.
 
@@ -46,7 +48,9 @@ from check_sign_in import (
 from github_checks import get
 from night_github import night_github
 
-STACKS = pathlib.Path(__file__).resolve().parents[2] / "stacks.json"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+STACKS = ROOT / "stacks.json"
+INSTALL = pathlib.Path(__file__).resolve().parent / "install-terraform.sh"
 STAYS, DESTROYED = "stays", "destroyed"
 
 # Only the destroy identity of this repo may look further than its own things, so that its night has a second opinion.
@@ -83,7 +87,7 @@ def ends(cloud, today, path=STACKS):
             yield f"keep {stack['name']} no longer than {stack['until']}", "before its end", "before its end" if before else "past its end: delete it"
 
 
-def judge(files, nights):
+def judge(files, nights, destroy=None):
     """Yields what is there, what should come of it, and what did. `files` are the names below this repo's own."""
     strange = 0
     for file in sorted(files):
@@ -97,8 +101,83 @@ def judge(files, nights):
         elif nights[name] == STAYS:
             yield f"keep {name}", STAYS, STAYS
         else:
-            yield f"destroy {name}", DESTROYED, "no way to yet"
+            yield f"destroy {name}", DESTROYED, destroy(name) if destroy else "no way to yet"
     yield "find states that nobody declared", "none", "none" if strange == 0 else str(strange)
+
+
+class Destroyer:
+    """Destroys one stack of this repo with Terraform, as the identity of the night, and says what is left in its state.
+
+    The backend is given the key of the state that was found, so the stack in the folder cannot point anywhere else. The
+    identity may only read and delete, and write and lock its own repo's states. Terraform runs the folder's code on main
+    with the identity's keys, so that code is read like any other before it is merged. Terraform's words are never printed: they name
+    resources and accounts, and the log is public. Only which step failed, and how many resources are left.
+    """
+
+    def __init__(self, cloud, run, work, path, credentials, backend, variables):
+        self.cloud, self.run, self.work, self.backend, self.variables = cloud, run, pathlib.Path(work), backend, variables
+        self.path, self.credentials, self.installed = path, credentials, None
+
+    def install(self):
+        if self.installed is None:
+            tools = self.work / "tools"
+            done = self.run(["bash", str(INSTALL), str(tools)], env={"PATH": self.path, "HOME": str(self.work)}, capture_output=True, text=True, timeout=300)
+            self.installed = done.returncode == 0 and f"{tools}:{self.path}"
+        return self.installed
+
+    def __call__(self, name):
+        folder = ROOT / name / self.cloud
+        if not (folder / "versions.tf").is_file():
+            return "no way to yet"
+        # The folder has to say that it is this stack, with the very place of its state: a folder of the same name that is
+        # something else, such as bootstrap/aws, is never destroyed from.
+        field = "key" if self.cloud != "gcp" else "prefix"
+        said = rf'(?m)^\s*{field}\s*=\s*"{re.escape(self.backend(name)[field])}"\s*$'
+        if not re.search(said, (folder / "versions.tf").read_text(encoding="utf-8")):
+            return f"not destroyed: {name}/{self.cloud} keeps its state elsewhere"
+        path = self.install()
+        if not path:
+            return "Terraform could not be installed"
+        env = self.credentials | {
+            "PATH": path,
+            "HOME": str(self.work),
+            "TF_DATA_DIR": str(self.work / "data" / name),
+            "TF_IN_AUTOMATION": "1",
+            "TF_INPUT": "0",
+            "CHECKPOINT_DISABLE": "1",
+        }
+        env |= {f"TF_VAR_{key}": value for key, value in self.variables.items()}
+
+        def terraform(timeout, *arguments):
+            return self.run(["terraform", f"-chdir={folder}", *arguments], env=env, capture_output=True, text=True, timeout=timeout)
+
+        backend = [f"-backend-config={key}={value}" for key, value in self.backend(name).items()]
+        # Seconds for each step: with the install, well inside the job's hour, so that no step is cut off by GitHub.
+        steps = (
+            ("init", 600, ["init", "-no-color", "-input=false", "-lockfile=readonly", "-reconfigure", *backend]),
+            ("destroy", 1500, ["destroy", "-no-color", "-input=false", "-auto-approve", "-lock-timeout=60s"]),
+            ("state list", 300, ["state", "list", "-no-color"]),
+        )
+        for step, timeout, arguments in steps:
+            done = terraform(timeout, *arguments)
+            if done.returncode:
+                return f"terraform {step} failed"
+        left = len([line for line in done.stdout.splitlines() if line.strip()])
+        return DESTROYED if left == 0 else f"{left} left in its state"
+
+
+def destroyer(cloud, repo, env, run, work, credentials):
+    """How this cloud's night destroys a stack of this repo: where its state is, and what Terraform needs to reach it."""
+    if cloud == "aws":
+        backend = lambda name: {"bucket": env["AWS_STATE_BUCKET"], "key": f"{repo}/{name}/terraform.tfstate"}
+        variables = {"account_id": env["AWS_ACCOUNT_ID"]}
+    elif cloud == "azure":
+        backend = lambda name: {"storage_account_name": env["AZURE_STATE_ACCOUNT"], "container_name": repo, "key": f"{name}/terraform.tfstate"}
+        variables = {"subscription_id": env["AZURE_SUBSCRIPTION_ID"]}
+    else:
+        backend = lambda name: {"bucket": env["GCP_STATE_BUCKET"], "prefix": f"{repo}/{name}"}
+        variables = {"project_id": env["GCP_PROJECT_ID"]}
+    return Destroyer(cloud, run, work, env.get("PATH", "/usr/bin:/bin"), credentials, backend, variables)
 
 
 def prepare(needed, audience, env, send):
@@ -143,7 +222,9 @@ def night_aws(repo, token, env, run, send, nights):
     yield "list its own states", ALLOWED, got
     if got == ALLOWED:
         files = [item["Key"].removeprefix(f"{repo}/") for item in json.loads(output or "{}").get("Contents") or []]
-        yield from judge(files, nights)
+        keys = {name: value for name, value in signed.items() if name.startswith("AWS_")}
+        with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
+            yield from judge(files, nights, destroyer("aws", repo, env, run, work, keys))
 
 
 def night_azure(repo, token, env, run, send, nights):
@@ -183,7 +264,16 @@ def night_azure(repo, token, env, run, send, nights):
     got = azure(status, headers, body)
     yield "list its own states", ALLOWED, got
     if got == ALLOWED:
-        yield from judge(re.findall("<Name>([^<]*)</Name>", body.decode("utf-8", "replace")), nights)
+        # Terraform asks GitHub for tokens itself, because one lasts only minutes.
+        oidc = {name: env.get(name, "") for name in ("ACTIONS_ID_TOKEN_REQUEST_URL", "ACTIONS_ID_TOKEN_REQUEST_TOKEN")}
+        keys = oidc | {
+            "ARM_CLIENT_ID": env["AZURE_CLIENT_ID"],
+            "ARM_SUBSCRIPTION_ID": env["AZURE_SUBSCRIPTION_ID"],
+            "ARM_TENANT_ID": env["AZURE_TENANT_ID"],
+            "ARM_USE_OIDC": "true",
+        }
+        with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
+            yield from judge(re.findall("<Name>([^<]*)</Name>", body.decode("utf-8", "replace")), nights, destroyer("azure", repo, env, run, work, keys))
 
 
 def night_gcp(repo, token, env, run, send, nights):
@@ -232,7 +322,10 @@ def night_gcp(repo, token, env, run, send, nights):
     got = gcp(status, headers, body)
     yield "list its own states", ALLOWED, got
     if got == ALLOWED:
-        yield from judge([item["name"].removeprefix(f"{repo}/") for item in json.loads(body).get("items") or []], nights)
+        files = [item["name"].removeprefix(f"{repo}/") for item in json.loads(body).get("items") or []]
+        # The key that the night already holds. Terraform's backend and provider both take it.
+        with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
+            yield from judge(files, nights, destroyer("gcp", repo, env, run, work, {"GOOGLE_OAUTH_ACCESS_TOKEN": key}))
 
 
 NIGHTS = {"aws": night_aws, "azure": night_azure, "gcp": night_gcp}
