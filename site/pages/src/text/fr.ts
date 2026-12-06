@@ -12,10 +12,12 @@ export const fr: SiteWords = {
   live: {
     title: "En direct de GitHub",
     lead: "Ce qu'ont fait l'horloge et les pipelines de cloud-labs, et ce qu'ils auraient dû faire et n'ont pas fait.",
-    privacy: (receivers) => `Pour l'afficher, votre navigateur interroge, tant que la page est ouverte, le récepteur du cloud où se trouve cette copie (${receivers}), et GitHub quand celui-ci ne répond pas. Celui qui est interrogé voit votre adresse. Aucune autre page de ce site ne le fait.`,
+    privacy: "Pour l'afficher, votre navigateur interroge, tant que la page est ouverte, le récepteur du cloud où se trouve cette copie, et GitHub quand celui-ci ne répond pas. Celui qui est interrogé voit votre adresse. Aucune autre page de ce site ne le fait.",
+    receivers: { cloud: "Cloud", at: "Son récepteur" },
     noscript: "Sans JavaScript, cette page n'affiche que la copie, avec son heure.",
     full: "GitHub a envoyé autant d'exécutions qu'une réponse peut en contenir : les heures antérieures à la plus ancienne ne sont pas jugées.",
     unknownWorkflow: "un workflow que la page ne connaît pas",
+    otherWorkflow: "Autre workflow",
     utc: "UTC",
     copy: (time) => `Une copie de la réponse de GitHub du ${time}, gardée avec le site.`,
     asked: (time) => `La réponse de GitHub du ${time}.`,

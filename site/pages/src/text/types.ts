@@ -56,7 +56,7 @@ export interface SiteWords {
   home: string;
   nav: { glance: string; proof: string; notes: string; how: string; live: string };
   live: {
-    title: string; lead: string; privacy: (receivers: string) => string; noscript: string; full: string; unknownWorkflow: string; utc: string;
+    title: string; lead: string; privacy: string; receivers: { cloud: string; at: string }; noscript: string; full: string; unknownWorkflow: string; otherWorkflow: string; utc: string;
     /** A copy kept with the site, and GitHub's own answer, each with its time. */
     copy: (time: string) => string; asked: (time: string) => string;
     /** L1: an answer of this copy's own receiver, and which of the two the page shows. */
