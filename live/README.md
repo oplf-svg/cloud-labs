@@ -19,7 +19,8 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 | `log-live` | Logs, at most 0.1 GB a day, kept 30 days | |
 | `alert-live-requests-five-minutes`, `alert-live-requests-day`, `ag-live-stop`, `logic-live-stop` | The automatic stop | |
 | `alert-live-errors`, `ag-live-mail` | A mail when the app answers with errors | |
-| `alert-live-stop-failed` | A mail through `ag-live-mail` when the stop ran and failed | |
+| `alert-live-stop-failed` | A mail through `ag-live-mail` when the stop ran and failed, or left the API on the internet | |
+| `alert-live-stop-gone` | A mail through `ag-live-mail` when `logic-live-stop` is switched off or deleted (activity log, free) | |
 
 Every program runs `ghcr.io/oplf-svg/webhook-platform` by its fingerprint, named with its commit in [live.json](live.json). Before
 each look and deploy, `gh attestation verify` has to show that webhook-platform's `image.yml` built and signed it from `main` at
@@ -56,10 +57,19 @@ Azure bills each request that reaches a container app, also with one replica, an
    API is NOT off: `alert-live-stop-failed` (failed runs of the Logic App, more than 0 in five minutes, checked every minute)
    mails the owners through `ag-live-mail`, which only mails and never starts the stop again. Then run the workflow `live`, step
    `stop`. The Logic App tries its change again only on 408, 429 and 5xx, at most four times, 5 to 45 seconds apart (Azure's
-   default), and gives it five minutes in all: a refusal fails the run at once, a change that hangs after five minutes. A run
-   that succeeds is not checked again: if Azure accepted the change and never made it, no mail comes. **What it does not see:** an action group that cannot reach the Logic App at
-   all (Logic App disabled or deleted, or its address no longer valid). Azure keeps no count of such calls. The morning look
-   sees a disabled or deleted Logic App as a change against `main` and turns red, so that is found within a day, not minutes.
+   default), and gives it five minutes in all: a refusal fails the run at once, a change that hangs after five minutes. A change
+   that Azure took is then read back (`check`): the Logic App reads `ca-live` every 15 seconds, for at most ten minutes, until
+   Azure has finished the change, and the run fails unless Azure finished it (`Succeeded`) and the ingress is no longer
+   external. So a stop that "succeeded" but left the API on the internet mails too, through the same alert.
+   **The stop itself switched off or deleted:** then RunsFailed stays at 0, because nothing runs. `alert-live-stop-gone`, an
+   activity log alert (free), mails the owners within minutes when `logic-live-stop` is disabled or deleted. It watches only
+   those two operations, never a write, so a deploy that changes the Logic App does not mail; a deploy that has to make it
+   again deletes it first and mails once, which is right, since for those minutes there is no stop. **What it does not see:** a
+   write that sets the Logic App to Disabled (the activity log does not say what a write changed), and an action group whose
+   address for the Logic App is no longer valid (Azure keeps no count of such calls), and the alerts and action groups
+   themselves switched off or deleted (`alert-live-requests-*`, `alert-live-stop-failed`, `alert-live-stop-gone`, `ag-live-stop`,
+   `ag-live-mail`): watching their deletes as well would mail on every deploy that has to make one of them again. The morning
+   look sees all of these as a change against `main` and turns red, so they are found within a day, not minutes.
 5. **The budget,** 10 a month on the group, mails the owners at 80 % spent and at 100 % expected. It stops nothing.
 
 Two watches that stop nothing: more than two answers with an error (5xx) in 15 minutes mail the owners (`alert-live-errors`), and
@@ -117,7 +127,8 @@ network later. Not done, for that cost.
 | Four metric alerts, one time series each | 0.10 per time series a month | at most 0.40 |
 | Key Vault, about 5,000 reads a month | 0.03 per 10,000 | about 0.02 |
 | Logs, at most 0.03 GB a day | 2.88 per GB beyond 5 GB a month free for the whole billing account | 0, at most 2.60 if others use the free 5 GB |
-| Logic App, a few runs | about 0.0002 per action | about 0 |
+| Logic App, a few runs; a stop reads the app back at most 40 times, so at most about 85 actions | about 0.0002 per action | about 0 (at most about 0.02 a stop) |
+| One activity log alert (`alert-live-stop-gone`) | free | 0 |
 | PostgreSQL B1ms | 0.019 an hour | 0 in the free year (offered to this subscription), then 13.87 |
 | Its 32 GB | 0.133 per GB-month | 0 in the free year, then 4.26 |
 | **Total** | | **about 6 to 8 in the free year, then about 24 to 26** |
@@ -188,5 +199,8 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 - Whether the stop's identity needs more than its three rights to change an app; the rehearsal shows it.
 - Whether `alert-live-stop-failed` mails when the Logic App fails: tested against a stand-in only, until its rehearsal (a lock
   on `ca-live` that refuses the stop's change, a run of the Logic App, the mail, the lock taken away).
+- Whether the read back (`check`) fails a stop that left the API on: tested against a stand-in only, until its rehearsal (the
+  Logic App's change set by hand to one that keeps the API on, a run, the mail, a deploy that puts the Logic App back).
+- Whether `alert-live-stop-gone` mails when the Logic App is switched off: until its rehearsal (Disable, the mail, Enable).
 - GitHub's deliveries that fail while the API is off are lost until somebody sends them again; a morning check of lost deliveries
   needs a new right of the App and comes later.

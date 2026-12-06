@@ -25,7 +25,13 @@ const data = JSON.stringify({ expected: EXPECTED, copy }).replaceAll("<", "\\u00
   <div class="wide page-head">
     <h1>{live.title}</h1>
     <p class="lead">{live.lead}</p>
-    <p class="after quiet-text hosts"><CloudText text={live.privacy(new Intl.ListFormat(lang === "en" ? "en-GB" : lang, { type: "conjunction" }).format(RECEIVING.map((cloud) => `${named([cloud], lang)} ${RECEIVER[cloud].slice("https://".length)}`)))} /></p>
+    <p class="after quiet-text">{live.privacy}</p>
+    <table class="receivers quiet-text">
+      <thead><tr><th scope="col">{live.receivers.cloud}</th><th scope="col">{live.receivers.at}</th></tr></thead>
+      <tbody>
+        {RECEIVING.map((cloud) => <tr><th scope="row"><CloudText text={named([cloud], lang)} /></th><td class="hosts"><code>{RECEIVER[cloud].slice("https://".length)}</code></td></tr>)}
+      </tbody>
+    </table>
   </div>
   <div class="wide live">
     <div class="state">

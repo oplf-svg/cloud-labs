@@ -187,7 +187,7 @@ test("sets a hostile answer as text, and links only to GitHub's runs", async ({ 
   await page.goto("/live/");
   await expect(page.locator("#live-rows tr")).toHaveCount(5);
   await expect(page.locator("#live-rows img, #live-rows script, #live-rows b")).toHaveCount(0);
-  await expect(page.locator("#live-rows tr").first().locator("th")).toHaveText("a workflow that the page does not know");
+  await expect(page.locator("#live-rows tr").first().locator("th")).toHaveText("Other workflow");
   for (const href of await page.locator("#live-rows a, #live-days a").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href))) expect(href).toMatch(/^https:\/\/github\.com\/oplf-svg\/cloud-labs\/actions\/runs\/\d+$/);
   expect(dialogs).toEqual([]);
 });
@@ -203,8 +203,9 @@ test("is the only page that asks anyone else, and asks only GitHub's API", async
 test("names the clock's times of the workflow files", async ({ page }) => {
   await github(page, [{ status: 500 }]);
   await page.goto("/fr/live/");
-  const times = await page.locator("#live-days td.num").allTextContents();
-  expect([...new Set(times)].toSorted()).toEqual(["02:17 UTC", "04:17 UTC", "06:41 UTC"]);
+  // Times that no answer could know fold into one line, from the first to the last.
+  const times = (await page.locator("#live-days td.num").allTextContents()).flatMap((one) => one.replace(" UTC", "").split("–"));
+  expect([...new Set(times)].toSorted()).toEqual(["02:17", "04:17", "06:41"]);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("En direct de GitHub");
 });
 

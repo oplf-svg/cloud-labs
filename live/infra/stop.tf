@@ -59,6 +59,56 @@ resource "azapi_resource" "stop" {
                   authentication = { type = "ManagedServiceIdentity", identity = local.stop_id, audience = "https://management.azure.com/" }
                 }
               }
+              # A stop that Azure accepted is not yet a stop that holds: read the app back until Azure has finished the change,
+              # at most ten minutes, a look every 15 seconds. A failed read is tried again in the next look.
+              check = {
+                type       = "Until"
+                runAfter   = { off = ["Succeeded"] }
+                limit      = { count = 40, timeout = "PT10M" }
+                expression = "@or(equals(body('look')?['properties']?['provisioningState'], 'Succeeded'), equals(body('look')?['properties']?['provisioningState'], 'Failed'), equals(body('look')?['properties']?['provisioningState'], 'Canceled'))"
+                actions = {
+                  look = {
+                    type     = "Http"
+                    runAfter = {}
+                    limit    = { timeout = "PT1M" }
+                    inputs = {
+                      method         = "GET"
+                      uri            = "https://management.azure.com${azapi_resource.app[0].id}?api-version=2024-03-01"
+                      authentication = { type = "ManagedServiceIdentity", identity = local.stop_id, audience = "https://management.azure.com/" }
+                    }
+                  }
+                  pause = {
+                    type     = "Wait"
+                    runAfter = { look = ["Succeeded", "Failed", "TimedOut"] }
+                    inputs   = { interval = { count = 15, unit = "Second" } }
+                  }
+                }
+              }
+              # Only an app that Azure has changed and that is no longer on the internet counts as off. Anything else, also a
+              # read that never worked, fails the run, and so mails (alert-live-stop-failed below).
+              verdict = {
+                type     = "If"
+                runAfter = { check = ["Succeeded", "Failed", "TimedOut"] }
+                expression = {
+                  and = [
+                    { equals = ["@body('look')?['properties']?['provisioningState']", "Succeeded"] },
+                    { equals = ["@body('look')?['properties']?['configuration']?['ingress']?['external']", false] },
+                  ]
+                }
+                actions = {}
+                else = {
+                  actions = {
+                    still_on = {
+                      type     = "Terminate"
+                      runAfter = {}
+                      inputs = {
+                        runStatus = "Failed"
+                        runError  = { code = "StillOn", message = "Azure took the change, but the API is still on the internet, or Azure did not finish the change." }
+                      }
+                    }
+                  }
+                }
+              }
             }
             else = { actions = {} }
           }
@@ -248,6 +298,44 @@ resource "azapi_resource" "stop_failed" {
         }]
       }
       actions = [{ actionGroupId = azapi_resource.mail[0].id }]
+    }
+  }
+}
+
+# The stop itself switched off or deleted: then no alert above can stop the API any more, and RunsFailed stays at 0. Azure writes
+# both in the activity log within minutes, and an activity log alert is free. Only disable and delete, never write: every deploy
+# that changes the Logic App writes it, and must not mail. A write that sets it to Disabled is not seen here (the activity log does
+# not say what a write changed); the morning look sees it as a change against main.
+# Our own deploys: Terraform changes the Logic App in place. Only a deploy that has to make it again (deploy.py, REMADE) deletes it
+# first, and then mails once, which is right: for those minutes there is no stop.
+resource "azapi_resource" "stop_gone" {
+  count = length(local.apps)
+
+  type      = "Microsoft.Insights/activityLogAlerts@2020-10-01"
+  name      = "alert-live-stop-gone"
+  parent_id = local.group
+  location  = "global"
+  tags      = local.tags
+
+  body = {
+    properties = {
+      description = "The stop of the API was switched off or deleted: nothing takes the API off the internet any more. Run the workflow live, step look, then deploy."
+      enabled     = true
+      scopes      = [local.group]
+      condition = {
+        allOf = [
+          { field = "category", equals = "Administrative" },
+          { field = "resourceId", equals = azapi_resource.stop[0].id },
+          { field = "status", equals = "Succeeded" },
+          {
+            anyOf = [
+              { field = "operationName", equals = "Microsoft.Logic/workflows/disable/action" },
+              { field = "operationName", equals = "Microsoft.Logic/workflows/delete" },
+            ]
+          },
+        ]
+      }
+      actions = { actionGroups = [{ actionGroupId = azapi_resource.mail[0].id }] }
     }
   }
 }
