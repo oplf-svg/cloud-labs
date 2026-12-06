@@ -9,7 +9,7 @@ delivery stored twice cannot show as two rows, because the key refuses it; it sh
 
 The database does the counting, and gives back three numbers only. No run, no delivery and no body leaves it, and the job log,
 which is public, shows the three numbers. The look signs in to the database with an Entra token as the role ROLE, which may only
-read the columns that the query names (bootstrap gives it). TLS checks the server against the system's certificates.
+read the columns that the query names (the job roles makes it). TLS checks the server against the system's certificates.
 """
 
 import re

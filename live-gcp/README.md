@@ -20,8 +20,8 @@ It lives in the project showcase-live, where no tier of the night has any role, 
   no secret. It prints `ok`/`FAIL` lines that the site imports; a `FAIL` makes the job red.
 - `deploy/once.py`: every look reads the claim `once` from Firestore as `live-look`: `seen` of each run and `about` of each
   delivery, nothing else, and compares each run's count with the deliveries stored about it. It prints only `runs checked N,
-  seen==stored N, mismatches N`; any mismatch makes the look red. `live-look` needs read access to Firestore (`datastore.viewer`),
-  which the bootstrap gives.
+  seen==stored N, mismatches N`; any mismatch makes the look red. `live-look` needs `datastore.entities.get` and
+  `datastore.entities.list`, a custom role that the bootstrap gives.
 - `deploy/workflow.yml`: the workflow, which the owner copies to `.github/workflows/live-gcp.yml` unchanged.
 
 On again after a stop: the workflow live-gcp with start (a person approves it), once the last five minutes and the last day
