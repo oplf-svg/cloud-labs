@@ -124,7 +124,7 @@ export function regionOf(cloud: string, files = STACK_FILES, resources = RESOURC
   const regions = regionIn(folder);
   if (regions.length === 1) {
     // The data lane holds the data of every stack of this cloud but the bootstrap's: its region stands only if all of them say it.
-    const others = TERRAFORM.filter((stack) => stack.clouds[0] === cloud && stack.folder !== folder && !stack.folder.startsWith("bootstrap/") && resources.some((one) => one.stack === stack.folder));
+    const others = TERRAFORM.filter((stack) => stack.clouds[0] === cloud && stack.folder !== folder && !stack.folder.startsWith("bootstrap/") && resources.some((one) => one.stack === stack.folder && !ELSEWHERE.test(one.type)));
     if (others.some((stack) => regionIn(stack.folder).join() !== regions[0])) return null;
     return { where: regions[0]!, kind: "region", layer: "data" };
   }
@@ -150,13 +150,19 @@ export function showcaseUntil(declared = DECLARED): string {
   return days[0]!;
 }
 
+/** What lives on none of the clouds: the domain's zone on Cloudflare (dns/infra). Its stack keeps its state on AWS, but its records
+ * are not AWS's, so no cloud's blueprint draws them. */
+export const ELSEWHERE = /^cloudflare_/;
+/** The resources of one cloud's stacks, by where each stack keeps its state, without what lives elsewhere. */
+export const ofCloud = (cloud: string, resources = RESOURCES, stacks = TERRAFORM) =>
+  resources.filter((one) => stacks.find((stack) => stack.folder === one.stack)?.clouds[0] === cloud && !ELSEWHERE.test(one.type));
+
 /** A3, the blueprint of each cloud that has stacks. Every resource of the cloud is in exactly one node, or the build stops. */
 export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIAL): CloudBlueprint[] {
   const { map: words } = WORDS[lang].how;
   const jobs = WORKFLOWS.flatMap(({ jobs: own }) => own);
   return CLOUDS.filter(({ id }) => TERRAFORM.some((stack) => stack.clouds[0] === id)).map(({ id, name: cloudName }) => {
-    const folders = TERRAFORM.filter((stack) => stack.clouds[0] === id).map((stack) => stack.folder);
-    const own = [...resources.filter((one) => folders.includes(one.stack)), ...(MADE_BY_DEPLOY[id] ?? [])];
+    const own = [...ofCloud(id, resources), ...(MADE_BY_DEPLOY[id] ?? [])];
     const nodes = nodesOf(own);
     const placed = nodes.flatMap((node) => node.resources).toSorted();
     if (placed.join() !== own.map((one) => `${one.stack}/${one.type}.${one.name}`).toSorted().join()) throw new Error(`the blueprint of ${cloudName} has not exactly one place for each resource`);

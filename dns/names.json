@@ -1,0 +1,15 @@
+{
+  "why": "What the dns stack makes and what its looks expect, read by both. The domain is the stack's default too (infra/variables.tf), and a test keeps the two the same.",
+  "domain": "oplf.dev",
+  "caa": {
+    "aws": ["amazon.com", "amazontrust.com", "awstrust.com", "amazonaws.com"],
+    "azure": ["digicert.com"],
+    "gcp": ["letsencrypt.org", "pki.goog"]
+  },
+  "copies": {
+    "aws": { "name": "aws", "type": "CNAME", "ends": ".cloudfront.net" },
+    "azure": { "name": "azure", "type": "CNAME", "ends": ".azurestaticapps.net" },
+    "gcp": { "name": "gcp", "type": "A", "ends": "" }
+  },
+  "hsts_min_age": 31536000
+}

@@ -4,7 +4,7 @@ import { WITHOUT_STACK } from "../src/pictures/alone.ts";
 import { blueprint, crossings, finalDeploy, linksOf, nodesOf, projectOf, STACK_PROJECTS, stagesOf } from "../src/pictures/blueprint.ts";
 import { WIDTH } from "../src/pictures/draw.ts";
 import { MADE_BY_DEPLOY, madeByDeploy, RESOURCES, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
-import { approves, blueprints, regionOf } from "../src/pictures/pictures.ts";
+import { approves, blueprints, regionOf, ofCloud } from "../src/pictures/pictures.ts";
 import type { Resource } from "../src/pictures/resources.ts";
 import type { Job } from "../src/pictures/workflows.ts";
 import { WORDS } from "../src/text/recordings.ts";
@@ -12,7 +12,7 @@ import { LANGS } from "../src/text/types.ts";
 
 const JOBS = WORKFLOWS.flatMap(({ jobs }) => jobs);
 const SITE = workflow("site.yml").jobs;
-const of = (cloud: string, resources = RESOURCES) => resources.filter((one) => TERRAFORM.find((stack) => stack.folder === one.stack)!.clouds[0] === cloud);
+const of = (cloud: string, resources = RESOURCES) => ofCloud(cloud, resources);
 const key = (one: Resource) => `${one.stack}/${one.type}.${one.name}`;
 const said = (links: ReturnType<typeof linksOf>) => links.map((link) => `${link.from}>${link.to}:${link.kind}:${link.label}`);
 /** The same resources, with one line of one block's code changed. */

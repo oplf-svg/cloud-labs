@@ -26,6 +26,12 @@
       "why": "The same receiver on Google for the Google copy of the site, with its own secret and nothing shared with another cloud; Cloud Run and Firestore in a project of its own where no tier of the night has any role, with an automatic stop. Both projects of the showcase are deleted by its end date"
     },
     {
+      "name": "dns",
+      "clouds": ["aws"],
+      "night": "stays",
+      "why": "The domain's zone on Cloudflare: its settings, the CAs that may issue for it, and a name for each copy of the site. No cloud runs it; its state is in the AWS bucket under a prefix of its own, which no night reaches, so it is listed on AWS"
+    },
+    {
       "name": "nothing-left",
       "clouds": ["aws", "azure", "gcp"],
       "night": "destroyed",

@@ -42,6 +42,9 @@ export const KINDS: [RegExp, Kind][] = [
   [/^google_cloud_run_v2_service$/, "app"],
   [/^google_firestore_(?:database|index)$/, "storage"],
   [/^google_(?:monitoring_alert_policy|workflows_workflow|eventarc_trigger)$/, "watch"],
+  // The domain's zone on Cloudflare (dns/infra): its DNSSEC and settings, and its records.
+  [/^cloudflare_(?:zone_dnssec|zone_setting|universal_ssl_setting)$/, "access"],
+  [/^cloudflare_dns_record$/, "site"],
   [/^(?:random_id|azurerm_resource_group|azurerm_management_lock|google_logging_log_view|aws_budgets_budget|azurerm_consumption_budget_resource_group|google_billing_budget)$/, "other"],
 ];
 
@@ -89,6 +92,10 @@ export const SHOWN: Record<string, string[]> = {
   aws_dynamodb_table: ["billing_mode"],
   aws_cloudwatch_log_group: ["retention_in_days"],
   random_id: ["byte_length"],
+  cloudflare_zone_dnssec: ["status"],
+  cloudflare_zone_setting: ["setting_id", "value"],
+  cloudflare_universal_ssl_setting: ["enabled"],
+  cloudflare_dns_record: ["type", "proxied", "ttl", "data.tag", "data.value"],
 };
 
 /** Which attribute names the resource that a block belongs to. A reference there to a block of the same stack makes it a part of it. */

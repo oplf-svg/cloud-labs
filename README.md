@@ -35,6 +35,7 @@ cloud-labs did, and what they should have done and did not. Each copy's `/live/`
 | [live](live) | The receiver of GitHub's news of each run, for the Azure copy of `/live/`: webhook-platform on Azure Container Apps, in one container. Live since 3 December 2026 |
 | [live-aws](live-aws) | The same receiver for the AWS copy: webhook-platform's function on AWS Lambda. Live since 3 December 2026 |
 | [live-gcp](live-gcp) | The same receiver for the Google copy: webhook-platform on Cloud Run, with Firestore. Live since 4 December 2026, and destroyed with both Google projects by 14 February 2027 |
+| [dns](dns) | The domain oplf.dev on Cloudflare: DNSSEC, the CAs that may issue for it, a name for each copy of the site, and the looks that no name dangles. Drafted; nothing is applied, and no workflow runs it yet |
 | [nothing-left](nothing-left) | One empty thing per cloud that costs nothing, for the night to destroy. The code is here; nothing is built yet |
 | [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, the site's deploy and the receivers' deploys |
 | [stacks.json](stacks.json) | Every stack, the clouds it is on, and whether it stays or is destroyed. The site's Google copy has no Terraform stack, so it is not listed there |
