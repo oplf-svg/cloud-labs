@@ -83,6 +83,11 @@ another right, to someone else, or without its condition and its value,
 if anything makes Lambda call it (a queue or a stream), or if a rule of the stop has a second target: Terraform reads only what it
 made, so these would not show in a plan. Then: run `live-aws`, step `start`. GitHub does not send again what failed in the meantime.
 
+Every look also reads the claim `once` from the table itself ([deploy/once.py](deploy/once.py)): one scan, three fields, and for
+each run the receiver's count `seen` against the deliveries stored about it. It prints only `runs checked N, seen==stored N,
+mismatches N`, and any mismatch makes it red: a delivery worked on twice, or lost. The look's role needs `dynamodb:Scan` on the
+table for this, which the bootstrap gives.
+
 After each deploy that leaves the function on, the deploy asks it as a stranger would, at its own `hooks/github-cloud-labs`: once
 with a well-formed signature made with a key that is thrown away (it must answer 401 `{"result":"refused"}`), once without a
 signature (400 `{"result":"malformed"}`). No secret is read for it. Each is tried up to six times, ten seconds apart, while the

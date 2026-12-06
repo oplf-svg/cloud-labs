@@ -1,0 +1,102 @@
+"""once.py against a pretended table. Nothing real is called."""
+
+import io
+import unittest
+from contextlib import redirect_stdout
+
+import once
+
+
+def run(repository, number, seen):
+    return {"pk": {"S": f"r#{repository}#{number}"}, "seen": {"N": str(seen)}}
+
+
+def delivery(fingerprint, repository=None, number=None):
+    item = {"pk": {"S": f"d#{fingerprint}"}}
+    if repository:
+        item["about"] = {"S": f"r#{repository}#{number}"}
+    return item
+
+
+class Pretended:
+    """The aws command of deploy.py, for the scan alone. It keeps what it was asked."""
+
+    def __init__(self, items=(), missing=False, readings=None):
+        # readings: what each scan finds, one after the other; the last one stays. Else the same items each time.
+        self.readings = list(readings) if readings else [list(items)]
+        self.missing, self.asked = missing, []
+
+    def __call__(self, *arguments, missing=None):
+        self.asked.append((arguments, missing))
+        if self.missing:
+            return None
+        items = self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]
+        return {"Items": items, "Count": len(items)}
+
+
+def checked(table):
+    out = io.StringIO()
+    with redirect_stdout(out):
+        try:
+            once.check(table)
+        except once.Broken as problem:
+            return out.getvalue(), str(problem)
+    return out.getvalue(), None
+
+
+class Once(unittest.TestCase):
+    def test_each_delivery_counted_once_is_green(self):
+        table = Pretended([run("oplf-svg/cloud-labs", 41, 3), *(delivery(c * 64, "oplf-svg/cloud-labs", 41) for c in "abc"),
+                           run("oplf-svg/cloud-labs", 42, 1), delivery("d" * 64, "oplf-svg/cloud-labs", 42),
+                           # A ping is stored too, about no run.
+                           delivery("e" * 64)])
+        out, broken = checked(table)
+        self.assertIsNone(broken)
+        self.assertEqual(out, "once: runs checked 2, seen==stored 2, mismatches 0\n")
+
+    def test_a_delivery_worked_on_twice_is_red(self):
+        # seen 2, but one delivery stored: the same one was counted twice. Read twice, red both times.
+        table = Pretended([run("oplf-svg/cloud-labs", 41, 2), delivery("a" * 64, "oplf-svg/cloud-labs", 41)])
+        out, broken = checked(table)
+        self.assertEqual(broken, "once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
+        self.assertIn("reading again", out)
+        self.assertEqual(len(table.asked), 2)
+
+    def test_a_delivery_that_came_between_two_pages_is_not_red(self):
+        # The first reading caught the delivery but not the run's count; the second reading has both.
+        first = [run("oplf-svg/cloud-labs", 41, 1), *(delivery(c * 64, "oplf-svg/cloud-labs", 41) for c in "ab")]
+        second = [run("oplf-svg/cloud-labs", 41, 2), *(delivery(c * 64, "oplf-svg/cloud-labs", 41) for c in "ab")]
+        out, broken = checked(Pretended(readings=[first, second]))
+        self.assertIsNone(broken)
+        self.assertTrue(out.endswith("once: runs checked 1, seen==stored 1, mismatches 0\n"))
+
+    def test_a_stored_delivery_that_was_not_counted_is_red(self):
+        _, broken = checked(Pretended([run("oplf-svg/cloud-labs", 41, 1), *(delivery(c * 64, "oplf-svg/cloud-labs", 41) for c in "ab")]))
+        self.assertIsNotNone(broken)
+
+    def test_a_delivery_about_a_run_that_is_not_there_is_red(self):
+        _, broken = checked(Pretended([delivery("a" * 64, "oplf-svg/cloud-labs", 41)]))
+        self.assertEqual(broken, "once does not hold: runs checked 0, seen==stored 0, mismatches 1.")
+
+    def test_no_table_yet_is_nothing_to_check(self):
+        out, broken = checked(Pretended(missing=True))
+        self.assertIsNone(broken)
+        self.assertIn("no table yet", out)
+
+    def test_it_only_scans_the_one_table_and_only_three_fields(self):
+        table = Pretended()
+        checked(table)
+        ((arguments, missing),) = table.asked
+        self.assertEqual(arguments[:5], ("dynamodb", "scan", "--table-name", "live", "--consistent-read"))
+        self.assertIn('{"#k":"pk","#a":"about","#s":"seen"}', arguments)
+        self.assertEqual(missing, {"ResourceNotFoundException"})
+
+    def test_nothing_but_the_numbers_is_printed(self):
+        secret = "f" * 64
+        out, broken = checked(Pretended([run("oplf-svg/cloud-labs", 987654321, 2), delivery(secret, "oplf-svg/cloud-labs", 987654321)]))
+        for word in (secret, "987654321", "oplf-svg", "r#"):
+            self.assertNotIn(word, out + broken)
+
+
+if __name__ == "__main__":
+    unittest.main()

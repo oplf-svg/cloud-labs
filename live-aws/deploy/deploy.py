@@ -37,6 +37,8 @@ sys.path.insert(0, str(SCRIPTS))
 from check_sign_in import CLOUDS, OWNER, SUBJECTS, Unusable, answer, github_token, subject_of
 from github_checks import check_environments, get
 
+import once
+
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live-aws.json"
 LIVE_SUBJECTS = json.loads((LIVE.parent / "bootstrap" / "live-aws.json").read_text())
@@ -659,6 +661,9 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 return 0
             check_image(settings["image"], env, run, work)
             aws, terraform, plan, mark = prepare(token, env, run, work, settings, lock=args.step == "apply")
+            if args.step == "look":
+                # The claim once, from the store itself: red if any run's count is not the number of its stored deliveries.
+                once.check(aws)
             if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
                 # Each morning: red if what is live is not what main says, also when it was switched off. Nobody deploys what the
                 # clock started.
@@ -682,7 +687,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             print(f"{FUNCTION}: {describe(state)}")
             if not ask_as_stranger(address, state, deliver or post, sleep):
                 raise Stop("The receiver did not answer a stranger as it should.")
-    except (Stop, Unusable) as problem:
+    except (Stop, Unusable, once.Broken) as problem:
         print(f"Stopped. {problem}")
         return 1
     except Exception as problem:

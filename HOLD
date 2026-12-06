@@ -1,0 +1,1 @@
+Waits for the read rights that base adds in bootstrap/ (AWS dynamodb:Scan on the table, Google datastore.viewer for live-look, the Postgres role live-look on Azure) and the owner applies; without them every look is red.

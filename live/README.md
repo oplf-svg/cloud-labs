@@ -77,6 +77,12 @@ each morning the workflow `live` looks once by itself and turns red if what is l
 switched off) or if the database's firewall holds anything but its one rule. Either way: run `live`, step `start`, which
 puts the firewall right again. GitHub does not send again what failed in the meantime.
 
+Every look also reads the claim `once` from the database itself ([deploy/once.py](deploy/once.py)), signed in with an Entra token
+as the role `live-look`, over TLS that checks the server. The database counts, for each run, the worker's `seen` against the done
+deliveries of GitHub's feeds about it, and gives back three numbers: `runs checked N, seen==stored N, mismatches N`. Any mismatch,
+or a database that cannot be asked, makes the look red. The role may only read the columns that the query names; the bootstrap
+gives it.
+
 The address that starts the Logic App carries a signature. Whoever has it can only switch the API off. It is in the state and in
 the action group, which this repo's identities that look and deploy can read, and nobody else's.
 

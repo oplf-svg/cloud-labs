@@ -864,18 +864,31 @@ class State(unittest.TestCase):
 
 
 class Morning(unittest.TestCase):
-    def look(self, the_plan):
+    def look(self, the_plan, once=None):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
+        once = once or (lambda aws: print(deploy.once.line(1, 1, 0)))
         out = io.StringIO()
         with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
                 mock.patch.object(deploy, "prepare", lambda *a, **k: (None, None, the_plan, "f" * 64)), \
-                mock.patch.object(deploy, "check_image", lambda *a: None):
+                mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy.once, "check", once):
             code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": "schedule", "GITHUB_OUTPUT": output.name}, run=world.run, send=world.send, fetch=lambda path: None)
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
 
     def test_all_well_is_green_and_gives_no_fingerprint(self):
         self.assertEqual(self.look(plan())[0::2], (0, ""))
+
+    def test_the_look_says_once_from_the_store(self):
+        self.assertIn("runs checked 1, seen==stored 1, mismatches 0", self.look(plan())[1])
+
+    def test_once_broken_is_red(self):
+        def broken(aws):
+            raise deploy.once.Broken("once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
+
+        code, out, _ = self.look(plan(), once=broken)
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. once does not hold", out)
 
     def test_switched_off_or_changed_is_red(self):
         code, out, _ = self.look(plan(('aws_lambda_function.live["one"]', ["update"], {"reserved_concurrent_executions": 0}, {"reserved_concurrent_executions": 5})))
