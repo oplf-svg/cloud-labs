@@ -39,6 +39,7 @@ const ASKED: Record<string, unknown[][]> = {
   // /proof/ 1: the lines that a claim stands on, one and more; the run they are from; a stage that moved; the folded runs.
   lines: [[1], [3]],
   at: [["X", "Y"]],
+  limit: [["on Mondays at 06:00 UTC"]],
   moved: [["X", "Y"]],
   counted: [["Google Cloud", "December 5, 2026", "AWS and Azure"]],
   older: [[1], [4]],

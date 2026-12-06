@@ -104,7 +104,7 @@ export const en: SiteWords = {
   },
   proof: {
     title: "Claims and their proof",
-    lead: "A claim climbs in stages: rehearsed, shown, proven. Each one needs a public test that could have failed and didn't. A claim can fall back: its newest run decides.",
+    lead: "A claim climbs in stages: rehearsed, shown, proven. Each one needs a public test that could have failed and didn't. A claim falls back if a later run fails.",
     filter: "Show the claims for", everyone: "Everyone",
     stages: { proven: "Proven", shown: "Shown", rehearsed: "Rehearsed", planned: "To come" },
     about: {
@@ -125,7 +125,8 @@ export const en: SiteWords = {
       kinds: { signIn: "Sign-in test", deploy: "Deploy of the site", receiver: "Receiver asked as a stranger" },
       none: "none on file yet", old: (days) => `more than ${days} days old`,
       stale: "These stages may be out of date; nothing re-checks them until the next import.",
-      limit: "These are the dates of the runs on file when this page was built. GitHub's clock is asked to re-import the evidence once a week, but may start it late or not at all. Each import is a pull request that the owner approves, so a week that is skipped, for either reason, shows the warning.",
+      at: (day, time) => `on ${day}s at ${time} UTC`,
+      limit: (when) => `These are the dates of the runs on file when this page was built. GitHub's clock is asked to re-import the evidence ${when}, but may start it late or not at all. Each import is a pull request that the owner approves, so a week that is skipped, for either reason, shows the warning.`,
     },
   },
   how: {
