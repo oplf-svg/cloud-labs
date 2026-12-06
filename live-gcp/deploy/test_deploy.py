@@ -1,6 +1,7 @@
 """deploy.py of the Google receiver against a pretended GitHub, Google, gh and Terraform. Nothing real is called."""
 
 import base64
+import hashlib
 import http.client
 import io
 import json
@@ -53,7 +54,7 @@ class World:
     """GitHub's token, Google's answers, gh and terraform."""
 
     def __init__(self, subject, ingress=deploy.PUBLIC, calls=0, bindings=(), triggers=("live-stop",), signed=True,
-                 refuse_account=False, plan_json=None, state=True, refuse_policy=False, receiver=None):
+                 refuse_account=False, plan_json=None, state=True, refuse_policy=False, receiver=None, store=None):
         self.subject, self.ingress, self.calls = subject, ingress, calls if isinstance(calls, dict) else {300: calls, 86400: calls}
         self.bindings, self.triggers, self.signed, self.refuse_account, self.state = list(bindings), triggers, signed, refuse_account, state
         self.plan = plan_json or plan()
@@ -62,6 +63,8 @@ class World:
         # The receiver's answers, as lists of what each try gets, for the wrongly signed and the unsigned delivery.
         self.receiver = receiver or Receiver()
         self.deliveries = []
+        # Firestore's two collections, as once.py reads them: one page each.
+        self.store = store if store is not None else {"runs": [], "deliveries": []}
 
     def send(self, method, url, headers=None, body=None):
         self.requests.append((method, url))
@@ -102,6 +105,8 @@ class World:
             return reply({"timeSeries": [{"points": [{"value": {"int64Value": str(self.calls[seconds])}}]}]})
         if host == "eventarc.googleapis.com":
             return reply({"triggers": [{"name": f"projects/p/locations/l/triggers/{name}"} for name in self.triggers]})
+        if host == "firestore.googleapis.com":
+            return reply({"documents": self.store[urllib.parse.urlsplit(url).path.rsplit("/", 1)[-1]]})
         if host == "storage.googleapis.com":
             return reply({"size": "120"}) if self.state else reply({"error": {"status": "NOT_FOUND"}}, 404)
         raise AssertionError(f"Not pretended: {url}")
@@ -543,6 +548,26 @@ class Morning(unittest.TestCase):
         code, out = go("look", World(LOOK), extra={"GITHUB_EVENT_NAME": "schedule"})
         self.assertEqual(code, 0, out)
         self.assertIn("What is live is what main says.", out)
+
+    def test_the_look_says_once_from_the_store_as_the_look_account(self):
+        runs = [{"name": "projects/p/databases/(default)/documents/runs/" + hashlib.sha256(b"oplf-svg/cloud-labs#41").hexdigest(),
+                 "fields": {"seen": {"integerValue": "1"}}}]
+        deliveries = [{"name": "projects/p/databases/(default)/documents/deliveries/" + "a" * 64,
+                       "fields": {"about": {"stringValue": "oplf-svg/cloud-labs#41"}}}]
+        world = World(LOOK, store={"runs": runs, "deliveries": deliveries})
+        code, out = go("look", world, extra={"GITHUB_EVENT_NAME": "schedule"})
+        self.assertEqual(code, 0, out)
+        self.assertIn("once: runs checked 1, seen==stored 1, mismatches 0", out)
+        self.assertEqual(world.account.split("@")[0], "live-look")
+
+    def test_once_broken_is_red(self):
+        runs = [{"name": "projects/p/databases/(default)/documents/runs/" + hashlib.sha256(b"oplf-svg/cloud-labs#41").hexdigest(),
+                 "fields": {"seen": {"integerValue": "2"}}}]
+        deliveries = [{"name": "projects/p/databases/(default)/documents/deliveries/" + "a" * 64,
+                       "fields": {"about": {"stringValue": "oplf-svg/cloud-labs#41"}}}]
+        code, out = go("look", World(LOOK, store={"runs": runs, "deliveries": deliveries}), extra={"GITHUB_EVENT_NAME": "schedule"})
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. once does not hold: runs checked 1, seen==stored 0, mismatches 1.", out)
 
     def test_switched_off_or_changed_is_red(self):
         world = World(LOOK, plan_json=plan(('google_cloud_run_v2_service.receiver["one"]', ["update"], {"ingress": "A"}, {"ingress": "B"})))

@@ -36,6 +36,8 @@ sys.path.insert(0, str(SCRIPTS))
 from check_sign_in import OWNER, SUBJECTS, Unusable, answer, github_token, subject_of
 from github_checks import check_environments, get
 
+import once
+
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live-gcp.json"
 LIVE_SUBJECTS = json.loads((LIVE.parent / "bootstrap" / "live-gcp.json").read_text())
@@ -586,6 +588,9 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 switch(google, env, args.step == "start", sleep)
                 return 0
             terraform, plan, mark = prepare(key, google, env, run, work, settings, lock=args.step == "apply")
+            if args.step == "look":
+                # The claim once, from the store itself: red if any run's count is not the number of its stored deliveries.
+                once.check(google, env["GCP_LIVE_PROJECT_ID"])
             if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
                 # Each morning: red if what is live is not what main says, also when it was switched off. Nobody deploys what the
                 # clock started.
@@ -608,7 +613,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if not as_a_stranger(address, state, send, sleep):
                 # Red only after both lines are printed. Nothing more is printed: the lines say what was wrong.
                 return 1
-    except (Stop, Unusable) as problem:
+    except (Stop, Unusable, once.Broken) as problem:
         print(f"Stopped. {problem}")
         return 1
     except Exception as problem:
