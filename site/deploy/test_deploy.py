@@ -111,7 +111,7 @@ class World:
         self.tier, self.state = None, True
         self.plan = {"format_version": "1.2", "complete": True, "errored": False, "resource_changes": NEW[cloud] if plan is None else plan}
         self.ran, self.sent, self.asked, self.environments, self.slept = [], [], [], [], 0
-        self.there, self.plans, self.registered, self.night = {}, [], "Registered", "success"
+        self.there, self.plans, self.registered, self.night, self.nights = {}, [], "Registered", "success", {}
         self.rules = copy.deepcopy(RULES)
         self.site, self.extra, self.visits, self.newest = dict(FILES), {}, 0, "c0ffee"
         # The site's own name on Azure, as Azure keeps it, and how many tries Azure takes to give a new name its token.
@@ -258,8 +258,11 @@ class World:
         now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         if path in self.rules:
             return self.rules[path]
+        if "/jobs?" in path:
+            # The night run's jobs, as nightly-destroy.yml names them; a cloud's own may differ from the run's.
+            return {"jobs": [{"name": name, "conclusion": self.nights[name] if name in self.nights else "success" if self.nights else self.night} for name in ("github", "aws", "azure", "gcp", "tell")]}
         if "/runs?" in path:
-            return {"workflow_runs": [{"created_at": now, "status": "completed", "conclusion": self.night}]}
+            return {"workflow_runs": [{"id": 1, "created_at": now, "status": "completed", "conclusion": self.night}]}
         if "/commits?path=site" in path:
             return [{"sha": self.newest if "sha=main" in path else "c0ffee"}]
         if "/commits?" in path:
@@ -789,10 +792,25 @@ class Deploy(unittest.TestCase):
     def test_waits_until_the_night_run_works(self):
         for cloud in ("aws", "azure"):
             world = World(cloud)
-            world.night = "failure"
+            world.night, world.nights = "failure", {cloud: "failure"}
             code, output = self.go("apply", world, self.looked(cloud))
             self.assertEqual((code, world.ran, world.sent), (1, [], []))
-            self.assertIn("Not deployed, because of the night run: last nightly destroy ended with failure.", output)
+            self.assertIn(f"Not deployed, because of the night run: last nightly destroy of {cloud} ended with failure.", output)
+
+    def test_another_clouds_red_night_holds_back_only_that_cloud(self):
+        for cloud, other in (("aws", "azure"), ("azure", "gcp")):
+            world = World(cloud)
+            world.night, world.nights = "failure", {other: "failure"}
+            code, output = self.go("apply", world, self.looked(cloud))
+            self.assertNotIn("because of the night run", output)
+            self.assertEqual(code, 0, output)
+
+    def test_a_night_whose_own_job_has_no_conclusion_is_red(self):
+        world = World("aws")
+        world.nights = {"aws": None}
+        code, output = self.go("apply", world, self.looked("aws"))
+        self.assertEqual((code, world.ran, world.sent), (1, [], []))
+        self.assertIn("Not deployed, because of the night run: last nightly destroy of aws ended with None.", output)
 
     def test_each_step_has_an_identity_of_its_own(self):
         others = {"look": ("apply", "destroy"), "apply": ("plan", "destroy")}

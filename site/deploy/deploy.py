@@ -1204,7 +1204,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
         if args.step == "apply":
             if not re.fullmatch("[0-9a-f]{64}", env.get("FINGERPRINT", "")):
                 raise Stop("Nobody has looked at this yet.")
-            problems = check_schedules(REPO, fetch, datetime.datetime.now(datetime.timezone.utc))
+            # Only this cloud's own night: one cloud that cannot be reached holds back only its own deploys.
+            problems = check_schedules(REPO, fetch, datetime.datetime.now(datetime.timezone.utc), args.cloud)
             if problems:
                 raise Stop(f"Not deployed, because of the night run: {'; '.join(problems)}.")
             # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
