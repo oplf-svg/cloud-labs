@@ -246,6 +246,36 @@ export const CLAIMS = typeset<Claim[]>([
     evidence: [DEPLOYS, { href: file("site/deploy/deploy.py"), text: { en: "The check", es: "La comprobación", fr: "Le contrôle" } }, tests("site/deploy/test_deploy.py")],
   },
   {
+    id: "no-dangling-names", doors: ["cloud", "security"], project: "cloud-labs", holds: "here",
+    name: { en: "no name left dangling", es: "ningún nombre abandonado", fr: "aucun nom laissé à l'abandon" },
+    claim: {
+      en: "Every name under oplf.dev points at something that exists and answers with this site's own files, and a look at the zone turns red when a name is left pointing at something gone.",
+      es: "Cada nombre bajo oplf.dev apunta a algo que existe y responde con los propios archivos de este sitio, y una revisión de la zona se pone en rojo cuando un nombre se queda apuntando a algo que ya no está.",
+      fr: "Chaque nom sous oplf.dev pointe vers quelque chose qui existe et répond avec les propres fichiers de ce site, et une revue de la zone passe au rouge quand un nom reste pointé vers quelque chose qui a disparu.",
+    },
+    limit: {
+      en: "Not shown yet. The look at the zone and its tests are there, and a test fails on a name whose copy has gone. Still missing: the looks that GitHub's clock starts, recorded on this site with how often they came, and a rehearsal in which a name is left dangling on purpose and the look turns red.",
+      es: "Aún no se muestra. La revisión de la zona y sus pruebas existen, y una prueba falla con un nombre cuya copia ya no está. Falta todavía: las revisiones que arranca el reloj de GitHub, registradas en este sitio con cuántas veces llegaron, y un ensayo en el que se deja un nombre abandonado a propósito y la revisión se pone en rojo.",
+      fr: "Pas encore montré. La revue de la zone et ses tests existent, et un test échoue sur un nom dont la copie a disparu. Il manque encore : les revues que lance l'horloge de GitHub, enregistrées sur ce site avec leur fréquence réelle, et un essai où un nom est laissé à l'abandon exprès et où la revue passe au rouge.",
+    },
+    evidence: [],
+  },
+  {
+    id: "front-door-survives", doors: ["cloud", "leadership"], project: "cloud-labs", holds: "here",
+    name: { en: "the front door survives a copy", es: "la entrada sobrevive a una copia", fr: "l'entrée survit à une copie" },
+    claim: {
+      en: "When the copy behind oplf.dev stops answering, visitors are sent to another copy, and how long that took is published.",
+      es: "Cuando la copia detrás de oplf.dev deja de responder, los visitantes pasan a otra copia, y se publica cuánto tardó.",
+      fr: "Quand la copie derrière oplf.dev cesse de répondre, les visiteurs sont envoyés vers une autre copie, et le temps que cela a pris est publié.",
+    },
+    limit: {
+      en: "Not built yet. It moves on with three pieces of evidence: a look, after each deploy, that oplf.dev serves the same files as the copies; a rehearsal with one copy switched off, and the time until visitors got another; and a timed drill of the switch by hand, one setting and one approved run, which a person makes and nothing makes by itself.",
+      es: "Aún no está construida. Avanza con tres evidencias: una revisión, después de cada despliegue, de que oplf.dev sirve los mismos archivos que las copias; un ensayo con una copia apagada, y el tiempo hasta que los visitantes recibieron otra; y un simulacro cronometrado del cambio a mano, un ajuste y una ejecución aprobada, que hace una persona y que nada hace por sí solo.",
+      fr: "Pas encore construite. Elle avance avec trois preuves : une revue, après chaque déploiement, montrant qu'oplf.dev sert les mêmes fichiers que les copies ; un essai avec une copie éteinte, et le temps qu'il a fallu pour que les visiteurs en reçoivent une autre ; et un exercice chronométré de la bascule à la main, un réglage et une exécution approuvée, qu'une personne fait et que rien ne fait de lui-même.",
+    },
+    evidence: [],
+  },
+  {
     id: "pinned", doors: ["agents", "security"], project: "cloud-labs", holds: "here",
     name: { en: "every package pinned", es: "cada paquete fijado", fr: "chaque paquet figé" },
     claim: {

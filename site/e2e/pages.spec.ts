@@ -96,12 +96,12 @@ test("shows the claims behind one door", async ({ page }) => {
   await page.getByRole("link", { name: /^Security/ }).click();
   await expect(page).toHaveURL(/\/proof\/\?for=security$/);
   await expect(page.getByRole("button", { name: "Security" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(13);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(14);
   for (const claim of await page.locator("[data-doors]:visible").all()) expect(await claim.getAttribute("data-doors")).toContain("security");
   await page.getByRole("button", { name: "AI", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Proven", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "Everyone" }).click();
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(31);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(33);
   await expect(page).toHaveURL(/\/proof\/$/);
 });
 
@@ -141,13 +141,21 @@ test("keeps the failed run on the list", async ({ page }) => {
 });
 
 test("says where the copies of the site are, and where each lists its files", async ({ page }) => {
-  const places = Object.values(JSON.parse(readFileSync(new URL("../packages/core/data/places.json", import.meta.url), "utf8")) as Record<string, string>);
+  const byCloud = JSON.parse(readFileSync(new URL("../packages/core/data/places.json", import.meta.url), "utf8")) as Record<string, string>;
+  const places = Object.values(byCloud);
+  // Each copy that is on also answers by its own name under the domain, with the same bytes.
+  const domain = JSON.parse(readFileSync(new URL("../packages/core/data/domain.json", import.meta.url), "utf8")) as { domain: string; copies: Record<string, string> };
+  const names = Object.keys(byCloud).filter((id) => byCloud[id] !== "off" && domain.copies[id]).map((id) => `${domain.copies[id]}.${domain.domain}`);
+  expect(names).toEqual(["aws.oplf.dev", "azure.oplf.dev", "gcp.oplf.dev"]);
   for (const prefix of Object.values(PREFIXES)) {
     await page.goto(`${prefix}/how/`);
     const part = page.locator("section[aria-labelledby=places]");
-    await expect(part.getByRole("listitem")).toHaveCount(places.length);
+    await expect(part.getByRole("listitem")).toHaveCount(places.length + names.length);
     const links = await part.getByRole("link").evaluateAll((all) => all.map((one) => one.getAttribute("href")));
-    expect(links).toEqual(places.filter((host) => host !== "off").flatMap((host) => [`https://${host}${prefix}/`, `https://${host}/files.txt`]));
+    expect(links).toEqual([...places.filter((host) => host !== "off"), ...names].flatMap((host) => [`https://${host}${prefix}/`, `https://${host}/files.txt`]));
+    // Not the pages' own address until the domain itself serves them.
+    await expect(page.locator("link[rel=canonical]")).toHaveCount(0);
+    await expect(page.locator("section[aria-labelledby=front] tbody tr")).toHaveCount(7);
     await expect(page.getByRole("contentinfo").locator(`a[href="${prefix}/how/#places"]`)).toBeVisible();
   }
 });
@@ -175,7 +183,7 @@ test("works without scripts", async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto("http://localhost:4330/proof/");
-  await expect(page.locator("[data-doors]:visible")).toHaveCount(31);
+  await expect(page.locator("[data-doors]:visible")).toHaveCount(33);
   await expect(page.locator("#doors")).toBeHidden();
   await page.goto("http://localhost:4330/");
   await expect(page.locator("noscript p")).toHaveText(/^The recorder needs JavaScript/);

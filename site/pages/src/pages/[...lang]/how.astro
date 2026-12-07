@@ -12,6 +12,7 @@ import { OFFICIAL } from "../../pictures/icons.ts";
 import { everyLang, to } from "../../text/paths.ts";
 import { RULES } from "../../text/claims.ts";
 import { named } from "../../text/clouds.ts";
+import { DOMAIN, FRONT, NAMES, WAYS, price } from "../../text/front.ts";
 import { COPIES, IGNORING, ON, PLAN_PENDING, SEEN_FIRST } from "../../text/places.ts";
 import { WORDS } from "../../text/recordings.ts";
 import { stageOfAll } from "../../text/stages.ts";
@@ -33,6 +34,7 @@ const keyless = keys(lang);
 const clock = nights(lang);
 const nightHeads = [how.nights.table.day, how.nights.table.due, how.nights.table.came, how.nights.table.late, how.nights.table.result];
 const keyHeads = [how.keys.picture.table.repo, how.keys.picture.table.environment, how.keys.picture.table.aws, how.keys.picture.table.azure, how.keys.picture.table.gcp];
+const named_on = COPIES.filter(({ id, host }) => host && NAMES[id]);
 const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind, how.map.table.settings, how.map.table.part];
 ---
 
@@ -121,6 +123,37 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
           </li>
         ))}
       </ul>
+      {named_on.length > 0 && (
+        <>
+          <p>{how.front.names(DOMAIN)}</p>
+          <ul>
+            {named_on.map(({ id }) => (
+              <li><a href={`https://${NAMES[id]}${to(lang)}`}>{NAMES[id]}</a> · <a href={`https://${NAMES[id]}/files.txt`} aria-label={`${how.places.list}${colon(lang)}${NAMES[id]}`}>{how.places.list}</a></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  </Part>
+  <Part id="front" title={how.front.title}>
+    <div class="prose">
+      <p>{how.front.lead(DOMAIN)}</p>
+      {!FRONT && <p>{how.front.notYet}</p>}
+      <p>{how.front.prices}</p>
+      <table class="stack">
+        <thead><tr><th scope="col">{how.front.way}</th><th scope="col">{how.front.month}</th><th scope="col">{how.front.chosen}</th><th scope="col">{how.front.fits}</th><th scope="col">{how.front.source}</th></tr></thead>
+        <tbody>
+          {WAYS.map((way) => (
+            <tr>
+              <th scope="row">{way.way[lang]}</th>
+              <td class="num" data-label={how.front.month}>{price(way, lang)}</td>
+              <td data-label={how.front.chosen}>{way.step ? how.front.step(way.step) : how.front.compared}</td>
+              <td data-label={how.front.fits}>{way.fits[lang]}</td>
+              <td data-label={how.front.source}>{way.source ? <a href={way.source}>{new URL(way.source).host}</a> : "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   </Part>
   <Part id="run" title={how.run.title}>

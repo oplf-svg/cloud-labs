@@ -1,4 +1,5 @@
 import { CLAIMS } from "../src/text/claims.ts";
+import { WAYS } from "../src/text/front.ts";
 import { BUILDING, LIVE, SKILLS } from "../src/text/glance.ts";
 import { NOTES } from "../src/text/notes.ts";
 import { WORDS, recorderData } from "../src/text/recordings.ts";
@@ -69,6 +70,8 @@ const ASKED: Record<string, unknown[][]> = {
   red: [[1], [2]],
   result: [["X", ""], ["X", "Y, Z"]],
   identities: [["aws", 16], ["azure", 16], ["gcp", 16]],
+  step: [[1], [3]],
+  names: [["X"]],
 };
 
 const inEvery = <T>(from: (lang: Lang) => T) => Object.fromEntries(LANGS.map((lang) => [lang, from(lang)])) as Record<Lang, T>;
@@ -103,4 +106,5 @@ export const everyText = (): [string, Text][] =>
     ...apart(LIVE, "glance.live"),
     ...apart(SKILLS, "glance.skills"),
     ...apart(BUILDING, "glance.building"),
+    ...apart(WAYS, "front.ways"),
   ].filter(([, text]) => new Set(Object.values(text)).size > 1);

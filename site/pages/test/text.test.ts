@@ -79,7 +79,7 @@ describe("claims", () => {
     const clouds = ["no-keys", "look-only", "no-borrowing", "early-yes", "expected-plan", "nothing-left", "one-switch", "stop-not-started"];
     const signed = ["once", "last-item", "tenants", "kill-switch", "signed", "reconcile", "does-not-know", "names-the-cause", "rollback", "planted", "together", "rehearsed"];
     const site = ["only-what-was-seen", "same-for-machines", "same-bytes", "no-runaway-bill"];
-    const here = ["blocked-terms", "two-builds", "log-words", "pinned", "advisories", "newer", "own-identity"];
+    const here = ["blocked-terms", "two-builds", "log-words", "no-dangling-names", "front-door-survives", "pinned", "advisories", "newer", "own-identity"];
     const of = (holds: string, image: boolean) => CLAIMS.filter((claim) => claim.holds === holds && Boolean(claim.signed) === image).map(({ id }) => id);
     expect([of("clouds", false), of("clouds", true), of("site", false), of("here", false), CLAIMS.length]).toEqual([clouds, signed, site, here, clouds.length + signed.length + site.length + here.length]);
     expect(Object.fromEntries(CLAIMS.filter(({ seen }) => seen).map(({ id, seen }) => [id, [seen!.kind, seen!.got, seen!.checks.length]]))).toEqual({

@@ -136,6 +136,11 @@ export interface SiteWords {
     ai: { title: string; text: string[] };
     builds: { title: string; text: string[]; build: string; size: string; tests: string; same: string };
     places: { title: string; built: (clouds: string, one: boolean) => string; compare: string; plan: string; copy: (cloud: string) => string; list: string; off: (cloud: string) => string; firstSeen: (cloud: string) => string; ignores: (cloud: string) => string };
+    /** The front door at the domain itself, the ways compared to keep it up, and each copy's own name (front.ts). */
+    front: {
+      title: string; lead: (domain: string) => string; prices: string; notYet: string; way: string; month: string; fits: string; chosen: string;
+      step: (n: number) => string; compared: string; source: string; names: (domain: string) => string;
+    };
     /** A2: the jobs of the night and of the site's run, drawn from the workflow files. */
     run: {
       title: string; lead: string; night: (times: string) => string; site: string; approval: string; gate: (hours: number) => string;

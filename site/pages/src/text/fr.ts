@@ -192,6 +192,17 @@ export const fr: SiteWords = {
       firstSeen: (cloud) => `La copie sur ${cloud} est construite. Chaque déploiement la met d'abord pour un jour sur un canal à elle, et elle n'est publiée qu'une fois qu'une personne l'y a vue et a approuvé une deuxième étape. Elle n'est pas encore publiée.`,
       ignores: (cloud) => `La copie sur ${cloud} ne peut pas refuser ce qu'on lui envoie, comme le font les autres : son hébergeur n'a aucun réglage pour cela. Elle répond à tout par la page elle-même, et n'en garde rien ; le contrôle après chaque déploiement demande exactement cela.`,
     },
+    front: {
+      title: "L'entrée, et ce qu'elle coûte",
+      lead: (domain) => `${domain} sera l'entrée, en trois étapes : Cloudflare devant une copie ; puis l'équilibreur de charge de Cloudflare entre les copies, qui envoie les visiteurs vers une copie qui répond ; et une bascule à la main, pour quand cela ne suffit pas. Avant de choisir, les façons d'envoyer les visiteurs vers une copie qui répond ont été comparées.`,
+      prices: "En USD par mois, d'après la page publique des prix de chaque fournisseur lue le 6 décembre 2026, pas d'après une facture : pour environ 100 000 requêtes par mois et un contrôle d'état en HTTPS de chaque copie.",
+      notYet: "Aucune des trois étapes n'est encore construite.",
+      way: "Façon", month: "USD par mois", fits: "Convient", chosen: "Choisie",
+      step: (n) => `Étape ${n}`,
+      compared: "Seulement comparée",
+      source: "Prix",
+      names: (domain) => `Chaque copie répond aussi sous ${domain}, par un nom à elle, avec les mêmes octets :`,
+    },
     run: {
       title: "L'exécution du site et la nuit",
       lead: "Chaque boîte est une tâche d'un workflow, et chaque ligne va vers une tâche depuis une autre qu'elle attend. Le dessin est tiré des fichiers des workflows à la construction du site : il montre les tâches qui tournent, et aucune autre.",

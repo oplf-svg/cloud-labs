@@ -426,6 +426,9 @@ class Live(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertNotIn("customDomains", " ".join(line for line in world.order if line.startswith("POST")))
         self.assertIn("gcp.oplf.dev: ownership OWNERSHIP_ACTIVE, host HOST_ACTIVE, certificate CERT_ACTIVE.\n", output)
+        # Once Firebase serves the name, it is asked as a visitor: this build, from the copy on Google. Then the front door.
+        self.assertIn("gcp.oplf.dev: the same files.txt as was built, from the copy on gcp.\noplf.dev: not the front door yet, so it is not asked.\n", output)
+        self.assertIn("https://gcp.oplf.dev/files.txt", world.asked)
 
     def test_the_preview_step_adds_no_name(self):
         world, _ = self.previewed()

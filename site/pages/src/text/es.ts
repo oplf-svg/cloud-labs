@@ -192,6 +192,17 @@ export const es: SiteWords = {
       firstSeen: (cloud) => `La copia en ${cloud} está construida. Cada despliegue la pone primero un día en un canal propio, y solo cuando una persona la ha visto allí, y ha aprobado un segundo paso, se publica. Todavía no se ha publicado.`,
       ignores: (cloud) => `La copia en ${cloud} no puede rechazar lo que se le envía, como hacen las otras: su servidor no tiene ningún ajuste para ello. Responde a todo con la propia página, y no guarda nada de ello; la comprobación después de cada despliegue pide exactamente eso.`,
     },
+    front: {
+      title: "La entrada, y lo que cuesta",
+      lead: (domain) => `${domain} será la entrada, en tres pasos: Cloudflare delante de una copia; después el balanceador de carga de Cloudflare entre copias, que manda a los visitantes a una que responda; y un cambio a mano, para cuando eso no baste. Antes de elegir, se compararon las formas de mandar a los visitantes a una copia que responda.`,
+      prices: "En USD al mes, según la página pública de precios de cada proveedor leída el 6 de diciembre de 2026, no según una factura: para unas 100.000 consultas al mes y una comprobación de estado por HTTPS de cada copia.",
+      notYet: "Ninguno de los tres pasos está construido aún.",
+      way: "Forma", month: "USD al mes", fits: "Sirve", chosen: "Elegida",
+      step: (n) => `Paso ${n}`,
+      compared: "Solo comparada",
+      source: "Precios",
+      names: (domain) => `Cada copia responde también bajo ${domain}, con un nombre propio, con los mismos bytes:`,
+    },
     run: {
       title: "La ejecución del sitio y la noche",
       lead: "Cada caja es un trabajo de un workflow, y cada línea va a un trabajo desde otro al que espera. Se dibuja a partir de los archivos de los workflows al construir el sitio, así que muestra los trabajos que se ejecutan, y ningún otro.",

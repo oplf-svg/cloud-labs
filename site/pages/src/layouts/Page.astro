@@ -4,6 +4,7 @@ import "@fontsource-variable/atkinson-hyperlegible-mono";
 import "../styles/site.css";
 import { everyCloud, named } from "../text/clouds.ts";
 import { OWNER } from "../text/owner.ts";
+import { canonical, FRONT } from "../text/front.ts";
 import { ON } from "../text/places.ts";
 import { WORDS } from "../text/recordings.ts";
 import { to } from "../text/paths.ts";
@@ -18,6 +19,8 @@ interface Props {
 }
 const { lang, path, title, description } = Astro.props;
 const words = WORDS[lang];
+// Once the domain itself serves the site, every copy names that address as the page's own (front.ts).
+const own = canonical(FRONT, to(lang, path));
 const pages = [
   { path: "/at-a-glance/", text: words.nav.glance },
   { path: "/proof/", text: words.nav.proof },
@@ -39,6 +42,7 @@ const pages = [
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f9f5" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c1413" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {own && <link rel="canonical" href={own} />}
     {LANGS.map((other) => <link rel="alternate" hreflang={other} href={to(other, path)} />)}
   </head>
   <body>

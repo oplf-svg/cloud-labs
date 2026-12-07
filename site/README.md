@@ -185,6 +185,26 @@ A deploy never deletes or replaces, so the first certificate is never touched by
 `https://aws.oplf.dev` and `https://oplf.dev` too, the pages there show no live feed: it accepts `*.cloudfront.net` origins
 alone (webhook-platform).
 
+## oplf.dev, the front door
+
+The domain itself is to be the front door: Cloudflare in front of a copy, then Cloudflare's load balancer between copies, and a
+switch by hand as the last resort. The dns stack and each cloud make it; the site only names it and asks it:
+
+- [packages/core/data/domain.json](packages/core/data/domain.json) holds the domain and each copy's name, as the dns stack
+  makes them. The pages read it, not [dns/names.json](../dns/names.json): a page that read `dns/` would not start the site's
+  workflow when it changes. A test (pages/test/front.test.ts) keeps the two the same, and ci runs it on every pull request.
+- `front` there is `false` until a person sets it, by a reviewed change, once the domain itself answers. The test refuses it
+  while `dns/names.json` describes no front door; that the stack describes one is not enough, since only the owner's variable
+  and an approved dns run make the record. Once it is `true`, every page names `https://oplf.dev/…` as its own address (`rel=canonical`), and the deploy to AWS and
+  Google's live step each end by asking `https://oplf.dev/files.txt` and `/` as a visitor: exactly the bytes that were built,
+  no cookie, HSTS for a year, and which copy answered. Asked in both, a run whose AWS deploy could not run still asks it. It
+  waits up to ten minutes for a cache to catch up, then is red. Before that, it says that it did not ask.
+- Every copy says which it is, `x-copy: aws`, `azure` or `gcp`, a header of the site's own: behind the front door the clouds'
+  own headers tell apart AWS alone. An answer without it is red. Google's live step also asks `gcp.oplf.dev` once Firebase
+  serves it: this build's list of files, from the copy on Google.
+- /how/ lists each copy's own name, with its list of files, and the ways that were compared to keep the front door up, with
+  what each costs. The claims `no-dangling-names` and `front-door-survives` stay to come until their evidence is there.
+
 ## Taking it down
 
 The pipelines never delete it. On Azure, first take `azure` out of `DNS_COPIES` and `DNS_PROOFS` and apply the dns stack,
