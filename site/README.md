@@ -181,8 +181,9 @@ switch by hand as the last resort. The dns stack and each cloud make it; the sit
 - [packages/core/data/domain.json](packages/core/data/domain.json) holds the domain and each copy's name, as the dns stack
   makes them. The pages read it, not [dns/names.json](../dns/names.json): a page that read `dns/` would not start the site's
   workflow when it changes. A test (pages/test/front.test.ts) keeps the two the same, and ci runs it on every pull request.
-- `front` there is `false` until `dns/names.json` has the front door at the domain itself; the test fails while the two differ.
-  Once it is `true`, every page names `https://oplf.dev/…` as its own address (`rel=canonical`), and each deploy to AWS ends by
+- `front` there is `false` until a person sets it, by a reviewed change, once the domain itself answers. The test refuses it
+  while `dns/names.json` describes no front door; that the stack describes one is not enough, since only the owner's variable
+  and an approved dns run make the record. Once it is `true`, every page names `https://oplf.dev/…` as its own address (`rel=canonical`), and each deploy to AWS ends by
   asking `https://oplf.dev/files.txt` and `/` as a visitor: exactly the bytes that were built, no cookie, HSTS for a year. It
   waits up to ten minutes for a cache to catch up, then is red. Before that, it says that it did not ask.
 - /how/ lists each copy's own name, with its list of files, and the ways that were compared to keep the front door up, with

@@ -507,9 +507,9 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     print(front_door(files, ask, sleep), flush=True)
 
 
-# The front door: the domain itself, which Cloudflare sends on to the copies. Only once dns/names.json has it there does the
-# site's domain.json say front (a test keeps the two the same); before, it is said that it was not asked, and the claim
-# front-door-survives stays to come. Azure's copy is deployed before AWS's, so once AWS's is, both carry this build, and either
+# The front door: the domain itself, which Cloudflare sends on to the copies. The site's domain.json says front only once a
+# person has set it, after the domain answers (dns/names.json describing a front door is needed for that, and not enough: a test
+# keeps to it); before, it is said that it was not asked, and the claim front-door-survives stays to come. Azure's copy is deployed before AWS's, so once AWS's is, both carry this build, and either
 # may answer. Asked last, as a visitor: it never holds up the copies, and if it is not what was built, this step is red. No line
 # here is of the form of the copies' checks ("ok", "FAIL", an address alone), which the importer reads as the copy's own.
 DOMAIN = SITE / "packages" / "core" / "data" / "domain.json"

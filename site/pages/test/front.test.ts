@@ -19,7 +19,10 @@ describe("the domain", () => {
   });
 
   it("is named as the pages' own address only once the dns stack has the front door there", () => {
-    expect(FRONT).toBe("front" in NAMES_JSON);
+    // The dns stack's "front" describes the front door; it is there before the apex is, since only the owner's variable and an
+    // approved dns run make the record, and the repo cannot know that. So it is needed for front, never enough: a person sets
+    // front once the apex answers, and the deploy to AWS then asks it.
+    if (FRONT) expect(NAMES_JSON.front, "dns/names.json has no front door").toBeTruthy();
     expect(FRONT).toBe(false);
     expect(canonical(false, "/es/proof/")).toBeUndefined();
     expect(canonical(true, "/es/proof/")).toBe("https://oplf.dev/es/proof/");
