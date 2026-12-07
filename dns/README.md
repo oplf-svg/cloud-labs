@@ -2,7 +2,8 @@
 
 The owner's domain, `oplf.dev`, is registered with Cloudflare's registrar, and its zone is on Cloudflare's DNS. This folder holds
 what is in the zone and two looks at it. The domain stands in [names.json](names.json) and as the stack's default; a test keeps
-the two the same. The front door will be at the apex, decided later; the copies are at `aws.`, `azure.` and `gcp.oplf.dev`.
+the two the same. The copies are at `aws.`, `azure.` and `gcp.oplf.dev`; the front door is the apex, `oplf.dev`, proxied through
+Cloudflare to one of them ([below](#the-front-door)).
 
 Nothing here is applied yet, and no workflow runs it: agents do not change `.github/workflows`. The workflow is drafted as
 [deploy/workflow.yml](deploy/workflow.yml), which the owner copies to `.github/workflows/dns.yml` unchanged, once the bootstrap
@@ -13,10 +14,11 @@ has the identity for it (see the end of this page).
 | Part | What |
 |---|---|
 | DNSSEC | On. The registrar is Cloudflare's own, so it puts the DS record at the registry by itself |
-| Always HTTPS, TLS 1.2 at least | Zone settings. They hold only for what Cloudflare itself serves, that is, a proxied record. No record is proxied today, so for each copy it is its own cloud's settings that count (see the site's deploys) |
-| Cloudflare's own certificate (Universal SSL) | Off. While it is on, Cloudflare adds CAA records for its own CAs, wildcards too, to any zone with CAA records, and they do not show in its API |
+| Always HTTPS, TLS 1.2 at least, SSL Full (strict) | Zone settings. They hold only for what Cloudflare itself serves, the proxied apex: from Cloudflare to a copy only over HTTPS, to a certificate valid for the apex. For each copy's own name it is its own cloud's settings that count (see the site's deploys) |
+| Cloudflare's own certificate (Universal SSL) | On only while there is a front door, for the proxied apex; on the free plan it covers the apex and `*.oplf.dev`. While it is on, Cloudflare adds CAA records for its own CAs, wildcards too, that do not show in its API: names.json lists them (`caa_cloudflare`) |
 | Proofs | The records that a cloud asks for to prove the name is the owner's, at first and at each renewal: ACM's CNAME under `aws.`, Azure's TXT at `_dnsauth.azure.`, the TXT of a certificate's challenge (the variable `proofs`). Never at a copy's own name |
-| CAA | Only the CAs that the three clouds' own certificates come from may issue for the domain and every name under it, and none may issue a wildcard: [names.json](names.json) |
+| CAA | Only the CAs that the three clouds' own certificates come from may issue for the domain and every name under it, and none may issue a wildcard. While there is a front door, Cloudflare's own CAs may issue too, wildcards included: [names.json](names.json) |
+| The front door | The apex, proxied: a CNAME to the copy on AWS once DNS_FRONT names a front; a cache rule, the free plan's one rate rule, Bot Fight Mode (off until the owner decides); and, once names.json takes it, Cloudflare's load balancer (below) |
 | `aws.`, `azure.`, `gcp.` | A name for each copy of the site, made only once the copy answers for it (the variable `copies`), but for `gcp.`, whose record is Firebase's proof (below). Not proxied, so each cloud serves its own certificate |
 
 | CAA | For | Source |
@@ -24,9 +26,16 @@ has the identity for it (see the end of this page).
 | `amazon.com`, `amazontrust.com`, `awstrust.com`, `amazonaws.com` | CloudFront's certificate from ACM | [AWS](https://docs.aws.amazon.com/acm/latest/userguide/setup-caa.html) |
 | `digicert.com` | Static Web Apps' free certificate | Microsoft says it of App Service's free certificates ([Microsoft](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate)); its page on Static Web Apps names no CA. The daily look and the first certificate will tell |
 | `letsencrypt.org`, `pki.goog` | Firebase Hosting's certificate | [Firebase](https://firebase.google.com/docs/hosting/custom-domain) |
+| `letsencrypt.org`, `pki.goog; cansignhttpexchanges=yes`, `ssl.com`, `sectigo.com`, each as issue and issuewild | Cloudflare's edge certificate for the apex, added by Cloudflare itself while Universal SSL is on, that is, while there is a front door | [Cloudflare](https://developers.cloudflare.com/ssl/edge-certificates/caa-records/), which says the list can change |
 
-A front door through Cloudflare would need Universal SSL on again, and Cloudflare's CAs in names.json: until both, the daily look
-is red.
+Cloudflare's own edge certificate is the only free one, and it always covers `*.oplf.dev` too, so the narrowest fix is to change
+none of our records: our `issuewild ";"` stays, and Cloudflare's own records let its four CAs issue, for every name and
+wildcards too, and no other CA beyond the clouds' own. That is wider than before, so the stack turns Universal SSL on only while
+there is a front door: without one, ours are all there is. The daily look is red on any CAA record more or fewer than it
+expects, so a change of Cloudflare's list is seen, and a reviewed change of names.json answers it. A paid certificate (Advanced
+Certificate Manager) would let us choose one CA and leave out the wildcard. The first time DNS_FRONT is set, Cloudflare issues
+its certificate only after Universal SSL comes on. Its docs give a new zone 15 minutes to 24 hours, and no time for turning it on
+again: until it is there the apex answers with a certificate error, and the looks are red.
 
 Which copy answers how:
 
@@ -58,6 +67,162 @@ the copy with the build of `main`, is what would see it.
 
 AWS and Azure need no exception: ACM and Azure prove the name by records of their own (`proofs`), so their CNAME comes last.
 
+## The front door
+
+`oplf.dev` itself, proxied through Cloudflare to the copy on AWS, on Azure or on Google, as the owner decided on 7 December.
+
+| Step | What | Who | Cost |
+|---|---|---|---|
+| 1, the free proxy | The apex, a proxied CNAME to the copy on AWS; Universal SSL on; SSL Full (strict); a cache rule; one rate rule | This stack, once DNS_FRONT names a front, on the owner's approval | Free |
+| 2, the load balancer | A monitor of `/files.txt`, a pool per cloud (three), and a balancer at the apex that sends visitors to the front copy first and, while it fails its monitor, to the next (failover: steering off, pools in order) | The owner subscribes in the dashboard; then a reviewed change sets `front.balancer` in names.json | From 5 USD a month |
+| 3, the manual flip | DNS_FRONT, `aws`, `azure` or `gcp`, by hand only. Without the balancer, `azure` and `gcp` route the apex to that copy's Worker; with it, it orders the pools | The owner changes the variable and approves one dns run; while AWS is down, the break-glass flip ([below](#while-aws-is-down)) | Free, up to 100,000 requests a day on a Worker |
+
+### How each copy is reached
+
+On the free plan Cloudflare sends the visitor's `Host: oplf.dev`, and the same name as SNI, on to the copy: overriding the Host
+header, the SNI or the resolved name in an Origin Rule is for Enterprise plans only
+([Cloudflare](https://developers.cloudflare.com/rules/origin-rules/)).
+
+- **AWS takes the apex itself**: CloudFront carries `oplf.dev` as an alternate domain, with an ACM certificate for it (the AWS
+  part's change; its proof goes in DNS_PROOFS as `_<hex>`). The apex's record always points at the distribution, and Cloudflare
+  checks CloudFront's certificate for `oplf.dev` (Full, strict). names.json's `front.apex` lists the copies that do this.
+- **Azure and Google cannot**: Azure's static web app serves only a name it knows, by both SNI and Host, and renews a custom
+  domain's certificate only while the name resolves to it, which the apex behind Cloudflare never does; Firebase proves a name
+  by a record at that very name, which at the apex is already the front door's. So each is asked at its own name,
+  `azure.oplf.dev` and `gcp.oplf.dev` (`front.own_name`), with its own certificate for that name:
+  - without the balancer, by its Worker ([infra/worker.js](infra/worker.js)), `front-door-azure` or `front-door-gcp`. Both
+    stand while there is a front door, and only the front's has the apex's route, so a flip moves only the route. The Worker
+    takes every request to `oplf.dev` and asks its copy for the same path and query. GET and HEAD only; none of the visitor's
+    cookies or credentials are sent on, no cookie is added, nothing is logged, and a redirect is passed on, not followed (one to
+    the copy's own name is kept on the apex). It is turned off at the account's `workers.dev` name. On the free plan the
+    account's Workers may run 100,000 times a day: past that, until midnight UTC, the route either answers Cloudflare's error
+    1027 or skips the Worker, so that the apex goes to AWS, as the route's mode in the dashboard says
+    ([Cloudflare](https://developers.cloudflare.com/workers/platform/limits/)); the provider cannot set it, and no-dangling-names
+    is red either way. A storm of crawlers while Azure or Google is the front can do that, and adds nothing to the bill;
+  - with the balancer, as the endpoint's address and Host.
+- **Not checked yet**: which SNI the balancer sends with a visitor's request to an endpoint whose Host it sets. Cloudflare's
+  docs say a monitor takes its SNI from its Host, but not what visitors' requests take, so the monitor could pass while
+  visitors sent to Azure or Google fail. Before the balancer is turned on, the owner tests it once (below).
+
+### The rules
+
+They hold for the apex only. The copies stay reachable at their own names and their clouds' hosts, under their clouds' rules.
+
+- **Cache**: Cloudflare keeps nothing at the apex but the build's hashed files under `/_astro/` (`front.kept`), whose names
+  change with their content. On the free plan it keeps an answer 2 hours at least
+  ([Cloudflare](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/)), and CloudFront asks shared caches to
+  keep a page a year, so a page or `/files.txt` kept there would hide a deploy: the looks would then compare a copy's
+  `/files.txt` with itself and stay green. So pages show a deploy at once, with no purge. Browsers keep to the copy's own
+  `Cache-Control`. What a Worker answers is not kept, but its own requests to a copy's name fall under Cloudflare's default
+  caching, which keeps `.js` and `.css` by their headers; `/files.txt` and pages are not among them.
+- **Rate**: the free plan's one rule, by address in each data centre: more than `front.rate.requests` requests in 10 seconds
+  are blocked for 10 seconds. The free plan allows nothing longer.
+- **Bot Fight Mode**: off (`front.bot_fight_mode`), as the lead decided for the owner on 7 December. It sets the cookie
+  `__cf_bm` on visitors ([Cloudflare](https://developers.cloudflare.com/fundamentals/reference/policies-compliances/cloudflare-cookies/)),
+  where the site says it sets none, and no rule can spare our own looks from its challenges
+  ([Cloudflare](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)). The stack holds it off, so turning it on
+  in the dashboard shows as drift. The block of AI crawlers is not set here either: it waits for the owner's word.
+
+### The looks
+
+- no-dangling-names, with DNS_FRONT: the apex is exactly a proxied CNAME to the AWS copy's own host; `https://oplf.dev/files.txt`
+  is what the front copy serves at its cloud's own address; and its copy header (`front.copy_header`, which every copy sends
+  with its own name) names the front copy. With the balancer either copy may answer, and the look says which. An answer
+  without the header, or from Cloudflare's cache, is red. The zone's Worker routes are exactly the stack's: the apex to
+  the front's Worker while Azure or Google is the front without the balancer, none otherwise. Without DNS_FRONT, any record at the apex is red.
+- The daily look: the apex answers its page with 200 through Cloudflare, with HSTS for a year; with the balancer, each pool is
+  healthy in every region its monitor checks from. CAA: ours, and Cloudflare's own only while there is a front door.
+
+### The manual flip, as a drill
+
+The drill times a flip from the moment the owner decides. Start [look/drill.py](look/drill.py) first. It asks for
+`https://oplf.dev/files.txt` every 5 seconds, as any visitor does, prints each change it sees with the time since it started,
+and stops once three answers in a row say (the copy header, not from Cloudflare's cache) they come from the copy it waits for and
+serve that copy's `/files.txt`. It needs no sign-in.
+
+1. `python3 dns/look/drill.py azure` in a terminal on the Mac (or `aws` to flip back). The clock starts.
+2. In the repo's settings (Secrets and variables, Actions, Variables), set `DNS_FRONT` to `azure`.
+3. Actions, the workflow dns, Run workflow on `main`. Its look shows, without the balancer, `create cloudflare_workers_route.front[0]`
+   (from `aws`), `update` or `replace` of it (between `azure` and `gcp`) or `delete` of it (back to `aws`); with it,
+   `update cloudflare_load_balancer.front[0]`.
+4. Approve the job deploy in the environment `dns`.
+5. The drill prints the time when the apex answers from the other copy. Write it down with the date.
+
+Nothing flips by itself: the variable, the run and the approval are a person's, and the balancer's own failover needs nobody.
+
+Before relying on Azure or Google, test each once on a spare proxied name, which answers both open questions:
+
+- the Worker: a proxied test name (`flip-test.oplf.dev`, a CNAME to the AWS copy) with a route `flip-test.oplf.dev/*` to
+  `front-door-azure` (then `front-door-gcp`); then `curl -sSD - https://flip-test.oplf.dev/files.txt` answers 200, the copy
+  header with `azure` (`gcp`) and the same bytes as `https://azure.oplf.dev/files.txt` (`gcp.`);
+- the balancer (once subscribed): the same name on a balancer with that pool only, the same answer.
+
+Then delete the test name, the route and the balancer by hand: no-dangling-names is red while they stand, as it should be.
+
+### While AWS is down
+
+The dns stack's state is in the AWS bucket, and its jobs sign in to AWS, so with AWS down no dns run can flip. The break-glass
+flip needs only Cloudflare, and the Workers already stand:
+
+1. In Cloudflare's dashboard (oplf.dev, Workers Routes), add the route `oplf.dev/*` to `front-door-azure` (or `front-door-gcp`).
+   The apex answers from that copy within moments; `python3 dns/look/drill.py azure` times it.
+2. Set `DNS_FRONT` to the same copy, so that main says what the zone is.
+3. Once AWS is back, the stack takes the route over. A route made by hand is not in its state, and a deploy never imports, so:
+   run the workflow dns (its look shows `create cloudflare_workers_route.front[0]`); just before approving, delete the hand-made
+   route in the dashboard; then approve at once. For the seconds between the two the apex goes to AWS, which is back by then.
+
+Until step 3 the morning's looks, which run even when AWS and the state cannot be reached, are red: until step 2 the apex is
+not answered by DNS_FRONT's copy, and until step 3 the morning's plan wants to make the route. That is the drift being said, not
+a fault. A plan that hangs past the look job's 20 minutes ends the job before the looks run; it is red then too. The Workers stand
+only while there is a front door without the balancer; with the balancer, its own failover needs nobody.
+
+### The choices, for security and cost
+
+| Choice | Why | Cost |
+|---|---|---|
+| Keep only the hashed files at the apex; pages and `/files.txt` never; no purge | A deploy shows at once, and no token or workflow can empty the cache. The crawler protection is the rate rule, and the copies' own CDNs | Free |
+| One rate rule, 100 requests in 10 s per address | Crawlers and floods that would cost the copies; it is the free plan's only one | Free |
+| Bot Fight Mode off (the owner and the lead, 7 December) | It sets `__cf_bm` where the site promises no cookie, and its challenges cannot spare our looks. The cache and the rate rule are the crawler protection | Free |
+| SSL Full (strict); our CAA unchanged | Cloudflare checks each copy's certificate | Free |
+| Universal SSL only while there is a front door | Its CAA records let four more CAs issue, wildcards too | Free |
+| Azure and Google at their own names, by a Worker or the balancer | Neither can keep a certificate for the apex behind Cloudflare | Workers free, up to 100,000 requests a day, then error 1027 or AWS until midnight UTC; balancer from 5 USD a month |
+
+### What else hangs on one cloud
+
+| Gap | Fix | Cost | What the owner does |
+|---|---|---|---|
+| Google was no front | `gcp` in `front.clouds`: its Worker and, with the balancer, its pool, both at `gcp.oplf.dev` | Worker free; a third endpoint of the balancer: below | As for Azure |
+| A flip ran only through AWS (state and sign-in) | The break-glass flip in the dashboard ([above](#while-aws-is-down)): the Workers stand, so it is one route; the next dns run settles it | Free | Keep the runbook |
+| The morning's looks waited for AWS | They now run even when the sign-in to AWS or the plan fails (but not past the job's 20 minutes), and the run is red for the plan | Free | Nothing |
+| Cloudflare itself: DNS, proxy, Workers, balancer | Accepted limit. A second DNS provider needs outgoing zone transfers, which Cloudflare gives Enterprise customers only ([Cloudflare](https://developers.cloudflare.com/dns/zone-setups/zone-transfers/cloudflare-as-primary/)), and Cloudflare's registrar keeps the domain on Cloudflare's nameservers ([Cloudflare](https://developers.cloudflare.com/registrar/faq/)) | Enterprise, or a move to another registrar | Accept it, or decide on a move later |
+| The dns stack's state in the AWS bucket | Kept there: state elsewhere would need a second identity and store to guard, for runs that the break-glass flip makes unneeded while AWS is down | Free | Nothing |
+| The apex's record points at AWS | Only a copy that answers for the apex can be its target, and only AWS does; a Worker's route or the balancer takes every request before it | Free | Nothing |
+
+The balancer's price for three endpoints: Cloudflare's public pages say only "starting at 5 USD a month", and that DNS queries
+beyond the first 500,000 a month are billed ([Cloudflare](https://developers.cloudflare.com/billing/understand/usage-based-billing/)).
+What the base includes, and what a third endpoint costs, the dashboard shows when the owner subscribes: read it there before
+names.json takes the balancer.
+
+### What failover by DNS costs elsewhere
+
+For two copies, one health check each over HTTPS that reads the page, and few queries. The list prices were read on 7 December
+2026.
+
+| | Cloudflare load balancer | Route 53 failover | Azure Traffic Manager | Cloud DNS routing policy |
+|---|---|---|---|---|
+| Zone | in the free plan | 0.50 USD a month | Azure DNS 0.50 USD a month | about 0.20 USD a month (0.000273973 USD an hour) |
+| Health checks | in the subscription | 0.75 USD a month each outside AWS, plus 2.00 USD each for HTTPS and for string matching | 0.54 USD a month each outside Azure, plus 2.00 USD for HTTPS | about 4.00 USD a month each for HTTPS and content (0.005479452 USD an hour) |
+| Queries | in the subscription | 0.40 USD a million | 0.54 USD a million | 0.70 USD a million (routing policy) |
+| Two copies, a month | from 5 USD | about 10 USD | about 5 USD, besides the zone | about 8 USD; targets are addresses, not a CDN's host |
+| Proxy, certificate, rules | Cloudflare's, as in step 1 | none: DNS only | none: DNS only | none: DNS only |
+| Can it be used here | yes | no: the domain is on Cloudflare's registrar, which requires Cloudflare's DNS | no, for the same reason | no, for the same reason |
+
+Sources: [Route 53](https://aws.amazon.com/route53/pricing/), Azure's retail prices API for Traffic Manager and Azure DNS,
+[Cloud DNS](https://cloud.google.com/dns/pricing), [Cloudflare's plans](https://www.cloudflare.com/plans/), and
+[Cloudflare's registrar](https://developers.cloudflare.com/registrar/faq/). Cloudflare's page says "starting at 5 USD a month";
+what the base includes (endpoints, interval, regions) the dashboard shows when the owner subscribes, and names.json asks for
+two endpoints and one region (`WEU`).
+
 ## State
 
 In the AWS state bucket, under `cloud-labs-dns/`, which is a prefix of its own:
@@ -85,15 +250,24 @@ the build of `main` is the site's own look. A look that could not read the zone 
 
 ## The daily look ([look/daily.py](look/daily.py))
 
-As any visitor sees it, with the token only to read when a record was made: DNSSEC (a DS record at the registry, and validated answers), CAA (exactly the records of
-the stack), and HSTS (every copy's name asks browsers to keep to HTTPS for at least a year). Each is asked of the same two
-resolvers. With no copy named yet it is red, because it checked no name.
+As any visitor sees it, with the token only to read when a record was made and, with the balancer, the pools' health: DNSSEC (a
+DS record at the registry, and validated answers), CAA (exactly the records of the stack, and Cloudflare's own while there is a
+front door), HSTS (every copy's name asks browsers to keep to HTTPS for at least a year), and the front door
+([above](#the-looks)). Each name is asked of the same two resolvers. With no copy named yet it is red, because it checked no
+name.
 
 ## The token
 
-Cloudflare's token for the stack may only do this, for this one zone: Zone Read, DNS Write (records and DNSSEC), Zone Settings
-Write (always HTTPS, TLS), and SSL and Certificates Write (Universal SSL off). The looks take another, which may only read: Zone
-Read, DNS Read, Zone Settings Read, and SSL and Certificates Read (the plan reads what the stack sets). The stack's is a secret of the
+Cloudflare's token for the stack may only do this. For this one zone: Zone Read, DNS Edit (records and DNSSEC), Zone Settings
+Edit (always HTTPS, TLS, SSL), SSL and Certificates Edit (Universal SSL), Cache Rules Edit, Zone WAF Edit (the rate rule), Bot
+Management Edit (to hold Bot Fight Mode off), Workers Routes Edit (the Worker's route) and, once the balancer is taken, Load
+Balancers Edit. For the zone's account: Workers Scripts Edit (the Workers), and, once the balancer is taken, Load Balancing:
+Monitors and Pools Edit. Workers Scripts Edit reaches every Worker of the account, not only these: there are no others today,
+and the token stays in the environment `dns`, behind the owner's approval of every job. The looks take another, which may only read: the same with Read in place of Edit (the plan reads what
+the stack sets, no-dangling-names the Worker's routes, and the daily look the pools' health). These are the names of the
+dashboard's token form ([Cloudflare](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)); the API calls
+the same ones Write. Both tokens need the new rights before this change is merged: the look of the push that merges it plans the
+new rules, and is red without them. The stack's is a secret of the
 environment `dns`, the looks' of the environment `plan`; neither is ever a variable of Terraform, so it is in no plan and no state.
 
 ## What the owner adds
@@ -103,18 +277,17 @@ environment `dns`, the looks' of the environment `plan`; neither is ever a varia
   `cloud-labs-dns/*` and nothing else; reading `cloud-labs-dns/*` for cloud-labs' plan role; and `bootstrap/dns.json` with its
   subject, without which [deploy.py](deploy/deploy.py) does not apply. Until then the workflow is not registered with the tests
   of the workflows (bootstrap/scripts/test_workflows.py), which need that subject.
-- The secret `CLOUDFLARE_LOOK_TOKEN` in the environment `plan`, and the variables `DNS_COPIES` and `DNS_PROOFS` in the repo
-  (`DNS_HOMES` only for a copy that is an address, and none is).
+- The secret `CLOUDFLARE_LOOK_TOKEN` in the environment `plan`, and the variables `DNS_COPIES`, `DNS_PROOFS` and `DNS_FRONT`
+  in the repo (`DNS_HOMES` only for a copy that is an address, and none is).
+- Before the first DNS_FRONT: every copy sends `x-copy` (cloud-labs PR 118, merged and deployed), AWS serves `oplf.dev`
+  (PR 117, its proof in DNS_PROOFS), and both tokens have the rights in "The token". Until then the looks are red once the
+  apex is proxied, as they should be.
+- For the front door, `DNS_FRONT: ${{ vars.DNS_FRONT }}` after the line `DNS_COPIES: ${{ vars.DNS_COPIES }}` in both jobs, look and
+  deploy, of `.github/workflows/dns.yml` and of [deploy/workflow.yml](deploy/workflow.yml), in one change: a test holds the two
+  the same. Until then the jobs do not pass DNS_FRONT, and the stack makes no front door.
 - [deploy/workflow.yml](deploy/workflow.yml) as `.github/workflows/dns.yml`: on a push to `main` that changes `dns/`, a look
   (as cloud-labs' plan role, with the token that reads) and, after approval in `dns`, the apply of exactly what the look showed;
   each morning the look alone, red if the zone is not what `main` says or if either look of the zone is red.
-
-## If the front door goes through Cloudflare
-
-The owner is weighing it: proxied names, Bot Fight Mode, a block of AI crawlers, a rate rule, and each copy reachable only through
-Cloudflare. Nothing of that is built. It would change, together: `proxied` of the names, from fixed to a setting; Universal SSL
-on again and Cloudflare's CAs in names.json; the looks' expectations (a proxied name is then right, and HSTS comes from the zone
-setting); and each copy's own wall, which only its cloud can hold.
 
 ```bash
 ./checks.sh   # everything that can be tested without Cloudflare

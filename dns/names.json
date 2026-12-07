@@ -6,6 +6,8 @@
     "azure": ["digicert.com"],
     "gcp": ["letsencrypt.org", "pki.goog"]
   },
+  "caa_cloudflare": ["letsencrypt.org", "pki.goog; cansignhttpexchanges=yes", "ssl.com", "sectigo.com"],
+  "why_caa_cloudflare": "While Universal SSL is on, Cloudflare adds an issue and an issuewild record for each CA it may get its edge certificate from, to any zone with CAA records, and they do not show in its API (its docs list these four, and say the list can change). The free plan's edge certificate always covers *.domain too, so it needs them; our own issuewild ';' stays, and no CA but these may issue a wildcard. The daily look is red on one more or one fewer, which only a reviewed change here answers.",
   "copies": {
     "aws": { "name": "aws", "type": "CNAME", "ends": ".cloudfront.net" },
     "azure": { "name": "azure", "type": "CNAME", "ends": ".azurestaticapps.net" },
@@ -14,5 +16,24 @@
   "why_home": "A copy with a home may point only there: its cloud's own host for this site. Its record is also the cloud's proof that the name is the owner's (Firebase's CNAME), so it must stand before the copy answers for the name. The looks allow that only for proving_hours after Cloudflare made the record, and never after proving_ends, which only a reviewed change moves: so making the record again does not make the window last. They say so on each run, and are red after that.",
   "proving_hours": 48,
   "proving_ends": "2026-12-21T00:00:00Z",
-  "hsts_min_age": 31536000
+  "hsts_min_age": 31536000,
+  "front": {
+    "clouds": ["aws", "azure", "gcp"],
+    "why": "The apex is the front door, proxied through Cloudflare. The variable front (DNS_FRONT), which only a person changes, names the copy that answers it; the load balancer, once balancer is true, puts that copy first and fails over to the next by itself. Cloudflare checks each copy's certificate (SSL Full, strict).",
+    "apex": ["aws"],
+    "why_apex": "The copies that answer for the apex itself, with their own certificate, so that the apex's record may point at them: on the free plan Cloudflare cannot change the Host or the SNI it sends (Enterprise only). Azure's static web app serves only a name it knows, by SNI and Host, and renews a custom domain's certificate only while the name resolves to it, which the apex behind Cloudflare never does; Firebase proves a name by a record at that name, which the apex's record cannot also be. So the apex's record points at AWS only.",
+    "own_name": {"azure": "azure", "gcp": "gcp"},
+    "why_own_name": "A copy that does not answer for the apex is reached at its own name under the domain, which it has a certificate for: by the balancer, as address and Host; without the balancer, by its Worker (infra/worker.js), which asks it for every request to the apex. Each such copy's Worker stands while there is a front door without the balancer, and only the front's has the apex's route: so a flip, or a break-glass flip in the dashboard while AWS is down, moves only the route. On the free plan the account's Workers may run 100,000 times a day; after that, until midnight UTC, the route either answers Cloudflare's error 1027 or skips the Worker, as its mode in the dashboard says (the provider cannot set it). Nothing is billed.",
+    "copy_header": "x-copy",
+    "why_copy_header": "Every copy sends this header with its own name (aws, azure or gcp), and Cloudflare passes it on: how the looks and the drill tell which copy answered the apex. A missing one is red.",
+    "kept": "/_astro/",
+    "why_kept": "Cloudflare keeps nothing at the apex but the build's hashed files under this path, whose names change with their content. On the free plan it keeps an answer 2 hours at least, and CloudFront asks shared caches to keep pages a year (s-maxage), so a page kept there would hide a deploy. Pages and /files.txt are never kept.",
+    "rate": {"requests": 100, "period": 10, "timeout": 10},
+    "why_rate": "The free plan's one rate rule: counted by address in each data centre, over 10 seconds, and blocked for 10. A page of the site is far fewer requests than 100.",
+    "bot_fight_mode": false,
+    "why_bot_fight_mode": "Off, as decided on 7 December (the owner may still turn it on): it sets the cookie __cf_bm on visitors, where the site says it sets none, and no rule can spare our own looks from its challenges, which would make them red. A reviewed change turns it on.",
+    "balancer": false,
+    "why_balancer": "Cloudflare's load balancer is a subscription the owner takes in the dashboard (from 5 USD a month). Only once it is taken does a reviewed change set this true; the stack then makes the monitor, a pool per cloud and the balancer, which takes the apex before its record.",
+    "check_regions": ["WEU"]
+  }
 }

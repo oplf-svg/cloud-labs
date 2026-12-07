@@ -13,6 +13,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 import daily
+import drill
 import names
 from zone import NAMES, RESOLVERS, TYPES
 
@@ -54,10 +55,11 @@ class World:
             (HOME, "A"): (0, False, ["192.0.2.3"]),
             (DOMAIN, "DS"): (0, True, ["2371 13 2 0123456789ABCDEF"]),
             (DOMAIN, "SOA"): (0, True, ["ns.cloudflare.com. dns.cloudflare.com. 1 10000 2400 604800 1800"]),
-            (DOMAIN, "CAA"): (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(names.wanted_caa())]),
+            (DOMAIN, "CAA"): (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(daily.served_caa())]),
         }
         self.only = {}
         self.api_status = 200
+        self.routes = []
 
     def __call__(self, url, headers=None):
         self.asked.append((url, headers or {}))
@@ -69,6 +71,8 @@ class World:
                 return self.api_status, {}, b'{"success": false}'
             if parts.path.endswith("/zones"):
                 return 200, {}, json.dumps({"success": True, "result": [{"id": "zone-1", "name": query["name"], "status": "active"}], "result_info": {"total_pages": 1}}).encode()
+            if parts.path.endswith("/workers/routes"):
+                return 200, {}, json.dumps({"success": True, "result": self.routes, "result_info": {"total_pages": 1}}).encode()
             page, size = int(query["page"]), -(-len(self.records) // self.pages) or 1
             return 200, {}, json.dumps({"success": True, "result": self.records[(page - 1) * size: page * size], "result_info": {"total_pages": self.pages}}).encode()
         for who, base in RESOLVERS.items():
@@ -407,7 +411,7 @@ class Daily(unittest.TestCase):
     def test_one_ca_more_is_red(self):
         world = self.world()
         status, ad, data = world.dns[(DOMAIN, "CAA")]
-        world.dns[(DOMAIN, "CAA")] = (status, ad, [*data, '0 issue "ssl.com"'])
+        world.dns[(DOMAIN, "CAA")] = (status, ad, [*data, '0 issue "ca.example"'])
         code, out = run(daily, world, DNS_COPIES=json.dumps(ALL))
         self.assertEqual(code, 1)
         self.assertIn("finds 1 record(s) more and 0 fewer", out)
@@ -422,7 +426,7 @@ class Daily(unittest.TestCase):
         world = self.world()
         # 0 issue "pki.goog" and the rest in RFC 3597's form, as some resolvers give it.
         generic = []
-        for flags, tag, value in sorted(names.wanted_caa()):
+        for flags, tag, value in sorted(daily.served_caa()):
             raw = bytes([flags, len(tag)]) + tag.encode() + value.encode()
             generic.append(f"\\# {len(raw)} {raw.hex()}")
         world.only[("cloudflare", DOMAIN, "CAA")] = (0, True, generic)
@@ -448,6 +452,276 @@ class Daily(unittest.TestCase):
         self.assertIn("HSTS: no copy has a name yet, so nothing was checked.", out)
 
 
+def apex(target, proxied=True):
+    return {"type": "CNAME", "name": DOMAIN, "content": target, "proxied": proxied, "created_on": LONG_AGO}
+
+
+def says(cloud, **more):
+    return {NAMES["front"]["copy_header"]: cloud} | more
+
+
+BOTH = {"aws": CF, "azure": SWA}
+WORKER = [{"id": "route-1", "pattern": f"{DOMAIN}/*", "script": "front-door-azure"}]
+HSTS = {"strict-transport-security": "max-age=63072000"}
+
+
+class FrontDoor(unittest.TestCase):
+    """The apex, proxied: to AWS by its record, to Azure by the Worker, each said by the copy that answered."""
+
+    def world(self, *more, served="aws", routes=()):
+        world = World(caa_records() + [copy("aws", CF), copy("azure", SWA), *more])
+        world.http[f"https://{DOMAIN}/files.txt"] = (200, says(served, **{"cf-cache-status": "BYPASS"}) if served else {}, FILES)
+        world.routes = list(routes)
+        return world
+
+    def names(self, world, front="aws", copies=BOTH):
+        return run(names, world, DNS_COPIES=json.dumps(copies), DNS_FRONT=front)
+
+    def test_the_front_door_holds(self):
+        code, out = self.names(self.world(apex(CF)))
+        self.assertEqual(code, 0, out)
+        self.assertIn("holds.", out)
+
+    def test_azure_holds_through_the_worker(self):
+        code, out = self.names(self.world(apex(CF), served="azure", routes=WORKER), front="azure")
+        self.assertEqual(code, 0, out)
+
+    def test_azure_without_its_worker_route_is_red(self):
+        code, out = self.names(self.world(apex(CF), served="azure"), front="azure")
+        self.assertEqual(code, 1)
+        self.assertIn("Worker: the zone has 0 Worker route(s) where the stack makes 1, the apex to the Worker front-door-azure.", out)
+
+    def test_google_holds_through_its_worker_and_not_azures(self):
+        world = World(caa_records() + [copy("aws", CF), copy("azure", SWA), copy("gcp", HOME), apex(CF)])
+        world.http[f"https://{DOMAIN}/files.txt"] = (200, says("gcp"), FILES)
+        world.routes = [{"pattern": f"{DOMAIN}/*", "script": "front-door-gcp"}]
+        code, out = run(names, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="gcp")
+        self.assertEqual(code, 0, out)
+        world.routes = WORKER
+        self.assertIn("Worker: the zone has 1 Worker route(s) where the stack makes 1", run(names, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="gcp")[1])
+
+    def test_a_worker_route_left_behind_or_of_another_script_is_red(self):
+        for routes in (WORKER, [{"pattern": f"{DOMAIN}/*", "script": "someone-else"}], [{"pattern": f"aws.{DOMAIN}/*", "script": "front-door-azure"}]):
+            with self.subTest(routes=routes):
+                code, out = self.names(self.world(apex(CF), routes=routes))
+                self.assertEqual(code, 1)
+                self.assertIn("Worker: the zone has 1 Worker route(s) where the stack makes 0.", out)
+        code, out = self.names(self.world(apex(CF), served="azure", routes=[{"pattern": f"{DOMAIN}/*", "script": "other"}]), front="azure")
+        self.assertIn("Worker: the zone has 1 Worker route(s) where the stack makes 1", out)
+
+    def test_an_answer_from_the_other_copy_or_without_saying_is_red(self):
+        for served, why in (("azure", "it was answered by the copy on azure, not by the front (aws)"), (None, f"does not say which copy answered ({NAMES['front']['copy_header']})")):
+            with self.subTest(served=served):
+                code, out = self.names(self.world(apex(CF), served=served))
+                self.assertEqual(code, 1)
+                self.assertIn(why, out)
+
+    def test_an_answer_from_cloudflares_cache_never_says_which_copy(self):
+        world = self.world(apex(CF))
+        world.http[f"https://{DOMAIN}/files.txt"] = (200, says("aws", **{"cf-cache-status": "HIT"}), FILES)
+        code, out = self.names(world)
+        self.assertEqual(code, 1)
+        self.assertIn("or came from Cloudflare's cache", out)
+
+    def test_an_apex_that_is_not_proxied_is_red(self):
+        code, out = self.names(self.world(apex(CF, proxied=False)))
+        self.assertEqual(code, 1)
+        self.assertIn("@ CNAME: not proxied", out)
+
+    def test_an_apex_at_azures_own_host_is_red(self):
+        code, out = self.names(self.world(apex(SWA), served="azure", routes=WORKER), front="azure")
+        self.assertEqual(code, 1)
+        self.assertIn("@ CNAME: not made by the stack", out)
+        self.assertIn("@ CNAME: the stack makes it, but the zone does not have it.", out)
+
+    def test_an_apex_without_a_front_is_red(self):
+        code, out = self.names(self.world(apex(CF)), front="")
+        self.assertEqual(code, 1)
+        self.assertIn("@ CNAME: not made by the stack", out)
+
+    def test_a_front_without_its_record_is_red(self):
+        code, out = self.names(self.world())
+        self.assertEqual(code, 1)
+        self.assertIn("@ CNAME: the stack makes it, but the zone does not have it.", out)
+
+    def test_a_challenge_is_red_never_green(self):
+        world = self.world(apex(CF))
+        world.http[f"https://{DOMAIN}/files.txt"] = (403, {"cf-mitigated": "challenge"}, b"<html>")
+        code, out = self.names(world)
+        self.assertEqual(code, 1)
+        self.assertIn("Cloudflare challenged the look (Bot Fight Mode)", out)
+
+    def test_an_apex_that_serves_something_else_is_red(self):
+        world = self.world(apex(CF))
+        world.http[f"https://{DOMAIN}/files.txt"] = (200, says("aws"), b"someone else's files")
+        code, out = self.names(world)
+        self.assertEqual(code, 1)
+        self.assertIn("@ CNAME: it serves another /files.txt than the front copy (aws)", out)
+
+    def test_an_apex_that_does_not_answer_is_red(self):
+        world = self.world(apex(CF))
+        world.http[f"https://{DOMAIN}/files.txt"] = (525, {}, b"")
+        self.assertIn("@ CNAME: it answers 525 for /files.txt.", self.names(world)[1])
+
+    def test_a_cloud_not_ours_or_a_copy_without_a_name_is_never_the_front(self):
+        for front, copies in (("gcp", BOTH), ("azure", {"aws": CF}), ("oracle", BOTH), ("azure", {"azure": SWA})):
+            with self.subTest(front=front, copies=copies):
+                code, out = self.names(self.world(apex(CF)), front=front, copies=copies)
+                self.assertEqual(code, 1)
+                self.assertIn("not checked. ", out)
+
+    def daily(self, front="aws", caa_front=True):
+        world = self.world(apex(CF))
+        for host in ("aws", "azure"):
+            world.http[f"https://{host}.{DOMAIN}/"] = (200, HSTS, b"")
+        world.http[f"https://{DOMAIN}/"] = (200, HSTS, b"")
+        world.dns[(DOMAIN, "CAA")] = (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(daily.served_caa(front if caa_front else None))])
+        return world, run(daily, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT=front)
+
+    def test_daily_holds_with_the_front_door(self):
+        _, (code, out) = self.daily()
+        self.assertEqual(code, 0, out)
+        self.assertIn("the front door hold.", out)
+
+    def test_daily_without_a_front_says_there_is_none_and_expects_only_our_caa(self):
+        world, (code, out) = self.daily(front="")
+        self.assertEqual(code, 0, out)
+        self.assertIn("DNSSEC, CAA and HSTS (there is no front door) hold.", out)
+        world.dns[(DOMAIN, "CAA")] = (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(daily.served_caa("aws"))])
+        code, out = run(daily, world, DNS_COPIES=json.dumps(BOTH))
+        self.assertEqual(code, 1)
+        self.assertIn("finds 7 record(s) more and 0 fewer", out)
+
+    def test_daily_is_red_when_cloudflares_caa_is_missing(self):
+        _, (code, out) = self.daily(caa_front=False)
+        self.assertEqual(code, 1)
+        self.assertIn("finds 0 record(s) more and 7 fewer", out)
+
+    def test_daily_is_red_on_a_challenge_a_redirect_or_short_hsts(self):
+        world, _ = self.daily()
+        for answer, why in (((503, {"cf-mitigated": "challenge"}, b""), "front door: Cloudflare challenged the look"),
+                            ((301, HSTS | {"location": "https://example.org/"}, b""), "front door: @ answers 301."),
+                            ((200, {"strict-transport-security": "max-age=600"}, b""), "HSTS: @ does not ask browsers")):
+            with self.subTest(why=why):
+                world.http[f"https://{DOMAIN}/"] = answer
+                code, out = run(daily, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")
+                self.assertEqual(code, 1)
+                self.assertIn(why, out)
+
+
+class Balancer(unittest.TestCase):
+    """The pools' health, once names.json takes the balancer."""
+
+    def world(self, healthy=(True, True, True), pools=("aws", "azure", "gcp")):
+        world = World()
+        for host in ("aws", "azure", "gcp"):
+            world.http[f"https://{host}.{DOMAIN}/"] = (200, HSTS, b"")
+        world.http[f"https://{DOMAIN}/"] = (200, HSTS, b"")
+        world.dns[(DOMAIN, "CAA")] = (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(daily.served_caa("aws"))])
+        api = "https://api.cloudflare.com/client/v4/accounts/acct-1/load_balancers/pools"
+        listing = [{"id": f"pool-{cloud}", "name": f"front-{cloud}"} for cloud in pools]
+        world.http[f"{api}?per_page=100&page=1"] = (200, {}, json.dumps({"success": True, "result": listing, "result_info": {"total_pages": 1}}).encode())
+        for cloud, ok in zip(("aws", "azure", "gcp"), healthy):
+            world.http[f"{api}/pool-{cloud}/health"] = (200, {}, json.dumps({"success": True, "result": {"pop_health": {"WEU": {"healthy": ok}}}}).encode())
+        return world
+
+    def daily(self, world, token="read-token"):
+        original = World.__call__
+
+        def call(world_self, url, headers=None):
+            if url.startswith("https://api.cloudflare.com/client/v4/accounts/"):
+                world_self.asked.append((url, headers or {}))
+                return world_self.http.get(url, (None, {}, "no answer"))
+            status, headers_, body = original(world_self, url, headers)
+            if url.startswith("https://api.cloudflare.com/client/v4/zones?"):
+                data = json.loads(body)
+                data["result"][0]["account"] = {"id": "acct-1"}
+                body = json.dumps(data).encode()
+            return status, headers_, body
+
+        with mock.patch.dict(NAMES["front"], {"balancer": True}), mock.patch.object(World, "__call__", call):
+            return run(daily, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="aws", CLOUDFLARE_API_TOKEN=token)
+
+    def test_healthy_pools_hold(self):
+        code, out = self.daily(self.world())
+        self.assertEqual(code, 0, out)
+
+    def test_an_unhealthy_pool_is_red(self):
+        code, out = self.daily(self.world(healthy=(True, False, True)))
+        self.assertEqual(code, 1)
+        self.assertIn("the pool front-azure is not healthy", out)
+
+    def test_a_missing_pool_is_red(self):
+        code, out = self.daily(self.world(pools=("aws", "gcp")))
+        self.assertEqual(code, 1)
+        self.assertIn("there is no pool front-azure.", out)
+
+    def test_without_the_token_the_pools_are_red_not_green(self):
+        code, out = self.daily(self.world(), token="")
+        self.assertEqual(code, 1)
+        self.assertIn("pools' health cannot be read", out)
+
+    def test_with_the_balancer_either_copy_may_answer_and_there_is_no_worker(self):
+        world = FrontDoor.world(FrontDoor(), apex(CF), copy("gcp", HOME), served="azure")
+        with mock.patch.dict(NAMES["front"], {"balancer": True}):
+            code, out = run(names, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="azure")
+            self.assertEqual(code, 0, out)
+            self.assertIn("@ was answered by the copy on azure; the balancer chooses, azure first.", out)
+            world.routes = WORKER
+            self.assertIn("Worker: the zone has 1 Worker route(s) where the stack makes 0.", run(names, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="azure")[1])
+            self.assertIn("every cloud of front.clouds", run(names, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")[1])
+
+
+class Drill(unittest.TestCase):
+    """The timed drill of the manual flip."""
+
+    def run_drill(self, answers, target="aws", minutes=1):
+        clock = iter(range(0, 10_000, 5))
+        out = io.StringIO()
+        seq = iter(answers)
+        last = [answers[-1]]
+
+        def get(url, headers=None):
+            if url == f"https://{DOMAIN}/files.txt":
+                last[0] = next(seq, last[0])
+                return last[0]
+            return (200, {}, FILES) if url == f"https://{target}.{DOMAIN}/files.txt" else (None, {}, "")
+
+        with redirect_stdout(out):
+            code = drill.drill(target, DOMAIN, get, clock=lambda: next(clock), sleep=lambda s: None, minutes=minutes)
+        return code, out.getvalue()
+
+    def test_it_stops_after_three_answers_in_a_row_from_the_target(self):
+        other, ours = (200, says("azure"), FILES), (200, says("aws"), FILES)
+        code, out = self.run_drill([other, other, ours, other, ours, ours, ours])
+        self.assertEqual(code, 0, out)
+        self.assertIn("drill: the apex answers from aws,", out)
+
+    def test_azure_is_timed_too(self):
+        code, out = self.run_drill([(200, says("aws"), FILES)] * 3 + [(200, says("azure"), FILES)] * 3, target="azure")
+        self.assertEqual(code, 0, out)
+
+    def test_another_files_txt_never_counts(self):
+        code, out = self.run_drill([(200, says("aws"), b"other build")])
+        self.assertEqual(code, 1)
+        self.assertIn("did not answer from aws within 1 minutes", out)
+
+    def test_answers_from_cloudflares_cache_or_without_saying_never_count(self):
+        for answer in ((200, says("aws", **{"cf-cache-status": "HIT"}), FILES), (200, {}, FILES)):
+            with self.subTest(answer=answer[1]):
+                self.assertEqual(self.run_drill([answer])[0], 1)
+
+    def test_two_in_a_row_are_not_enough(self):
+        ours, other = (200, says("aws"), FILES), (200, says("azure"), FILES)
+        code, out = self.run_drill([ours, ours, other] * 40)
+        self.assertEqual(code, 1, out)
+
+    def test_a_cloud_that_is_no_front_is_refused(self):
+        code, out = self.run_drill([(200, says("gcp"), FILES)], target="oracle")
+        self.assertEqual(code, 1)
+        self.assertIn("not one of names.json's front.clouds", out)
+
+
 class Agreement(unittest.TestCase):
     def test_the_looks_and_the_stack_have_the_same_domain(self):
         with open(names.__file__.rsplit("/", 2)[0] + "/infra/variables.tf", encoding="utf-8") as file:
@@ -468,6 +742,23 @@ class Agreement(unittest.TestCase):
         for ca in {ca for cas in NAMES["caa"].values() for ca in cas}:
             self.assertIn(f'"{ca}"', text)
         self.assertIn(f'gcp   = "{HOME}"', text)
+
+    def test_the_front_door_is_its_three_copies_and_the_rate_is_the_free_plans(self):
+        self.assertEqual((NAMES["front"]["rate"]["period"], NAMES["front"]["rate"]["timeout"]), (10, 10))
+        self.assertIs(NAMES["front"]["balancer"], False, "Only a reviewed change takes the balancer, after the owner subscribed.")
+        self.assertEqual(NAMES["front"]["apex"], ["aws"], "Azure cannot keep a certificate for the apex behind Cloudflare.")
+        self.assertEqual(NAMES["front"]["own_name"], {"azure": "azure", "gcp": "gcp"})
+        self.assertEqual(NAMES["front"]["clouds"], ["aws", "azure", "gcp"])
+        self.assertIs(NAMES["front"]["bot_fight_mode"], False, "No Bot Fight Mode on the apex: it sets a cookie.")
+
+    def test_the_daily_look_expects_cloudflares_caa_as_its_docs_list_them(self):
+        self.assertEqual(NAMES["caa_cloudflare"], ["letsencrypt.org", "pki.goog; cansignhttpexchanges=yes", "ssl.com", "sectigo.com"])
+        for ca in NAMES["caa_cloudflare"]:
+            self.assertIn((0, "issuewild", ca), daily.served_caa("aws"))
+            self.assertIn((0, "issue", ca), daily.served_caa("aws"))
+        self.assertIn((0, "issuewild", ";"), daily.served_caa("aws"))
+        self.assertEqual(daily.served_caa(None), names.wanted_caa(), "Without a front door, Universal SSL is off and only ours stand.")
+        self.assertNotIn((0, "issuewild", "ssl.com"), names.wanted_caa(), "The stack makes none of Cloudflare's own.")
 
     def test_the_proving_window_is_short_and_only_for_a_home(self):
         self.assertTrue(0 < NAMES["proving_hours"] <= 72)

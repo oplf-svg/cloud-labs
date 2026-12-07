@@ -12,6 +12,8 @@ fi
 
 python3 -m unittest discover --start-directory look
 python3 -m unittest discover --start-directory deploy
+# The front door's Worker, in the Node of .node-version, which CI sets up.
+node --test infra/worker.test.mjs
 
 (
   cd infra
