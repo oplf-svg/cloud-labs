@@ -12,11 +12,15 @@ TRUSTED[2] = {"cloud-labs": TRUSTED[2]["cloud-labs"] | json.loads((ROOT / "boots
 
 # The only places where the clouds trust a job. GitHub lets only main into them, which github_checks.py checks.
 TIERS, COSTS, LIVE = ({subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in file.values() for subject in some.values()} for file in TRUSTED)
-ENVIRONMENTS = TIERS | COSTS | LIVE
+# The domain's identity, for its state on AWS: one environment of its own, in which a person approves every job.
+DNS = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in json.loads((ROOT / "bootstrap/dns.json").read_text()).values() for subject in some.values()}
+ENVIRONMENTS = TIERS | COSTS | LIVE | DNS
 
 # The live feed's workflows, one per cloud, are written by agents in live/deploy, live-aws/deploy and live-gcp/deploy and added by
 # the owner. Until then each proposal is held to the same rules.
 PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT / "live-aws/deploy/workflow.yml", "live-gcp.yml": ROOT / "live-gcp/deploy/workflow.yml",
+            # The domain's zone on Cloudflare (dns/), whose identity is the bootstrap's dns.json.
+            "dns.yml": ROOT / "dns/deploy/workflow.yml",
             # The weekly import of the evidence, which opens a pull request as the App oplf-svg-import.
             "import.yml": ROOT / ".github/proposed/import.yml"}
 # Each in the environment of its own name, and running its own folder's deploy.py.
@@ -31,10 +35,10 @@ RIGHTS = {"actions: read", "attestations: read", "contents: read", "id-token: wr
 
 # A push to main cancels the older runs that still wait for an approval (.github/scripts/superseded.py), and every deploy of those
 # runs first checks that no newer push started one. The job supersede alone may cancel runs, and nothing else.
-DEPLOYS = {"live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "live-gcp.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws", "deploy-gcp", "release-gcp"}}
+DEPLOYS = {"dns.yml": {"deploy"}, "live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "live-gcp.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws", "deploy-gcp", "release-gcp"}}
 # And every look ends by saying whether a newer push exists; each deploy is skipped on its own look's yes, so that an older run's
 # deploy is never queued once a newer push exists.
-LOOKS = {"live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "live-gcp.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws", "look-gcp": "deploy-gcp"}}
+LOOKS = {"dns.yml": {"look": "deploy"}, "live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "live-gcp.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws", "look-gcp": "deploy-gcp"}}
 CHECKOUT = "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n  with:\n    persist-credentials: false\n"
 SUPERSEDE = {
     "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
@@ -63,7 +67,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml"})
+        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -124,7 +128,8 @@ class Workflows(unittest.TestCase):
         night, morning, never = ['- cron: "17 2 * * *"', '- cron: "17 4 * * *"'], ['- cron: "41 6 * * *"'], [""]
         live, live_aws, live_gcp = ['- cron: "23 7 * * *"'], ['- cron: "41 7 * * *"'], ['- cron: "53 7 * * *"']
         weekly = ['- cron: "0 6 * * 1"']
-        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp, "import.yml": weekly}
+        domain = ['- cron: "11 8 * * *"']
+        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp, "import.yml": weekly, "dns.yml": domain}
         self.assertEqual(starts, dict.fromkeys(self.workflows, never) | expected)
 
     def test_the_rules_are_looked_at_without_an_identity(self):
@@ -183,7 +188,7 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(self.texts[file].count("superseded.py cancel"), 1)
                 # Every job that deploys checks first, right after the checkout and before anything else; a job that a person
                 # starts (stop, start) never does, so that a merge never stops it.
-                deploying = {name for name, job in jobs.items() if environment(job) in LIVE | {"production"} and name != "switch"}
+                deploying = {name for name, job in jobs.items() if environment(job) in LIVE | DNS | {"production"} and name != "switch"}
                 self.assertEqual(deploying, DEPLOYS[file])
                 for name in deploying:
                     self.assertTrue(jobs[name]["steps"].startswith(CHECKOUT + "- run: python3 .github/scripts/superseded.py check\n"), name)
@@ -221,7 +226,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "live-gcp.yml": live, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 

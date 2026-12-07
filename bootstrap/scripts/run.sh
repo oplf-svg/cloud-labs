@@ -17,11 +17,12 @@
 set -euo pipefail
 
 cloud=${1:-}
-# expected: what a first run creates. live: the file that names this cloud's identity of the live feed, if it has one.
+# expected: what a first run creates. live: the file that names this cloud's identity of the live feed, if it has one. extra: the
+# file of another identity of cloud-labs on this cloud, if there is one (the domain's, which keeps its state on AWS).
 case "$cloud" in
-  aws) expected=150 live=live-aws.json ;;
-  azure) expected=111 live=live.json ;;
-  gcp) expected=104 live=live-gcp.json ;;
+  aws) expected=154 live=live-aws.json extra=dns.json ;;
+  azure) expected=111 live=live.json extra="" ;;
+  gcp) expected=104 live=live-gcp.json extra="" ;;
   *)
     echo "usage: run.sh aws | azure | gcp" >&2
     exit 2
@@ -471,12 +472,12 @@ esac
 "${cloud}_last"
 
 step "Check: every subject this cloud trusts"
-wanted=$(jq -r '.[][]' ../subjects.json ../cost.json ${live:+"../$live"} | sort)
+wanted=$(jq -r '.[][]' ../subjects.json ../cost.json ${live:+"../$live"} ${extra:+"../$extra"} | sort)
 if diff <(printf '%s\n' "$wanted") <("${cloud}_subjects" | sort); then
   echo "ok   $(printf '%s\n' "$wanted" | wc -l | tr -d ' ') subjects match"
   note "every subject matches"
 else
-  stop "The list above differs from subjects.json, cost.json${live:+ and $live} (< expected, > found). Everything was created, but look into this before you use it."
+  stop "The list above differs from subjects.json, cost.json${live:+ and $live}${extra:+ and $extra} (< expected, > found). Everything was created, but look into this before you use it."
 fi
 
 ending=ok

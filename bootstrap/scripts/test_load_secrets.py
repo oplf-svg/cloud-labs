@@ -36,7 +36,7 @@ def aws():
                 },
                 "production": {"AWS_ROLE_ARN": role(repo, "apply")},
                 "nightly-destroy": {"AWS_ROLE_ARN": role(repo, "destroy")},
-                **({"cost": {"AWS_ROLE_ARN": role(repo, "cost")}, "live-aws": {"AWS_ROLE_ARN": role(repo, "live-aws")}} if repo == "cloud-labs" else {}),
+                **({"cost": {"AWS_ROLE_ARN": role(repo, "cost")}, "live-aws": {"AWS_ROLE_ARN": role(repo, "live-aws")}, "dns": {"AWS_ROLE_ARN": role(repo, "dns")}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -138,7 +138,7 @@ class Load(unittest.TestCase):
 
     def test_counts(self):
         self.load(aws())
-        self.assertEqual(len(self.gh.stored), 32)
+        self.assertEqual(len(self.gh.stored), 33)
         self.load(azure())
         self.assertEqual(len(self.gh.stored), 32)
         self.load(gcp())
@@ -147,7 +147,7 @@ class Load(unittest.TestCase):
     def test_the_cost_identity_is_only_for_one_repo(self):
         for make, name in ((aws, "AWS_ROLE_ARN"), (azure, "AZURE_CLIENT_ID"), (gcp, "GCP_COST_PROJECT_ID")):
             self.load(make())
-            self.assertEqual([key for key in self.gh.stored if key[1] not in TIERS and not key[1].startswith("live")], [("oplf-svg/cloud-labs", "cost", name)])
+            self.assertEqual([key for key in self.gh.stored if key[1] not in TIERS and not key[1].startswith("live") and key[1] != "dns"], [("oplf-svg/cloud-labs", "cost", name)])
             self.assertIn(f"  cost             cost     {name} (only in cloud-labs)\n", self.out)
             self.assertIn("cost 1", next(line for line in self.out.splitlines() if line.startswith("  cloud-labs ")))
 
@@ -158,6 +158,8 @@ class Load(unittest.TestCase):
         self.load(aws())
         self.assertEqual([key for key in self.gh.stored if key[1].startswith("live")], [("oplf-svg/cloud-labs", "live-aws", "AWS_ROLE_ARN")])
         self.assertIn("  live-aws         live-aws AWS_ROLE_ARN (only in cloud-labs)\n", self.out)
+        # The domain's identity, which keeps its state on AWS: in cloud-labs' environment dns, and only on AWS.
+        self.assertEqual([key for key in self.gh.stored if key[1] == "dns"], [("oplf-svg/cloud-labs", "dns", "AWS_ROLE_ARN")])
         self.load(gcp())
         self.assertEqual(sorted(key for key in self.gh.stored if key[1].startswith("live")), [("oplf-svg/cloud-labs", "live-gcp", "GCP_LIVE_PROJECT_ID"), ("oplf-svg/cloud-labs", "live-gcp", "GCP_LIVE_PROJECT_NUMBER")])
         # And for cloud-labs' plan, which becomes live-look: the repository's, of cloud-labs only.
@@ -177,7 +179,7 @@ class Load(unittest.TestCase):
         ):
             with self.subTest(text[:20]):
                 self.assertEqual(self.load(text), 0)
-                self.assertEqual(len(self.gh.stored), 32)
+                self.assertEqual(len(self.gh.stored), 33)
 
     def test_reads_a_file(self):
         with tempfile.TemporaryDirectory() as folder:

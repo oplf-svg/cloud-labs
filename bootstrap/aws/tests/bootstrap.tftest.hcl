@@ -394,8 +394,8 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 17
-    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 18
+    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's and the 15."
   }
 }
 
@@ -445,7 +445,7 @@ run "state" {
   assert {
     condition = (
       alltrue([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Effect == "Deny"])
-      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 6
+      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 7
     )
     error_message = "The bucket policy may only deny, and must isolate each repo."
   }
@@ -467,15 +467,15 @@ run "github_secrets" {
           }
           production      = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/apply"].arn }
           nightly-destroy = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/destroy"].arn }
-        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn } } : {})
+        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn } } : {})
       }
     }
-    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost and live-aws roles."
+    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws and dns roles."
   }
 
   assert {
-    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn]))) == 17
-    error_message = "The comparison above needs 17 different roles."
+    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn]))) == 18
+    error_message = "The comparison above needs 18 different roles."
   }
 }
 
@@ -746,6 +746,63 @@ run "live_aws" {
       && alltrue([for n in aws_budgets_budget.live_aws.notification : try(length(n.subscriber_email_addresses), 0) == 0 && n.subscriber_sns_topic_arns == toset([aws_sns_topic.live_aws_mail.arn])])
     )
     error_message = "2 USD a month for what carries the tag of the live feed, told through a topic: no address in the repo."
+  }
+}
+
+run "dns" {
+  command = apply
+
+  variables {
+    dns_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:dns:ref:refs/heads/main"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.dns.assume_role_policy).Statement[0].Condition.StringEquals == {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = var.dns_subject
+        "token.actions.githubusercontent.com:ref" = "refs/heads/main"
+      }
+      && aws_iam_role.dns.path == "/github-actions/"
+      && contains(output.trusted_subjects, var.dns_subject)
+      && jsondecode(file("../dns.json")) == { cloud-labs = { dns = var.dns_subject } }
+    )
+    error_message = "The domain's role trusts one literal subject, of cloud-labs, in the environment dns, on main."
+  }
+
+  assert {
+    condition = (
+      [for s in jsondecode(aws_iam_role_policy.dns.policy).Statement : [s.Sid, s.Action, s.Resource]] == [
+        ["FindItsState", ["s3:ListBucket"], "arn:aws:s3:::tfstate-0a1b2c3d"],
+        ["ItsState", ["s3:GetObject", "s3:PutObject"], "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-dns/*"],
+        ["ReleaseItsLock", ["s3:DeleteObject"], "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-dns/*.tflock"],
+      ]
+      && alltrue([for s in jsondecode(aws_iam_role_policy.dns.policy).Statement : !can(s.Condition)])
+      && alltrue([for s in jsondecode(aws_iam_role_policy.dns.policy).Statement : s.Effect == "Allow"])
+      && aws_iam_role_policy_attachment.dns_guardrails.policy_arn == aws_iam_policy.guardrails.arn
+    )
+    error_message = "The domain's role reaches its own state and nothing else of AWS, under the same guardrails as every role."
+  }
+
+  assert {
+    condition = (
+      [for s in jsondecode(aws_iam_role_policy.dns_look.policy).Statement : [s.Effect, s.Action, s.Resource]] == [["Allow", ["s3:GetObject"], "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-dns/*"]]
+      && aws_iam_role_policy.dns_look.role == aws_iam_role.ci["cloud-labs/plan"].name
+    )
+    error_message = "cloud-labs' plan role only reads the domain's state."
+  }
+
+  # The bucket keeps the domain's role to its state, the plan role to reading it, and the night and the apply out of it.
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "OnlyOwnStateDns"]).NotResource == ["arn:aws:s3:::tfstate-0a1b2c3d", "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-dns/*"]
+      && one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "OnlyOwnStateDns"]).Condition.ArnEquals["aws:PrincipalArn"] == "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-dns"
+      && one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "DnsStateOnlyReadByTheLook"]).NotAction == ["s3:GetObject", "s3:ListBucket"]
+      && contains(one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "DnsStateNotForTheNightOrApply"]).Condition.ArnEquals["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-destroy")
+      && contains(one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "DnsStateNotForTheNightOrApply"]).Condition.ArnEquals["aws:PrincipalArn"], "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-apply")
+      && alltrue([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : !contains(flatten([lookup(s, "NotResource", [])]), "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-dns/*") if startswith(s.Sid, "OnlyOwnState") && !contains(["OnlyOwnStateDns", "OnlyOwnStateCloudLabs"], s.Sid)])
+    )
+    error_message = "The domain's state is its role's; cloud-labs' plan role only reads it, and the night and the apply never reach it."
   }
 }
 

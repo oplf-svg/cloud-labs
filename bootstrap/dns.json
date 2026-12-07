@@ -1,0 +1,5 @@
+{
+  "cloud-labs": {
+    "dns": "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:dns:ref:refs/heads/main"
+  }
+}
