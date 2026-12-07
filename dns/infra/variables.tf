@@ -11,7 +11,7 @@ variable "domain" {
 }
 
 variable "copies" {
-  description = "Where each copy of the site answers, by cloud: the host of a CloudFront distribution or of a static web app, or Firebase's address. Only a copy that already answers for its name belongs here: no-dangling-names fails on any other."
+  description = "Where each copy of the site answers, by cloud: the host of a CloudFront distribution or of a static web app, or the site's own web.app host. Only a copy that already answers for its name belongs here, but for one whose record is also its cloud's proof (a home in names.json): no-dangling-names allows that for proving_hours, and fails on any other."
   type        = map(string)
   default     = {}
   nullable    = false
@@ -26,7 +26,11 @@ variable "copies" {
       ? can(cidrnetmask("${target}/32"))
       : can(regex("^[a-z0-9-]+(\\.[a-z0-9-]+)*${replace(local.names.copies[cloud].ends, ".", "\\.")}$", target))
     ) if contains(keys(local.names.copies), cloud)])
-    error_message = "Each copy must point where its cloud serves sites: a host ending in .cloudfront.net for aws, in .azurestaticapps.net for azure, and an IPv4 address for gcp."
+    error_message = "Each copy must point where its cloud serves sites: a host ending in .cloudfront.net for aws, in .azurestaticapps.net for azure, in .web.app for gcp."
+  }
+  validation {
+    condition     = alltrue([for cloud, target in var.copies : target == local.names.copies[cloud].home if contains(keys(local.names.copies), cloud) && try(local.names.copies[cloud].home, null) != null])
+    error_message = "A copy with a home in names.json (gcp) may point only there: its record is the cloud's proof, so it may stand before the copy answers, and only at the site's own host."
   }
 }
 
@@ -42,5 +46,9 @@ variable "proofs" {
   validation {
     condition     = alltrue([for name, proof in var.proofs : contains(["CNAME", "TXT"], proof.type) && can(regex("^[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$", name))])
     error_message = "A proof is a CNAME or a TXT, under a lower-case name below the domain."
+  }
+  validation {
+    condition     = alltrue([for name, proof in var.proofs : !contains([for copy in values(local.names.copies) : copy.name], name)])
+    error_message = "A proof may not stand at a copy's own name (aws, azure, gcp): only the copy's record may be there."
   }
 }

@@ -1,5 +1,5 @@
-"""The domain's daily look, as any visitor's resolver and browser see it: no token, nothing of Cloudflare's own. Red unless all
-three hold, each by two resolvers of two companies:
+"""The domain's daily look, as any visitor's resolver and browser see it, and of Cloudflare's only when a record was made. Red
+unless all three hold, each by two resolvers of two companies:
 
 - DNSSEC: the registry holds a DS record for the domain, and the domain's own answers are validated (the flag AD).
 - CAA: exactly the records that the stack makes, so only the clouds' CAs may issue and none a wildcard. One more or one fewer is
@@ -7,15 +7,19 @@ three hold, each by two resolvers of two companies:
 - HSTS: every copy's name answers https://NAME/ with Strict-Transport-Security for at least a year (names.json). With no copy
   named yet this is red too: a look that checked nothing does not say green.
 
+A copy that is still proving (names.py says what that is) and does not answer yet is said, not red. Only Cloudflare knows when its
+record was made, so that needs the token that reads the zone; without CLOUDFLARE_API_TOKEN no copy is proving.
+
     DNS_COPIES='{"aws": "d….cloudfront.net"}'  python3 daily.py
 """
 
+import datetime
 import json
 import os
 import re
 import sys
 
-from zone import NAMES, Red, caa, fetch, resolve, wanted_caa
+from zone import NAMES, Red, caa, fetch, proving, resolve, wanted_caa, when
 
 
 def dnssec(domain, get):
@@ -39,7 +43,7 @@ def caa_records(domain, get):
     return problems
 
 
-def hsts(domain, copies, get):
+def hsts(domain, copies, get, waiting=None):
     if not copies:
         return ["HSTS: no copy has a name yet, so nothing was checked."]
     problems = []
@@ -50,14 +54,16 @@ def hsts(domain, copies, get):
         status, headers, _ = get(f"https://{name}.{domain}/")
         header = headers.get("strict-transport-security", "")
         age = re.search(r"(?:^|;)\s*max-age\s*=\s*\"?(\d+)\"?\s*(?:;|$)", header, re.IGNORECASE)
-        if status is None or not 200 <= status < 400:
+        if (status is None or status >= 400) and cloud in (waiting or {}):
+            print(f"daily: HSTS: {name}. is proving and answers {status if status is not None else 'nothing'} yet; red from {when(waiting[cloud])} unless it answers by then.")
+        elif status is None or not 200 <= status < 400:
             problems.append(f"HSTS: {name}. answers {status if status is not None else 'nothing'}.")
         elif not age or int(age.group(1)) < NAMES["hsts_min_age"]:
             problems.append(f"HSTS: {name}. does not ask browsers to keep to HTTPS for at least a year.")
     return problems
 
 
-def main(env=os.environ, get=fetch):
+def main(env=os.environ, get=fetch, now=None):
     try:
         domain = (env.get("DNS_DOMAIN") or NAMES["domain"]).strip().lower().rstrip(".")
         try:
@@ -66,7 +72,10 @@ def main(env=os.environ, get=fetch):
             raise Red("DNS_COPIES is not JSON.") from None
         if not isinstance(copies, dict):
             raise Red("DNS_COPIES must map a cloud to a host.")
-        problems = dnssec(domain, get) + caa_records(domain, get) + hsts(domain, copies, get)
+        if not all(isinstance(target, str) for target in copies.values()):
+            raise Red("DNS_COPIES must map a cloud to a host.")
+        waiting = proving(domain, env.get("CLOUDFLARE_API_TOKEN", ""), copies, now or datetime.datetime.now(datetime.timezone.utc), get)
+        problems = dnssec(domain, get) + caa_records(domain, get) + hsts(domain, copies, get, waiting)
     except Red as red:
         print(f"daily: not checked. {red}")
         return 1
