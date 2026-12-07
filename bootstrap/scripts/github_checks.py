@@ -45,6 +45,9 @@ CHECK = {"context": "ci", "app_id": 15368}
 # means that any stack created today still has at least ten nights of working schedule ahead.
 MAX_QUIET_DAYS = 50
 MAX_HOURS_SINCE_DESTROY = 36
+# The night run's job of each cloud, as nightly-destroy.yml names them. A cloud's deploy needs only its own to have gone well, so
+# that one cloud that cannot be reached, or whose stack has passed its date, holds back only its own deploys.
+CLOUDS = ("aws", "azure", "gcp")
 
 
 class LimitReached(Exception):
@@ -141,8 +144,11 @@ def check_environments(repo, fetch):
     return problems
 
 
-def check_schedules(repo, fetch, now):
-    """A stack must never exist while nothing is scheduled to destroy it."""
+def check_schedules(repo, fetch, now, cloud=None):
+    """A stack must never exist while nothing is scheduled to destroy it. With a cloud, the last night must have gone well for
+    that cloud's own job; without one, for the whole run."""
+    if cloud is not None and cloud not in CLOUDS:
+        raise ValueError(f"not a cloud of the night run: {cloud}")
     workflows = (fetch(f"/repos/{OWNER}/{repo}/actions/workflows?per_page=100") or {}).get("workflows", [])
     workflow = next((w for w in workflows if w["path"] == DESTROY_WORKFLOW), None)
     if workflow is None:
@@ -169,9 +175,25 @@ def check_schedules(repo, fetch, now):
         hours = (now - parse_time(latest["created_at"])).total_seconds() / 3600
         if hours > MAX_HOURS_SINCE_DESTROY:
             problems.append(f"last nightly destroy was {hours:.0f} hours ago")
-        if latest["conclusion"] != "success":
-            problems.append(f"last nightly destroy ended with {latest['conclusion']}")
+        if cloud is None:
+            if latest["conclusion"] != "success":
+                problems.append(f"last nightly destroy ended with {latest['conclusion']}")
+        else:
+            problems += own_night(repo, fetch, latest, cloud)
     return problems
+
+
+def own_night(repo, fetch, run, cloud):
+    """Whether the night run's job of this cloud succeeded. Red if the run, its jobs or that one job cannot be read."""
+    if not isinstance(run.get("id"), int):
+        return [f"the last nightly destroy does not say which run it was, so its {cloud} job cannot be read"]
+    jobs = (fetch(f"/repos/{OWNER}/{repo}/actions/runs/{run['id']}/jobs?per_page=100") or {}).get("jobs") or []
+    mine = [job for job in jobs if job.get("name") == cloud]
+    if len(mine) != 1:
+        return [f"the last nightly destroy has {len(mine)} jobs named {cloud}, not one"]
+    if mine[0].get("conclusion") != "success":
+        return [f"last nightly destroy of {cloud} ended with {mine[0].get('conclusion') or 'no conclusion'}"]
+    return []
 
 
 def main(argv=None, fetch=get):

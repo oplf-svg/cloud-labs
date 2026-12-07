@@ -3,6 +3,8 @@ import copy
 import datetime
 import io
 import json
+import pathlib
+import re
 import unittest
 import unittest.mock
 
@@ -41,7 +43,7 @@ GOOD = {
     f"{BASE}/actions/workflows?per_page=100": {"workflows": [{"id": 7, "path": checks.DESTROY_WORKFLOW, "state": "active"}]},
     f"{BASE}/commits?sha=main&per_page=1": [{"commit": {"committer": {"date": "2026-11-28T12:00:00Z"}}}],
     f"{BASE}/actions/workflows/7/runs?event=schedule&status=completed&per_page=1": {
-        "workflow_runs": [{"created_at": "2026-12-01T03:37:00Z", "status": "completed", "conclusion": "success"}]
+        "workflow_runs": [{"id": 42, "created_at": "2026-12-01T03:37:00Z", "status": "completed", "conclusion": "success"}]
     },
 }
 
@@ -197,12 +199,18 @@ class Environments(unittest.TestCase):
         self.assertEqual(self.problems(lambda d: required(d)["checks"][0].update(another="word")), [])
 
 
+RUNS = f"{BASE}/actions/workflows/7/runs?event=schedule&status=completed&per_page=1"
+JOBS = f"{BASE}/actions/runs/42/jobs?per_page=100"
+# The night run's jobs, as nightly-destroy.yml names them.
+GOOD[JOBS] = {"jobs": [{"name": name, "conclusion": "success"} for name in ("github", "aws", "azure", "gcp", "tell")]}
+
+
 class Schedules(unittest.TestCase):
-    def problems(self, change=None):
+    def problems(self, change=None, cloud=None):
         data = copy.deepcopy(GOOD)
         if change:
             change(data)
-        return checks.check_schedules(REPO, data.get, NOW)
+        return checks.check_schedules(REPO, data.get, NOW, cloud)
 
     def test_accepts_a_healthy_schedule(self):
         self.assertEqual(self.problems(), [])
@@ -236,6 +244,76 @@ class Schedules(unittest.TestCase):
             data[f"{BASE}/actions/workflows/7/runs?event=schedule&status=completed&per_page=1"]["workflow_runs"][0]["conclusion"] = "failure"
 
         self.assertEqual(self.problems(change), ["last nightly destroy ended with failure"])
+
+    def test_a_cloud_needs_only_its_own_job(self):
+        def azure_red(data):
+            data[RUNS]["workflow_runs"][0]["conclusion"] = "failure"
+            next(job for job in data[JOBS]["jobs"] if job["name"] == "azure")["conclusion"] = "failure"
+
+        for cloud in ("aws", "gcp"):
+            self.assertEqual(self.problems(azure_red, cloud), [], cloud)
+        self.assertEqual(self.problems(azure_red, "azure"), ["last nightly destroy of azure ended with failure"])
+        self.assertEqual(self.problems(azure_red), ["last nightly destroy ended with failure"])
+
+    def test_google_past_its_date_holds_back_only_google(self):
+        # stacks.json gives live-gcp an end date; from the next day night.py fails Google's job on purpose.
+        # Google's job fails, and so the whole run; AWS and Azure deploy all the same.
+        def google_past(data):
+            data[RUNS]["workflow_runs"][0]["conclusion"] = "failure"
+            next(job for job in data[JOBS]["jobs"] if job["name"] == "gcp")["conclusion"] = "failure"
+
+        self.assertEqual(self.problems(google_past, "aws"), [])
+        self.assertEqual(self.problems(google_past, "azure"), [])
+        self.assertEqual(self.problems(google_past, "gcp"), ["last nightly destroy of gcp ended with failure"])
+
+    def test_a_cloud_whose_job_cannot_be_read_is_red(self):
+        cases = [
+            (lambda d: d.pop(JOBS), "the last nightly destroy has 0 jobs named aws, not one"),
+            (lambda d: d[JOBS].update(jobs=[job for job in d[JOBS]["jobs"] if job["name"] != "aws"]), "the last nightly destroy has 0 jobs named aws, not one"),
+            (lambda d: d[JOBS]["jobs"].append({"name": "aws", "conclusion": "success"}), "the last nightly destroy has 2 jobs named aws, not one"),
+            (lambda d: d[RUNS]["workflow_runs"][0].pop("id"), "the last nightly destroy does not say which run it was, so its aws job cannot be read"),
+            (lambda d: next(job for job in d[JOBS]["jobs"] if job["name"] == "aws").update(conclusion="skipped"), "last nightly destroy of aws ended with skipped"),
+        ]
+        for change, why in cases:
+            with self.subTest(why=why):
+                self.assertEqual(self.problems(change, "aws"), [why])
+
+    def test_a_cancelled_run_whose_own_job_succeeded_passes_for_that_cloud(self):
+        def cancelled(data):
+            data[RUNS]["workflow_runs"][0]["conclusion"] = "cancelled"
+            next(job for job in data[JOBS]["jobs"] if job["name"] == "gcp")["conclusion"] = "cancelled"
+
+        self.assertEqual(self.problems(cancelled, "aws"), [])
+        self.assertEqual(self.problems(cancelled, "gcp"), ["last nightly destroy of gcp ended with cancelled"])
+
+    def test_the_github_job_holds_back_only_the_whole_run(self):
+        # The github job checks the rules of every repo; a deploy checks its own repo's rules again just before it applies.
+        def github_red(data):
+            data[RUNS]["workflow_runs"][0]["conclusion"] = "failure"
+            next(job for job in data[JOBS]["jobs"] if job["name"] == "github")["conclusion"] = "failure"
+
+        self.assertEqual(self.problems(github_red, "azure"), [])
+        self.assertEqual(self.problems(github_red), ["last nightly destroy ended with failure"])
+
+    def test_a_cloud_still_needs_a_recent_night(self):
+        def old(data):
+            data[RUNS]["workflow_runs"][0]["created_at"] = "2026-11-29T03:37:00Z"
+
+        self.assertEqual(self.problems(old, "aws"), ["last nightly destroy was 56 hours ago"])
+
+    def test_the_jobs_are_named_as_the_night_names_them(self):
+        with open(pathlib.Path(checks.__file__).resolve().parents[2] / checks.DESTROY_WORKFLOW, encoding="utf-8") as file:
+            text = file.read()
+        jobs = re.split(r"\n  (?=[a-z-]+:\n)", text.split("\njobs:\n", 1)[1])
+        blocks = {block.split(":", 1)[0]: block for block in jobs if re.match(r"[a-z-]+:\n", block)}
+        for cloud in checks.CLOUDS:
+            # A job without a name of its own, and without a matrix, is listed by the API by its key.
+            self.assertIn(cloud, blocks)
+            self.assertNotRegex(blocks[cloud], r"\n    (?:name|strategy):", cloud)
+
+    def test_an_unknown_cloud_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.problems(None, "oracle")
 
     def test_never_ran(self):
         self.assertEqual(
