@@ -9,7 +9,10 @@
   "copies": {
     "aws": { "name": "aws", "type": "CNAME", "ends": ".cloudfront.net" },
     "azure": { "name": "azure", "type": "CNAME", "ends": ".azurestaticapps.net" },
-    "gcp": { "name": "gcp", "type": "A", "ends": "" }
+    "gcp": { "name": "gcp", "type": "CNAME", "ends": ".web.app", "home": "oplf-cloud-labs.web.app" }
   },
+  "why_home": "A copy with a home may point only there: its cloud's own host for this site. Its record is also the cloud's proof that the name is the owner's (Firebase's CNAME), so it must stand before the copy answers for the name. The looks allow that only for proving_hours after Cloudflare made the record, and never after proving_ends, which only a reviewed change moves: so making the record again does not make the window last. They say so on each run, and are red after that.",
+  "proving_hours": 48,
+  "proving_ends": "2026-12-21T00:00:00Z",
   "hsts_min_age": 31536000
 }

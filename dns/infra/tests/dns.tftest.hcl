@@ -67,7 +67,7 @@ run "each_copy_its_own_name_not_proxied" {
     copies = {
       aws   = "d111111abcdef8.cloudfront.net"
       azure = "lively-sea-0a1b2c3d4.azurestaticapps.net"
-      gcp   = "192.0.2.10"
+      gcp   = "oplf-cloud-labs.web.app"
     }
   }
 
@@ -80,8 +80,8 @@ run "each_copy_its_own_name_not_proxied" {
     error_message = "azure. is a CNAME to the static web app."
   }
   assert {
-    condition     = cloudflare_dns_record.copy["gcp"].name == "gcp.example.com" && cloudflare_dns_record.copy["gcp"].type == "A"
-    error_message = "gcp. is an A record at Firebase's address."
+    condition     = cloudflare_dns_record.copy["gcp"].name == "gcp.example.com" && cloudflare_dns_record.copy["gcp"].type == "CNAME" && cloudflare_dns_record.copy["gcp"].content == "oplf-cloud-labs.web.app"
+    error_message = "gcp. is a CNAME to the site's own web.app host, which is also Firebase's proof."
   }
   assert {
     condition     = alltrue([for record in cloudflare_dns_record.copy : record.proxied == false && record.ttl == 300])
@@ -104,6 +104,26 @@ run "an_address_for_a_cname_cloud_is_refused" {
 
   variables {
     copies = { azure = "192.0.2.10" }
+  }
+
+  expect_failures = [var.copies]
+}
+
+run "the_copy_on_google_points_only_at_its_own_host" {
+  command = plan
+
+  variables {
+    copies = { gcp = "someone-else.web.app" }
+  }
+
+  expect_failures = [var.copies]
+}
+
+run "the_copy_on_google_is_never_an_address_again" {
+  command = plan
+
+  variables {
+    copies = { gcp = "192.0.2.10" }
   }
 
   expect_failures = [var.copies]
@@ -134,13 +154,13 @@ run "proofs_are_made_as_declared" {
 
   variables {
     proofs = {
-      "_0123abcd.aws" = { type = "CNAME", content = "_4567ef.example.acm-validations.aws" }
-      "gcp"           = { type = "TXT", content = "hosting-site=example" }
+      "_0123abcd.aws"       = { type = "CNAME", content = "_4567ef.example.acm-validations.aws" }
+      "_acme-challenge.gcp" = { type = "TXT", content = "challenge-example" }
     }
   }
 
   assert {
-    condition     = cloudflare_dns_record.proof["_0123abcd.aws"].name == "_0123abcd.aws.example.com" && cloudflare_dns_record.proof["gcp"].type == "TXT"
+    condition     = cloudflare_dns_record.proof["_0123abcd.aws"].name == "_0123abcd.aws.example.com" && cloudflare_dns_record.proof["_acme-challenge.gcp"].type == "TXT"
     error_message = "A proof stands at its name under the domain, as declared."
   }
   assert {
@@ -154,6 +174,16 @@ run "a_proof_of_another_type_is_refused" {
 
   variables {
     proofs = { "x" = { type = "A", content = "192.0.2.1" } }
+  }
+
+  expect_failures = [var.proofs]
+}
+
+run "a_proof_at_a_copys_own_name_is_refused" {
+  command = plan
+
+  variables {
+    proofs = { "gcp" = { type = "TXT", content = "hosting-site=example" } }
   }
 
   expect_failures = [var.proofs]

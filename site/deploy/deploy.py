@@ -676,9 +676,9 @@ SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 # What the look and the deploy on Google need, and no more. The look signs in nowhere: only the deploy's identity may do
 # anything in the site's project.
 # The copy's own name under the owner's domain, as the dns stack makes it (dns/names.json). The live step adds it to the site,
-# so that Firebase serves it with its own certificate; the web.app address stays. Firebase then asks for records in the zone: a
-# TXT that proves the name is the owner's, an A record, and the TXT of its certificate's challenge. The deploy only prints them;
-# the dns stack makes them, as DNS_PROOFS and DNS_COPIES (dns/README.md).
+# so that Firebase serves it with its own certificate; the web.app address stays. Firebase then asks for records in the zone: the
+# CNAME at the site's web.app host, which is also its proof that the name is the owner's, and it may ask for a TXT of its
+# certificate's challenge. The deploy only prints them; the dns stack makes them, as DNS_COPIES and DNS_PROOFS (dns/README.md).
 DNS_NAMES = SITE.parent / "dns" / "names.json"
 
 
@@ -735,12 +735,19 @@ def own_name(google, project, site, name, sleep, tries=12):
     wanted = records(domain, name)
     for host, kind, value in wanted:
         print(f"Firebase wants: {host} {kind} {value}")
-    proofs = {host.removesuffix("." + name.partition(".")[2]): {"type": kind, "content": value} for host, kind, value in wanted if kind != "A"}
-    copies = [value for host, kind, value in wanted if kind == "A" and host == name]
+    # Under the name, a proof (the certificate's challenge). At the name itself only the copy's record may stand, which the dns
+    # stack makes as a CNAME at the site's web.app host (dns/names.json); Firebase takes that CNAME as its proof too, so it goes
+    # in now, and the dns look allows it for a while before the name answers (dns/README.md).
+    proofs = {host.removesuffix("." + name.partition(".")[2]): {"type": kind, "content": value} for host, kind, value in wanted if host != name and kind != "A"}
+    copies = [value for host, kind, value in wanted if host == name and kind == "CNAME"]
     if proofs:
         print(f"For DNS_PROOFS: {json.dumps(proofs, sort_keys=True)}")
     if len(copies) == 1:
-        print(f"For DNS_COPIES, once the certificate is active: {json.dumps({'gcp': copies[0]})}")
+        print(f"For DNS_COPIES now, as it is also Firebase's proof: {json.dumps({'gcp': copies[0]})}")
+    if len(copies) > 1:
+        print(f"Firebase asks for {len(copies)} CNAMEs at {name}; the dns stack makes one, so a person decides which.")
+    if any(host == name and kind != "CNAME" for host, kind, _ in wanted):
+        print(f"Firebase also asks for a record at {name} itself that the dns stack does not make beside its CNAME.")
     return states
 
 GCP_LOOK = ["GCP_WORKLOAD_IDENTITY_PROVIDER"]
