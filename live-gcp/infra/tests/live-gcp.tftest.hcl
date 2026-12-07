@@ -77,7 +77,7 @@ run "settings_match_the_service" {
       PLATFORM_GITHUB_FEED        = "github-cloud-labs"
       PLATFORM_GITHUB_SECRET_NAME = "live-receiver-github-secret"
       PLATFORM_LIVE_REPOSITORY    = "oplf-svg/cloud-labs"
-      PLATFORM_LIVE_ORIGINS       = "https://example.web.app,https://oplf.dev"
+      PLATFORM_LIVE_ORIGINS       = "https://example.web.app,https://oplf.dev,https://gcp.oplf.dev"
     }
     error_message = "The settings must be exactly those Platform.Google reads, and no secret value."
   }

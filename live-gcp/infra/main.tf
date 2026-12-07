@@ -11,7 +11,9 @@ locals {
   region = "europe-west2"
   # The front door: exactly this origin, as a browser sends it.
   front_door = "https://oplf.dev"
-  account    = { for key in ["live-receiver", "live-stop", "live-trigger"] : key => "${key}@${var.project_id}.iam.gserviceaccount.com" }
+  # The Google copy's own name under it.
+  own_name = "https://gcp.oplf.dev"
+  account  = { for key in ["live-receiver", "live-stop", "live-trigger"] : key => "${key}@${var.project_id}.iam.gserviceaccount.com" }
 
   # The service exists only once live-gcp.json names webhook-platform's signed image.
   service = local.live.image == null ? {} : { one = "live-receiver" }
@@ -23,10 +25,10 @@ locals {
     PLATFORM_GITHUB_FEED        = "github-cloud-labs"
     PLATFORM_GITHUB_SECRET_NAME = "live-receiver-github-secret"
     PLATFORM_LIVE_REPOSITORY    = "oplf-svg/cloud-labs"
-    # Only the site's copy on Google, and the front door (Cloudflare before every copy, which reads the receiver of the copy
-    # that answered), may read /live.json. The service accepts only https://*.web.app, *.firebaseapp.com and exactly the front
-    # door.
-    PLATFORM_LIVE_ORIGINS = local.live.origin == null ? "" : "${local.live.origin},${local.front_door}"
+    # Only the site's copy on Google, under both its names, and the front door (Cloudflare before every copy, which reads the
+    # receiver of the copy that answered), may read /live.json. The service accepts only https://*.web.app, *.firebaseapp.com,
+    # and exactly the front door and gcp.oplf.dev.
+    PLATFORM_LIVE_ORIGINS = local.live.origin == null ? "" : "${local.live.origin},${local.front_door},${local.own_name}"
   }
 }
 
