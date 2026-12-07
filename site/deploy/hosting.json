@@ -8,7 +8,8 @@
         "referrer-policy": "strict-origin-when-cross-origin",
         "strict-transport-security": "max-age=31536000",
         "x-content-type-options": "nosniff",
-        "x-frame-options": "SAMEORIGIN"
+        "x-frame-options": "SAMEORIGIN",
+        "x-copy": "gcp"
       }
     },
     {
@@ -19,7 +20,8 @@
         "referrer-policy": "strict-origin-when-cross-origin",
         "strict-transport-security": "max-age=31536000",
         "x-content-type-options": "nosniff",
-        "x-frame-options": "SAMEORIGIN"
+        "x-frame-options": "SAMEORIGIN",
+        "x-copy": "gcp"
       }
     }
   ]
