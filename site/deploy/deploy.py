@@ -534,7 +534,22 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     check_public(host, files, ask, sleep, writes=WRITES["aws"])
     # Last, so that a certificate that needs a person never holds up the pages or their check: then it is red here.
     print(names_on_aws(known), flush=True)
-    print(front_door(files, ask, sleep), flush=True)
+    # The copy's own name, once the distribution answers for it: from this copy, and not out of anyone's cache of another. A name
+    # that does not is red, but only after the front door has been asked too, which nothing on AWS asks again.
+    held = None
+    if NAME_ON_AWS in (known.get("aws_cloudfront_distribution.site", {}).get("aliases") or []):
+        try:
+            print(copy_by_name(NAME_ON_AWS, "aws", files, ask, sleep), flush=True)
+        except Stop as stopped:
+            held = stopped
+    try:
+        print(front_door(files, ask, sleep), flush=True)
+    except Stop as door:
+        if held:
+            raise Stop(f"{held} {door}") from None
+        raise
+    if held:
+        raise held
 
 
 # The front door: the domain itself, which Cloudflare sends on to the copies. The site's domain.json says front only once a
