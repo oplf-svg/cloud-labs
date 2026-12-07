@@ -57,6 +57,11 @@ class SiteApart(unittest.TestCase):
         self.assertNotIn("aws:ResourceTag", SITE)
         # The free plan's firewall, which stands in CloudFront's global scope.
         self.assertIn('"arn:aws:wafv2:us-east-1:${var.account_id}:global/*"', SITE)
+        # The certificate of the copy's own name, which CloudFront takes only from ACM in us-east-1.
+        self.assertRegex(INFRA, r'resource "aws_acm_certificate" "site" \{\s*provider\s*=\s*aws\.us_east_1\b')
+        self.assertRegex(text("site/infra/aws/versions.tf"), r'alias\s*=\s*"us_east_1"\s*region\s*=\s*"us-east-1"')
+        self.assertIn('site_certificates = ["arn:aws:acm:us-east-1:${var.account_id}:certificate/*"]', SITE)
+        self.assertRegex(SITE, r"Resource\s*=\s*concat\(local\.site_named, local\.site_certificates\)")
 
     def test_the_site_has_only_tf_files(self):
         self.assertEqual(test_no_json_configuration(), [])
@@ -66,7 +71,7 @@ class SiteApart(unittest.TestCase):
         named = {
             "aws_s3_bucket", "aws_s3_bucket_public_access_block", "aws_s3_bucket_ownership_controls", "aws_s3_bucket_versioning",
             "aws_s3_bucket_lifecycle_configuration", "aws_s3_bucket_policy", "aws_cloudfront_origin_access_control",
-            "aws_cloudfront_function", "aws_cloudfront_distribution",
+            "aws_cloudfront_function", "aws_cloudfront_distribution", "aws_acm_certificate",
         }
         # A new kind of resource anywhere in site/infra/aws has to be added to the deny (bootstrap/aws/site.tf) and here.
         self.assertEqual(kinds, named)
@@ -77,7 +82,8 @@ class SiteApart(unittest.TestCase):
             self.assertRegex(action.partition(":")[2], r"\A(?:Get|List|Describe)")
         patterns = [re.compile(re.escape(found).replace(r"\*", ".*") + r"\Z") for found in re.findall(r'"([a-z0-9]+:[A-Za-z*]+)"', reads)]
         for action in ("s3:PutObject", "s3:DeleteObject", "s3:DeleteBucket", "s3:PutBucketPolicy", "cloudfront:UpdateDistribution",
-                       "cloudfront:DeleteDistribution", "cloudfront:CreateInvalidation", "cloudfront:UntagResource", "cloudfront:UpdateFunction"):
+                       "cloudfront:DeleteDistribution", "cloudfront:CreateInvalidation", "cloudfront:UntagResource", "cloudfront:UpdateFunction",
+                       "acm:DeleteCertificate", "acm:RequestCertificate", "acm:ImportCertificate", "acm:ExportCertificate"):
             with self.subTest(action=action):
                 self.assertFalse([p.pattern for p in patterns if p.match(action)])
 

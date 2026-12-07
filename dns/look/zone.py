@@ -6,6 +6,7 @@ when no answer came. The tests give a stand-in; nothing here reaches the network
 Names are printed without the domain (aws. and @), so that a log is short and the same for any domain.
 """
 
+import datetime
 import json
 import pathlib
 import re
@@ -119,3 +120,63 @@ def caa(data):
 def wanted_caa():
     """The CAA records that the stack makes: one issue per CA of the clouds, and no wildcard."""
     return {(0, "issue", ca) for cas in NAMES["caa"].values() for ca in cas} | {(0, "issuewild", ";")}
+
+
+# A clock a little ahead of Cloudflare's is not a record made in the future.
+SKEW = datetime.timedelta(minutes=10)
+
+
+def made(record):
+    """When Cloudflare made a record (its created_on), or None if it does not say in a form that can be read."""
+    text = str(record.get("created_on") or "")
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z", text):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(text[:19]).replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return None
+
+
+ENDS = made({"created_on": NAMES["proving_ends"]})
+
+
+def proving_until(cloud, record, now):
+    """Until when a copy's name may stand without answering as ours yet, or None if it may not.
+
+    Only a copy whose record is also its cloud's proof (names.json gives it a home), only while that record points at the home
+    and nowhere else, not proxied, and only for proving_hours after Cloudflare made the record, and never after proving_ends:
+    making the record again starts no new window past that. A record that does not say when it was made, or says a time to
+    come, is never proving."""
+    home = NAMES["copies"].get(cloud, {}).get("home")
+    when = made(record)
+    if not home or record.get("type") != "CNAME" or str(record.get("content", "")).lower().rstrip(".") != home or when is None:
+        return None
+    if record.get("proxied") is not False:
+        return None
+    if when > now + SKEW:
+        return None
+    until = min(when + datetime.timedelta(hours=NAMES["proving_hours"]), ENDS)
+    return until if now < until else None
+
+
+def proving(domain, token, copies, now, get=fetch):
+    """{cloud: until} for each declared copy that is proving now, read from Cloudflare. Without a token, none is."""
+    if not token:
+        return {}
+    records = cloudflare(f"/zones/{zone_id(domain, token, get)}/dns_records", token, get)
+    found = {}
+    for cloud in copies:
+        entry = NAMES["copies"].get(cloud)
+        if not entry or str(copies[cloud]).lower().rstrip(".") != entry.get("home"):
+            continue
+        name = f"{entry['name']}.{domain}"
+        mine = [record for record in records if str(record.get("name", "")).lower().rstrip(".") == name]
+        until = proving_until(cloud, mine[0], now) if len(mine) == 1 else None
+        if until:
+            found[cloud] = until
+    return found
+
+
+def when(moment):
+    """A time as the logs say it, in UTC to the minute."""
+    return moment.strftime("%Y-%m-%d %H:%M UTC")

@@ -35,8 +35,7 @@ def described(site, name, ownership="OWNERSHIP_MISSING", host="HOST_UNHOSTED", c
         "cert": {"type": "GROUPED", "state": cert, "verification": {"dns": {"desired": [{"domainName": f"_acme-challenge.{name}.", "records": [
             {"domainName": f"_acme-challenge.{name}.", "type": "TXT", "rdata": '"Ab3_dE-f9"', "requiredAction": "ADD"}]}]}}},
         "requiredDnsUpdates": {"desired": [{"domainName": f"{name}.", "records": [
-            {"domainName": f"{name}.", "type": "TXT", "rdata": f'"hosting-site={site}"', "requiredAction": "ADD"},
-            {"domainName": f"{name}.", "type": "A", "rdata": "199.36.158.100", "requiredAction": "ADD"},
+            {"domainName": f"{name}.", "type": "CNAME", "rdata": f"{site}.web.app.", "requiredAction": "ADD"},
             {"domainName": f"{name}.", "type": "A", "rdata": "203.0.113.9", "requiredAction": "REMOVE"}]}]},
     }
 
@@ -409,11 +408,13 @@ class Live(unittest.TestCase):
         self.assertEqual((code, world.domains), (0, {"gcp.oplf.dev"}), output)
         self.assertIn("gcp.oplf.dev was added to the site.\n"
                       "gcp.oplf.dev: ownership OWNERSHIP_MISSING, host HOST_UNHOSTED, certificate CERT_PREPARING.\n"
-                      f"Firebase wants: gcp.oplf.dev TXT hosting-site={FIRST}\n"
-                      "Firebase wants: gcp.oplf.dev A 199.36.158.100\n"
+                      f"Firebase wants: gcp.oplf.dev CNAME {FIRST}.web.app\n"
                       "Firebase wants: _acme-challenge.gcp.oplf.dev TXT Ab3_dE-f9\n"
-                      'For DNS_PROOFS: {"_acme-challenge.gcp": {"content": "Ab3_dE-f9", "type": "TXT"}, "gcp": {"content": "hosting-site=' + FIRST + '", "type": "TXT"}}\n'
-                      'For DNS_COPIES, once the certificate is active: {"gcp": "199.36.158.100"}\n', output)
+                      'For DNS_PROOFS: {"_acme-challenge.gcp": {"content": "Ab3_dE-f9", "type": "TXT"}}\n'
+                      'For DNS_COPIES now, as it is also Firebase\'s proof: {"gcp": "' + FIRST + '.web.app"}\n', output)
+        # Nothing is ever offered as a proof at the copy's own name: only its CNAME may stand there.
+        self.assertNotIn('"gcp": {', output)
+        self.assertNotIn("also asks for a record at", output)
         # A record to remove is not asked of the zone, and the name stays out of the preview step.
         self.assertNotIn("203.0.113.9", output)
 
@@ -452,7 +453,30 @@ class Live(unittest.TestCase):
     def test_the_name_comes_from_the_dns_stack(self):
         names = json.loads(deploy.DNS_NAMES.read_text())
         self.assertEqual(deploy.gcp_name(), f"{names['copies']['gcp']['name']}.{names['domain']}")
-        self.assertEqual(names["copies"]["gcp"]["type"], "A")
+        self.assertEqual((names["copies"]["gcp"]["type"], names["copies"]["gcp"]["ends"]), ("CNAME", ".web.app"))
+        self.assertEqual(names["copies"]["gcp"]["home"], f"{deploy.GCP_SITES[0]}.web.app")
+
+    def test_a_record_at_the_name_other_than_its_cname_is_said_and_not_offered(self):
+        world, mark = self.previewed()
+        world.domains.add("gcp.oplf.dev")
+        world.domain_answer = described(FIRST, "gcp.oplf.dev")
+        world.domain_answer["requiredDnsUpdates"]["desired"][0]["records"].append(
+            {"domainName": "gcp.oplf.dev.", "type": "TXT", "rdata": f'"hosting-site={FIRST}"', "requiredAction": "ADD"})
+        code, output = self.go("apply", world, mark)
+        self.assertEqual(code, 0, output)
+        self.assertIn("Firebase also asks for a record at gcp.oplf.dev itself that the dns stack does not make beside its CNAME.\n", output)
+
+    def test_two_cnames_at_the_name_are_said_and_neither_is_offered(self):
+        world, mark = self.previewed()
+        world.domains.add("gcp.oplf.dev")
+        world.domain_answer = described(FIRST, "gcp.oplf.dev")
+        world.domain_answer["requiredDnsUpdates"]["desired"][0]["records"].append(
+            {"domainName": "gcp.oplf.dev.", "type": "CNAME", "rdata": "other.web.app.", "requiredAction": "ADD"})
+        code, output = self.go("apply", world, mark)
+        self.assertEqual(code, 0, output)
+        self.assertIn("Firebase asks for 2 CNAMEs at gcp.oplf.dev; the dns stack makes one, so a person decides which.\n", output)
+        self.assertNotIn("For DNS_COPIES", output)
+        self.assertNotIn('"gcp": {', output)
 
     def test_takes_nothing_but_this_runs_version_with_these_files(self):
         def other_mark(world):

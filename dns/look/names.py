@@ -11,21 +11,30 @@ silent failure. So this look reads every record in the zone from Cloudflare and 
 - a copy's name is proxied, so that the clouds' own certificates are no longer what visitors get;
 - a copy's CNAME points at a host that neither of two resolvers finds;
 - a copy's name does not answer as ours: https://NAME/files.txt must be there and be byte for byte what the same copy serves at
-  its cloud's own address (`/files.txt` lists every file of the build with its SHA-256).
+  its cloud's own address (`/files.txt` lists every file of the build with its SHA-256);
+- a cloud's proof stands at a copy's own name, where only the copy's record may be.
+
+One exception, and it is said on every run: a copy whose record is also its cloud's proof that the name is the owner's
+(Google's: Firebase gives the name a certificate only once the CNAME at the site's web.app host is there) may not answer yet,
+while it points at that home (names.json) and for at most proving_hours after Cloudflare made the record. Its target must still
+be found by both resolvers, and the copy must answer at its home; a name that answers with something else is red at once. After
+the window it is red like any other.
 
 It needs a token that may only read the zone (Zone Read and DNS Read for this zone alone), never the one that changes it.
 
-    CLOUDFLARE_API_TOKEN=…  DNS_COPIES='{"aws": "d….cloudfront.net"}'  DNS_HOMES='{"gcp": "….web.app"}'  python3 names.py
+    CLOUDFLARE_API_TOKEN=…  DNS_COPIES='{"aws": "d….cloudfront.net", "gcp": "….web.app"}'  python3 names.py
 
-The domain is names.json's, unless DNS_DOMAIN says another (the tests use example.com). DNS_COPIES is the stack's variable `copies`. DNS_HOMES names, for a copy whose record is an address (Google's), the host where
-that copy answers under its cloud's own name; a CNAME's home is its target.
+The domain is names.json's, unless DNS_DOMAIN says another (the tests use example.com). DNS_COPIES is the stack's variable
+`copies`. DNS_HOMES names, for a copy whose record is an address, the host where that copy answers under its cloud's own name; a
+CNAME's home is its target. No copy has an address today, so DNS_HOMES is not needed.
 """
 
+import datetime
 import json
 import os
 import sys
 
-from zone import NAMES, Red, caa, cloudflare, fetch, resolve, short, wanted_caa, zone_id
+from zone import NAMES, Red, caa, cloudflare, fetch, proving_until, resolve, short, wanted_caa, when, zone_id
 
 
 def plain(kind, content):
@@ -39,15 +48,20 @@ def plain(kind, content):
 def wanted(domain, copies, proofs=None):
     """Every record that the stack makes, as (type, name, what it holds), and each copy's cloud by its record."""
     records = {("CAA", domain, one) for one in wanted_caa()}
+    own = {entry["name"] for entry in NAMES["copies"].values()}
     for name, proof in (proofs or {}).items():
         if not isinstance(proof, dict) or proof.get("type") not in ("CNAME", "TXT") or not isinstance(proof.get("content"), str):
             raise Red("DNS_PROOFS must map a name to a CNAME or a TXT and what it holds.")
+        if name.lower() in own:
+            raise Red("DNS_PROOFS puts a proof at a copy's own name, where only the copy's record may be.")
         records.add((proof["type"], f"{name.lower()}.{domain}", plain(proof["type"], proof["content"])))
     clouds = {}
     for cloud, target in copies.items():
         if cloud not in NAMES["copies"]:
             raise Red(f"DNS_COPIES names a cloud that names.json does not: {cloud}.")
         copy = NAMES["copies"][cloud]
+        if copy.get("home") and plain(copy["type"], target) != copy["home"]:
+            raise Red(f"DNS_COPIES points the copy of {cloud} elsewhere than its cloud's own host for this site.")
         record = (copy["type"], f"{copy['name']}.{domain}", plain(copy["type"], target))
         records.add(record)
         clouds[record] = cloud
@@ -67,23 +81,28 @@ def found(record):
 
 
 def answers_as_ours(name, home, get):
-    """None if https://NAME/files.txt is what the copy serves at its cloud's own address, else why not."""
+    """(None, False) if https://NAME/files.txt is what the copy serves at its cloud's own address, else (why not, whether the
+    name only does not serve the copy yet). Only that last kind can be a copy that is still proving."""
     there = get(f"https://{name}/files.txt")
     own = get(f"https://{home}/files.txt")
     if own[0] != 200 or not own[2]:
-        return "the copy does not answer at its cloud's own address, so nothing can be compared"
+        return "the copy does not answer at its cloud's own address, so nothing can be compared", False
     if there[0] != 200:
-        return f"it answers {there[0] if there[0] is not None else 'nothing'} for /files.txt"
+        # A redirect sends visitors somewhere: never a name that is only not ready yet.
+        not_yet = there[0] is None or there[0] >= 400
+        return f"it answers {there[0] if there[0] is not None else 'nothing'} for /files.txt", not_yet
     if there[2] != own[2]:
-        return "it serves another /files.txt than the copy does at its cloud's own address"
-    return None
+        return "it serves another /files.txt than the copy does at its cloud's own address", False
+    return None, False
 
 
-def check(domain, token, copies, homes, get=fetch, proofs=None):
-    """Every problem, one line each, without a secret and without the domain. Red where nothing could be read."""
+def check(domain, token, copies, homes, get=fetch, proofs=None, now=None):
+    """Every problem, one line each, without a secret and without the domain. Red where nothing could be read. A copy that
+    is proving is printed here, and is not a problem."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
     records = cloudflare(f"/zones/{zone_id(domain, token, get)}/dns_records", token, get)
     expected, clouds = wanted(domain, copies, proofs)
-    problems, seen = [], set()
+    problems, seen, made, waiting = [], set(), {}, []
     kinds = {}
     for record in records:
         kinds[record.get("type")] = kinds.get(record.get("type"), 0) + 1
@@ -96,6 +115,7 @@ def check(domain, token, copies, homes, get=fetch, proofs=None):
             problems.append(f"{label}: not made by the stack, so nothing in the repo vouches for where it points.")
             continue
         seen.add(one)
+        made[one] = record
         if one in clouds and record.get("proxied") is not False:
             problems.append(f"{label}: proxied, so visitors no longer get its cloud's own certificate.")
     for one in sorted(expected - seen, key=str):
@@ -113,14 +133,19 @@ def check(domain, token, copies, homes, get=fetch, proofs=None):
         if not home:
             problems.append(f"{label}: DNS_HOMES does not say where the copy of {cloud} answers, so it cannot be compared.")
             continue
-        why = answers_as_ours(name, home, get)
-        if why:
+        why, not_yet = answers_as_ours(name, home, get)
+        until = proving_until(cloud, made[one], now) if not_yet else None
+        if why and until:
+            waiting.append(label)
+            print(f"no-dangling-names: {label}: proving, not yet the copy ({why}). Allowed only while it points at the cloud's own "
+                  f"host for this site, and red from {when(until)} unless it answers as ours by then.")
+        elif why:
             problems.append(f"{label}: {why}.")
     print("no-dangling-names: the zone holds " + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items(), key=str)) or "no record") + ".")
-    return problems
+    return problems, waiting
 
 
-def main(env=os.environ, get=fetch):
+def main(env=os.environ, get=fetch, now=None):
     try:
         domain = (env.get("DNS_DOMAIN") or NAMES["domain"]).strip().lower().rstrip(".")
         token = env.get("CLOUDFLARE_API_TOKEN", "")
@@ -136,13 +161,16 @@ def main(env=os.environ, get=fetch):
             raise Red("DNS_PROOFS must map a name to a record.")
         if not (isinstance(copies, dict) and isinstance(homes, dict)) or not all(isinstance(v, str) for v in [*copies.values(), *homes.values()]):
             raise Red("DNS_COPIES and DNS_HOMES must each map a cloud to a host.")
-        problems = check(domain, token, copies, homes, get, proofs)
+        problems, waiting = check(domain, token, copies, homes, get, proofs, now)
     except Red as red:
         print(f"no-dangling-names: not checked. {red}")
         return 1
     for problem in problems:
         print(f"no-dangling-names: {problem}")
-    print(f"no-dangling-names: {'holds' if not problems else 'does not hold'}.")
+    if problems:
+        print("no-dangling-names: does not hold.")
+    else:
+        print("no-dangling-names: holds" + (f", while {' and '.join(waiting)} still proves." if waiting else "."))
     return 1 if problems else 0
 
 

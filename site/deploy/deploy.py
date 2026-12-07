@@ -45,6 +45,7 @@ TIERS = {"look": "plan", "apply": "apply"}
 # Everything that each stack may consist of. Anything else in a plan stops the deploy.
 STACK = {
     "aws": {
+        "aws_acm_certificate.site",
         "aws_cloudfront_distribution.site",
         "aws_cloudfront_function.edge",
         "aws_cloudfront_function.headers",
@@ -427,6 +428,37 @@ def place_on_aws(known):
     return place
 
 
+# The copy's own name, as site/infra/aws/main.tf names it, and the record that ACM asks for under it. Its value is public (anyone
+# can ask the DNS for it), so it is printed, in the form of the dns stack's variable DNS_PROOFS.
+NAME_ON_AWS = "aws.oplf.dev"
+ACM_RECORD = re.compile(r"(_[0-9a-f]{16,64})\.aws\.oplf\.dev\.?")
+ACM_VALUE = re.compile(r"(_[0-9a-f]{16,64}\.[a-z0-9]{4,40}\.acm-validations\.aws)\.?")
+
+
+def name_on_aws(known):
+    """What the state says of the copy's own name: served, or the proof that ACM still waits for."""
+    certificate = known.get("aws_acm_certificate.site")
+    if not certificate:
+        return f"{NAME_ON_AWS}: there is no certificate yet."
+    status = certificate.get("status")
+    if status == "ISSUED":
+        aliases = known.get("aws_cloudfront_distribution.site", {}).get("aliases") or []
+        if NAME_ON_AWS in aliases:
+            return f"{NAME_ON_AWS}: ACM's certificate is issued, and the distribution answers for the name."
+        return f"{NAME_ON_AWS}: ACM's certificate is issued. The next deploy adds the name to the distribution."
+    if status != "PENDING_VALIDATION":
+        raise Stop(f"{NAME_ON_AWS}: ACM's certificate is {status if re.fullmatch('[A-Z_]{1,40}', str(status)) else 'in an unknown state'}. A person looks at it.")
+    proofs = {}
+    for option in certificate.get("domain_validation_options") or []:
+        record, value = ACM_RECORD.fullmatch(option.get("resource_record_name", "")), ACM_VALUE.fullmatch(option.get("resource_record_value", ""))
+        if option.get("domain_name") != NAME_ON_AWS or option.get("resource_record_type") != "CNAME" or not record or not value:
+            raise Stop(f"{NAME_ON_AWS}: the record that ACM asks for is not of the form expected.")
+        proofs[f"{record.group(1)}.aws"] = {"type": "CNAME", "content": value.group(1)}
+    if len(proofs) != 1:
+        raise Stop(f"{NAME_ON_AWS}: ACM does not ask for exactly one record.")
+    return f"{NAME_ON_AWS}: ACM waits for its record. In the dns stack's DNS_PROOFS: {json.dumps(proofs, sort_keys=True)}"
+
+
 def prepare_aws(token, env, run, work, files, lock):
     keys, aws = sign_in_to_aws(token, env, run, work)
     # A look and its apply have to come to the same mark, so nothing is part of it that differs between their identities.
@@ -453,7 +485,8 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     aws, terraform, on_plan, _, mark = prepare_aws(token, env, run, work, files, lock=True)
     agreed(mark)
     terraform.apply()
-    bucket, distribution, host = place_on_aws(terraform.known())
+    known = terraform.known()
+    bucket, distribution, host = place_on_aws(known)
     for name in sorted(files):
         kept = KEEP if name.startswith("_astro/") else ALWAYS_ASK
         aws("s3api", "put-object", "--bucket", bucket, "--key", name, "--body", str(folder / name), "--content-type", TYPES[pathlib.Path(name).suffix], "--cache-control", kept)
@@ -463,11 +496,14 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     print(f"{len(files)} files are there, {len(gone)} were removed.", flush=True)
     if not on_plan:
         print("The distribution is off until it is on the free plan, so nothing is public yet. See site/README.md.")
+        print(name_on_aws(known), flush=True)
         return
     made = aws("cloudfront", "create-invalidation", "--distribution-id", distribution, "--paths", "/*")["Invalidation"]["Id"]
     aws("cloudfront", "wait", "invalidation-completed", "--distribution-id", distribution, "--id", made)
     print(f"https://{host}/")
     check_public(host, files, ask, sleep, writes=WRITES["aws"])
+    # Last, so that a certificate that needs a person never holds up the pages or their check: then it is red here.
+    print(name_on_aws(known), flush=True)
 
 
 # Azure
@@ -713,9 +749,9 @@ SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 # What the look and the deploy on Google need, and no more. The look signs in nowhere: only the deploy's identity may do
 # anything in the site's project.
 # The copy's own name under the owner's domain, as the dns stack makes it (dns/names.json). The live step adds it to the site,
-# so that Firebase serves it with its own certificate; the web.app address stays. Firebase then asks for records in the zone: a
-# TXT that proves the name is the owner's, an A record, and the TXT of its certificate's challenge. The deploy only prints them;
-# the dns stack makes them, as DNS_PROOFS and DNS_COPIES (dns/README.md).
+# so that Firebase serves it with its own certificate; the web.app address stays. Firebase then asks for records in the zone: the
+# CNAME at the site's web.app host, which is also its proof that the name is the owner's, and it may ask for a TXT of its
+# certificate's challenge. The deploy only prints them; the dns stack makes them, as DNS_COPIES and DNS_PROOFS (dns/README.md).
 DNS_NAMES = SITE.parent / "dns" / "names.json"
 
 
@@ -772,12 +808,19 @@ def own_name(google, project, site, name, sleep, tries=12):
     wanted = records(domain, name)
     for host, kind, value in wanted:
         print(f"Firebase wants: {host} {kind} {value}")
-    proofs = {host.removesuffix("." + name.partition(".")[2]): {"type": kind, "content": value} for host, kind, value in wanted if kind != "A"}
-    copies = [value for host, kind, value in wanted if kind == "A" and host == name]
+    # Under the name, a proof (the certificate's challenge). At the name itself only the copy's record may stand, which the dns
+    # stack makes as a CNAME at the site's web.app host (dns/names.json); Firebase takes that CNAME as its proof too, so it goes
+    # in now, and the dns look allows it for a while before the name answers (dns/README.md).
+    proofs = {host.removesuffix("." + name.partition(".")[2]): {"type": kind, "content": value} for host, kind, value in wanted if host != name and kind != "A"}
+    copies = [value for host, kind, value in wanted if host == name and kind == "CNAME"]
     if proofs:
         print(f"For DNS_PROOFS: {json.dumps(proofs, sort_keys=True)}")
     if len(copies) == 1:
-        print(f"For DNS_COPIES, once the certificate is active: {json.dumps({'gcp': copies[0]})}")
+        print(f"For DNS_COPIES now, as it is also Firebase's proof: {json.dumps({'gcp': copies[0]})}")
+    if len(copies) > 1:
+        print(f"Firebase asks for {len(copies)} CNAMEs at {name}; the dns stack makes one, so a person decides which.")
+    if any(host == name and kind != "CNAME" for host, kind, _ in wanted):
+        print(f"Firebase also asks for a record at {name} itself that the dns stack does not make beside its CNAME.")
     return states
 
 GCP_LOOK = ["GCP_WORKLOAD_IDENTITY_PROVIDER"]

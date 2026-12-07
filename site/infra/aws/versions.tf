@@ -28,3 +28,17 @@ provider "aws" {
     }
   }
 }
+
+# CloudFront takes certificates only from ACM in us-east-1.
+provider "aws" {
+  alias               = "us_east_1"
+  region              = "us-east-1"
+  allowed_account_ids = [var.account_id]
+
+  default_tags {
+    tags = {
+      managed-by = "terraform"
+      stack      = "site"
+    }
+  }
+}
