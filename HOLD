@@ -1,0 +1,1 @@
+Waits for webhook-platform PR 12 (the receivers on AWS and Google accept exactly https://oplf.dev) to be merged and its image signed: the next push names that image in live-aws.json and live-gcp.json. With today's images both receivers would refuse the new setting and not start.

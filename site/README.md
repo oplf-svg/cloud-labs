@@ -106,7 +106,8 @@ the site through Firebase's own API.
   and prints the records that Firebase asks for in the zone, in the form of `DNS_PROOFS` and `DNS_COPIES`. The dns stack makes
   them ([dns/README.md](../dns/README.md)); the deploy writes nothing outside Firebase. A record of another form, or outside
   that name, stops it. Custom domains and their certificates cost nothing on a project without billing. Until the receiver on
-  Google lets in `https://gcp.oplf.dev` too, the pages there show no live feed: it accepts the web.app origin alone.
+  Google lets in `https://gcp.oplf.dev` too, the pages there show no live feed: it accepts the web.app origin and the front
+  door `https://oplf.dev` alone.
 - The live step uploads nothing and makes nothing else. It takes the version that the preview channel shows, and only if that
   version carries this run's mark and holds exactly the files that were looked at. Firebase takes each file by the SHA-256
   of its packed (gzipped) bytes, and its list of a version's files may give that hash or the one of the bytes as built:
@@ -182,8 +183,8 @@ plan. So the distribution answers for the apex too, the one apex that the free p
 3. Then the dns stack points the apex at the distribution, through the proxy (base's part).
 
 A deploy never deletes or replaces, so the first certificate is never touched by it. Until the receiver on AWS lets in
-`https://aws.oplf.dev` and `https://oplf.dev` too, the pages there show no live feed: it accepts `*.cloudfront.net` origins
-alone (webhook-platform).
+`https://aws.oplf.dev` too, the pages there show no live feed: it accepts `*.cloudfront.net` origins and the front door
+`https://oplf.dev` alone (webhook-platform).
 
 ## Taking it down
 

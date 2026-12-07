@@ -100,9 +100,9 @@ run "with_an_image" {
       PLATFORM_GITHUB_FEED             = "github-cloud-labs"
       PLATFORM_GITHUB_SECRET_PARAMETER = "/live-receiver/github-secret"
       PLATFORM_LIVE_REPOSITORY         = "oplf-svg/cloud-labs"
-      PLATFORM_LIVE_ORIGINS            = "https://d1uid3ba1puocj.cloudfront.net"
+      PLATFORM_LIVE_ORIGINS            = "https://d1uid3ba1puocj.cloudfront.net,https://oplf.dev"
     })
-    error_message = "The function gets the settings that it reads, the secret only by its parameter's name, and only the AWS site may read /live.json."
+    error_message = "The function gets the settings that it reads, the secret only by its parameter's name, and only the AWS site and the front door may read /live.json."
   }
 
   assert {
