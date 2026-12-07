@@ -152,6 +152,19 @@ describe("A3, the blueprint of each cloud", () => {
       const both = [...JOBS, { id: "both", needs: [], environment: null, secrets: [name], clouds: ["aws", "azure"], deploys: false, reads: [], condition: null }];
       expect(linksOf("azure", of("azure"), both, approves).find((link) => link.from === "github")!.label, name).toBeNull();
     }
+    // Cloudflare's own tokens open the domain's zone and no cloud: a job that holds one and reaches AWS for the zone's state keeps the
+    // sign-in keyless, and says so. Only the names that are said one by one: any other token, or a name like one, still counts.
+    const zone = { id: "zone", needs: [], environment: null, secrets: ["AWS_STATE_BUCKET", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_LOOK_TOKEN"], clouds: ["aws"], deploys: false, reads: [], condition: null };
+    const keyless = linksOf("aws", of("aws"), [...JOBS, zone], approves).find((link) => link.from === "github")!;
+    expect(keyless.label).toBe("oidc");
+    expect(keyless.evidence.join(" ")).toMatch(/except Cloudflare's own tokens, which reach no cloud$/);
+    // dns.yml reaches AWS for the zone's state, so the site's own evidence says it there, and only there.
+    expect(linksOf("aws", of("aws"), JOBS, approves).find((link) => link.from === "github")!.evidence.join(" ")).toMatch(/except Cloudflare's own tokens/);
+    expect(linksOf("azure", of("azure"), JOBS, approves).find((link) => link.from === "github")!.evidence.join(" ")).not.toMatch(/Cloudflare/);
+    for (const name of ["CLOUDFLARE_OTHER_TOKEN", "DNS_TOKEN", "IMPORT_APP_PRIVATE_KEY"]) {
+      const other = { ...zone, secrets: [...zone.secrets, name] };
+      expect(linksOf("aws", of("aws"), [...JOBS, other], approves).find((link) => link.from === "github")!.label, name).toBeNull();
+    }
     // Azure: the oauth default on another account, or the state's blobs open to anyone, takes "Entra only" away.
     const azure = of("azure");
     const entra = (resources: Resource[]) => linksOf("azure", resources, JOBS, approves).find((link) => link.to === "state")!.label;

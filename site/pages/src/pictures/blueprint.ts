@@ -5,7 +5,7 @@
 import { WIDTH } from "./draw.ts";
 import { breakLines } from "./map.ts";
 import type { Resource } from "./resources.ts";
-import type { Job } from "./workflows.ts";
+import { CLOUDFLARE, type Job } from "./workflows.ts";
 import { iconPath, OFFICIAL, type IconName } from "./icons.ts";
 
 export type Layer = "delivery" | "compute" | "data";
@@ -179,7 +179,10 @@ export function linksOf(cloud: string, resources: Resource[], jobs: Job[], appro
   const deploy = finalDeploy(cloud, jobs);
   // Every job that reaches this cloud, also one that would reach another as well.
   const reaching = jobs.filter((job) => job.clouds.includes(cloud));
-  const noKey = reaching.length > 0 && reaching.every((job) => !job.secrets.some((name) => STORED.test(name)));
+  // Cloudflare's own tokens open the domain's zone and no cloud, so they are no key to this one; the evidence says when one is there.
+  const elsewhere = (name: string) => CLOUDFLARE.includes(name.toUpperCase());
+  const noKey = reaching.length > 0 && reaching.every((job) => !job.secrets.some((name) => STORED.test(name) && !elsewhere(name)));
+  const besides = reaching.some((job) => job.secrets.some((name) => STORED.test(name) && elsewhere(name))) ? ", except Cloudflare's own tokens, which reach no cloud" : "";
   if (nodes.has("cdn")) {
     const distribution = bodyOf(resources, "aws_cloudfront_distribution", null);
     // Every behaviour, the default and any other, sends a visitor to HTTPS.
@@ -211,7 +214,7 @@ export function linksOf(cloud: string, resources: Resource[], jobs: Job[], appro
   if (nodes.has("identity")) {
     const trust = resources.find((one) => TRUSTS.includes(one.type));
     const oidc = trust !== undefined && noKey;
-    links.push({ from: "github", to: "identity", kind: "control", label: oidc ? "oidc" : null, evidence: oidc ? [trust!.type, `no job that reaches ${cloud} names a secret or variable like a key, a password, a token or credentials`] : [] });
+    links.push({ from: "github", to: "identity", kind: "control", label: oidc ? "oidc" : null, evidence: oidc ? [trust!.type, `no job that reaches ${cloud} names a secret or variable like a key, a password, a token or credentials${besides}`] : [] });
   }
   if (deploy) {
     const approved = approves(deploy);

@@ -94,6 +94,8 @@ describe("the workflows, as the pictures read them", () => {
       [yaml({ a: [], b: ["    needs: a", "    steps:", "      - uses: actions/download-artifact@v4", "        with:", "          name: one", "          name: two"] }), /without exactly one name/],
       [yaml({ a: [], b: ["    steps:", "      - uses: \"actions/download-artifact@v4\"", "        with:", "          name: site"] }), /not exactly one job uploads/],
       [yaml({ a: ["    env:", "      X: ${{ secrets.ORACLE_KEY }}"] }), /of no known cloud/],
+      [yaml({ a: ["    env:", "      X: ${{ secrets.CLOUDFLARE_OTHER_TOKEN }}"] }), /of no known cloud/],
+      [yaml({ a: ["    env:", "      X: ${{ vars.DNS_SOMETHING }}"] }), /of no known cloud/],
       [yaml({ a: ["    environment: ${{ inputs.where }}"] }), /environment of a/],
       [yaml({ a: [], b: ["    if: needs.a.result == 'success'"] }), /without waiting/],
       [yaml({ a: [], A: [] }), /job name A/],
@@ -105,6 +107,19 @@ describe("the workflows, as the pictures read them", () => {
         depths(jobs);
       }, String(bad)).toThrow(why);
     }
+  });
+
+  it("reads the domain's names on Cloudflare as of no cloud, beside the AWS state that the same job reaches", () => {
+    const dns = yaml({
+      look: ["    environment: plan", "    env:", "      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}", "      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_LOOK_TOKEN }}", "      DNS_COPIES: ${{ vars.DNS_COPIES }}", "      DNS_HOMES: ${{ vars.DNS_HOMES }}", "      DNS_PROOFS: ${{ vars.DNS_PROOFS }}"],
+      deploy: ["    needs: look", "    environment: dns", "    env:", "      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}", "      DNS_DOMAIN: ${{ vars.DNS_DOMAIN }}", "    steps:", "      - run: python3 dns/deploy/deploy.py apply"],
+    });
+    const [look, deploy] = readJobs(dns, "x", CLOUDS);
+    expect(look!.clouds).toEqual(["aws"]);
+    expect(look!.secrets).toEqual(["AWS_STATE_BUCKET", "CLOUDFLARE_LOOK_TOKEN", "DNS_COPIES", "DNS_HOMES", "DNS_PROOFS"]);
+    expect(deploy!.clouds).toEqual([]);
+    expect(deploy!.environment).toBe("dns");
+    expect(deploy!.deployed).toBe("dns");
   });
 
   it("knows a cloud by its secrets and variables in any case, and by its own sign-in action", () => {
