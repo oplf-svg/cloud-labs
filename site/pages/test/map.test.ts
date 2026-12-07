@@ -18,7 +18,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(192);
+    expect(RESOURCES.length).toBe(196);
     // What no cloud's blueprint draws: the domain's zone on Cloudflare, all of it, and nothing else.
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).map(key).toSorted()).toEqual(RESOURCES.filter((one) => one.stack === "dns/infra").map(key).toSorted());
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).length).toBe(8);
@@ -161,11 +161,14 @@ describe("A3, what lives on each cloud", () => {
     const parts = RESOURCES.filter((one) => one.parent).map((one) => `${one.stack}/${one.type}.${one.name} < ${one.parent}`).toSorted();
     expect(parts).toEqual([
       "bootstrap/aws/aws_iam_role_policy.cost < aws_iam_role.cost",
+      "bootstrap/aws/aws_iam_role_policy.dns < aws_iam_role.dns",
+      "bootstrap/aws/aws_iam_role_policy.dns_look < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy.live_aws < aws_iam_role.live_aws",
       "bootstrap/aws/aws_iam_role_policy.live_aws_look < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy.live_receiver < aws_iam_role.live_receiver",
       "bootstrap/aws/aws_iam_role_policy.state < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy_attachment.ci < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy_attachment.dns_guardrails < aws_iam_role.dns",
       "bootstrap/aws/aws_iam_role_policy_attachment.live_aws_apart < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy_attachment.live_aws_guardrails < aws_iam_role.live_aws",
       "bootstrap/aws/aws_iam_role_policy_attachment.site_apart < aws_iam_role.ci",

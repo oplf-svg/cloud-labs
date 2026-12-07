@@ -178,8 +178,8 @@ resource "aws_s3_bucket_policy" "state" {
           Effect    = "Deny"
           Principal = "*"
           Action    = "s3:*"
-          # cloud-labs' plan role also reads the live feed's state, for the look before its deploys; nothing else of it.
-          NotResource = concat([local.bucket_arn, "${local.bucket_arn}/${repo}/*"], repo == "cloud-labs" ? ["${local.bucket_arn}/cloud-labs-live/*"] : [])
+          # cloud-labs' plan role also reads the live feed's and the domain's state, for the look before their deploys; nothing else of them.
+          NotResource = concat([local.bucket_arn, "${local.bucket_arn}/${repo}/*"], repo == "cloud-labs" ? ["${local.bucket_arn}/cloud-labs-live/*", local.dns_state] : [])
           Condition   = { ArnEquals = { "aws:PrincipalArn" = arns } }
         }
       ],
@@ -208,6 +208,32 @@ resource "aws_s3_bucket_policy" "state" {
           Principal = "*"
           Action    = "s3:*"
           Resource  = "${local.bucket_arn}/cloud-labs-live/*"
+          Condition = { ArnEquals = { "aws:PrincipalArn" = [local.role_arns["cloud-labs/apply"], local.role_arns["cloud-labs/destroy"]] } }
+        },
+        {
+          # The domain's role reaches its own state alone. The night's roles reach cloud-labs/ only, never this.
+          Sid         = "OnlyOwnStateDns"
+          Effect      = "Deny"
+          Principal   = "*"
+          Action      = "s3:*"
+          NotResource = [local.bucket_arn, local.dns_state]
+          Condition   = { ArnEquals = { "aws:PrincipalArn" = local.dns_role } }
+        },
+        {
+          # Only looking, for the other roles of cloud-labs.
+          Sid       = "DnsStateOnlyReadByTheLook"
+          Effect    = "Deny"
+          Principal = "*"
+          NotAction = ["s3:GetObject", "s3:ListBucket"]
+          Resource  = local.dns_state
+          Condition = { ArnEquals = { "aws:PrincipalArn" = local.repo_role_arns["cloud-labs"] } }
+        },
+        {
+          Sid       = "DnsStateNotForTheNightOrApply"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = "s3:*"
+          Resource  = local.dns_state
           Condition = { ArnEquals = { "aws:PrincipalArn" = [local.role_arns["cloud-labs/apply"], local.role_arns["cloud-labs/destroy"]] } }
         },
       ],

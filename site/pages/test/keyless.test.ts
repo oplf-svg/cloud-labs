@@ -44,7 +44,7 @@ describe("A1, how GitHub reaches each cloud without a key", () => {
     const named = rows.map((row) => row[2]);
     for (const role of roles) {
       const name = /^\s*name\s*=\s*"([^"]+)"/.exec(role.body.find((line) => /^\s*name\s*=/.test(line))!)![1]!;
-      if (role.many) expect(named.filter((one) => one !== "—" && !/^gha-cloud-labs-(?:cost|live-aws)$/.test(one!)).length, role.name).toBe(TIERS.length);
+      if (role.many) expect(named.filter((one) => one !== "—" && !/^gha-cloud-labs-(?:cost|live-aws|dns)$/.test(one!)).length, role.name).toBe(TIERS.length);
       else expect(named, role.name).toContain(name);
     }
     const credentials = RESOURCES.filter((one) => one.stack === "bootstrap/azure" && one.type === "azurerm_federated_identity_credential");
@@ -163,10 +163,10 @@ describe("A1's files", () => {
     const { WORDS } = await import("../src/text/recordings.ts");
     const sha = (path: string) => createHash("sha256").update(readFileSync(new URL(path, import.meta.url), "utf8")).digest("hex").slice(0, 12);
     // Every file of bootstrap/ that the code reads a subject from, and no other.
-    for (const lang of LANGS) expect(keys(lang).files.map(({ file }) => file), lang).toEqual(["subjects.json", "cost.json", "live-aws.json", "live-gcp.json", "live.json", WORDS[lang].how.run.joined(Object.keys(STACK_FILES).length)]);
-    expect(keys("en").files.slice(0, 5).map(({ print }) => print)).toEqual(["subjects", "cost", "live-aws", "live-gcp", "live"].map((name) => sha(`../../../bootstrap/${name}.json`)));
-    // In the order of the files: the tiers first, then cost, then the receivers'.
-    expect(keys("en").rows.map(([repo, environment]) => `${repo}/${environment}`).slice(-4)).toEqual(["cloud-labs/cost", "cloud-labs/live-aws", "cloud-labs/live", "cloud-labs/live-gcp"]);
+    for (const lang of LANGS) expect(keys(lang).files.map(({ file }) => file), lang).toEqual(["subjects.json", "cost.json", "dns.json", "live-aws.json", "live-gcp.json", "live.json", WORDS[lang].how.run.joined(Object.keys(STACK_FILES).length)]);
+    expect(keys("en").files.slice(0, 6).map(({ print }) => print)).toEqual(["subjects", "cost", "dns", "live-aws", "live-gcp", "live"].map((name) => sha(`../../../bootstrap/${name}.json`)));
+    // In the order of the files: the tiers first, then cost, then the domain's and the receivers'.
+    expect(keys("en").rows.map(([repo, environment]) => `${repo}/${environment}`).slice(-5)).toEqual(["cloud-labs/cost", "cloud-labs/dns", "cloud-labs/live-aws", "cloud-labs/live", "cloud-labs/live-gcp"]);
   });
 });
 

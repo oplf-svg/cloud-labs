@@ -124,10 +124,22 @@ Costs only arrive after a person has switched them on once: AWS's Cost Explorer 
 charges" in a billing profile if there is one, and Google's billing export into the dataset `billing_export`. Google
 fills in no past for a dataset in London. AWS charges 0.01 USD for each question.
 
+### The domain's identity
+
+The domain's zone on Cloudflare (`dns/` in cloud-labs) keeps its Terraform state in the AWS bucket, under `cloud-labs-dns/`. Its
+role, `gha-cloud-labs-dns` ([aws/dns.tf](aws/dns.tf)), trusts only a job of cloud-labs in the environment `dns`, on `main`,
+whose subject stands in [dns.json](dns.json). It may read and write that state and release its lock, and nothing else of AWS:
+Cloudflare's token, a secret of `dns`, does the rest. cloud-labs' plan role may read that state, for the look before each
+apply. The bucket's policy keeps the role to its state, the plan role to reading it, and the night and the apply out of it.
+It is not on Azure or Google Cloud. `github_checks.py` holds the environment `dns` to the same rules as the live feed's: a person
+approves every job, and only `main`.
+
 ## Before the first run
 
 The environments `plan`, `production` and `nightly-destroy` must exist in all five repos first, and `cost` in
-`cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. If
+`cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. The
+live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, with a required
+reviewer: once one of them is named in a file here, every check of the rules, and so every deploy, stops until it exists. If
 a workflow names an environment that does not exist, GitHub creates it with no rules at all, from any branch. Every repo
 also needs the subject template from above, `main` must need the check `ci` from everyone, and the repos must be public:
 in a private repo of a free account, GitHub ignores the rules of an environment.
