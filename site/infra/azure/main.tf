@@ -28,28 +28,3 @@ resource "azapi_resource" "site" {
     host = "properties.defaultHostname"
   }
 }
-
-# The copy's own name, azure.oplf.dev, beside the azurestaticapps.net address, which keeps working. Azure checks that the
-# name is a CNAME of the site's own host (made by the dns stack) and then makes and renews a free certificate itself, expected
-# to come from DigiCert, which the zone's CAA allows (Microsoft names DigiCert for App Service's and Container Apps' free
-# certificates; its pages on Static Web Apps name no CA). So deploy.py gives the name only once DNS says so; until then there
-# is nothing here.
-resource "azapi_resource" "domain" {
-  count = var.domain == null ? 0 : 1
-
-  type      = "Microsoft.Web/staticSites/customDomains@2024-11-01"
-  name      = var.domain
-  parent_id = azapi_resource.site.id
-
-  body = {
-    properties = {
-      validationMethod = "cname-delegation"
-    }
-  }
-
-  # Azure checks the name before it answers. A check that hangs (as when a CAA record refuses its CA) fails the deploy after
-  # 15 minutes instead of 30 (azapi's default); site/README.md says what to do then.
-  timeouts {
-    create = "15m"
-  }
-}

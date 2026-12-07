@@ -50,7 +50,7 @@ export const KINDS: [RegExp, Kind][] = [
 
 /** azapi serves every service of Azure, so its place is by the service that its type names. One not here stops the build. */
 export const SERVICES: [RegExp, Kind][] = [
-  [/^Microsoft\.Web\/staticSites(?:\/customDomains)?$/, "site"],
+  [/^Microsoft\.Web\/staticSites$/, "site"],
   [/^Microsoft\.App\/(?:containerApps|jobs|managedEnvironments)$/, "app"],
   [/^Microsoft\.DBforPostgreSQL\/flexibleServers(?:\/administrators)?$/, "storage"],
   [/^Microsoft\.(?:KeyVault\/vaults(?:\/secrets)?|ManagedIdentity\/userAssignedIdentities|Authorization\/roleAssignments)$/, "access"],

@@ -56,7 +56,7 @@ STACK = {
         "aws_s3_bucket_public_access_block.site",
         "aws_s3_bucket_versioning.site",
     },
-    "azure": {"azapi_resource.site", "azapi_resource.domain[0]"},
+    "azure": {"azapi_resource.site"},
 }
 
 TYPES = {
@@ -114,7 +114,7 @@ def visit(url, method="GET"):
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = kind(parts.netloc, timeout=30)
     try:
-        connection.request(method, parts.path + (f"?{parts.query}" if parts.query else ""), headers={"Accept-Encoding": "identity", "User-Agent": "cloud-labs-site"})
+        connection.request(method, parts.path, headers={"Accept-Encoding": "identity", "User-Agent": "cloud-labs-site"})
         response = connection.getresponse()
         return response.status, response.headers, response.read()
     except (OSError, http.client.HTTPException):
@@ -315,11 +315,11 @@ class Terraform:
             print(f"     {line}", flush=True)
         return plan
 
-    def mark(self, plan, files, there, env):
+    def mark(self, plan, files, there, env, *also):
         """Stands for exactly this step: from what is there now to this plan and these files, in this attempt of this run."""
         run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
         wanted = [[address, change["actions"], change.get("before"), change.get("after"), change.get("after_unknown")] for address, change in moves(plan)]
-        text = json.dumps([run, self.cloud, wanted, there, digest(files), hashlib.sha256(SETTINGS.read_bytes()).hexdigest()], sort_keys=True)
+        text = json.dumps([run, self.cloud, wanted, there, digest(files), hashlib.sha256(SETTINGS.read_bytes()).hexdigest(), *also], sort_keys=True)
         # It is public, so it depends on values that are not.
         return hmac.new(self.secret.encode(), text.encode(), "sha256").hexdigest()
 
@@ -514,6 +514,12 @@ class Azure:
             raise Refused(f"Azure refused to {what}: HTTP {status}.")
         return json.loads(answered or b"{}")
 
+    def raw(self, method, path, version, body=None):
+        """The same, for an answer that is not an error: what Azure said, and how."""
+        url = f"https://management.azure.com/subscriptions/{self.env['AZURE_SUBSCRIPTION_ID']}/{path}?api-version={version}"
+        headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
+        return self.send(method, url, headers, None if body is None else json.dumps(body).encode())[::2]
+
     def registered(self):
         return self("GET", "providers/Microsoft.Web", "2021-04-01", what="say whether static sites are turned on")["registrationState"] == "Registered"
 
@@ -538,30 +544,69 @@ def served(host, files, ask):
     return there | {"404.html": hashlib.md5(body, usedforsecurity=False).hexdigest()} if there else {}
 
 
-# The copy's own name, from the dns stack's names.json (dns/README.md). The dns stack makes its CNAME once the owner names the
-# site's host in DNS_COPIES; only then is the name added here, because Azure refuses a name that does not point at the site yet.
-NAMES = SITE.parent / "dns" / "names.json"
-RESOLVER = "https://dns.google/resolve"
+# The copy's own name under the owner's domain, as the dns stack makes it (dns/names.json), beside its azurestaticapps.net
+# address, which stays. The deploy adds the name to the static web app with TXT validation, and only prints what the zone then
+# needs: the TXT at _dnsauth.<name> (DNS_PROOFS), and, once Azure says the name is Ready, the CNAME to the site's host
+# (DNS_COPIES). The dns stack makes both (dns/README.md); its look allows a copy's name only once the copy answers for it.
+# The deploy never waits on Azure's long operation for the name (it ends only when the TXT is there), never adds the name a
+# second time, and never deletes it.
+def azure_name():
+    """azure.<domain>, and the proof's name under the domain, from names.json."""
+    names = json.loads(DNS_NAMES.read_text())
+    label = names["copies"]["azure"]["name"]
+    name = f"{label}.{names['domain']}"
+    if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", name):
+        raise Stop("dns/names.json gives the copy on Azure a name that is not a host name.")
+    return name, f"_dnsauth.{label}"
 
 
-def own_name(cloud):
-    names = json.loads(NAMES.read_text(encoding="utf-8"))
-    return f"{names['copies'][cloud]['name']}.{names['domain']}"
+def name_on_azure(azure, host, sleep, tries=12):
+    """Adds the name to the site, unless it is there, and says how far it is and what the zone needs."""
+    name, proof = azure_name()
+    path = f"{AZURE_SITE}/customDomains/{name}"
+    status, body = azure.raw("GET", path, "2024-11-01")
+    if status == 404:
+        status, _ = azure.raw("PUT", path, "2024-11-01", {"properties": {"validationMethod": "dns-txt-token"}})
+        if status not in (200, 201, 202):
+            raise Refused(f"Azure refused to add {name} to the site: HTTP {status}.")
+        print(f"{name} was added to the site.", flush=True)
+        # Azure makes the token within seconds; the operation itself ends only once the TXT is there, and is not waited for.
+        for left in reversed(range(tries)):
+            status, body = azure.raw("GET", path, "2024-11-01")
+            if 200 <= status < 300 and (read_name(body).get("properties") or {}).get("validationToken") or left == 0:
+                break
+            sleep(5)
+    if not 200 <= status < 300:
+        # The site itself is live by now; only the name is not known.
+        raise Refused(f"Azure refused to say how {name} stands: HTTP {status}. The site is live; the next deploy asks again.")
+    properties = read_name(body).get("properties") or {}
+    state, token = str(properties.get("status") or "unknown"), str(properties.get("validationToken") or "")
+    if not re.fullmatch(r"[A-Za-z]{1,40}", state) or token and not re.fullmatch(SHOWN_RECORDS["TXT"], token):
+        raise Stop("Azure says something of the name that is not a state or a token.")
+    print(f"{name}: {state}.", flush=True)
+    if state == "Ready":
+        print(f"For DNS_COPIES: {json.dumps({'azure': host})}")
+    elif state == "Failed":
+        print(f"Azure gave up on {name}. A person deletes it in the portal (cloud-labs-site, Custom domains); the next deploy adds it again, with a new TXT.")
+    elif state == "Unhealthy":
+        print(f"Azure had {name} and says it is unhealthy: the CNAME in DNS_COPIES must point at {host}, and the TXT stay in DNS_PROOFS.")
+    elif state in ("RetrievingValidationToken", "Validating", "Adding"):
+        if token:
+            print(f"For DNS_PROOFS: {json.dumps({proof: {'type': 'TXT', 'content': token}}, sort_keys=True)}")
+        else:
+            print("Azure has not given the TXT yet; the next deploy prints it.")
+    return state
 
 
-def points_at(name, host, ask):
-    """Whether DNS says that the name is a CNAME of the host and of nothing else. One resolver, and no demand for DNSSEC, is
-    enough here: the answer only decides whether to ask Azure, which checks the name itself, so a wrong yes makes Azure refuse
-    the name and the apply red, and a wrong no only waits for the next deploy."""
-    status, _, body = ask(f"{RESOLVER}?{urllib.parse.urlencode({'name': name, 'type': 'CNAME'})}")
+def read_name(body):
+    """What Azure says of the name, as an object, or a stop."""
     try:
-        data = json.loads(body) if status == 200 else {}
+        data = json.loads(body or b"{}")
     except ValueError:
-        return False
-    if not isinstance(data, dict) or data.get("Status") != 0:
-        return False
-    answers = [one.get("data") for one in data.get("Answer") or [] if isinstance(one, dict) and one.get("type") == 5]
-    return [str(answer).lower().rstrip(".") for answer in answers] == [host]
+        data = None
+    if not isinstance(data, dict):
+        raise Stop("Azure says something of the name that is not an object.")
+    return data
 
 
 def prepare_azure(token, env, run, send, ask, work, files, lock):
@@ -582,14 +627,8 @@ def prepare_azure(token, env, run, send, ask, work, files, lock):
         terraform.init(storage_account_name=env["AZURE_STATE_ACCOUNT"])
     else:
         terraform.init_without_state()
-    known = terraform.known()
-    host = host_on_azure(known)
-    # Once the site has its name, it keeps it: a deploy never deletes, and a resolver's fault must not take the name away.
-    name = own_name("azure")
-    kept = "azapi_resource.domain[0]" in known
-    named = kept or bool(host) and points_at(name, host, ask)
-    print(f"The name {name}: " + ("the site has it" if kept else "points at the site" if named else "does not point at the site yet, so it is not added"), flush=True)
-    plan = terraform.plan(lock, subscription_id=env["AZURE_SUBSCRIPTION_ID"], **({"domain": name} if named else {}))
+    host = host_on_azure(terraform.known())
+    plan = terraform.plan(lock, subscription_id=env["AZURE_SUBSCRIPTION_ID"])
     # Whoever looks may not ask for this, because it is a setting of the subscription. Where the site exists, it is on.
     off = not azure.registered() if lock else any(change["actions"] == ["create"] for _, change in moves(plan))
     if off:
@@ -597,7 +636,8 @@ def prepare_azure(token, env, run, send, ask, work, files, lock):
     there = served(host, files, ask) if host else {}
     print(*difference(files, there), sep="\n")
     print(f"The settings: {SETTINGS.name}, {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
-    return azure, terraform, settled(plan, files, there), terraform.mark(plan, files, there, env)
+    print(f"The deploy also has the site answer as {azure_name()[0]}, beside its azurestaticapps.net address, unless it does already.", flush=True)
+    return azure, terraform, settled(plan, files, there), terraform.mark(plan, files, there, env, azure_name())
 
 
 def look_azure(token, env, run, send, ask, work, files):
@@ -650,6 +690,7 @@ def apply_azure(token, env, run, send, ask, sleep, work, files, folder, agreed):
         azure("POST", f"{AZURE_SITE}/resetapikey", "2024-11-01", {"properties": {"shouldUpdateRepository": False}}, what="replace the key for uploads")
     print(f"https://{host}/")
     check_public(host, files, ask, sleep, writes=WRITES["azure"])
+    name_on_azure(azure, host, sleep)
 
 
 # Google

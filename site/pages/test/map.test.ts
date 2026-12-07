@@ -18,7 +18,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(197);
+    expect(RESOURCES.length).toBe(196);
     // What no cloud's blueprint draws: the domain's zone on Cloudflare, all of it, and nothing else.
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).map(key).toSorted()).toEqual(RESOURCES.filter((one) => one.stack === "dns/infra").map(key).toSorted());
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).length).toBe(8);
@@ -207,7 +207,7 @@ describe("A3, what lives on each cloud", () => {
     // And on which band each resource stands.
     const kinds = (stack: string) => Object.fromEntries(RESOURCES.filter((one) => one.stack === stack && !one.parent).map((one) => [`${one.type}.${one.name}`, kindOf(one.type, one.service)]));
     expect(kinds("site/infra/aws")).toEqual({ "aws_s3_bucket.site": "storage", "aws_cloudfront_origin_access_control.site": "site", "aws_cloudfront_function.edge": "site", "aws_cloudfront_function.headers": "site", "aws_cloudfront_distribution.site": "site" });
-    expect(kinds("site/infra/azure")).toEqual({ "azapi_resource.site": "site", "azapi_resource.domain": "site" });
+    expect(kinds("site/infra/azure")).toEqual({ "azapi_resource.site": "site" });
     expect(RESOURCES.find((one) => one.type === "aws_s3_bucket_server_side_encryption_configuration")!.settings).toEqual(['apply_server_side_encryption_by_default.sse_algorithm = "AES256"']);
   });
 

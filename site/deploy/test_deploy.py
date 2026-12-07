@@ -74,7 +74,7 @@ def state_of(cloud, place):
         return {"format_version": "1.0"}
     values = {
         "aws": {"aws_s3_bucket.site": {"bucket": place.get("bucket")}, "aws_cloudfront_distribution.site": {"id": place.get("distribution"), "domain_name": place.get("host")}},
-        "azure": {"azapi_resource.site": {"output": {"host": place.get("host")}}} | ({"azapi_resource.domain[0]": {"name": place["domain"]}} if place.get("domain") else {}),
+        "azure": {"azapi_resource.site": {"output": {"host": place.get("host")}}},
     }[cloud]
     return {"format_version": "1.0", "values": {"root_module": {"resources": [{"address": address, "values": value} for address, value in values.items()]}}}
 
@@ -114,6 +114,8 @@ class World:
         self.there, self.plans, self.registered, self.night = {}, [], "Registered", "success"
         self.rules = copy.deepcopy(RULES)
         self.site, self.extra, self.visits, self.newest = dict(FILES), {}, 0, "c0ffee"
+        # The site's own name on Azure, as Azure keeps it, and how many tries Azure takes to give a new name its token.
+        self.domain, self.token_after = None, 0
 
     # What is started on the machine.
     def run(self, command, env, **options):
@@ -213,6 +215,17 @@ class World:
         if path.endswith("/providers/Microsoft.Web/register"):
             self.registered = "Registered"
             return 200, {}, b"{}"
+        if "/customDomains/" in path:
+            assert path.endswith("/Microsoft.Web/staticSites/cloud-labs-site/customDomains/azure.oplf.dev"), path
+            if method == "GET":
+                if self.domain is None:
+                    return 404, {}, b'{"error": {"code": "NotFound"}}'
+                self.token_after -= 1
+                given = self.domain if self.token_after < 0 else {"properties": {"status": "Validating"}}
+                return 200, {}, json.dumps(given).encode()
+            assert method == "PUT" and json.loads(body) == {"properties": {"validationMethod": "dns-txt-token"}}, (method, body)
+            self.domain = {"name": "azure.oplf.dev", "properties": {"status": "Validating", "validationToken": TXT_TOKEN}}
+            return 202, {}, b""
         if path.endswith("/listSecrets"):
             return 200, {}, json.dumps({"properties": {"apiKey": UPLOAD_KEY}}).encode()
         assert path.endswith("/resetapikey") and json.loads(body) == {"properties": {"shouldUpdateRepository": False}}, url
@@ -252,6 +265,9 @@ class World:
 
     def sleep(self, seconds):
         self.slept += 1
+
+
+TXT_TOKEN = "_abc123def456ghi789jkl012mno345pq"
 
 
 class Deploy(unittest.TestCase):
@@ -509,81 +525,87 @@ class Deploy(unittest.TestCase):
                 self.assertEqual((code, self.changed(world), any(" plan " in line for line in world.ran)), (1, [], False))
                 self.assertIn("Stopped. AWS refused pricing-plan-manager list-subscriptions: ", output)
 
-    def test_azure_gets_its_own_name_only_once_dns_points_it_at_the_site(self):
-        host, name = AZURE_PLACE["host"], "azure.oplf.dev"
-
-        def dns(answers, status=0, ad=True, raw=None):
-            body = raw if raw is not None else json.dumps({"Status": status, "AD": ad, "Answer": answers}).encode()
-            return lambda url, method, real: (200, {}, body) if url.startswith(deploy.RESOLVER + "?") else real(url, method)
-
-        cname = lambda target: {"name": name + ".", "type": 5, "data": target}
-        for answer, expected in (
-            (dns([cname(host + ".")]), name),
-            (dns([cname(host.upper())]), name),
-            (None, None),
-            (dns([]), None),
-            (dns([cname("someone-else.azurestaticapps.net.")]), None),
-            (dns([cname(host + ".")], ad=False), name),
-            (dns([cname(host + ".")], status=2), None),
-            (dns([cname(host + "."), cname("other.example.")]), None),
-            (dns([{"name": name + ".", "type": 1, "data": "192.0.2.1"}]), None),
-            (dns(None, raw=b"not json"), None),
-            (dns(None, raw=b"[1]"), None),
-        ):
-            with self.subTest(expected=expected):
-                world = World("azure", plan=[], place=AZURE_PLACE)
-                if answer:
-                    world.ask = lambda url, method="GET", answer=answer, real=world.ask, world=world: world.asked.append(url) or answer(url, method, real)
-                code, output = self.go("look", world)
-                self.assertEqual((code, world.variables.get("TF_VAR_domain")), (0, expected), output)
-                self.assertIn(f"The name {name}: " + ("points at the site" if expected else "does not point at the site yet"), output)
-                self.assertIn(f"{deploy.RESOLVER}?name=azure.oplf.dev&type=CNAME", world.asked)
-        # Before there is a site there is nothing to point at, and nothing is asked.
+    def test_azure_answers_as_its_own_name_proven_by_a_txt(self):
+        proofs = 'For DNS_PROOFS: {"_dnsauth.azure": {"content": "%s", "type": "TXT"}}\n' % TXT_TOKEN
+        # The look says so, and its mark stands for the name too.
         world = World("azure")
         code, output = self.go("look", world)
-        self.assertEqual((code, world.variables.get("TF_VAR_domain"), [url for url in world.asked if "dns.google" in url]), (0, None, []), output)
-        # Once the site has it, it keeps it, whatever a resolver says, and DNS is not asked.
-        world = World("azure", plan=[], place=AZURE_PLACE | {"domain": name})
-        code, output = self.go("look", world)
-        self.assertEqual((code, world.variables.get("TF_VAR_domain"), [url for url in world.asked if "dns.google" in url]), (0, name, []), output)
-        self.assertIn(f"The name {name}: the site has it", output)
-        # Adding the name is a change a deploy may make; taking it away is not.
-        world = World("azure", plan=[change("azapi_resource.domain[0]", "create", after={"name": name}, unknown={"id": True})], place=AZURE_PLACE)
-        code, output = self.go("look", world)
+        self.assertIn("The deploy also has the site answer as azure.oplf.dev, beside its azurestaticapps.net address, unless it does already.\n", output)
+        self.assertFalse([path for _, path in world.sent if "customDomains" in path])
+        with unittest.mock.patch.object(deploy, "azure_name", lambda: ("azure.example.org", "_dnsauth.azure")):
+            self.go("look", World("azure"))
+        self.assertNotEqual(self.mark, self.looked("azure"))
+        # The first deploy adds it with TXT validation, never waits for Azure's operation, and prints the TXT for the zone.
+        world = World("azure")
+        world.token_after = 2
+        code, output = self.go("apply", world, self.looked("azure"))
         self.assertEqual(code, 0, output)
-        self.assertIn("     create azapi_resource.domain[0]\n", output)
-        world = World("azure", plan=[change("azapi_resource.domain[0]", "delete", before={"name": name})], place=AZURE_PLACE | {"domain": name})
-        code, output = self.go("look", world)
-        self.assertEqual(code, 1, output)
-        self.assertIn("azapi_resource.domain[0] would be deleted or replaced", output)
+        calls = [(method, path.rsplit("/", 1)[1]) for method, path in world.sent if "customDomains" in path]
+        self.assertEqual(calls, [("GET", "azure.oplf.dev"), ("PUT", "azure.oplf.dev"), ("GET", "azure.oplf.dev"), ("GET", "azure.oplf.dev"), ("GET", "azure.oplf.dev")])
+        self.assertTrue(output.endswith("azure.oplf.dev was added to the site.\nazure.oplf.dev: Validating.\n" + proofs), output)
+        self.assertNotIn("DNS_COPIES", output)
+        # The next ones add nothing. Each says how the name stands: the same until Azure has seen the TXT, then the CNAME.
+        mark = self.looked("azure", plan=[], place=AZURE_PLACE)
+        for state, ending in (
+            ("Validating", "azure.oplf.dev: Validating.\n" + proofs),
+            ("Ready", 'azure.oplf.dev: Ready.\nFor DNS_COPIES: {"azure": "%s"}\n' % AZURE_PLACE["host"]),
+            # A name that failed stays as it is, for a person to look at: never added again, never deleted.
+            ("Failed", "azure.oplf.dev: Failed.\nAzure gave up on azure.oplf.dev. A person deletes it in the portal (cloud-labs-site, Custom domains); the next deploy adds it again, with a new TXT.\n"),
+            ("Adding", "azure.oplf.dev: Adding.\n" + proofs),
+            ("Unhealthy", f"azure.oplf.dev: Unhealthy.\nAzure had azure.oplf.dev and says it is unhealthy: the CNAME in DNS_COPIES must point at {AZURE_PLACE['host']}, and the TXT stay in DNS_PROOFS.\n"),
+            # Being deleted by a person: nothing to ask of the zone.
+            ("Deleting", "azure.oplf.dev: Deleting.\n"),
+        ):
+            with self.subTest(state):
+                again = World("azure", plan=[], place=AZURE_PLACE)
+                again.domain = {"name": "azure.oplf.dev", "properties": {"status": state, "validationToken": TXT_TOKEN}}
+                again.token_after = -1
+                code, output = self.go("apply", again, mark)
+                self.assertEqual(code, 0, output)
+                self.assertEqual([method for method, path in again.sent if "customDomains" in path], ["GET"])
+                self.assertTrue(output.endswith("something sent to it: refused\n" + ending), output)
+                self.assertFalse([method for method, _ in again.sent if method == "DELETE"])
 
-    def test_a_visit_sends_the_query_too(self):
-        # The question to the resolver is all in the query; a visit that dropped it would never find the name.
-        sent = []
+    def test_the_name_on_azure_waits_a_minute_for_its_token_and_no_more(self):
+        world = World("azure")
+        world.token_after = 99
+        code, output = self.go("apply", world, self.looked("azure"))
+        self.assertEqual(code, 0, output)
+        self.assertTrue(output.endswith("azure.oplf.dev was added to the site.\nazure.oplf.dev: Validating.\nAzure has not given the TXT yet; the next deploy prints it.\n"), output)
+        self.assertEqual([method for method, path in world.sent if "customDomains" in path], ["GET", "PUT", *["GET"] * 12])
+        self.assertNotIn("DNS_PROOFS", output)
 
-        class Connection:
-            def __init__(self, netloc, timeout):
-                sent.append(netloc)
+    def test_the_name_on_azure_stops_on_what_it_cannot_print(self):
+        for given, expected in (
+            ({"properties": {"status": "Validating", "validationToken": "a b"}}, "not a state or a token"),
+            ({"properties": {"status": "::error::x", "validationToken": TXT_TOKEN}}, "not a state or a token"),
+            ({"properties": {"status": "Validating", "validationToken": "x" * 201}}, "not a state or a token"),
+        ):
+            with self.subTest(given):
+                world = World("azure")
+                world.domain, world.token_after = given, -1
+                code, output = self.go("apply", world, self.looked("azure"))
+                self.assertEqual(code, 1, output)
+                self.assertIn(expected, output)
+                self.assertNotIn("DNS_PROOFS", output)
+        for body in (b"not json", b"[1]"):
+            with self.subTest(body):
+                world = World("azure", customDomains=(200, {}, body))
+                code, output = self.go("apply", world, self.looked("azure"))
+                self.assertEqual(code, 1, output)
+                self.assertIn("Azure says something of the name that is not an object.", output)
+        for reply, expected in (((403, {}, b""), "Azure refused to say how azure.oplf.dev stands: HTTP 403. The site is live; the next deploy asks again."), ((409, {}, b""), "Azure refused to add azure.oplf.dev to the site: HTTP 409.")):
+            with self.subTest(reply):
+                world = World("azure", **({"customDomains": reply} if reply[0] == 403 else {}))
+                if reply[0] == 409:
+                    real = world.send
+                    world.send = lambda method, url, headers=None, body=None: reply if method == "PUT" and "customDomains" in url else real(method, url, headers, body)
+                code, output = self.go("apply", world, self.looked("azure"))
+                self.assertEqual(code, 1, output)
+                self.assertIn(expected, output)
 
-            def request(self, method, target, headers):
-                sent.append((method, target))
-
-            def getresponse(self):
-                return unittest.mock.Mock(status=200, headers={}, read=lambda: b"{}")
-
-            def close(self):
-                pass
-
-        with unittest.mock.patch.object(deploy.http.client, "HTTPSConnection", Connection):
-            self.assertEqual(deploy.visit(f"{deploy.RESOLVER}?name=azure.oplf.dev&type=CNAME")[0], 200)
-            deploy.visit("https://example.azurestaticapps.net/es/")
-        self.assertEqual(sent, ["dns.google", ("GET", "/resolve?name=azure.oplf.dev&type=CNAME"), "example.azurestaticapps.net", ("GET", "/es/")])
-
-    def test_the_name_is_the_one_of_the_dns_stack(self):
-        names = json.loads((deploy.SITE.parent / "dns" / "names.json").read_text())
-        self.assertEqual(deploy.own_name("azure"), f"{names['copies']['azure']['name']}.{names['domain']}")
-        self.assertEqual(deploy.own_name("azure"), "azure.oplf.dev")
-        self.assertEqual(names["copies"]["azure"]["ends"], ".azurestaticapps.net")
+    def test_the_name_on_azure_is_the_one_of_the_dns_stack(self):
+        self.assertEqual(deploy.azure_name(), ("azure.oplf.dev", "_dnsauth.azure"))
 
     def test_does_what_was_looked_at_on_azure(self):
         world = World("azure")
@@ -870,7 +892,7 @@ class Consistent(unittest.TestCase):
     def test_the_list_of_resources_is_the_stack(self):
         for cloud, expected in deploy.STACK.items():
             text = "".join(path.read_text() for path in (deploy.SITE / "infra" / cloud).glob("*.tf"))
-            self.assertEqual({".".join(found) for found in re.findall(r'^resource "(\w+)" "(\w+)"', text, re.M)}, {re.sub(r"\[.*\]$", "", address) for address in expected})
+            self.assertEqual({".".join(found) for found in re.findall(r'^resource "(\w+)" "(\w+)"', text, re.M)}, expected)
 
     def test_azure_is_told_to_send_the_headers(self):
         config = json.loads((deploy.SITE / "deploy" / "staticwebapp.config.json").read_text())
