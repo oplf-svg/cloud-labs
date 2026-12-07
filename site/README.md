@@ -62,6 +62,36 @@ looks end red if what is live is not what `main` says, because somebody has chan
 [test_deploy.py](deploy/test_deploy.py) and, for Google, [test_google.py](deploy/test_google.py).
 The very first deploy has to wait until the night run has succeeded once on its schedule.
 
+## The copy on Azure answers as azure.oplf.dev too
+
+Each deploy to Azure, after the upload and the check of what visitors get, has the static web app answer as `azure.oplf.dev`
+(the name from [dns/names.json](../dns/names.json)), beside its `*.azurestaticapps.net` address, which keeps working. It adds
+that custom domain once, with TXT validation (`dns-txt-token`), and from then on only says how it stands. It never waits for
+Azure's operation of the name (that ends only once the TXT is in the zone), never adds it a second time, never deletes it,
+and writes nothing outside Azure. The dns stack makes the records ([dns/README.md](../dns/README.md)), and its look allows a
+copy's name in `DNS_COPIES` only once the copy answers for it, so the order is, each step approved by the owner:
+
+1. A deploy to Azure adds the name and prints `For DNS_PROOFS: {"_dnsauth.azure": {"type": "TXT", "content": "…"}}`. Azure
+   makes the TXT within about a minute; if it is later, the next deploy prints it.
+2. The owner adds that to `DNS_PROOFS` and applies the dns stack: the TXT `_dnsauth.azure.oplf.dev`. Soon: Azure checks less
+   and less often, and gives up after about two days (`Failed`) if the TXT is not there.
+3. Azure sees the TXT and validates the name, usually within minutes, at times much later. Each deploy says how it stands;
+   once it is `Ready` it prints `For DNS_COPIES: {"azure": "<the site's host>"}`.
+4. The owner adds that to `DNS_COPIES` and applies the dns stack: the CNAME `azure.oplf.dev` → the site's host, not proxied.
+   Azure's free certificate for the name follows, and it is renewed only while this CNAME stays. Microsoft's pages on Static Web Apps name no CA; its pages on App
+   Service's and Container Apps' free certificates name DigiCert, which the zone's CAA allows. The first certificate will
+   show it.
+5. The dns stack's look is green once `https://azure.oplf.dev/files.txt` is the same as at the site's own address.
+
+Google's live step prints its record for `DNS_COPIES` only once the certificate is active. Azure's comes at `Ready`, which
+already means the name is proven by the TXT and held by this site, so nobody else can take it before the CNAME comes.
+
+If Azure gives up on the name (`Failed`, for example when the TXT came too late), the deploy says so: a person deletes the
+name in the portal (`cloud-labs-site` → Custom domains), and the next deploy adds it again, with a new TXT. The same is how it
+is taken away for good, after it is out of `DNS_COPIES` and `DNS_PROOFS`. Custom domains and their certificates cost nothing
+on the Free plan, which allows two. Until the receiver on Azure lets in `https://azure.oplf.dev` too
+(`PLATFORM_LIVE_ORIGINS` in live/), the pages there show no live feed: it accepts the azurestaticapps.net origin alone.
+
 ## The copy on Google: a preview first, then live
 
 The same build also goes to Firebase Hosting, in a Google Cloud project of its own that has no billing, so it can cost
@@ -145,8 +175,9 @@ the first. Until the receiver on AWS lets in `https://aws.oplf.dev` too, the pag
 
 ## Taking it down
 
-The pipelines never delete it. On Azure, delete the static web app `cloud-labs-site` in the resource group
-`rg-cloud-labs`. On AWS, in this order, so that it is never on without the plan:
+The pipelines never delete it. On Azure, first take `azure` out of `DNS_COPIES` and `DNS_PROOFS` and apply the dns stack,
+so that no name points at a host that someone else could take; then delete the static web app `cloud-labs-site` in the
+resource group `rg-cloud-labs`. On AWS, in this order, so that it is never on without the plan:
 
 1. Disable the distribution.
 2. Cancel the plan. In the kind of account above, add `pricingplanmanager:CancelSubscription` to the same statement first.
