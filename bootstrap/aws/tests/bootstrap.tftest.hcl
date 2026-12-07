@@ -853,14 +853,15 @@ run "site_apart" {
       jsondecode(aws_iam_policy.site_apart.policy).Statement == [{
         Sid       = "OnlyLookAtTheSite"
         Effect    = "Deny"
-        NotAction = ["cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*", "wafv2:Get*", "wafv2:List*"]
+        NotAction = ["acm:Describe*", "acm:Get*", "acm:List*", "cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*", "wafv2:Get*", "wafv2:List*"]
         Resource = [
           "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:distribution/*",
           "arn:aws:cloudfront::111122223333:origin-access-control/*", "arn:aws:wafv2:us-east-1:111122223333:global/*",
+          "arn:aws:acm:us-east-1:111122223333:certificate/*",
         ]
       }]
     )
-    error_message = "The others may only look at the site's bucket and files, its distribution (any: no tag condition to trust), its function, the access controls and the free plan's firewall."
+    error_message = "The others may only look at the site's bucket and files, its distribution (any: no tag condition to trust), its function, the access controls, the free plan's firewall and the certificate of its name."
   }
 
   # What changes the site is not a look: each of these is refused to the others.
@@ -871,6 +872,8 @@ run "site_apart" {
         "cloudfront:UpdateDistribution", "cloudfront:DeleteDistribution", "cloudfront:CreateInvalidation", "cloudfront:TagResource", "cloudfront:UntagResource",
         "cloudfront:UpdateFunction", "cloudfront:PublishFunction", "cloudfront:DeleteFunction", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl",
         "cloudfront:AssociateDistributionWebACL", "wafv2:UpdateWebACL", "wafv2:PutLoggingConfiguration", "wafv2:DeleteWebACL", "wafv2:AssociateWebACL",
+        "acm:DeleteCertificate", "acm:RequestCertificate", "acm:ImportCertificate", "acm:RenewCertificate", "acm:ExportCertificate", "acm:UpdateCertificateOptions",
+        "acm:AddTagsToCertificate", "acm:RemoveTagsFromCertificate",
       ] : !anytrue([for d in one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheSite"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
     ])
     error_message = "A change of the site counts as a look."
@@ -878,13 +881,13 @@ run "site_apart" {
 
   assert {
     condition = (
-      # No exception: not even the receiver's roles.
+      # No exception: not even the receiver's roles. All of the site but its certificate, for which the boundary has no room.
       one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if try(s.Action, "") == "*" && !can(s.Condition) && try(s.Resource, "") != "*"]) == {
         Effect   = "Deny"
         Action   = "*"
-        Resource = one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"])
+        Resource = [for r in one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"]) : r if r != "arn:aws:acm:us-east-1:111122223333:certificate/*"]
       }
     )
-    error_message = "No role that a pipeline makes may do anything to the site, the receiver's roles included."
+    error_message = "No role that a pipeline makes may do anything to the site (but its certificate, which ACM keeps while it is used), the receiver's roles included."
   }
 }

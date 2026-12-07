@@ -14,7 +14,8 @@ export type Glyph = "cdn" | "function" | "bucket" | "app" | "key" | "database" |
 
 /** Where each resource goes: the first rule that matches its stack, type and name. A resource that none matches stops the build. */
 export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?: RegExp; node: string; place: Layer | Platform; glyph: Glyph; product: string; icon?: IconName }[] = [
-  { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_(?:distribution|origin_access_control)$/, node: "cdn", place: "delivery", glyph: "cdn", product: "Amazon CloudFront", icon: "aws-cloudfront" },
+  // With the certificate of the copy's own name, which only the distribution uses.
+  { stack: /^site\/infra\/aws$/, type: /^(?:aws_cloudfront_(?:distribution|origin_access_control)|aws_acm_certificate)$/, node: "cdn", place: "delivery", glyph: "cdn", product: "Amazon CloudFront", icon: "aws-cloudfront" },
   { stack: /^site\/infra\/aws$/, type: /^aws_cloudfront_function$/, node: "edge", place: "compute", glyph: "function", product: "CloudFront Functions", icon: "aws-cloudfront-functions" },
   { stack: /^site\/infra\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "files", place: "data", glyph: "bucket", product: "Amazon S3", icon: "aws-s3" },
   { stack: /^site\/infra\/azure$/, type: /^azapi_resource$/, node: "app", place: "delivery", glyph: "app", product: "Azure Static Web Apps", icon: "azure-static-web-apps" },

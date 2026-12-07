@@ -68,11 +68,11 @@ def with_list(files):
     return files | {deploy.LIST: deploy.listing(files)}
 
 
-def state_of(cloud, place):
+def state_of(cloud, place, more=None):
     """What Terraform says about the resources that exist."""
     if not place:
         return {"format_version": "1.0"}
-    values = {
+    values = (more or {}) | {
         "aws": {"aws_s3_bucket.site": {"bucket": place.get("bucket")}, "aws_cloudfront_distribution.site": {"id": place.get("distribution"), "domain_name": place.get("host")}},
         "azure": {"azapi_resource.site": {"output": {"host": place.get("host")}}},
     }[cloud]
@@ -114,6 +114,8 @@ class World:
         self.there, self.plans, self.registered, self.night = {}, [], "Registered", "success"
         self.rules = copy.deepcopy(RULES)
         self.site, self.extra, self.visits, self.newest = dict(FILES), {}, 0, "c0ffee"
+        # More of the state, such as the certificate of the copy's own name.
+        self.more = {}
 
     # What is started on the machine.
     def run(self, command, env, **options):
@@ -152,7 +154,7 @@ class World:
     def terraform(self, arguments, env):
         self.variables = {name: value for name, value in env.items() if name.startswith("TF_VAR_")}
         if arguments == ["show", "-json"]:
-            return json.dumps(state_of(self.cloud, self.place))
+            return json.dumps(state_of(self.cloud, self.place, self.more))
         if arguments[0] == "show":
             return json.dumps(self.plan)
         if arguments[0] == "apply":
@@ -459,7 +461,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(json.loads(world.variables["TF_VAR_addresses"]), ["/", "/_astro/Page.abc.css", "/builds/react/main.js", "/es/", "/favicon.svg", "/files.txt", "/proof/", "/robots.txt"])
         # It is off, so nobody is told that it works.
         self.assertEqual((world.variables["TF_VAR_on_free_plan"], world.visits), ("false", 0))
-        self.assertIn("9 files are there, 0 were removed.\nThe distribution is off until it is on the free plan, so nothing is public yet.", output)
+        self.assertIn("9 files are there, 0 were removed.\nThe distribution is off until it is on the free plan, so nothing is public yet. See site/README.md.\naws.oplf.dev: there is no certificate yet.\n", output)
 
     def test_removes_what_was_shown_to_be_removed(self):
         def world():
@@ -472,6 +474,27 @@ class Deploy(unittest.TestCase):
         code, output = self.go("apply", now, self.mark)
         self.assertEqual((code, set(now.there)), (0, set(FILES)))
         self.assertIn("9 files are there, 1 were removed.\n", output)
+
+    def test_the_name_is_said_last_and_never_holds_up_the_pages(self):
+        free = {"planTier": "FREE", "status": "ACTIVE", "resourceArns": [f"arn:aws:cloudfront::{ACCOUNT}:distribution/{AWS_PLACE['distribution']}"]}
+        for status, code in (("PENDING_VALIDATION", 0), ("VALIDATION_TIMED_OUT", 1)):
+            with self.subTest(status=status):
+                world = World("aws", plan=[SWITCHED_ON], place=AWS_PLACE)
+                world.plans, world.more = [free], certificate(status)
+                self.go("look", world)
+                world = World("aws", plan=[SWITCHED_ON], place=AWS_PLACE)
+                world.plans, world.more = [free], certificate(status)
+                got, output = self.go("apply", world, self.mark)
+                self.assertEqual(got, code, output)
+                # The files, their invalidation and their check come first, whatever ACM says.
+                self.assertEqual(len([line for line in world.ran if "put-object" in line]), len(FILES))
+                self.assertTrue(any("create-invalidation" in line for line in world.ran))
+                self.assertIn("ok   8 addresses with the bytes that were built: all\n", output)
+                after = output.split("ok   8 addresses with the bytes that were built: all\n", 1)[1]
+                if code == 0:
+                    self.assertIn("aws.oplf.dev: ACM waits for its record. In the dns stack's DNS_PROOFS: ", after)
+                else:
+                    self.assertIn("ACM's certificate is VALIDATION_TIMED_OUT. A person looks at it.", after)
 
     def test_is_on_only_while_it_is_on_the_free_plan(self):
         free = {"planTier": "FREE", "status": "ACTIVE", "resourceArns": [f"arn:aws:cloudfront::{ACCOUNT}:distribution/{AWS_PLACE['distribution']}", f"arn:aws:wafv2:us-east-1:{ACCOUNT}:global/webacl/x/y"]}
@@ -896,6 +919,57 @@ class Visit(unittest.TestCase):
             server.shutdown()
             server.server_close()
         self.assertEqual(deploy.visit(f"http://127.0.0.1:{server.server_address[1]}/"), (0, {}, b""))
+
+
+RECORD = "_0123456789abcdef0123456789abcdef.aws.oplf.dev."
+VALUE = "_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws."
+
+
+def certificate(status="PENDING_VALIDATION", **option):
+    found = {"domain_name": "aws.oplf.dev", "resource_record_name": RECORD, "resource_record_type": "CNAME", "resource_record_value": VALUE} | option
+    return {"aws_acm_certificate.site": {"status": status, "domain_validation_options": [found]}}
+
+
+class NameOnAws(unittest.TestCase):
+    """aws.oplf.dev: the record that ACM waits for, in the form of the dns stack's DNS_PROOFS, until the name is served."""
+
+    def test_the_name_is_the_one_of_the_stack_and_of_the_zone(self):
+        names = json.loads((deploy.SITE.parent / "dns" / "names.json").read_text())
+        self.assertEqual(deploy.NAME_ON_AWS, f"{names['copies']['aws']['name']}.{names['domain']}")
+        self.assertRegex((deploy.SITE / "infra" / "aws" / "main.tf").read_text(), rf'(?m)^\s*name\s*=\s*"{re.escape(deploy.NAME_ON_AWS)}"$')
+        self.assertTrue(set(names["caa"]["aws"]) >= {"amazon.com", "amazontrust.com", "awstrust.com", "amazonaws.com"})
+
+    def test_a_pending_certificate_gives_the_proof_for_dns_proofs(self):
+        said = deploy.name_on_aws(certificate())
+        self.assertEqual(said, 'aws.oplf.dev: ACM waits for its record. In the dns stack\'s DNS_PROOFS: '
+                               '{"_0123456789abcdef0123456789abcdef.aws": {"content": "_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws", "type": "CNAME"}}')
+        proofs = json.loads(said.split("DNS_PROOFS: ", 1)[1])
+        # What the dns stack takes: a CNAME under a lower-case name below the domain (dns/infra/variables.tf).
+        for name, proof in proofs.items():
+            self.assertRegex(name, r"^[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$")
+            self.assertEqual(proof["type"], "CNAME")
+            self.assertFalse(proof["content"].endswith("."))
+
+    def test_issued_says_whether_the_name_is_served(self):
+        issued = certificate("ISSUED")
+        self.assertIn("The next deploy adds the name", deploy.name_on_aws(issued))
+        served = issued | {"aws_cloudfront_distribution.site": {"aliases": ["aws.oplf.dev"]}}
+        self.assertEqual(deploy.name_on_aws(served), "aws.oplf.dev: ACM's certificate is issued, and the distribution answers for the name.")
+        self.assertEqual(deploy.name_on_aws({}), "aws.oplf.dev: there is no certificate yet.")
+
+    def test_anything_else_is_red(self):
+        for known in (certificate("EXPIRED"), certificate("FAILED"), certificate("REVOKED"), certificate(None), certificate("x; rm -rf"),
+                      certificate(domain_name="oplf.dev"), certificate(domain_name="*.oplf.dev"), certificate(resource_record_type="TXT"),
+                      certificate(resource_record_name="_0123456789abcdef0123456789abcdef.azure.oplf.dev."),
+                      certificate(resource_record_name="www.aws.oplf.dev."), certificate(resource_record_value="attacker.example.com."),
+                      certificate(resource_record_value="_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws.example.com."),
+                      {"aws_acm_certificate.site": {"status": "PENDING_VALIDATION", "domain_validation_options": []}},
+                      {"aws_acm_certificate.site": {"status": "PENDING_VALIDATION", "domain_validation_options": certificate()["aws_acm_certificate.site"]["domain_validation_options"] + certificate(resource_record_name="_" + "a" * 32 + ".aws.oplf.dev.")["aws_acm_certificate.site"]["domain_validation_options"]}},
+                      certificate("VALIDATION_TIMED_OUT")):
+            with self.subTest(known=known), self.assertRaises(deploy.Stop) as stopped:
+                deploy.name_on_aws(known)
+            self.assertNotIn("rm -rf", str(stopped.exception))
+            self.assertNotIn("attacker", str(stopped.exception))
 
 
 if __name__ == "__main__":

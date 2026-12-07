@@ -16,6 +16,30 @@ mock_provider "aws" {
   }
 }
 
+# As ACM says once the record is in the zone.
+mock_provider "aws" {
+  alias = "issued"
+
+  mock_resource "aws_acm_certificate" {
+    defaults = {
+      arn    = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      status = "ISSUED"
+    }
+  }
+}
+
+# The same stand-in, for the certificate in us-east-1. As ACM makes it: waiting for its record.
+mock_provider "aws" {
+  alias = "us_east_1"
+
+  mock_resource "aws_acm_certificate" {
+    defaults = {
+      arn    = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      status = "PENDING_VALIDATION"
+    }
+  }
+}
+
 # Two functions, each with an address of its own, so that a test can tell which one comes where.
 override_resource {
   target = aws_cloudfront_function.headers
@@ -210,5 +234,48 @@ run "refuses_another_kind_of_account" {
 
   variables {
     account_id = "my account"
+  }
+}
+
+# aws.oplf.dev: a certificate of ACM for that one name, proven by DNS. Until ACM says ISSUED the distribution keeps only its own
+# *.cloudfront.net name and CloudFront's certificate, so a deploy never waits for the zone and never serves a name it cannot prove.
+run "the_name_waits_for_its_certificate" {
+  assert {
+    condition = (
+      aws_acm_certificate.site.domain_name == "aws.oplf.dev"
+      && aws_acm_certificate.site.validation_method == "DNS"
+
+    )
+    error_message = "The certificate is for aws.oplf.dev alone, proven by DNS."
+  }
+
+  assert {
+    condition = (
+      length(aws_cloudfront_distribution.site.aliases) == 0
+      && one(aws_cloudfront_distribution.site.viewer_certificate).cloudfront_default_certificate
+      && one(aws_cloudfront_distribution.site.viewer_certificate).acm_certificate_arn == null
+    )
+    error_message = "While ACM waits, the distribution answers only for its own name, with CloudFront's certificate."
+  }
+}
+
+run "the_name_is_served_once_acm_has_issued" {
+  # A state of its own: in the shared one the certificate is already there, still waiting, and a stand-in never refreshes it.
+  state_key = "issued"
+
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.issued
+  }
+
+  assert {
+    condition = (
+      aws_cloudfront_distribution.site.aliases == toset(["aws.oplf.dev"])
+      && one(aws_cloudfront_distribution.site.viewer_certificate).cloudfront_default_certificate == null
+      && one(aws_cloudfront_distribution.site.viewer_certificate).acm_certificate_arn == "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      && one(aws_cloudfront_distribution.site.viewer_certificate).ssl_support_method == "sni-only"
+      && one(aws_cloudfront_distribution.site.viewer_certificate).minimum_protocol_version == "TLSv1.2_2021"
+    )
+    error_message = "Once issued: the name, ACM's certificate from us-east-1, by SNI only (no dedicated addresses, which cost money), TLS 1.2 at least."
   }
 }

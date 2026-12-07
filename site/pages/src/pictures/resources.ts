@@ -28,6 +28,8 @@ export const KINDS: [RegExp, Kind][] = [
   [/^google_storage_bucket(?:_iam_policy)?$/, "storage"],
   [/^google_bigquery_dataset(?:_iam_member)?$/, "storage"],
   [/^aws_cloudfront_(?:distribution|function|origin_access_control)$/, "site"],
+  // The certificate of the copy's own name (aws.oplf.dev), which CloudFront takes from ACM in us-east-1.
+  [/^aws_acm_certificate$/, "site"],
   [/^aws_lambda_(?:function|function_url|permission)$/, "app"],
   [/^aws_dynamodb_table$/, "storage"],
   [/^aws_(?:cloudwatch_(?:log_group|metric_alarm|event_rule|event_target)|ssm_document|sns_topic|sns_topic_policy)$/, "watch"],
