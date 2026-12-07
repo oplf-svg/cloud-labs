@@ -239,14 +239,24 @@ run "refuses_another_kind_of_account" {
 
 # aws.oplf.dev: a certificate of ACM for that one name, proven by DNS. Until ACM says ISSUED the distribution keeps only its own
 # *.cloudfront.net name and CloudFront's certificate, so a deploy never waits for the zone and never serves a name it cannot prove.
-run "the_name_waits_for_its_certificate" {
+# The front door, oplf.dev: a second certificate for both names, which the distribution takes once ACM has issued it.
+run "the_names_wait_for_their_certificates" {
   assert {
     condition = (
       aws_acm_certificate.site.domain_name == "aws.oplf.dev"
+      && length(coalesce(aws_acm_certificate.site.subject_alternative_names, [])) <= 1
       && aws_acm_certificate.site.validation_method == "DNS"
-
     )
-    error_message = "The certificate is for aws.oplf.dev alone, proven by DNS."
+    error_message = "The first certificate is for aws.oplf.dev alone, proven by DNS."
+  }
+
+  assert {
+    condition = (
+      aws_acm_certificate.front.domain_name == "oplf.dev"
+      && toset(aws_acm_certificate.front.subject_alternative_names) == toset(["aws.oplf.dev"])
+      && aws_acm_certificate.front.validation_method == "DNS"
+    )
+    error_message = "The front door's certificate is for oplf.dev and aws.oplf.dev, and nothing else, proven by DNS."
   }
 
   assert {
@@ -259,13 +269,21 @@ run "the_name_waits_for_its_certificate" {
   }
 }
 
-run "the_name_is_served_once_acm_has_issued" {
-  # A state of its own: in the shared one the certificate is already there, still waiting, and a stand-in never refreshes it.
-  state_key = "issued"
+run "the_copys_name_is_served_while_the_front_door_waits" {
+  # A state of its own: in the shared one the certificates are already there, still waiting, and a stand-in never refreshes them.
+  state_key = "copy"
 
   providers = {
     aws           = aws
     aws.us_east_1 = aws.issued
+  }
+
+  override_resource {
+    target = aws_acm_certificate.front
+    values = {
+      arn    = "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+      status = "PENDING_VALIDATION"
+    }
   }
 
   assert {
@@ -276,6 +294,70 @@ run "the_name_is_served_once_acm_has_issued" {
       && one(aws_cloudfront_distribution.site.viewer_certificate).ssl_support_method == "sni-only"
       && one(aws_cloudfront_distribution.site.viewer_certificate).minimum_protocol_version == "TLSv1.2_2021"
     )
-    error_message = "Once issued: the name, ACM's certificate from us-east-1, by SNI only (no dedicated addresses, which cost money), TLS 1.2 at least."
+    error_message = "With only the first issued: aws.oplf.dev, with its certificate from us-east-1, by SNI only (no dedicated addresses, which cost money), TLS 1.2 at least."
+  }
+}
+
+run "both_names_are_served_once_acm_has_issued_the_front_doors" {
+  state_key = "front"
+
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.issued
+  }
+
+  # An address of its own, so that a test can tell which certificate the distribution takes.
+  override_resource {
+    target = aws_acm_certificate.front
+    values = {
+      arn    = "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+      status = "ISSUED"
+    }
+  }
+
+  assert {
+    condition = (
+      aws_cloudfront_distribution.site.aliases == toset(["oplf.dev", "aws.oplf.dev"])
+      && one(aws_cloudfront_distribution.site.viewer_certificate).cloudfront_default_certificate == null
+      && one(aws_cloudfront_distribution.site.viewer_certificate).acm_certificate_arn == "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+      && one(aws_cloudfront_distribution.site.viewer_certificate).ssl_support_method == "sni-only"
+      && one(aws_cloudfront_distribution.site.viewer_certificate).minimum_protocol_version == "TLSv1.2_2021"
+    )
+    error_message = "Once the front door's certificate is issued: both names, with that certificate, by SNI only, TLS 1.2 at least."
+  }
+}
+
+run "the_front_door_alone_still_serves_both_names" {
+  # The first certificate expired, as it will once nothing uses it: the front door's covers both names.
+  state_key = "expired"
+
+  providers = {
+    aws           = aws
+    aws.us_east_1 = aws.issued
+  }
+
+  # An address of its own, so that a test can tell which certificate the distribution takes.
+  override_resource {
+    target = aws_acm_certificate.front
+    values = {
+      arn    = "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+      status = "ISSUED"
+    }
+  }
+
+  override_resource {
+    target = aws_acm_certificate.site
+    values = {
+      arn    = "arn:aws:acm:us-east-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+      status = "EXPIRED"
+    }
+  }
+
+  assert {
+    condition = (
+      aws_cloudfront_distribution.site.aliases == toset(["oplf.dev", "aws.oplf.dev"])
+      && one(aws_cloudfront_distribution.site.viewer_certificate).acm_certificate_arn == "arn:aws:acm:us-east-1:111122223333:certificate/11111111-1111-1111-1111-111111111111"
+    )
+    error_message = "The front door's certificate alone serves both names."
   }
 }

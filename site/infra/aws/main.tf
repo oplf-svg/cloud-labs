@@ -146,15 +146,24 @@ resource "aws_cloudfront_function" "edge" {
 # the apply, for the dns stack's variable DNS_PROOFS (dns/README.md). Until ACM says ISSUED the distribution keeps only its own
 # *.cloudfront.net name, which stays in any case; the first deploy after that adds the name. Nothing waits in between.
 #
-# The apex (the front door) later: a second certificate, for both names, next to this one (and in the deploy's STACK), proven the
-# same way; then the distribution points at it. A certificate's names never change in place: ACM would replace it, and a deploy
-# never replaces or deletes, so this one is removed afterwards by a person, if at all. If ACM ever stops calling this one ISSUED
-# (it expires because its record left the zone), the name falls back to nothing here, and the dns stack's look of the name is red.
+# The front door, oplf.dev, comes through Cloudflare's proxy, which asks this distribution for oplf.dev itself: Cloudflare sends
+# that name as Host and in TLS (SNI), and checks the certificate against it (Full strict). Only its Enterprise plan can send
+# another name. So the distribution answers for the apex too, with a second certificate, for both names, proven the same way
+# (ACM keeps one record per name in an account, so aws.oplf.dev's stays as it is and only the apex's is new). Once ACM says
+# ISSUED, the distribution moves to it and takes both names. A certificate's names never change in place: ACM would replace
+# it, and a deploy never replaces or deletes. So the first one stays; nothing uses it any more, ACM then no longer renews it,
+# and the deploy no longer looks at it. If ACM ever stops calling the one in use ISSUED (it expires because its records left
+# the zone), the names fall back to what is left here, and the dns stack's look of the names is red.
 locals {
-  name = "aws.oplf.dev"
+  name  = "aws.oplf.dev"
+  front = "oplf.dev"
 
-  # Known only after a refresh: in the plan that makes the certificate it is not, and the apply then finds it pending.
-  certified = aws_acm_certificate.site.status == "ISSUED"
+  # Known only after a refresh: in the plan that makes a certificate it is not, and the apply then finds it pending.
+  certified       = aws_acm_certificate.site.status == "ISSUED"
+  front_certified = aws_acm_certificate.front.status == "ISSUED"
+
+  aliases     = local.front_certified ? [local.front, local.name] : local.certified ? [local.name] : []
+  certificate = local.front_certified ? aws_acm_certificate.front.arn : local.certified ? aws_acm_certificate.site.arn : null
 }
 
 resource "aws_acm_certificate" "site" {
@@ -171,11 +180,26 @@ resource "aws_acm_certificate" "site" {
   }
 }
 
+resource "aws_acm_certificate" "front" {
+  provider                  = aws.us_east_1
+  domain_name               = local.front
+  subject_alternative_names = [local.name]
+  validation_method         = "DNS"
+
+  lifecycle {
+    # The apex itself, and the copy's name right under it: never a wildcard, never a name of someone else's.
+    precondition {
+      condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?\\.[a-z]{2,63}$", local.front)) && endswith(local.name, ".${local.front}")
+      error_message = "The front door has to be a plain apex, with the copy's name under it."
+    }
+  }
+}
+
 # Switched off until it is on the free plan, because without the plan a flood of requests would cost money.
 resource "aws_cloudfront_distribution" "site" {
   enabled         = var.on_free_plan
   comment         = "cloud-labs site"
-  aliases         = local.certified ? [local.name] : []
+  aliases         = local.aliases
   http_version    = "http2and3"
   is_ipv6_enabled = true
 
@@ -222,10 +246,10 @@ resource "aws_cloudfront_distribution" "site" {
   # Its own *.cloudfront.net name keeps CloudFront's certificate whatever this says.
   viewer_certificate {
     # Left out, not false, next to ACM's: the provider takes the two as conflicting when both are set.
-    cloudfront_default_certificate = local.certified ? null : true
-    acm_certificate_arn            = local.certified ? aws_acm_certificate.site.arn : null
-    ssl_support_method             = local.certified ? "sni-only" : null
-    minimum_protocol_version       = local.certified ? "TLSv1.2_2021" : "TLSv1"
+    cloudfront_default_certificate = local.certificate == null ? true : null
+    acm_certificate_arn            = local.certificate
+    ssl_support_method             = local.certificate == null ? null : "sni-only"
+    minimum_protocol_version       = local.certificate == null ? "TLSv1" : "TLSv1.2_2021"
   }
 
   lifecycle {

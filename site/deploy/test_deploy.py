@@ -477,7 +477,7 @@ class Deploy(unittest.TestCase):
         self.assertEqual(json.loads(world.variables["TF_VAR_addresses"]), ["/", "/_astro/Page.abc.css", "/builds/react/main.js", "/es/", "/favicon.svg", "/files.txt", "/proof/", "/robots.txt"])
         # It is off, so nobody is told that it works.
         self.assertEqual((world.variables["TF_VAR_on_free_plan"], world.visits), ("false", 0))
-        self.assertIn("9 files are there, 0 were removed.\nThe distribution is off until it is on the free plan, so nothing is public yet. See site/README.md.\naws.oplf.dev: there is no certificate yet.\n", output)
+        self.assertIn("9 files are there, 0 were removed.\nThe distribution is off until it is on the free plan, so nothing is public yet. See site/README.md.\naws.oplf.dev: there is no certificate yet.\noplf.dev and aws.oplf.dev: there is no certificate yet.\n", output)
 
     def test_removes_what_was_shown_to_be_removed(self):
         def world():
@@ -1021,6 +1021,10 @@ class Visit(unittest.TestCase):
 
 RECORD = "_0123456789abcdef0123456789abcdef.aws.oplf.dev."
 VALUE = "_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws."
+APEX_RECORD = "_00112233445566778899aabbccddeeff.oplf.dev."
+APEX_VALUE = "_ffeeddccbbaa99887766554433221100.xdtvxvqtdh.acm-validations.aws."
+PROOF = '"_0123456789abcdef0123456789abcdef.aws": {"content": "_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws", "type": "CNAME"}'
+APEX_PROOF = '"_00112233445566778899aabbccddeeff": {"content": "_ffeeddccbbaa99887766554433221100.xdtvxvqtdh.acm-validations.aws", "type": "CNAME"}'
 
 
 def certificate(status="PENDING_VALIDATION", **option):
@@ -1028,32 +1032,67 @@ def certificate(status="PENDING_VALIDATION", **option):
     return {"aws_acm_certificate.site": {"status": status, "domain_validation_options": [found]}}
 
 
+def front(status="PENDING_VALIDATION", **option):
+    apex = {"domain_name": "oplf.dev", "resource_record_name": APEX_RECORD, "resource_record_type": "CNAME", "resource_record_value": APEX_VALUE} | option
+    copy = {"domain_name": "aws.oplf.dev", "resource_record_name": RECORD, "resource_record_type": "CNAME", "resource_record_value": VALUE}
+    return {"aws_acm_certificate.front": {"status": status, "domain_validation_options": [apex, copy]}}
+
+
+def serving(*names):
+    return {"aws_cloudfront_distribution.site": {"aliases": list(names)}}
+
+
 class NameOnAws(unittest.TestCase):
-    """aws.oplf.dev: the record that ACM waits for, in the form of the dns stack's DNS_PROOFS, until the name is served."""
+    """aws.oplf.dev and the front door oplf.dev: the records that ACM waits for, in the form of the dns stack's DNS_PROOFS, until
+    the names are served."""
 
-    def test_the_name_is_the_one_of_the_stack_and_of_the_zone(self):
+    def test_the_names_are_the_ones_of_the_stack_and_of_the_zone(self):
         names = json.loads((deploy.SITE.parent / "dns" / "names.json").read_text())
+        main = (deploy.SITE / "infra" / "aws" / "main.tf").read_text()
         self.assertEqual(deploy.NAME_ON_AWS, f"{names['copies']['aws']['name']}.{names['domain']}")
-        self.assertRegex((deploy.SITE / "infra" / "aws" / "main.tf").read_text(), rf'(?m)^\s*name\s*=\s*"{re.escape(deploy.NAME_ON_AWS)}"$')
+        self.assertEqual(deploy.FRONT_DOOR, names["domain"])
+        self.assertRegex(main, rf'(?m)^\s*name\s*=\s*"{re.escape(deploy.NAME_ON_AWS)}"$')
+        self.assertRegex(main, rf'(?m)^\s*front\s*=\s*"{re.escape(deploy.FRONT_DOOR)}"$')
         self.assertTrue(set(names["caa"]["aws"]) >= {"amazon.com", "amazontrust.com", "awstrust.com", "amazonaws.com"})
+        # Every certificate of the stack is one that the deploy reads, and may be made.
+        self.assertEqual(set(re.findall(r'(?m)^resource "aws_acm_certificate" "([a-z_]+)"', main)), {a.split(".")[1] for a in deploy.CERTIFICATES})
+        self.assertTrue(set(deploy.CERTIFICATES) <= deploy.STACK["aws"])
 
-    def test_a_pending_certificate_gives_the_proof_for_dns_proofs(self):
-        said = deploy.name_on_aws(certificate())
-        self.assertEqual(said, 'aws.oplf.dev: ACM waits for its record. In the dns stack\'s DNS_PROOFS: '
-                               '{"_0123456789abcdef0123456789abcdef.aws": {"content": "_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws", "type": "CNAME"}}')
-        proofs = json.loads(said.split("DNS_PROOFS: ", 1)[1])
-        # What the dns stack takes: a CNAME under a lower-case name below the domain (dns/infra/variables.tf).
-        for name, proof in proofs.items():
-            self.assertRegex(name, r"^[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$")
-            self.assertEqual(proof["type"], "CNAME")
-            self.assertFalse(proof["content"].endswith("."))
+    def test_pending_certificates_give_the_proofs_for_dns_proofs(self):
+        said = deploy.names_on_aws(certificate() | front())
+        self.assertEqual(said.splitlines(), [
+            "aws.oplf.dev: ACM waits for its record. In the dns stack's DNS_PROOFS: {" + PROOF + "}",
+            "oplf.dev and aws.oplf.dev: ACM waits for its records. In the dns stack's DNS_PROOFS: {" + APEX_PROOF + ", " + PROOF + "}",
+        ])
+        for line in said.splitlines():
+            proofs = json.loads(line.split("DNS_PROOFS: ", 1)[1])
+            # What the dns stack takes: a CNAME under a lower-case name below the domain, never at a copy's own name.
+            for name, proof in proofs.items():
+                self.assertRegex(name, r"^[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$")
+                self.assertNotIn(name, ("aws", "azure", "gcp"))
+                self.assertEqual(proof["type"], "CNAME")
+                self.assertFalse(proof["content"].endswith("."))
 
-    def test_issued_says_whether_the_name_is_served(self):
-        issued = certificate("ISSUED")
-        self.assertIn("The next deploy adds the name", deploy.name_on_aws(issued))
-        served = issued | {"aws_cloudfront_distribution.site": {"aliases": ["aws.oplf.dev"]}}
-        self.assertEqual(deploy.name_on_aws(served), "aws.oplf.dev: ACM's certificate is issued, and the distribution answers for the name.")
-        self.assertEqual(deploy.name_on_aws({}), "aws.oplf.dev: there is no certificate yet.")
+    def test_issued_says_whether_the_names_are_served(self):
+        self.assertEqual(deploy.names_on_aws({}).splitlines(), ["aws.oplf.dev: there is no certificate yet.", "oplf.dev and aws.oplf.dev: there is no certificate yet."])
+        self.assertEqual(deploy.names_on_aws(certificate("ISSUED") | front() | serving("aws.oplf.dev")).splitlines()[0],
+                         "aws.oplf.dev: ACM's certificate is issued, and the distribution answers for the name.")
+        self.assertIn("The next deploy gives the name to the distribution.", deploy.names_on_aws(certificate("ISSUED")))
+        self.assertEqual(deploy.names_on_aws(certificate("ISSUED") | front("ISSUED") | serving("aws.oplf.dev")).splitlines(), [
+            "aws.oplf.dev: ACM's certificate is issued, and the distribution answers for the name.",
+            "oplf.dev and aws.oplf.dev: ACM's certificate is issued. The next deploy gives both names to the distribution.",
+        ])
+
+    def test_once_the_front_door_serves_both_the_first_certificate_may_end(self):
+        for first in (certificate("ISSUED"), certificate("EXPIRED"), certificate("INACTIVE"), {}):
+            with self.subTest(first=first):
+                self.assertEqual(deploy.names_on_aws(first | front("ISSUED") | serving("oplf.dev", "aws.oplf.dev")).splitlines(), [
+                    "aws.oplf.dev: served with the certificate of oplf.dev. The first one is no longer used.",
+                    "oplf.dev and aws.oplf.dev: ACM's certificate is issued, and the distribution answers for both names.",
+                ])
+        # Not before: while the distribution still uses the first, its end is red.
+        with self.assertRaises(deploy.Stop):
+            deploy.names_on_aws(certificate("EXPIRED") | front("ISSUED") | serving("aws.oplf.dev"))
 
     def test_anything_else_is_red(self):
         for known in (certificate("EXPIRED"), certificate("FAILED"), certificate("REVOKED"), certificate(None), certificate("x; rm -rf"),
@@ -1063,9 +1102,16 @@ class NameOnAws(unittest.TestCase):
                       certificate(resource_record_value="_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws.example.com."),
                       {"aws_acm_certificate.site": {"status": "PENDING_VALIDATION", "domain_validation_options": []}},
                       {"aws_acm_certificate.site": {"status": "PENDING_VALIDATION", "domain_validation_options": certificate()["aws_acm_certificate.site"]["domain_validation_options"] + certificate(resource_record_name="_" + "a" * 32 + ".aws.oplf.dev.")["aws_acm_certificate.site"]["domain_validation_options"]}},
-                      certificate("VALIDATION_TIMED_OUT")):
+                      certificate("VALIDATION_TIMED_OUT"), certificate(resource_record_name=None), front(resource_record_value=None),
+                      # The front door's: the same, and both names, each with its own record, and no other.
+                      front("FAILED"), front("x; rm -rf"), front(domain_name="*.oplf.dev"), front(domain_name="attacker.example.com"),
+                      front(resource_record_name="_00112233445566778899aabbccddeeff.aws.oplf.dev."),
+                      front(resource_record_name="_00112233445566778899aabbccddeeff.oplf.dev.attacker.example.com."),
+                      front(resource_record_value="attacker.example.com."), front(resource_record_type="TXT"),
+                      front(domain_name="aws.oplf.dev", resource_record_name=RECORD),
+                      {"aws_acm_certificate.front": {"status": "PENDING_VALIDATION", "domain_validation_options": front()["aws_acm_certificate.front"]["domain_validation_options"][:1]}}):
             with self.subTest(known=known), self.assertRaises(deploy.Stop) as stopped:
-                deploy.name_on_aws(known)
+                deploy.names_on_aws(certificate("ISSUED") | serving("aws.oplf.dev") | known)
             self.assertNotIn("rm -rf", str(stopped.exception))
             self.assertNotIn("attacker", str(stopped.exception))
 
