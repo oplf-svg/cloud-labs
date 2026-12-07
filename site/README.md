@@ -168,10 +168,22 @@ The copy on AWS also answers as `aws.oplf.dev` (the name from [dns/names.json](.
 3. Then `DNS_COPIES` gets `aws`, and the dns stack makes the name itself, a CNAME to the distribution.
 
 A certificate in any state but pending or issued makes the deploy red, after the pages and their check. If ACM ever stops
-calling it issued, the name falls back to nothing here, and the dns stack's look of the name is red. The apex later: a second
-certificate for both names beside this one, proven the same way; then the distribution points at it. A deploy never deletes
-the first. Until the receiver on AWS lets in `https://aws.oplf.dev` too, the pages there show no live feed: it accepts
-`*.cloudfront.net` origins alone (webhook-platform).
+calling it issued, the name falls back to nothing here, and the dns stack's look of the name is red.
+
+The front door `oplf.dev` reaches this copy through Cloudflare's proxy, which asks the distribution for `oplf.dev` itself: as
+Host, in TLS (SNI), and in its check of the certificate (Full strict). Sending another name there needs Cloudflare's Enterprise
+plan. So the distribution answers for the apex too, the one apex that the free plan allows:
+
+1. A deploy makes a second certificate, for `oplf.dev` and `aws.oplf.dev`, proven the same way. ACM keeps one record for each
+   name in an account, so the record of `aws.oplf.dev` is the one already in the zone; only the apex's is new. The deploy
+   prints both in the form of `DNS_PROOFS`.
+2. Once ACM says `ISSUED`, the next deploy moves the distribution to it, with both names. The first certificate then stays,
+   unused: ACM no longer renews it, the deploy no longer looks at it, and a person may delete it.
+3. Then the dns stack points the apex at the distribution, through the proxy (base's part).
+
+A deploy never deletes or replaces, so the first certificate is never touched by it. Until the receiver on AWS lets in
+`https://aws.oplf.dev` and `https://oplf.dev` too, the pages there show no live feed: it accepts `*.cloudfront.net` origins
+alone (webhook-platform).
 
 ## oplf.dev, the front door
 
@@ -198,7 +210,8 @@ resource group `rg-cloud-labs`. On AWS, in this order, so that it is never on wi
 1. Disable the distribution.
 2. Cancel the plan. In the kind of account above, add `pricingplanmanager:CancelSubscription` to the same statement first.
 3. Delete the distribution, and the firewall (web ACL) that came with the plan, which costs money without it.
-   Then the certificate of `aws.oplf.dev` in ACM, us-east-1 (CloudFront lets it go only once the distribution is gone).
+   Then the certificates of `aws.oplf.dev` and of `oplf.dev` in ACM, us-east-1 (CloudFront lets them go only once the
+   distribution is gone).
 4. Empty and delete the bucket that starts with `cloud-labs-site-`.
 
 Take `site` out of `stacks.json` last, and delete its two states.
