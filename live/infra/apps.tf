@@ -12,10 +12,10 @@ locals {
     { name = "PLATFORM_DATABASE_IDENTITY", value = azapi_resource.identity[name].output.client },
   ] }
 
-  # Only the site's copy on Azure, and the front door https://oplf.dev (Cloudflare before every copy, which reads the receiver
-  # of the copy that answered), may read /live.json. The owner's rule: no process goes from one cloud to another, so the
-  # site's other copies never ask this receiver.
-  live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net,https://oplf.dev"
+  # Only the site's copy on Azure, under both its names, and the front door https://oplf.dev (Cloudflare before every copy,
+  # which reads the receiver of the copy that answered), may read /live.json. The owner's rule: no process goes from one
+  # cloud to another, so the site's other copies never ask this receiver.
+  live_origins = "https://ashy-bush-02adbbb10.8.azurestaticapps.net,https://oplf.dev,https://azure.oplf.dev"
 
   # Azure bills a replica, not a container, and refuses less than 0.25 vCPU for a container (HTTP 400, at the first deploy on
   # 2 December 2026). One container is the smallest replica Azure takes: 0.25 vCPU and 0.5 GiB (README, "What it costs").

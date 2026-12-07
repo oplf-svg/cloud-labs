@@ -329,7 +329,7 @@ run "with_an_image" {
   }
 
   assert {
-    condition     = contains(azapi_resource.app[0].body.properties.template.containers[0].env, { name = "PLATFORM_LIVE_ORIGINS", value = "https://ashy-bush-02adbbb10.8.azurestaticapps.net,https://oplf.dev" })
+    condition     = contains(azapi_resource.app[0].body.properties.template.containers[0].env, { name = "PLATFORM_LIVE_ORIGINS", value = "https://ashy-bush-02adbbb10.8.azurestaticapps.net,https://oplf.dev,https://azure.oplf.dev" })
     error_message = "Only the site's copy on Azure and the front door may read /live.json: no process goes from one cloud to another."
   }
 

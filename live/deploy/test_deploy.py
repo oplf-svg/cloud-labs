@@ -205,12 +205,14 @@ class OneCloud(unittest.TestCase):
     def test_only_the_azure_site_and_the_front_door_may_read_live_json(self):
         apps = (deploy.LIVE / "infra/apps.tf").read_text()
         (origins,) = re.findall(r'(?m)^\s*live_origins\s*=\s*"([^"]*)"', apps)
-        # The site's own list of its copies: only the one on Azure. And the front door, exactly as a browser sends it: https,
-        # the domain of dns/names.json, no port, no path, no other name under it.
+        # The site's own list of its copies: only the one on Azure. And the front door and the Azure copy's own name under it,
+        # exactly as a browser sends them: https, the domain of dns/names.json, no port, no path, no other copy's name.
         places = json.loads((deploy.LIVE.parent / "site/packages/core/data/places.json").read_text())
         domain = json.loads((deploy.LIVE.parent / "dns/names.json").read_text())["domain"]
-        self.assertEqual(origins.split(","), [f"https://{places['azure']}", f"https://{domain}"])
+        self.assertEqual(origins.split(","), [f"https://{places['azure']}", f"https://{domain}", f"https://azure.{domain}"])
         self.assertEqual(domain, "oplf.dev")
+        for other in ("aws", "gcp"):
+            self.assertNotIn(f"{other}.{domain}", apps)
         # Every other copy that has an address; one that is "off" (until its first release is on file) has none.
         others = [host for cloud, host in places.items() if cloud != "azure" and host != "off"]
         self.assertTrue(others)
