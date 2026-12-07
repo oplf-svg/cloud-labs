@@ -22,6 +22,13 @@ export interface Job {
 
 /** Secrets and variables that belong to no cloud. A new one has to be named here before any picture can be drawn. */
 export const NEUTRAL = ["IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS"];
+/**
+ * The names of the domain's zone on Cloudflare (dns.yml). Cloudflare is a provider of no cloud, like its resources in stacks.ts,
+ * so these reach none of the clouds. Each is said here by itself, not by its prefix, so that a new one still stops the build until
+ * someone looks at it. Unlike NEUTRAL, a token here is no key to any cloud: the blueprint does not count it against "no secret
+ * named as a key" (blueprint.ts).
+ */
+export const CLOUDFLARE = ["CLOUDFLARE_LOOK_TOKEN", "CLOUDFLARE_API_TOKEN", "DNS_COPIES", "DNS_HOMES", "DNS_PROOFS", "DNS_DOMAIN"];
 /** The clouds' own sign-in actions: a job that uses one reaches that cloud, with or without a secret. */
 export const SIGN_IN: Record<string, string> = { "aws-actions/configure-aws-credentials": "aws", "azure/login": "azure", "google-github-actions/auth": "gcp" };
 /** Commands and literal names in a workflow that reach a cloud without a secret. Not every way there is: see the page's limits. */
@@ -131,7 +138,7 @@ export function readJobs(text: string, file: string, clouds: string[]): Job[] {
     if ((all.match(/\b(?:secrets|vars)\b/gi) ?? []).length !== named.length) fail(file, `secrets or variables in another form in ${id}`);
     const unique = [...new Set(named)].toSorted();
     const ofCloud = (name: string) => clouds.filter((cloud) => name.toUpperCase().startsWith(`${cloud.toUpperCase()}_`));
-    for (const name of unique) if (ofCloud(name).length === 0 && !NEUTRAL.includes(name.toUpperCase())) fail(file, `the secret or variable ${name} of ${id}, of no known cloud`);
+    for (const name of unique) if (ofCloud(name).length === 0 && !NEUTRAL.includes(name.toUpperCase()) && !CLOUDFLARE.includes(name.toUpperCase())) fail(file, `the secret or variable ${name} of ${id}, of no known cloud`);
     const signs = own.flatMap((line) => Object.entries(SIGN_IN).filter(([action]) => new RegExp(`uses:\\s*["']?${action.replace("/", "\\/")}@`, "i").test(line)).map(([, cloud]) => cloud));
     const commands = COMMANDS.filter(([pattern]) => pattern.test(code(own).join("\n"))).map(([, cloud]) => cloud);
     const used = clouds.filter((cloud) => unique.some((name) => ofCloud(name).includes(cloud)) || signs.includes(cloud) || commands.includes(cloud));
