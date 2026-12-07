@@ -192,7 +192,7 @@ def own_night(repo, fetch, run, cloud):
     if len(mine) != 1:
         return [f"the last nightly destroy has {len(mine)} jobs named {cloud}, not one"]
     if mine[0].get("conclusion") != "success":
-        return [f"last nightly destroy of {cloud} ended with {mine[0].get('conclusion')}"]
+        return [f"last nightly destroy of {cloud} ended with {mine[0].get('conclusion') or 'no conclusion'}"]
     return []
 
 

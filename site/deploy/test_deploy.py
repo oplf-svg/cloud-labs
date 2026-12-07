@@ -810,7 +810,7 @@ class Deploy(unittest.TestCase):
         world.nights = {"aws": None}
         code, output = self.go("apply", world, self.looked("aws"))
         self.assertEqual((code, world.ran, world.sent), (1, [], []))
-        self.assertIn("Not deployed, because of the night run: last nightly destroy of aws ended with None.", output)
+        self.assertIn("Not deployed, because of the night run: last nightly destroy of aws ended with no conclusion.", output)
 
     def test_each_step_has_an_identity_of_its_own(self):
         others = {"look": ("apply", "destroy"), "apply": ("plan", "destroy")}
