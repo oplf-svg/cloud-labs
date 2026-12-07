@@ -1,0 +1,6 @@
+{
+  "why": "The owner's domain and each copy's own name under it, as the dns stack makes them (dns/names.json), for the pages and the deploy: the pages cannot read dns/ without starting the site from it. A test keeps the two the same. front is true only once dns/names.json has the front door at the domain itself: then the pages name it as their address, and each deploy to AWS asks it as a visitor.",
+  "domain": "oplf.dev",
+  "copies": { "aws": "aws", "azure": "azure", "gcp": "gcp" },
+  "front": false
+}

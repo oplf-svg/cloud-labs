@@ -509,6 +509,8 @@ class Deploy(unittest.TestCase):
                 after = output.split("ok   8 addresses with the bytes that were built: all\n", 1)[1]
                 if code == 0:
                     self.assertIn("aws.oplf.dev: ACM waits for its record. In the dns stack's DNS_PROOFS: ", after)
+                    # The front door comes after the copy's own name, and says that it was not asked.
+                    self.assertTrue(after.endswith("\noplf.dev: not the front door yet, so it is not asked.\n"), after)
                 else:
                     self.assertIn("ACM's certificate is VALIDATION_TIMED_OUT. A person looks at it.", after)
 
@@ -1021,6 +1023,81 @@ class Visit(unittest.TestCase):
 
 RECORD = "_0123456789abcdef0123456789abcdef.aws.oplf.dev."
 VALUE = "_fedcba9876543210fedcba9876543210.xdtvxvqtdh.acm-validations.aws."
+
+
+class FrontDoor(unittest.TestCase):
+    """The domain itself, asked after AWS's deploy once domain.json says it is the front door."""
+
+    HSTS = {"strict-transport-security": "max-age=31536000; includeSubDomains", "content-type": "text/plain"}
+
+    def setUp(self):
+        folder = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: [path.unlink() for path in folder.iterdir()] and folder.rmdir())
+        self.file = folder / "domain.json"
+        self.asked, self.slept = [], []
+
+    def door(self, front, answers, tries=3, domain="oplf.dev"):
+        self.file.write_text(json.dumps({"domain": domain, "copies": {}, "front": front}))
+
+        def ask(url, method="GET"):
+            self.asked.append(url)
+            answer = answers(url)
+            return answer if answer[0] else (0, {}, b"")
+
+        return deploy.front_door(FILES, ask, self.slept.append, tries=tries, domain_file=self.file)
+
+    def right(self, url):
+        name = deploy.LIST if url.endswith("/files.txt") else "index.html"
+        return 200, headers(self.HSTS), FILES[name]
+
+    def test_is_not_asked_before_it_is_the_front_door(self):
+        for front in (False, None, "true", 1):
+            with self.subTest(front=front):
+                self.assertEqual(self.door(front, self.right), "oplf.dev: not the front door yet, so it is not asked.")
+        self.assertEqual(self.asked, [])
+        # The site's own file says so today, and the deploy reads that one.
+        self.assertIs(json.loads(deploy.DOMAIN.read_text())["front"], False)
+
+    def test_says_what_it_got_when_it_serves_what_was_built(self):
+        said = self.door(True, self.right)
+        self.assertEqual(said, "oplf.dev: the same files.txt and home page as were built, no cookie, HSTS for a year.")
+        self.assertEqual(self.asked, ["https://oplf.dev/files.txt", "https://oplf.dev/"])
+        self.assertEqual(self.slept, [])
+        # Nothing it prints can be read as one of the copies' own lines.
+        self.assertNotRegex(said, r"^(?:ok  |FAIL)|^https://")
+
+    def test_waits_for_a_cache_that_catches_up(self):
+        calls = []
+
+        def late(url):
+            calls.append(url)
+            return (200, headers(self.HSTS), b"the old list") if len(calls) <= 2 and url.endswith("/files.txt") else self.right(url)
+
+        self.assertIn("the same files.txt", self.door(True, late))
+        self.assertEqual(self.slept, [15])
+
+    def test_is_red_unless_it_is_exactly_what_was_built(self):
+        cases = {
+            "/files.txt HTTP 200, other bytes": lambda url: (200, headers(self.HSTS), b"the old list") if url.endswith("/files.txt") else self.right(url),
+            "/ HTTP 503": lambda url: (503, headers(self.HSTS), b"") if url.endswith("dev/") else self.right(url),
+            "/files.txt HTTP 0": lambda url: (0, {}, b""),
+            "/files.txt sets a cookie; / sets a cookie": lambda url: (200, headers(self.HSTS | {"set-cookie": "__cf_bm=x; HttpOnly"}), self.right(url)[2]),
+            "/files.txt without HSTS for a year": lambda url: (200, headers({"strict-transport-security": "max-age=86400"}), self.right(url)[2]),
+        }
+        for wrong, answers in cases.items():
+            with self.subTest(wrong=wrong):
+                self.slept = []
+                with self.assertRaises(deploy.Stop) as stopped:
+                    self.door(True, answers)
+                self.assertIn(wrong, str(stopped.exception))
+                self.assertTrue(str(stopped.exception).startswith("oplf.dev does not serve what was built: "))
+                self.assertEqual(self.slept, [15, 15])
+
+    def test_asks_only_a_host_name(self):
+        for domain in ("oplf.dev/x", "https://oplf.dev", "oplf.dev@example.com", "Oplf.dev"):
+            with self.subTest(domain=domain), self.assertRaises(deploy.Stop):
+                self.door(True, self.right, domain=domain)
+        self.assertEqual(self.asked, [])
 
 
 def certificate(status="PENDING_VALIDATION", **option):

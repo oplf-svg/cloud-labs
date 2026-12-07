@@ -504,6 +504,40 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     check_public(host, files, ask, sleep, writes=WRITES["aws"])
     # Last, so that a certificate that needs a person never holds up the pages or their check: then it is red here.
     print(name_on_aws(known), flush=True)
+    print(front_door(files, ask, sleep), flush=True)
+
+
+# The front door: the domain itself, which Cloudflare sends on to the copies. Only once dns/names.json has it there does the
+# site's domain.json say front (a test keeps the two the same); before, it is said that it was not asked, and the claim
+# front-door-survives stays to come. Azure's copy is deployed before AWS's, so once AWS's is, both carry this build, and either
+# may answer. Asked last, as a visitor: it never holds up the copies, and if it is not what was built, this step is red. No line
+# here is of the form of the copies' checks ("ok", "FAIL", an address alone), which the importer reads as the copy's own.
+DOMAIN = SITE / "packages" / "core" / "data" / "domain.json"
+
+
+def front_door(files, ask, sleep, tries=40, domain_file=DOMAIN):
+    names = json.loads(domain_file.read_text())
+    domain = names["domain"]
+    if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", domain):
+        raise Stop("domain.json gives a domain that is not a host name.")
+    if names.get("front") is not True:
+        return f"{domain}: not the front door yet, so it is not asked."
+    for left in reversed(range(tries)):
+        wrong = []
+        for address, name in (("/files.txt", LIST), ("/", "index.html")):
+            status, headers, body = ask(f"https://{domain}{address}")
+            if status != 200 or body != files[name]:
+                wrong.append(f"{address} HTTP {status}" + ("" if status != 200 or body == files[name] else ", other bytes"))
+            if headers.get("set-cookie"):
+                wrong.append(f"{address} sets a cookie")
+            if not long_enough((headers.get("strict-transport-security") or "").lower()):
+                wrong.append(f"{address} without HSTS for a year")
+        if not wrong or left == 0:
+            break
+        sleep(15)
+    if wrong:
+        raise Stop(f"{domain} does not serve what was built: {'; '.join(dict.fromkeys(wrong))}.")
+    return f"{domain}: the same files.txt and home page as were built, no cookie, HSTS for a year."
 
 
 # Azure

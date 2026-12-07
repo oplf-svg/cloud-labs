@@ -192,6 +192,17 @@ export const en: SiteWords = {
       firstSeen: (cloud) => `The copy on ${cloud} is built. Each deploy puts it on a channel of its own for a day first, and only once a person has seen it there, and approved a second step, does it go live. It has not gone live yet.`,
       ignores: (cloud) => `The copy on ${cloud} cannot refuse what is sent to it, as the others do: its host has no setting for that. It answers anything with the page itself, and keeps nothing of it, and the check after each deploy asks exactly that.`,
     },
+    front: {
+      title: "The front door, and what it costs",
+      lead: (domain) => `${domain} is to be the front door, in three steps: Cloudflare in front of one copy; then Cloudflare's load balancer between copies, which sends visitors to one that answers; and a switch by hand, for when that is not enough. Before choosing, the ways of sending visitors to a copy that answers were compared.`,
+      prices: "In USD a month, as read on 6 December 2026 on each provider's public page of prices, not from a bill: for about 100,000 lookups a month and a health check over HTTPS of each copy.",
+      notYet: "None of the three steps is built yet.",
+      way: "Way", month: "USD a month", fits: "Fits", chosen: "Chosen",
+      step: (n) => `Step ${n}`,
+      compared: "Compared only",
+      source: "Prices",
+      names: (domain) => `Each copy also answers under ${domain}, by a name of its own, with the same bytes:`,
+    },
     run: {
       title: "The site's run and the night",
       lead: "Each box is a job of a workflow, and each line goes to a job from one that it waits for. It is drawn from the workflow files when the site is built, so it shows the jobs that run, and no others.",
