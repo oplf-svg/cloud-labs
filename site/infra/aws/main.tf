@@ -140,10 +140,42 @@ resource "aws_cloudfront_function" "edge" {
   }
 }
 
+# The copy's own name under the owner's domain: aws.oplf.dev. The dns stack makes the record from dns/names.json, and a test of
+# the deploy keeps the two the same (the site's workflow does not run on a change in dns/). CloudFront takes a certificate for
+# it only from ACM in us-east-1. ACM gives it once the CNAME that it asks for is in the zone: the deploy prints that record after
+# the apply, for the dns stack's variable DNS_PROOFS (dns/README.md). Until ACM says ISSUED the distribution keeps only its own
+# *.cloudfront.net name, which stays in any case; the first deploy after that adds the name. Nothing waits in between.
+#
+# The apex (the front door) later: a second certificate, for both names, next to this one (and in the deploy's STACK), proven the
+# same way; then the distribution points at it. A certificate's names never change in place: ACM would replace it, and a deploy
+# never replaces or deletes, so this one is removed afterwards by a person, if at all. If ACM ever stops calling this one ISSUED
+# (it expires because its record left the zone), the name falls back to nothing here, and the dns stack's look of the name is red.
+locals {
+  name = "aws.oplf.dev"
+
+  # Known only after a refresh: in the plan that makes the certificate it is not, and the apply then finds it pending.
+  certified = aws_acm_certificate.site.status == "ISSUED"
+}
+
+resource "aws_acm_certificate" "site" {
+  provider          = aws.us_east_1
+  domain_name       = local.name
+  validation_method = "DNS"
+
+  lifecycle {
+    # Never a wildcard: the zone's CAA records allow none.
+    precondition {
+      condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,63}$", local.name))
+      error_message = "The copy's name on AWS has to be a plain lower-case name, not a wildcard."
+    }
+  }
+}
+
 # Switched off until it is on the free plan, because without the plan a flood of requests would cost money.
 resource "aws_cloudfront_distribution" "site" {
   enabled         = var.on_free_plan
   comment         = "cloud-labs site"
+  aliases         = local.certified ? [local.name] : []
   http_version    = "http2and3"
   is_ipv6_enabled = true
 
@@ -187,8 +219,13 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 
+  # Its own *.cloudfront.net name keeps CloudFront's certificate whatever this says.
   viewer_certificate {
-    cloudfront_default_certificate = true
+    # Left out, not false, next to ACM's: the provider takes the two as conflicting when both are set.
+    cloudfront_default_certificate = local.certified ? null : true
+    acm_certificate_arn            = local.certified ? aws_acm_certificate.site.arn : null
+    ssl_support_method             = local.certified ? "sni-only" : null
+    minimum_protocol_version       = local.certified ? "TLSv1.2_2021" : "TLSv1"
   }
 
   lifecycle {

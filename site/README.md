@@ -124,6 +124,25 @@ not subscribe to anything, so a person does it once:
 If AWS says that the account has to be verified first, or that it cannot have a plan, the site stays off there and costs
 nothing. The same workflow switches it off again if it ever leaves the plan.
 
+## aws.oplf.dev
+
+The copy on AWS also answers as `aws.oplf.dev` (the name from [dns/names.json](../dns/names.json); a test keeps
+[infra/aws/main.tf](infra/aws/main.tf) the same), beside its `*.cloudfront.net` address, which stays in any case:
+
+1. A deploy makes a certificate of ACM for that one name in us-east-1, where CloudFront takes them, proven by DNS. ACM waits for
+   one CNAME in the zone. After the files and their check, the deploy prints that record in the form of `DNS_PROOFS`; the dns
+   stack makes it ([dns/README.md](../dns/README.md)). It stays there for good: ACM renews by itself only while it is there.
+2. Once ACM says `ISSUED`, the next deploy adds the name to the distribution, with that certificate, by SNI only and with TLS 1.2
+   at least. Until then nothing waits and nothing changes for visitors; between the two, the site's morning look says the
+   deploy waits.
+3. Then `DNS_COPIES` gets `aws`, and the dns stack makes the name itself, a CNAME to the distribution.
+
+A certificate in any state but pending or issued makes the deploy red, after the pages and their check. If ACM ever stops
+calling it issued, the name falls back to nothing here, and the dns stack's look of the name is red. The apex later: a second
+certificate for both names beside this one, proven the same way; then the distribution points at it. A deploy never deletes
+the first. Until the receiver on AWS lets in `https://aws.oplf.dev` too, the pages there show no live feed: it accepts
+`*.cloudfront.net` origins alone (webhook-platform).
+
 ## Taking it down
 
 The pipelines never delete it. On Azure, delete the static web app `cloud-labs-site` in the resource group
@@ -132,6 +151,7 @@ The pipelines never delete it. On Azure, delete the static web app `cloud-labs-s
 1. Disable the distribution.
 2. Cancel the plan. In the kind of account above, add `pricingplanmanager:CancelSubscription` to the same statement first.
 3. Delete the distribution, and the firewall (web ACL) that came with the plan, which costs money without it.
+   Then the certificate of `aws.oplf.dev` in ACM, us-east-1 (CloudFront lets it go only once the distribution is gone).
 4. Empty and delete the bucket that starts with `cloud-labs-site-`.
 
 Take `site` out of `stacks.json` last, and delete its two states.
