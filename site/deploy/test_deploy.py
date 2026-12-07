@@ -247,7 +247,8 @@ class World:
         name = parts.path[1:] + "index.html" if parts.path.endswith("/") else parts.path[1:]
         if name in self.site and name != "404.html":
             kind = deploy.TYPES[pathlib.Path(name).suffix]
-            return 200, headers(SAFE | {"Content-Type": kind, "Cache-Control": kept(name)}), self.site[name]
+            # Each copy says which one it is, as its settings make it (test_copy_says_which_it_is).
+            return 200, headers(SAFE | {"Content-Type": kind, "Cache-Control": kept(name), "x-copy": self.cloud}), self.site[name]
         if name + "/index.html" in self.site:
             return 301, headers(SAFE | {"Location": parts.path + "/"}), b""
         return 404, headers(SAFE | {"Content-Type": "text/html"}), self.site["404.html"]
@@ -1032,7 +1033,7 @@ APEX_PROOF = '"_00112233445566778899aabbccddeeff": {"content": "_ffeeddccbbaa998
 class FrontDoor(unittest.TestCase):
     """The domain itself, asked after AWS's deploy once domain.json says it is the front door."""
 
-    HSTS = {"strict-transport-security": "max-age=31536000; includeSubDomains", "content-type": "text/plain"}
+    HSTS = {"strict-transport-security": "max-age=31536000; includeSubDomains", "content-type": "text/plain", "x-copy": "aws"}
 
     def setUp(self):
         folder = pathlib.Path(tempfile.mkdtemp())
@@ -1064,7 +1065,7 @@ class FrontDoor(unittest.TestCase):
 
     def test_says_what_it_got_when_it_serves_what_was_built(self):
         said = self.door(True, self.right)
-        self.assertEqual(said, "oplf.dev: the same files.txt and home page as were built, no cookie, HSTS for a year.")
+        self.assertEqual(said, "oplf.dev: the same files.txt and home page as were built, no cookie, HSTS for a year, from the copy on aws.")
         self.assertEqual(self.asked, ["https://oplf.dev/files.txt", "https://oplf.dev/"])
         self.assertEqual(self.slept, [])
         # Nothing it prints can be read as one of the copies' own lines.
@@ -1086,7 +1087,10 @@ class FrontDoor(unittest.TestCase):
             "/ HTTP 503": lambda url: (503, headers(self.HSTS), b"") if url.endswith("dev/") else self.right(url),
             "/files.txt HTTP 0": lambda url: (0, {}, b""),
             "/files.txt sets a cookie; / sets a cookie": lambda url: (200, headers(self.HSTS | {"set-cookie": "__cf_bm=x; HttpOnly"}), self.right(url)[2]),
-            "/files.txt without HSTS for a year": lambda url: (200, headers({"strict-transport-security": "max-age=86400"}), self.right(url)[2]),
+            "/files.txt without HSTS for a year": lambda url: (200, headers({"strict-transport-security": "max-age=86400", "x-copy": "aws"}), self.right(url)[2]),
+            # Which copy answered is what the front door's evidence is about: a copy that does not say so is red.
+            "/files.txt does not say which copy it is; / does not say which copy it is": lambda url: (200, headers({k: v for k, v in self.HSTS.items() if k != "x-copy"}), self.right(url)[2]),
+            "/ does not say which copy it is": lambda url: (200, headers(self.HSTS | ({"x-copy": "oci"} if url.endswith("dev/") else {})), self.right(url)[2]),
         }
         for wrong, answers in cases.items():
             with self.subTest(wrong=wrong):
@@ -1096,6 +1100,21 @@ class FrontDoor(unittest.TestCase):
                 self.assertIn(wrong, str(stopped.exception))
                 self.assertTrue(str(stopped.exception).startswith("oplf.dev does not serve what was built: "))
                 self.assertEqual(self.slept, [15, 15])
+
+    def test_names_each_copy_that_answered(self):
+        flip = lambda url: (200, headers(self.HSTS | {"x-copy": "azure" if url.endswith("dev/") else "aws"}), self.right(url)[2])
+        self.assertTrue(self.door(True, flip).endswith("from the copy on aws and azure."))
+
+    def test_a_copys_own_name_answers_as_that_copy(self):
+        plain = {k: v for k, v in self.HSTS.items() if k != "x-copy"}
+        name = lambda copy, body=None: lambda url: (200, headers(plain | ({"x-copy": copy} if copy else {})), body or FILES[deploy.LIST])
+        ask = lambda answers: lambda url, method="GET": (self.asked.append(url), answers(url))[1]
+        self.assertEqual(deploy.copy_by_name("gcp.oplf.dev", "gcp", FILES, ask(name("gcp")), self.slept.append, tries=2), "gcp.oplf.dev: the same files.txt as was built, from the copy on gcp.")
+        self.assertEqual(self.asked, ["https://gcp.oplf.dev/files.txt"])
+        for answers, wrong in ((name("aws"), "x-copy says aws"), (name(None), "no x-copy"), (name("gcp", b"old"), "HTTP 200, other bytes"), (lambda url: (0, {}, b""), "HTTP 0")):
+            with self.subTest(wrong=wrong), self.assertRaises(deploy.Stop) as stopped:
+                deploy.copy_by_name("gcp.oplf.dev", "gcp", FILES, ask(answers), self.slept.append, tries=2)
+            self.assertEqual(str(stopped.exception), f"gcp.oplf.dev does not answer as the copy on gcp: {wrong}.")
 
     def test_asks_only_a_host_name(self):
         for domain in ("oplf.dev/x", "https://oplf.dev", "oplf.dev@example.com", "Oplf.dev"):

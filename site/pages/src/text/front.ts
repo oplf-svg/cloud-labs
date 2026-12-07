@@ -85,12 +85,12 @@ export const WAYS = typeset<Way[]>([
     },
   },
   {
-    step: 3, month: 0,
+    step: 3, month: 0, source: "https://developers.cloudflare.com/workers/platform/pricing/",
     way: { en: "The switch by hand: one setting, one approved run", es: "El cambio a mano: un ajuste, una ejecución aprobada", fr: "La bascule à la main : un réglage, une exécution approuvée" },
     fits: {
-      en: "Yes, as the last resort. It is as quick as the person who makes it, and it never happens by itself.",
-      es: "Sí, como último recurso. Es tan rápido como la persona que lo hace, y nunca ocurre por sí solo.",
-      fr: "Oui, en dernier recours. Elle est aussi rapide que la personne qui la fait, et n'arrive jamais d'elle-même.",
+      en: "Yes, as the last resort. It is as quick as the person who makes it, and it never happens by itself. To reach the copy on Azure it goes through a Cloudflare Worker: free for 100,000 requests a day, after which visitors get errors, never a bill.",
+      es: "Sí, como último recurso. Es tan rápido como la persona que lo hace, y nunca ocurre por sí solo. Para llegar a la copia en Azure pasa por un Worker de Cloudflare: gratis hasta 100.000 peticiones al día, después los visitantes reciben errores, nunca una factura.",
+      fr: "Oui, en dernier recours. Elle est aussi rapide que la personne qui la fait, et n'arrive jamais d'elle-même. Pour atteindre la copie sur Azure, elle passe par un Worker de Cloudflare : gratuit jusqu'à 100 000 requêtes par jour, après quoi les visiteurs reçoivent des erreurs, jamais une facture.",
     },
   },
 ]);

@@ -540,7 +540,8 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
 # The front door: the domain itself, which Cloudflare sends on to the copies. The site's domain.json says front only once a
 # person has set it, after the domain answers (dns/names.json describing a front door is needed for that, and not enough: a test
 # keeps to it); before, it is said that it was not asked, and the claim front-door-survives stays to come. Azure's copy is deployed before AWS's, so once AWS's is, both carry this build, and either
-# may answer. Asked last, as a visitor: it never holds up the copies, and if it is not what was built, this step is red. No line
+# may answer. Google's live step, the last of the run, asks it again: a run in which AWS's deploy could not run still asks it.
+# Each answer has to say which copy it is (x-copy), and the line names them. Asked last, as a visitor: it never holds up the copies, and if it is not what was built, this step is red. No line
 # here is of the form of the copies' checks ("ok", "FAIL", an address alone), which the importer reads as the copy's own.
 DOMAIN = SITE / "packages" / "core" / "data" / "domain.json"
 
@@ -553,7 +554,7 @@ def front_door(files, ask, sleep, tries=40, domain_file=DOMAIN):
     if names.get("front") is not True:
         return f"{domain}: not the front door yet, so it is not asked."
     for left in reversed(range(tries)):
-        wrong = []
+        wrong, copies = [], []
         for address, name in (("/files.txt", LIST), ("/", "index.html")):
             status, headers, body = ask(f"https://{domain}{address}")
             if status != 200 or body != files[name]:
@@ -562,12 +563,40 @@ def front_door(files, ask, sleep, tries=40, domain_file=DOMAIN):
                 wrong.append(f"{address} sets a cookie")
             if not long_enough((headers.get("strict-transport-security") or "").lower()):
                 wrong.append(f"{address} without HSTS for a year")
+            copy = which_copy(headers) if status else None
+            if status and not copy:
+                wrong.append(f"{address} does not say which copy it is")
+            copies.append(copy)
         if not wrong or left == 0:
             break
         sleep(15)
     if wrong:
         raise Stop(f"{domain} does not serve what was built: {'; '.join(dict.fromkeys(wrong))}.")
-    return f"{domain}: the same files.txt and home page as were built, no cookie, HSTS for a year."
+    return f"{domain}: the same files.txt and home page as were built, no cookie, HSTS for a year, from the copy on {' and '.join(dict.fromkeys(copies))}."
+
+
+def which_copy(headers):
+    """The copy that answered, as its own header x-copy says: one of the copies, or None. The clouds' own headers tell AWS apart
+    alone, so the site sends one of its own on every copy (deploy/staticwebapp.config.json, deploy/hosting.json, infra/aws/headers.js)."""
+    said = (headers.get("x-copy") or "").strip()
+    return said if said in WRITES else None
+
+
+def copy_by_name(name, cloud, files, ask, sleep, tries=40):
+    """A copy's own name under the domain, asked as a visitor once its cloud says it serves it: the list of files that was
+    built, from that copy and no other. Waits like the other checks, then is red."""
+    for left in reversed(range(tries)):
+        status, headers, body = ask(f"https://{name}/{LIST}")
+        wrong = [] if status == 200 and body == files[LIST] else [f"HTTP {status}" + (", other bytes" if status == 200 else "")]
+        copy = which_copy(headers) if status else None
+        if status and copy != cloud:
+            wrong.append(f"x-copy says {copy}" if copy else "no x-copy")
+        if not wrong or left == 0:
+            break
+        sleep(15)
+    if wrong:
+        raise Stop(f"{name} does not answer as the copy on {cloud}: {'; '.join(wrong)}.")
+    return f"{name}: the same files.txt as was built, from the copy on {cloud}."
 
 
 # Azure
@@ -1125,7 +1154,11 @@ def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed, li
     print(f"https://{host}/")
     check_public(host, files, ask, sleep, writes=WRITES["gcp"])
     if live:
-        own_name(google, env["GCP_SITE_PROJECT_ID"], site, gcp_name(), sleep)
+        states = own_name(google, env["GCP_SITE_PROJECT_ID"], site, gcp_name(), sleep)
+        if states == ["OWNERSHIP_ACTIVE", "HOST_ACTIVE", "CERT_ACTIVE"]:
+            print(copy_by_name(gcp_name(), "gcp", files, ask, sleep), flush=True)
+        # Asked here too, the last step of the run: so a run in which AWS's deploy could not run still asks the front door.
+        print(front_door(files, ask, sleep), flush=True)
 
 
 LOOK = {"aws": look_aws, "azure": look_azure, "gcp": look_gcp}
