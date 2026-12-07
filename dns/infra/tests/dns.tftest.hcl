@@ -2,7 +2,13 @@
 
 mock_provider "cloudflare" {
   mock_data "cloudflare_zone" {
-    defaults = { id = "zone-of-the-test" }
+    defaults = { id = "0123456789abcdef0123456789abcdef", account = { id = "fedcba9876543210fedcba9876543210" } }
+  }
+  mock_resource "cloudflare_load_balancer_monitor" {
+    defaults = { id = "monitor-of-the-test" }
+  }
+  mock_resource "cloudflare_load_balancer_pool" {
+    defaults = { id = "pool-of-the-test" }
   }
 }
 
@@ -25,14 +31,18 @@ run "the_zone_is_signed_and_takes_https_only" {
     condition     = cloudflare_zone_setting.min_tls_version.setting_id == "min_tls_version" && cloudflare_zone_setting.min_tls_version.value == "1.2"
     error_message = "TLS below 1.2 must be refused."
   }
+  assert {
+    condition     = cloudflare_zone_setting.ssl.setting_id == "ssl" && cloudflare_zone_setting.ssl.value == "strict"
+    error_message = "Cloudflare must reach a copy only over HTTPS, to a certificate valid for the name: Full (strict)."
+  }
 }
 
 run "only_the_clouds_cas_may_issue_and_no_wildcard" {
   command = plan
 
   assert {
-    condition     = cloudflare_universal_ssl_setting.off.enabled == false && cloudflare_universal_ssl_setting.off.zone_id == "zone-of-the-test"
-    error_message = "Cloudflare's own certificate must be off, or it adds CAA records of its own CAs."
+    condition     = cloudflare_universal_ssl_setting.edge.enabled == false && cloudflare_universal_ssl_setting.edge.zone_id == "0123456789abcdef0123456789abcdef"
+    error_message = "Without a front door Cloudflare's own certificate is off, so that it adds no CAA records of its CAs."
   }
 
   assert {
@@ -187,4 +197,248 @@ run "a_proof_at_a_copys_own_name_is_refused" {
   }
 
   expect_failures = [var.proofs]
+}
+
+run "no_front_door_until_a_person_names_one" {
+  command = plan
+
+  variables {
+    copies = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net" }
+  }
+
+  assert {
+    condition     = length(cloudflare_dns_record.front) == 0 && length(cloudflare_load_balancer.front) == 0 && length(cloudflare_load_balancer_pool.front) == 0
+    error_message = "Without front, nothing stands at the apex."
+  }
+}
+
+run "the_front_door_is_the_apex_proxied_to_the_front_copy" {
+  command = plan
+
+  variables {
+    copies = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net" }
+    front  = "aws"
+  }
+
+  assert {
+    condition     = cloudflare_dns_record.front[0].name == "example.com" && cloudflare_dns_record.front[0].type == "CNAME" && cloudflare_dns_record.front[0].content == "d111111abcdef8.cloudfront.net"
+    error_message = "The apex is a CNAME to the front copy's own host."
+  }
+  assert {
+    condition     = cloudflare_dns_record.front[0].proxied == true && cloudflare_dns_record.copy["azure"].proxied == false && cloudflare_dns_record.copy["aws"].proxied == false
+    error_message = "Only the apex is proxied; each copy's own name keeps its cloud's certificate."
+  }
+  assert {
+    condition     = length(cloudflare_load_balancer.front) == 0 && length(cloudflare_workers_route.front) == 0 && keys(cloudflare_workers_script.front) == ["azure"]
+    error_message = "No balancer until names.json takes it; the Worker of Azure stands, for a flip, but has no route while the front answers for the apex itself."
+  }
+  assert {
+    condition     = cloudflare_universal_ssl_setting.edge.enabled == true
+    error_message = "With a front door, Cloudflare's own certificate is on, for the proxied apex."
+  }
+}
+
+run "the_front_doors_rules_are_the_free_plans" {
+  command = plan
+
+  assert {
+    condition     = cloudflare_bot_management.fight.fight_mode == false && cloudflare_bot_management.fight.zone_id == "0123456789abcdef0123456789abcdef"
+    error_message = "Bot Fight Mode stays off until a reviewed change of names.json: it sets a cookie and challenges our looks. The stack sets no other bot setting."
+  }
+  assert {
+    condition     = cloudflare_ruleset.rate.phase == "http_ratelimit" && length(cloudflare_ruleset.rate.rules) == 1 && cloudflare_ruleset.rate.rules[0].action == "block"
+    error_message = "One rate rule, which is all the free plan has."
+  }
+  assert {
+    condition     = cloudflare_ruleset.rate.rules[0].ratelimit.period == 10 && cloudflare_ruleset.rate.rules[0].ratelimit.mitigation_timeout == 10 && cloudflare_ruleset.rate.rules[0].ratelimit.characteristics == tolist(["cf.colo.id", "ip.src"])
+    error_message = "The free plan counts by address over 10 seconds and blocks for 10."
+  }
+  assert {
+    condition     = cloudflare_ruleset.cache.phase == "http_request_cache_settings" && length(cloudflare_ruleset.cache.rules) == 1 && cloudflare_ruleset.cache.rules[0].action_parameters.cache == false
+    error_message = "One rule, which keeps nothing: the free plan keeps an answer 2 hours at least, which would hide a deploy."
+  }
+  assert {
+    condition     = cloudflare_ruleset.cache.rules[0].expression == "(http.host eq \"example.com\" and not starts_with(http.request.uri.path, \"/_astro/\"))"
+    error_message = "Only the build's hashed files under /_astro/ are left to Cloudflare's own caching."
+  }
+}
+
+run "google_is_a_front_by_its_worker" {
+  command = plan
+
+  variables {
+    copies = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net", gcp = "oplf-cloud-labs.web.app" }
+    front  = "gcp"
+  }
+
+  assert {
+    condition     = cloudflare_workers_route.front[0].script == "front-door-gcp" && one(cloudflare_workers_script.front["gcp"].bindings).text == "https://gcp.example.com"
+    error_message = "The apex goes to Google's Worker, which asks the copy at gcp."
+  }
+  assert {
+    condition     = toset(keys(cloudflare_workers_script.front)) == toset(["azure", "gcp"]) && cloudflare_dns_record.front[0].content == "d111111abcdef8.cloudfront.net"
+    error_message = "Both Workers stand, for a flip by the route alone; the record stays at the copy that answers for the apex."
+  }
+}
+
+run "a_front_that_is_not_ours_is_refused" {
+  command = plan
+
+  variables {
+    copies = { aws = "d111111abcdef8.cloudfront.net" }
+    front  = "oracle"
+  }
+
+  expect_failures = [var.front]
+}
+
+run "the_front_must_be_a_copy_that_answers" {
+  command = plan
+
+  variables {
+    copies = { aws = "d111111abcdef8.cloudfront.net" }
+    front  = "azure"
+  }
+
+  expect_failures = [var.front]
+}
+
+run "the_balancer_tries_the_front_first_and_fails_over_to_the_other" {
+  command = plan
+
+  variables {
+    copies   = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net", gcp = "oplf-cloud-labs.web.app" }
+    front    = "aws"
+    balancer = true
+  }
+
+  assert {
+    condition     = cloudflare_load_balancer_pool.front["gcp"].origins[0].address == "gcp.example.com" && cloudflare_load_balancer_pool.front["gcp"].origins[0].header.host == tolist(["gcp.example.com"])
+    error_message = "Google's pool at its own name, as address and Host."
+  }
+  assert {
+    condition     = length(cloudflare_workers_script.front) == 0
+    error_message = "With the balancer, no Worker."
+  }
+
+  assert {
+    condition     = cloudflare_load_balancer.front[0].name == "example.com" && cloudflare_load_balancer.front[0].proxied == true && cloudflare_load_balancer.front[0].steering_policy == "off"
+    error_message = "The balancer takes the apex, proxied, and keeps to the order of its pools."
+  }
+  assert {
+    condition     = cloudflare_load_balancer_pool.front["aws"].origins[0].address == "d111111abcdef8.cloudfront.net" && cloudflare_load_balancer_pool.front["azure"].origins[0].address == "azure.example.com"
+    error_message = "AWS's pool at its copy's own host; Azure's at its own name under the domain."
+  }
+  assert {
+    condition     = cloudflare_load_balancer_pool.front["aws"].origins[0].header == null && cloudflare_load_balancer_pool.front["azure"].origins[0].header.host == tolist(["azure.example.com"])
+    error_message = "Only Azure's endpoint sets Host, to its own name: AWS answers for the apex itself."
+  }
+  assert {
+    condition     = alltrue([for pool in cloudflare_load_balancer_pool.front : pool.account_id == "fedcba9876543210fedcba9876543210" && pool.check_regions == tolist(["WEU"])])
+    error_message = "The pools are in the zone's account, checked from the one region of names.json."
+  }
+  assert {
+    condition     = cloudflare_load_balancer_monitor.files[0].path == "/files.txt" && cloudflare_load_balancer_monitor.files[0].type == "https" && cloudflare_load_balancer_monitor.files[0].header["Host"] == tolist(["example.com"]) && cloudflare_load_balancer_monitor.files[0].allow_insecure == false && cloudflare_load_balancer_monitor.files[0].expected_body == "index.html"
+    error_message = "The monitor asks each copy for /files.txt as a visitor of the apex would, and checks its certificate."
+  }
+}
+
+run "the_balancer_needs_both_copies" {
+  command = plan
+
+  variables {
+    copies   = { aws = "d111111abcdef8.cloudfront.net" }
+    front    = "aws"
+    balancer = true
+  }
+
+  expect_failures = [var.front]
+}
+
+run "azure_without_the_balancer_is_a_worker_at_its_own_name" {
+  command = plan
+
+  variables {
+    copies = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net" }
+    front  = "azure"
+  }
+
+  assert {
+    condition     = cloudflare_dns_record.front[0].content == "d111111abcdef8.cloudfront.net" && cloudflare_dns_record.front[0].proxied == true
+    error_message = "The record stays a proxied CNAME to the copy that answers for the apex; the Worker takes the requests."
+  }
+  assert {
+    condition     = cloudflare_workers_route.front[0].pattern == "example.com/*" && cloudflare_workers_route.front[0].script == "front-door-azure"
+    error_message = "The Worker takes every request to the apex, and nothing else."
+  }
+  assert {
+    condition     = one(cloudflare_workers_script.front["azure"].bindings).name == "ORIGIN" && one(cloudflare_workers_script.front["azure"].bindings).text == "https://azure.example.com"
+    error_message = "The Worker asks the copy on Azure at its own name."
+  }
+  assert {
+    condition     = alltrue([for script in cloudflare_workers_script.front : script.account_id == "fedcba9876543210fedcba9876543210" && script.logpush == false && script.observability.enabled == false])
+    error_message = "The Worker logs nothing."
+  }
+  assert {
+    condition     = length(cloudflare_workers_script_subdomain.front) == 1 && alltrue([for one in cloudflare_workers_script_subdomain.front : one.enabled == false && one.previews_enabled == false])
+    error_message = "The Worker is not also at the account's workers.dev name."
+  }
+}
+
+run "with_the_balancer_azure_comes_first_and_the_record_stays_at_aws" {
+  command = plan
+
+  variables {
+    copies   = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net", gcp = "oplf-cloud-labs.web.app" }
+    front    = "azure"
+    balancer = true
+  }
+
+  override_resource {
+    target          = cloudflare_load_balancer_pool.front["aws"]
+    override_during = plan
+    values          = { id = "pool-aws" }
+  }
+  override_resource {
+    target          = cloudflare_load_balancer_pool.front["azure"]
+    override_during = plan
+    values          = { id = "pool-azure" }
+  }
+  override_resource {
+    target          = cloudflare_load_balancer_pool.front["gcp"]
+    override_during = plan
+    values          = { id = "pool-gcp" }
+  }
+
+  assert {
+    condition     = cloudflare_dns_record.front[0].content == "d111111abcdef8.cloudfront.net" && length(cloudflare_workers_route.front) == 0
+    error_message = "The record, which answers when the balancer is off, points only at a copy that answers for the apex, and with the balancer there is no Worker."
+  }
+  assert {
+    condition     = cloudflare_load_balancer.front[0].default_pools == tolist(["pool-azure", "pool-aws", "pool-gcp"]) && cloudflare_load_balancer.front[0].fallback_pool == "pool-aws"
+    error_message = "Azure first, as front says, then AWS and Google; AWS the fallback."
+  }
+}
+
+run "azure_alone_cannot_be_the_front" {
+  command = plan
+
+  variables {
+    copies = { azure = "lively-sea-0a1b2c3d4.azurestaticapps.net" }
+    front  = "azure"
+  }
+
+  expect_failures = [var.front]
+}
+
+run "the_balancer_needs_all_three_copies" {
+  command = plan
+
+  variables {
+    copies   = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net" }
+    front    = "aws"
+    balancer = true
+  }
+
+  expect_failures = [var.front]
 }

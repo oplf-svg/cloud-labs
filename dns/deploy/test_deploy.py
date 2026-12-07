@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import pathlib
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -85,6 +86,17 @@ class Look(Job):
         (env,) = [env for command, env in world.asked if command[0] == "terraform" and command[2] == "plan"]
         self.assertEqual((env["CLOUDFLARE_API_TOKEN"], env["TF_VAR_copies"], env["TF_VAR_proofs"]), ("cf", "{}", "{}"))
         self.assertNotIn("GITHUB_TOKEN", env)
+        self.assertEqual(env["TF_VAR_front"], "")
+        self.assertNotIn("TF_VAR_balancer", env)
+
+    def test_the_front_reaches_terraform_and_the_looks(self):
+        world = World()
+        self.go("look", world, DNS_FRONT="azure", GITHUB_EVENT_NAME="schedule", TF_VAR_balancer="true")
+        (env,) = [env for command, env in world.asked if command[0] == "terraform" and command[2] == "plan"]
+        self.assertEqual(env["TF_VAR_front"], "azure")
+        self.assertNotIn("TF_VAR_balancer", env, "Only names.json takes the balancer, never the job's environment.")
+        looks = [env for command, env in world.asked if command[-1].endswith(("names.py", "daily.py"))]
+        self.assertEqual([env["DNS_FRONT"] for env in looks], ["azure", "azure"])
 
     def test_the_morning_is_red_when_the_zone_drifted(self):
         code, out = self.go("look", World([change("cloudflare_zone_setting.min_tls_version", "update")]), GITHUB_EVENT_NAME="schedule")
@@ -95,6 +107,54 @@ class Look(Job):
         world = World(looks_red=True)
         self.assertEqual(self.go("look", world, GITHUB_EVENT_NAME="schedule")[0], 1)
         self.assertEqual(sum(command[-1].endswith(("names.py", "daily.py")) for command, _ in world.asked), 2)
+
+    def test_the_morning_looks_at_the_zone_even_when_aws_refuses(self):
+        class NoAWS(World):
+            def __call__(self, command, env=None, **options):
+                if command[0] == "aws":
+                    self.asked.append((command, env))
+                    return mock.Mock(returncode=1, stdout="", stderr="An error occurred (ServiceUnavailable) when calling")
+                return super().__call__(command, env, **options)
+
+        world = NoAWS()
+        code, out = self.go("look", world, GITHUB_EVENT_NAME="schedule")
+        self.assertEqual(code, 1)
+        self.assertIn("AWS refused the sign-in: ServiceUnavailable.", out)
+        self.assertIn("run all the same", out)
+        self.assertEqual(sum(command[-1].endswith(("names.py", "daily.py")) for command, _ in world.asked), 2)
+        self.assertEqual(world.ran("plan"), [])
+
+    def test_a_morning_of_another_branch_or_without_its_settings_runs_no_look(self):
+        for env in ({"GITHUB_REF": "refs/heads/other"}, {"GITHUB_REPOSITORY": "someone/cloud-labs"}, {"AWS_ROLE_ARN": ""}):
+            with self.subTest(env=env):
+                world = World()
+                self.assertEqual(self.go("look", world, GITHUB_EVENT_NAME="schedule", **env)[0], 1)
+                self.assertFalse(any(command[-1].endswith(("names.py", "daily.py")) for command, _ in world.asked))
+
+    def test_looks_that_fail_themselves_do_not_run_twice(self):
+        class Breaks(World):
+            def __call__(self, command, env=None, **options):
+                if command[-1].endswith("names.py"):
+                    self.asked.append((command, env))
+                    raise subprocess.TimeoutExpired(command, 600)
+                return super().__call__(command, env, **options)
+
+        world = Breaks()
+        code, out = self.go("look", world, GITHUB_EVENT_NAME="schedule")
+        self.assertEqual(code, 1)
+        self.assertEqual(sum(command[-1].endswith("names.py") for command, _ in world.asked), 1)
+        self.assertNotIn("run all the same", out)
+
+    def test_a_push_that_cannot_plan_runs_no_look(self):
+        class NoAWS(World):
+            def __call__(self, command, env=None, **options):
+                if command[0] == "aws":
+                    return mock.Mock(returncode=1, stdout="", stderr="")
+                return super().__call__(command, env, **options)
+
+        world = NoAWS()
+        self.assertEqual(self.go("look", world)[0], 1)
+        self.assertFalse(any(command[-1].endswith(("names.py", "daily.py")) for command, _ in world.asked))
 
     def test_the_morning_holds(self):
         self.assertEqual(self.go("look", World(), GITHUB_EVENT_NAME="schedule")[0], 0)
@@ -146,7 +206,17 @@ class Changes(unittest.TestCase):
             ("cloudflare_dns_record.caa_no_wildcard", ["delete"]),
             ('cloudflare_dns_record.caa_issue["pki.goog"]', ["delete"]),
             ("cloudflare_zone_dnssec.domain", ["delete", "create"]),
-            ("cloudflare_universal_ssl_setting.off", ["delete"]),
+            ("cloudflare_universal_ssl_setting.edge", ["delete"]),
+            ("cloudflare_universal_ssl_setting.off", ["update"]),
+            ("cloudflare_zone_setting.ssl", ["delete"]),
+            ("cloudflare_ruleset.rate", ["delete"]),
+            ("cloudflare_ruleset.cache", ["delete", "create"]),
+            ("cloudflare_bot_management.fight", ["delete"]),
+            ('cloudflare_load_balancer_pool.front["oracle"]', ["create"]),
+            ("cloudflare_dns_record.front[1]", ["create"]),
+            ("cloudflare_workers_script.other[0]", ["create"]),
+            ('cloudflare_workers_script.front["aws"]', ["create"]),
+            ("cloudflare_workers_route.front[1]", ["create"]),
             ("cloudflare_dns_record.other", ["create"]),
             ("aws_s3_bucket.x", ["create"]),
         ]:
@@ -156,6 +226,20 @@ class Changes(unittest.TestCase):
     def test_a_name_that_is_no_longer_declared_may_go(self):
         lines = deploy.changes({"resource_changes": [change('cloudflare_dns_record.copy["gcp"]', "delete"), change('cloudflare_dns_record.proof["_x.aws"]', "delete", "create")]})
         self.assertEqual(lines, ['delete cloudflare_dns_record.copy["gcp"]', 'replace cloudflare_dns_record.proof["_x.aws"]'])
+
+    def test_the_front_door_may_come_flip_and_go(self):
+        lines = deploy.changes({"resource_changes": [
+            change("cloudflare_dns_record.front[0]", "update"),
+            change("cloudflare_universal_ssl_setting.edge", "update"),
+            change("cloudflare_ruleset.rate", "create"),
+            change('cloudflare_load_balancer_pool.front["azure"]', "create"),
+            change("cloudflare_load_balancer.front[0]", "delete"),
+            change("cloudflare_load_balancer_monitor.files[0]", "delete"),
+            change('cloudflare_workers_script.front["gcp"]', "create"),
+            change("cloudflare_workers_route.front[0]", "delete"),
+            change('cloudflare_workers_script_subdomain.front["azure"]', "delete"),
+        ]})
+        self.assertEqual(len(lines), 9)
 
     def test_an_import_stops(self):
         imported = change("cloudflare_dns_record.caa_no_wildcard", "no-op")

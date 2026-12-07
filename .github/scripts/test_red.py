@@ -47,6 +47,7 @@ SCRIPTS = {
         "shellcheck checks.sh",
         "python3 -m unittest discover --start-directory look",
         "python3 -m unittest discover --start-directory deploy",
+        "node --test infra/worker.test.mjs",
         *TERRAFORM,
     ],
     "live/checks.sh": [
@@ -364,6 +365,11 @@ class Site(unittest.TestCase):
                 runs = folder in ("bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
             elif path.suffix == ".hcl":
                 runs = folder in stacks and path.name.endswith(".tftest.hcl")
+            elif path.suffix == ".mjs" and path.parts[0] != "site":
+                # Outside the site, Node's own runner, named file by file in that folder's checks.sh.
+                checks = ROOT / path.parts[0] / "checks.sh"
+                named = re.findall(r"^node --test (\S+)$", checks.read_text(), re.MULTILINE) if checks.exists() else []
+                runs = str(path.relative_to(path.parts[0])) in named and ".test." in path.name
             elif folder.startswith("site/e2e"):
                 runs = folder == "site/e2e" and path.name.endswith(".spec.ts")
             else:

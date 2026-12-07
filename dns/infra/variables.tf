@@ -52,3 +52,37 @@ variable "proofs" {
     error_message = "A proof may not stand at a copy's own name (aws, azure, gcp): only the copy's record may be there."
   }
 }
+
+variable "front" {
+  description = "Which copy answers the apex, through Cloudflare: aws (the apex's record), azure or gcp (its Worker, or with the balancer the first pool), or empty for no front door. Only a person changes it, as DNS_FRONT, and an approved run applies it: the manual flip (dns/README.md)."
+  type        = string
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.front == "" || contains(local.names.front.clouds, var.front)
+    error_message = "front must be empty or one of names.json's front.clouds (aws, azure, gcp)."
+  }
+  validation {
+    condition     = var.front == "" || contains(keys(var.copies), var.front)
+    error_message = "The front must be a copy that already answers for its own name (in copies)."
+  }
+  validation {
+    condition     = var.front == "" || contains(local.names.front.apex, var.front) || contains(keys(local.names.front.own_name), var.front)
+    error_message = "A front that does not answer for the apex itself must have its own name in names.json (front.own_name)."
+  }
+  validation {
+    condition     = var.front == "" || contains(keys(var.copies), contains(local.names.front.apex, var.front) ? var.front : local.names.front.apex[0])
+    error_message = "The apex's record needs a copy in copies that answers for the apex itself (names.json's front.apex: aws)."
+  }
+  validation {
+    condition     = var.front == "" || !(var.balancer == null ? local.names.front.balancer : var.balancer) || alltrue([for cloud in local.names.front.clouds : contains(keys(var.copies), cloud)])
+    error_message = "With the balancer, every cloud of front.clouds must be in copies: each is a pool."
+  }
+}
+
+variable "balancer" {
+  description = "Only for the stack's tests: whether to make the load balancer, in place of names.json's front.balancer. The deploy never sets it, so on Cloudflare names.json alone decides, by a reviewed change."
+  type        = bool
+  default     = null
+}

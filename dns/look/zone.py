@@ -78,13 +78,32 @@ def cloudflare(path, token, get=fetch):
         page += 1
 
 
-def zone_id(domain, token, get=fetch):
+def zone(domain, token, get=fetch):
+    """The domain's zone as Cloudflare lists it. Red unless there is exactly one, and it is active."""
     zones = [zone for zone in cloudflare(f"/zones?name={urllib.parse.quote(domain)}", token, get) if zone.get("name") == domain]
     if len(zones) != 1:
         raise Red(f"Cloudflare has {len(zones)} zones of the domain, not one.")
     if zones[0].get("status") != "active":
         raise Red("The zone is not active on Cloudflare.")
-    return zones[0]["id"]
+    return zones[0]
+
+
+def zone_id(domain, token, get=fetch):
+    return zone(domain, token, get)["id"]
+
+
+def cloudflare_one(path, token, get=fetch):
+    """The result of one call of Cloudflare's API that answers a single thing. Red unless it says success."""
+    status, _, body = get(f"{API}{path}", {"Authorization": f"Bearer {token}"})
+    if status != 200:
+        raise Red(f"Cloudflare's API answered {status if status is not None else 'nothing'}.")
+    try:
+        data = json.loads(body)
+    except (TypeError, ValueError):
+        raise Red("Cloudflare's API answered something that is not JSON.") from None
+    if data.get("success") is not True or not isinstance(data.get("result"), dict):
+        raise Red("Cloudflare's API did not say success.")
+    return data["result"]
 
 
 def resolve(name, kind, get=fetch):
@@ -120,6 +139,63 @@ def caa(data):
 def wanted_caa():
     """The CAA records that the stack makes: one issue per CA of the clouds, and no wildcard."""
     return {(0, "issue", ca) for cas in NAMES["caa"].values() for ca in cas} | {(0, "issuewild", ";")}
+
+
+def served_caa(front=None):
+    """What any resolver finds: the stack's, and, while there is a front door (the stack turns Universal SSL on only then), the
+    issue and issuewild that Cloudflare adds for its edge certificate's CAs (names.json's caa_cloudflare), which its API does
+    not show."""
+    if not front:
+        return wanted_caa()
+    return wanted_caa() | {(0, tag, ca) for ca in NAMES["caa_cloudflare"] for tag in ("issue", "issuewild")}
+
+
+def front_of(env_value, copies):
+    """The cloud that DNS_FRONT names, or None for no front door. Red if it names one that may not be the front, or a copy
+    that has no name yet."""
+    front = (env_value or "").strip()
+    if not front:
+        return None
+    if front not in NAMES["front"]["clouds"]:
+        raise Red(f"DNS_FRONT names {front!r}, which is not one of names.json's front.clouds.")
+    if front not in copies:
+        raise Red("DNS_FRONT names a copy that DNS_COPIES does not have.")
+    if NAMES["front"]["balancer"] and not all(cloud in copies for cloud in NAMES["front"]["clouds"]):
+        raise Red("With the balancer, DNS_COPIES must have every cloud of front.clouds: each is a pool.")
+    if front not in NAMES["front"]["apex"] and front not in NAMES["front"]["own_name"]:
+        raise Red("DNS_FRONT names a copy that neither answers for the apex nor has its own name in names.json.")
+    if apex_cloud(front) not in copies:
+        raise Red("The apex's record needs a copy that answers for the apex itself, and DNS_COPIES has none.")
+    return front
+
+
+def worker(front):
+    """Whether the stack puts the Worker on the apex: a front that does not answer for the apex, without the balancer."""
+    return bool(front) and not NAMES["front"]["balancer"] and front not in NAMES["front"]["apex"]
+
+
+def apex_cloud(front):
+    """The copy that the apex's record points at: the front if it answers for the apex itself, else the first that does."""
+    return front if front in NAMES["front"]["apex"] else NAMES["front"]["apex"][0]
+
+
+# What Cloudflare says of an answer it gave from its own cache: then the copy's headers in it are old, and say nothing of now.
+KEPT = {"hit", "stale", "updating", "revalidated"}
+
+
+def served_by(headers):
+    """Which copy sent an answer, by the header every copy sends with its own name (names.json's front.copy_header), or None.
+    None too for an answer from Cloudflare's cache, whose headers are those of whichever copy answered when it was kept."""
+    if str(headers.get("cf-cache-status", "")).lower() in KEPT:
+        return None
+    said = str(headers.get(NAMES["front"]["copy_header"], "")).strip().lower()
+    return said if said in NAMES["copies"] else None
+
+
+def challenged(answer):
+    """Whether Cloudflare answered with a challenge (Bot Fight Mode) instead of the site."""
+    status, headers, _ = answer
+    return status in (403, 503) and str(headers.get("cf-mitigated", "")).lower() == "challenge"
 
 
 # A clock a little ahead of Cloudflare's is not a record made in the future.

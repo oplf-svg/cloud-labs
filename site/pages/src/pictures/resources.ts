@@ -47,6 +47,11 @@ export const KINDS: [RegExp, Kind][] = [
   // The domain's zone on Cloudflare (dns/infra): its DNSSEC and settings, and its records.
   [/^cloudflare_(?:zone_dnssec|zone_setting|universal_ssl_setting)$/, "access"],
   [/^cloudflare_dns_record$/, "site"],
+  // The front door (dns/infra/front.tf): the rules at the apex, the Workers and their routes, and the load balancer once taken.
+  [/^cloudflare_(?:ruleset|bot_management|workers_script_subdomain)$/, "access"],
+  [/^cloudflare_(?:workers_route|load_balancer|load_balancer_pool)$/, "site"],
+  [/^cloudflare_workers_script$/, "app"],
+  [/^cloudflare_load_balancer_monitor$/, "watch"],
   [/^(?:random_id|azurerm_resource_group|azurerm_management_lock|google_logging_log_view|aws_budgets_budget|azurerm_consumption_budget_resource_group|google_billing_budget)$/, "other"],
 ];
 
@@ -98,6 +103,11 @@ export const SHOWN: Record<string, string[]> = {
   cloudflare_zone_setting: ["setting_id", "value"],
   cloudflare_universal_ssl_setting: ["enabled"],
   cloudflare_dns_record: ["type", "proxied", "ttl", "data.tag", "data.value"],
+  cloudflare_ruleset: ["phase"],
+  cloudflare_workers_script_subdomain: ["enabled", "previews_enabled"],
+  cloudflare_workers_script: ["logpush"],
+  cloudflare_load_balancer: ["steering_policy", "proxied"],
+  cloudflare_load_balancer_monitor: ["type", "path", "interval"],
 };
 
 /** Which attribute names the resource that a block belongs to. A reference there to a block of the same stack makes it a part of it. */

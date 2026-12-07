@@ -19,8 +19,8 @@ resource "cloudflare_zone_dnssec" "domain" {
   status  = "active"
 }
 
-# These two hold for what Cloudflare itself serves, that is, a record that is proxied. None is today: each copy serves its own
-# certificate, so the TLS of a copy is its cloud's (dns/README.md).
+# These hold for what Cloudflare itself serves, that is, the apex once it is proxied (the front door, below). The copies' own names
+# are not proxied: each serves its own cloud's certificate and TLS (dns/README.md).
 resource "cloudflare_zone_setting" "always_use_https" {
   zone_id    = local.zone
   setting_id = "always_use_https"
@@ -33,15 +33,29 @@ resource "cloudflare_zone_setting" "min_tls_version" {
   value      = "1.2"
 }
 
-# Cloudflare's own edge certificate is for proxied records, and there is none. While it is on, Cloudflare adds CAA records for its
-# own CAs, wildcards too, to any zone that has CAA records, and they do not show in its API. So it is off: then the CAA below are
-# all there is, which the daily look reads as any resolver does. A front door through Cloudflare would turn it on again.
-resource "cloudflare_universal_ssl_setting" "off" {
-  zone_id = local.zone
-  enabled = false
+# From Cloudflare to a copy only over HTTPS, and only to a certificate that is valid for the apex: Full (strict). Without it a
+# proxied name could reach its copy unchecked, or in plain HTTP.
+resource "cloudflare_zone_setting" "ssl" {
+  zone_id    = local.zone
+  setting_id = "ssl"
+  value      = "strict"
 }
 
-# Only the CAs of the clouds' own certificates may issue for the domain and every name under it, and none may issue a wildcard.
+# Cloudflare's own edge certificate, for the proxied apex: on the free plan the only one there is, and it always covers *.domain
+# too. While it is on, Cloudflare adds issue and issuewild records for its own CAs, that do not show in its API: names.json lists
+# them as caa_cloudflare, and the daily look expects exactly those besides ours. So it is on only while there is a front door.
+resource "cloudflare_universal_ssl_setting" "edge" {
+  zone_id = local.zone
+  enabled = var.front != ""
+}
+
+moved {
+  from = cloudflare_universal_ssl_setting.off
+  to   = cloudflare_universal_ssl_setting.edge
+}
+
+# Only the CAs of the clouds' own certificates may issue for the domain and every name under it, and none may issue a wildcard;
+# while there is a front door, Cloudflare's own CAs may issue too, wildcards included (above).
 resource "cloudflare_dns_record" "caa_issue" {
   for_each = local.issuers
   zone_id  = local.zone
