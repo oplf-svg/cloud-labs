@@ -78,6 +78,16 @@ describe("L1, each copy reads its own cloud's receiver", () => {
     const answer = handler({ response: { headers: { "content-type": { value: "text/html" } } } });
     expect(answer.headers["content-security-policy"]).toEqual({ value: policy(RECEIVERS.aws) });
     expect(answer.headers["content-type"]).toEqual({ value: "text/html" });
+    expect(answer.headers["x-copy"]).toEqual({ value: "aws" });
+  });
+
+  it("has every copy say which copy it is, with a header of the site's own, on every answer", () => {
+    // Behind the front door, the clouds' own headers tell apart AWS alone; this one is the site's, and the same on all three.
+    expect(JSON.parse(read("../../deploy/staticwebapp.config.json")).globalHeaders["x-copy"]).toBe("azure");
+    const rules = JSON.parse(read("../../deploy/hosting.json")).headers;
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) expect(rule.headers["x-copy"]).toBe("gcp");
+    expect(read("../../infra/aws/headers.js")).toContain("response.headers['x-copy'] = { value: 'aws' };");
   });
 
   it("stops at receivers that are not addresses, or one address for two clouds", () => {

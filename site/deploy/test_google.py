@@ -645,8 +645,10 @@ class Settings(unittest.TestCase):
             sent = rule["headers"]
             for header, fine in deploy.HEADERS.items():
                 self.assertTrue(fine(sent[header].lower()), header)
-            same = {name: value for name, value in self.azure.items() if name not in ("cache-control", "content-security-policy")}
+            # Each copy names its own receiver and says which copy it is; all else is the same.
+            same = {name: value for name, value in self.azure.items() if name not in ("cache-control", "content-security-policy", "x-copy")}
             self.assertEqual({name: value for name, value in sent.items() if name in same}, same)
+            self.assertEqual((sent["x-copy"], self.azure["x-copy"]), ("gcp", "azure"))
             self.assertEqual(set(sent), set(self.azure))
         pages, astro = (rule["headers"]["cache-control"] for rule in self.config["headers"])
         self.assertEqual((pages, astro), (kept("index.html"), deploy.KEEP))
