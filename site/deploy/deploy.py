@@ -639,6 +639,74 @@ UPLOADS = "https://upload-firebasehosting.googleapis.com/upload/"
 SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 # What the look and the deploy on Google need, and no more. The look signs in nowhere: only the deploy's identity may do
 # anything in the site's project.
+# The copy's own name under the owner's domain, as the dns stack makes it (dns/names.json). The live step adds it to the site,
+# so that Firebase serves it with its own certificate; the web.app address stays. Firebase then asks for records in the zone: a
+# TXT that proves the name is the owner's, an A record, and the TXT of its certificate's challenge. The deploy only prints them;
+# the dns stack makes them, as DNS_PROOFS and DNS_COPIES (dns/README.md).
+DNS_NAMES = SITE.parent / "dns" / "names.json"
+
+
+def gcp_name():
+    """gcp.<domain>, from names.json."""
+    names = json.loads(DNS_NAMES.read_text())
+    name = f"{names['copies']['gcp']['name']}.{names['domain']}"
+    if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", name):
+        raise Stop("dns/names.json gives the copy on Google a name that is not a host name.")
+    return name
+
+
+# What may be printed of a record that Firebase asks for: public by design, since anyone can ask the DNS for it once it is there.
+SHOWN_RECORDS = {"A": r"(?:\d{1,3}\.){3}\d{1,3}", "TXT": r"[A-Za-z0-9_=.:/+-]{1,200}", "CNAME": r"[a-z0-9_.-]{1,253}"}
+
+
+def records(domain, name):
+    """The records that Firebase wants for the name, as (host, type, value), once each and only those under the name."""
+    sets = [*((domain.get("requiredDnsUpdates") or {}).get("desired") or []),
+            *((((domain.get("cert") or {}).get("verification") or {}).get("dns") or {}).get("desired") or [])]
+    found = []
+    for one in sets:
+        for record in (one.get("records") or []) if isinstance(one, dict) else []:
+            host, kind = str(record.get("domainName", "")).rstrip("."), str(record.get("type", ""))
+            value = str(record.get("rdata", "")).strip('"').rstrip(".") if kind != "A" else str(record.get("rdata", ""))
+            if record.get("requiredAction") == "REMOVE":
+                continue
+            if not (host == name or host.endswith("." + name)) or kind not in SHOWN_RECORDS or not re.fullmatch(SHOWN_RECORDS[kind], value):
+                raise Stop("Firebase asks for a record of another form than a proof or an address under the copy's name.")
+            if (host, kind, value) not in found:
+                found.append((host, kind, value))
+    return found
+
+
+def own_name(google, project, site, name, sleep, tries=12):
+    """Adds the name to the site, unless it is there, and says what Firebase wants in the zone and how far it is."""
+    path = f"projects/{project}/sites/{site}/customDomains/{name}"
+    status, _, body = google.raw("GET", path)
+    if status == 404:
+        google("POST", f"projects/{project}/sites/{site}/customDomains?customDomainId={name}", {}, what=f"add {name} to the site")
+        print(f"{name} was added to the site.", flush=True)
+        for _ in range(tries):
+            status, _, body = google.raw("GET", path)
+            if status != 404:
+                break
+            sleep(5)
+    if not 200 <= status < 300:
+        raise Refused(f"Google refused to say how {name} stands: {google_code(status, body)}.")
+    domain = json.loads(body or b"{}")
+    states = [str(domain.get(key) or "unknown") for key in ("ownershipState", "hostState")] + [str((domain.get("cert") or {}).get("state") or "unknown")]
+    if not all(re.fullmatch(r"[A-Z_]{1,40}|unknown", state) for state in states):
+        raise Stop("Firebase says something of the name that is not a state.")
+    print(f"{name}: ownership {states[0]}, host {states[1]}, certificate {states[2]}.")
+    wanted = records(domain, name)
+    for host, kind, value in wanted:
+        print(f"Firebase wants: {host} {kind} {value}")
+    proofs = {host.removesuffix("." + name.partition(".")[2]): {"type": kind, "content": value} for host, kind, value in wanted if kind != "A"}
+    copies = [value for host, kind, value in wanted if kind == "A" and host == name]
+    if proofs:
+        print(f"For DNS_PROOFS: {json.dumps(proofs, sort_keys=True)}")
+    if len(copies) == 1:
+        print(f"For DNS_COPIES, once the certificate is active: {json.dumps({'gcp': copies[0]})}")
+    return states
+
 GCP_LOOK = ["GCP_WORKLOAD_IDENTITY_PROVIDER"]
 GCP_APPLY = ["GCP_SITE_PROJECT_ID", "GCP_WORKLOAD_IDENTITY_PROVIDER"]
 
@@ -845,7 +913,7 @@ def said(paths, what):
 def mark_on_google(files, env):
     """Stands for exactly this step: these files and these settings, in this attempt of this run. Nothing else is compared."""
     run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
-    text = json.dumps([run, "gcp", CHANNEL, digest(files), hashlib.sha256(HOSTING.read_bytes()).hexdigest()], sort_keys=True)
+    text = json.dumps([run, "gcp", CHANNEL, digest(files), hashlib.sha256(HOSTING.read_bytes()).hexdigest(), gcp_name()], sort_keys=True)
     # It is public, so it depends on a value that is not.
     return hmac.new(env["GCP_WORKLOAD_IDENTITY_PROVIDER"].encode(), text.encode(), "sha256").hexdigest()
 
@@ -853,6 +921,7 @@ def mark_on_google(files, env):
 def look_gcp(token, env, run, send, ask, work, files):
     print(f"The files: {len(files)}, all to the channel {CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, after a person has seen them.")
     print(f"The settings: {HOSTING.name}, {hashlib.sha256(HOSTING.read_bytes()).hexdigest()}", flush=True)
+    print(f"The live step also has the site answer as {gcp_name()}, beside its web.app address.", flush=True)
     # The look signs in nowhere, so it cannot see what is live there: the clock has nothing to compare it with.
     return True, mark_on_google(files, env)
 
@@ -875,6 +944,8 @@ def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed, li
         host = release_to_preview(google, site, version)
     print(f"https://{host}/")
     check_public(host, files, ask, sleep, writes=WRITES["gcp"])
+    if live:
+        own_name(google, env["GCP_SITE_PROJECT_ID"], site, gcp_name(), sleep)
 
 
 LOOK = {"aws": look_aws, "azure": look_azure, "gcp": look_gcp}
