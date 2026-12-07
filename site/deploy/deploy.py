@@ -45,6 +45,7 @@ TIERS = {"look": "plan", "apply": "apply"}
 # Everything that each stack may consist of. Anything else in a plan stops the deploy.
 STACK = {
     "aws": {
+        "aws_acm_certificate.front",
         "aws_acm_certificate.site",
         "aws_cloudfront_distribution.site",
         "aws_cloudfront_function.edge",
@@ -428,35 +429,64 @@ def place_on_aws(known):
     return place
 
 
-# The copy's own name, as site/infra/aws/main.tf names it, and the record that ACM asks for under it. Its value is public (anyone
-# can ask the DNS for it), so it is printed, in the form of the dns stack's variable DNS_PROOFS.
+# The copy's own name and the front door, as site/infra/aws/main.tf names them, and the certificate of each with its names (the
+# first is its domain_name). The records that ACM asks for are public (anyone can ask the DNS for them), so they are printed, in
+# the form of the dns stack's variable DNS_PROOFS: by their name under the domain.
 NAME_ON_AWS = "aws.oplf.dev"
-ACM_RECORD = re.compile(r"(_[0-9a-f]{16,64})\.aws\.oplf\.dev\.?")
+FRONT_DOOR = "oplf.dev"
+CERTIFICATES = {
+    "aws_acm_certificate.site": (NAME_ON_AWS,),
+    "aws_acm_certificate.front": (FRONT_DOOR, NAME_ON_AWS),
+}
 ACM_VALUE = re.compile(r"(_[0-9a-f]{16,64}\.[a-z0-9]{4,40}\.acm-validations\.aws)\.?")
 
 
-def name_on_aws(known):
-    """What the state says of the copy's own name: served, or the proof that ACM still waits for."""
-    certificate = known.get("aws_acm_certificate.site")
+def certificate_on_aws(known, address):
+    """What the state says of one certificate: served, or the records that ACM still waits for."""
+    names = CERTIFICATES[address]
+    said, them = " and ".join(names), "the name" if len(names) == 1 else "both names"
+    certificate = known.get(address)
     if not certificate:
-        return f"{NAME_ON_AWS}: there is no certificate yet."
+        return f"{said}: there is no certificate yet."
     status = certificate.get("status")
     if status == "ISSUED":
         aliases = known.get("aws_cloudfront_distribution.site", {}).get("aliases") or []
-        if NAME_ON_AWS in aliases:
-            return f"{NAME_ON_AWS}: ACM's certificate is issued, and the distribution answers for the name."
-        return f"{NAME_ON_AWS}: ACM's certificate is issued. The next deploy adds the name to the distribution."
+        if set(names) <= set(aliases):
+            return f"{said}: ACM's certificate is issued, and the distribution answers for {them}."
+        return f"{said}: ACM's certificate is issued. The next deploy gives {them} to the distribution."
     if status != "PENDING_VALIDATION":
-        raise Stop(f"{NAME_ON_AWS}: ACM's certificate is {status if re.fullmatch('[A-Z_]{1,40}', str(status)) else 'in an unknown state'}. A person looks at it.")
-    proofs = {}
+        raise Stop(f"{said}: ACM's certificate is {status if re.fullmatch('[A-Z_]{1,40}', str(status)) else 'in an unknown state'}. A person looks at it.")
+    proofs, asked = {}, []
     for option in certificate.get("domain_validation_options") or []:
-        record, value = ACM_RECORD.fullmatch(option.get("resource_record_name", "")), ACM_VALUE.fullmatch(option.get("resource_record_value", ""))
-        if option.get("domain_name") != NAME_ON_AWS or option.get("resource_record_type") != "CNAME" or not record or not value:
-            raise Stop(f"{NAME_ON_AWS}: the record that ACM asks for is not of the form expected.")
-        proofs[f"{record.group(1)}.aws"] = {"type": "CNAME", "content": value.group(1)}
-    if len(proofs) != 1:
-        raise Stop(f"{NAME_ON_AWS}: ACM does not ask for exactly one record.")
-    return f"{NAME_ON_AWS}: ACM waits for its record. In the dns stack's DNS_PROOFS: {json.dumps(proofs, sort_keys=True)}"
+        name = option.get("domain_name")
+        if name not in names:
+            raise Stop(f"{said}: the record that ACM asks for is not of the form expected.")
+        record = re.fullmatch(rf"(_[0-9a-f]{{16,64}})\.{re.escape(name)}\.?", option.get("resource_record_name") or "")
+        value = ACM_VALUE.fullmatch(option.get("resource_record_value") or "")
+        if option.get("resource_record_type") != "CNAME" or not record or not value:
+            raise Stop(f"{said}: the record that ACM asks for is not of the form expected.")
+        under = name.removesuffix(FRONT_DOOR).removesuffix(".")
+        proofs[f"{record.group(1)}.{under}" if under else record.group(1)] = {"type": "CNAME", "content": value.group(1)}
+        asked.append(name)
+    if sorted(asked) != sorted(names) or len(proofs) != len(names):
+        raise Stop(f"{said}: ACM does not ask for exactly one record for each name.")
+    records = "its record" if len(names) == 1 else "its records"
+    return f"{said}: ACM waits for {records}. In the dns stack's DNS_PROOFS: {json.dumps(proofs, sort_keys=True)}"
+
+
+def names_on_aws(known):
+    """A line for each certificate. Once the front door's serves both names, the first one is no longer looked at: nothing uses
+    it, so ACM stops renewing it, and its end must not make the deploy red."""
+    aliases = known.get("aws_cloudfront_distribution.site", {}).get("aliases") or []
+    front = known.get("aws_acm_certificate.front") or {}
+    moved = front.get("status") == "ISSUED" and set(CERTIFICATES["aws_acm_certificate.front"]) <= set(aliases)
+    lines = []
+    for address in CERTIFICATES:
+        if address == "aws_acm_certificate.site" and moved:
+            lines.append(f"{NAME_ON_AWS}: served with the certificate of {FRONT_DOOR}. The first one is no longer used.")
+        else:
+            lines.append(certificate_on_aws(known, address))
+    return "\n".join(lines)
 
 
 def prepare_aws(token, env, run, work, files, lock):
@@ -496,14 +526,14 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     print(f"{len(files)} files are there, {len(gone)} were removed.", flush=True)
     if not on_plan:
         print("The distribution is off until it is on the free plan, so nothing is public yet. See site/README.md.")
-        print(name_on_aws(known), flush=True)
+        print(names_on_aws(known), flush=True)
         return
     made = aws("cloudfront", "create-invalidation", "--distribution-id", distribution, "--paths", "/*")["Invalidation"]["Id"]
     aws("cloudfront", "wait", "invalidation-completed", "--distribution-id", distribution, "--id", made)
     print(f"https://{host}/")
     check_public(host, files, ask, sleep, writes=WRITES["aws"])
     # Last, so that a certificate that needs a person never holds up the pages or their check: then it is red here.
-    print(name_on_aws(known), flush=True)
+    print(names_on_aws(known), flush=True)
 
 
 # Azure
