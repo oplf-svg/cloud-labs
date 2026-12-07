@@ -6,6 +6,7 @@
     "strict-transport-security": "max-age=31536000",
     "x-content-type-options": "nosniff",
     "x-frame-options": "SAMEORIGIN",
+    "x-copy": "azure",
     "content-security-policy": "connect-src 'self' https://api.github.com https://ca-live.wonderfulwater-8b88fcd3.uksouth.azurecontainerapps.io"
   },
   "routes": [
