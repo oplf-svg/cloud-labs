@@ -90,7 +90,8 @@ If Azure gives up on the name (`Failed`, for example when the TXT came too late)
 name in the portal (`cloud-labs-site` → Custom domains), and the next deploy adds it again, with a new TXT. The same is how it
 is taken away for good, after it is out of `DNS_COPIES` and `DNS_PROOFS`. Custom domains and their certificates cost nothing
 on the Free plan, which allows two. Until the receiver on Azure lets in `https://azure.oplf.dev` too
-(`PLATFORM_LIVE_ORIGINS` in live/), the pages there show no live feed: it accepts the azurestaticapps.net origin alone.
+(`PLATFORM_LIVE_ORIGINS` in live/), the pages there show no live feed: it accepts the azurestaticapps.net origin and the front
+door `https://oplf.dev` alone.
 
 ## The copy on Google: a preview first, then live
 

@@ -202,12 +202,15 @@ class NoPassword(unittest.TestCase):
 class OneCloud(unittest.TestCase):
     """The owner's rule: no process goes from AWS to Azure or back. This stack is Azure's alone."""
 
-    def test_only_the_azure_site_may_read_live_json(self):
+    def test_only_the_azure_site_and_the_front_door_may_read_live_json(self):
         apps = (deploy.LIVE / "infra/apps.tf").read_text()
         (origins,) = re.findall(r'(?m)^\s*live_origins\s*=\s*"([^"]*)"', apps)
-        # The site's own list of its two copies: only the one on Azure.
+        # The site's own list of its copies: only the one on Azure. And the front door, exactly as a browser sends it: https,
+        # the domain of dns/names.json, no port, no path, no other name under it.
         places = json.loads((deploy.LIVE.parent / "site/packages/core/data/places.json").read_text())
-        self.assertEqual(origins.split(","), [f"https://{places['azure']}"])
+        domain = json.loads((deploy.LIVE.parent / "dns/names.json").read_text())["domain"]
+        self.assertEqual(origins.split(","), [f"https://{places['azure']}", f"https://{domain}"])
+        self.assertEqual(domain, "oplf.dev")
         # Every other copy that has an address; one that is "off" (until its first release is on file) has none.
         others = [host for cloud, host in places.items() if cloud != "azure" and host != "off"]
         self.assertTrue(others)
