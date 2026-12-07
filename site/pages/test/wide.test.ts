@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { blueprint, byPlatform, LAYERS, linksOf, nodesOf, ownNodes, PLATFORM, projectOf, showcases, stagesOf, type Shape } from "../src/pictures/blueprint.ts";
 import { RESOURCES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
-import { approves, blueprints, showcaseUntil } from "../src/pictures/pictures.ts";
+import { approves, blueprints, showcaseUntil, ofCloud } from "../src/pictures/pictures.ts";
 import type { Resource } from "../src/pictures/resources.ts";
 import { day } from "../src/text/paths.ts";
 import { lineCrossings, WIDE_WIDTH, wideBlueprint } from "../src/pictures/wide.ts";
@@ -11,7 +11,7 @@ import { LANGS } from "../src/text/types.ts";
 
 const JOBS = WORKFLOWS.flatMap(({ jobs }) => jobs);
 const SITE = workflow("site.yml").jobs;
-const of = (cloud: string) => RESOURCES.filter((one) => TERRAFORM.find((stack) => stack.folder === one.stack)!.clouds[0] === cloud);
+const of = (cloud: string, resources = RESOURCES) => ofCloud(cloud, resources);
 const W = { actor: { visitor: "Visitor", github: "GitHub Actions", owner: "Required reviewer" }, cloud: "C", account: "A", region: (x: string) => x, settingsIn: (x: string) => x, layer: { delivery: "D", compute: "Co", data: "Da" }, platform: { identity: "I", state: "S", cost: "Ct", monitoring: "M", other: "O" }, platformTitle: "P", showcase: (project: string) => project, approval: "a", count: (n: number) => String(n), byDeploy: "b" };
 const ALL = LANGS.flatMap((lang) => blueprints(lang).map((one) => ({ lang, ...one })));
 const BOXES = ["node", "actor", "stage"];

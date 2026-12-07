@@ -17,11 +17,13 @@ export const PROVIDERS: Record<string, string | null> = {
   "Azure/azapi": "azure",
   "hashicorp/google": "gcp",
   "hashicorp/random": null,
+  // The domain's zone (dns/infra): Cloudflare is not one of the clouds, so its resources count for none.
+  "cloudflare/cloudflare": null,
 };
 /** The cloud of each place for state. */
 export const BACKENDS: Record<string, string> = { s3: "aws", azurerm: "azure", gcs: "gcp" };
 /** The cloud of each provider by its local name, as provider blocks, resources and data sources name it. null: of no cloud. */
-export const NAMES: Record<string, string | null> = { aws: "aws", azurerm: "azure", azapi: "azure", google: "gcp", random: null };
+export const NAMES: Record<string, string | null> = { aws: "aws", azurerm: "azure", azapi: "azure", google: "gcp", random: null, cloudflare: null };
 
 function fail(folder: string, what: string): never {
   throw new Error(`${folder}: ${what}, which the pictures cannot read`);

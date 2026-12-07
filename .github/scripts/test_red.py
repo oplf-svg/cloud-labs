@@ -42,6 +42,13 @@ SCRIPTS = {
         "python3 -m unittest discover --start-directory deploy",
         *TERRAFORM * 2,
     ],
+    "dns/checks.sh": [
+        "install-terraform.sh ~/made",
+        "shellcheck checks.sh",
+        "python3 -m unittest discover --start-directory look",
+        "python3 -m unittest discover --start-directory deploy",
+        *TERRAFORM,
+    ],
     "live/checks.sh": [
         "install-terraform.sh ~/made",
         "shellcheck checks.sh",
@@ -347,14 +354,14 @@ class Site(unittest.TestCase):
     def test_every_test_file_is_found_by_its_runner(self):
         # A test file that no runner finds never runs, and nothing turns red. So each kind lies where its runner looks.
         vitest = [pattern_of(glob) for glob in re.findall(r'"([^"]+)"', VITEST[VITEST.index("include: ["):].split("]")[0])]
-        stacks = {f"{stack}/tests" for stack in ("bootstrap/aws", "bootstrap/azure", "bootstrap/gcp", "site/infra/aws", "site/infra/azure", "live/infra", "live-aws/infra", "live-gcp/infra", "nothing-left/infra/aws", "nothing-left/infra/azure", "nothing-left/infra/gcp")}
+        stacks = {f"{stack}/tests" for stack in ("bootstrap/aws", "bootstrap/azure", "bootstrap/gcp", "site/infra/aws", "site/infra/azure", "live/infra", "live-aws/infra", "live-gcp/infra", "dns/infra", "nothing-left/infra/aws", "nothing-left/infra/azure", "nothing-left/infra/gcp")}
         found = []
         for path in files():
             if str(path) == "site/vitest.config.ts" or not any(re.search(r"test|spec|e2e", part, re.I) for part in path.parts):
                 continue
             folder = str(path.parent)
             if path.suffix == ".py":
-                runs = folder in ("bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
+                runs = folder in ("bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
             elif path.suffix == ".hcl":
                 runs = folder in stacks and path.name.endswith(".tftest.hcl")
             elif folder.startswith("site/e2e"):
