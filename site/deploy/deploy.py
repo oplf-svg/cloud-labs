@@ -56,7 +56,7 @@ STACK = {
         "aws_s3_bucket_public_access_block.site",
         "aws_s3_bucket_versioning.site",
     },
-    "azure": {"azapi_resource.site"},
+    "azure": {"azapi_resource.site", "azapi_resource.domain[0]"},
 }
 
 TYPES = {
@@ -114,7 +114,7 @@ def visit(url, method="GET"):
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = kind(parts.netloc, timeout=30)
     try:
-        connection.request(method, parts.path, headers={"Accept-Encoding": "identity", "User-Agent": "cloud-labs-site"})
+        connection.request(method, parts.path + (f"?{parts.query}" if parts.query else ""), headers={"Accept-Encoding": "identity", "User-Agent": "cloud-labs-site"})
         response = connection.getresponse()
         return response.status, response.headers, response.read()
     except (OSError, http.client.HTTPException):
@@ -538,6 +538,32 @@ def served(host, files, ask):
     return there | {"404.html": hashlib.md5(body, usedforsecurity=False).hexdigest()} if there else {}
 
 
+# The copy's own name, from the dns stack's names.json (dns/README.md). The dns stack makes its CNAME once the owner names the
+# site's host in DNS_COPIES; only then is the name added here, because Azure refuses a name that does not point at the site yet.
+NAMES = SITE.parent / "dns" / "names.json"
+RESOLVER = "https://dns.google/resolve"
+
+
+def own_name(cloud):
+    names = json.loads(NAMES.read_text(encoding="utf-8"))
+    return f"{names['copies'][cloud]['name']}.{names['domain']}"
+
+
+def points_at(name, host, ask):
+    """Whether DNS says that the name is a CNAME of the host and of nothing else. One resolver, and no demand for DNSSEC, is
+    enough here: the answer only decides whether to ask Azure, which checks the name itself, so a wrong yes makes Azure refuse
+    the name and the apply red, and a wrong no only waits for the next deploy."""
+    status, _, body = ask(f"{RESOLVER}?{urllib.parse.urlencode({'name': name, 'type': 'CNAME'})}")
+    try:
+        data = json.loads(body) if status == 200 else {}
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or data.get("Status") != 0:
+        return False
+    answers = [one.get("data") for one in data.get("Answer") or [] if isinstance(one, dict) and one.get("type") == 5]
+    return [str(answer).lower().rstrip(".") for answer in answers] == [host]
+
+
 def prepare_azure(token, env, run, send, ask, work, files, lock):
     azure = Azure(token, env, send)
     own = {
@@ -556,8 +582,14 @@ def prepare_azure(token, env, run, send, ask, work, files, lock):
         terraform.init(storage_account_name=env["AZURE_STATE_ACCOUNT"])
     else:
         terraform.init_without_state()
-    host = host_on_azure(terraform.known())
-    plan = terraform.plan(lock, subscription_id=env["AZURE_SUBSCRIPTION_ID"])
+    known = terraform.known()
+    host = host_on_azure(known)
+    # Once the site has its name, it keeps it: a deploy never deletes, and a resolver's fault must not take the name away.
+    name = own_name("azure")
+    kept = "azapi_resource.domain[0]" in known
+    named = kept or bool(host) and points_at(name, host, ask)
+    print(f"The name {name}: " + ("the site has it" if kept else "points at the site" if named else "does not point at the site yet, so it is not added"), flush=True)
+    plan = terraform.plan(lock, subscription_id=env["AZURE_SUBSCRIPTION_ID"], **({"domain": name} if named else {}))
     # Whoever looks may not ask for this, because it is a setting of the subscription. Where the site exists, it is on.
     off = not azure.registered() if lock else any(change["actions"] == ["create"] for _, change in moves(plan))
     if off:

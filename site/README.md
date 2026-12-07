@@ -34,6 +34,7 @@ keyboard and set as it is printed (`pages/src/text/typeset.ts`), and a term has 
 | When the allowance is used up | AWS may slow it down | More cannot be bought. What visitors get then, [Microsoft's page](https://learn.microsoft.com/en-us/azure/static-web-apps/quotas) does not say |
 | A flood of made-up addresses | [edge.js](infra/aws/edge.js) turns them all into one, which CloudFront keeps, so the storage is asked about it once a day per place | Counts towards the allowance |
 | Headers and file types | AWS's own security headers policy | [staticwebapp.config.json](deploy/staticwebapp.config.json) |
+| Its own name | | `azure.oplf.dev`, beside its `*.azurestaticapps.net` address, which keeps working ([below](#its-own-name-on-azure)) |
 
 It stays on at night, as [stacks.json](../stacks.json) says. It has no forms, no sign-in, no cookies, no server and no
 secrets. `/files.txt` lists every file with its SHA-256, so anyone can compare what they get:
@@ -41,6 +42,26 @@ secrets. `/files.txt` lists every file with its SHA-256, so anyone can compare w
 
 Requests to the storage are not part of CloudFront's plan. What visitors ask for is kept at the edge until the next
 deploy, so there are few of them, and the budget alert is the last line.
+
+## Its own name on Azure
+
+The dns stack ([dns/README.md](../dns/README.md)) makes the CNAME `azure.oplf.dev` → the static web app's
+`*.azurestaticapps.net` host, once the owner puts that host in `DNS_COPIES`. Azure adds a name only if it already points at
+the site, so [deploy.py](deploy/deploy.py) asks DNS (Google's resolver) at every look: only when the
+CNAME is there, and points at this site's host and nothing else, does the plan add the name (`create
+azapi_resource.domain[0]`). Azure then makes the certificate itself and renews it, for free. Microsoft's page on Static Web Apps names no
+CA; its pages on App Service's and Container Apps' free certificates name DigiCert, which the zone's CAA allows. The first
+certificate will show it. Once the site has the name, it keeps it: a deploy never deletes.
+
+The order, each step approved by the owner: the dns stack's apply with the CNAME; then a deploy of this site to Azure, whose
+look shows `create azapi_resource.domain[0]`; then the dns stack's look, which is green once `https://azure.oplf.dev/files.txt`
+is the same as at the site's own address. Until the CNAME is there, each look says "does not point at the site yet".
+
+If Azure's check hangs, the deploy fails after 15 minutes. Azure may then still hold the name, and Terraform may hold it as
+tainted, which a later look shows as a replace that a deploy refuses. Then: in the portal, `cloud-labs-site` → Custom domains,
+delete `azure.oplf.dev`; run `terraform state rm 'azapi_resource.domain[0]'` against this state (the owner, from the
+workflow's identity or the portal's Cloud Shell, never from the Mac); and deploy again. The same two steps take the name
+away for good, after it is out of `DNS_COPIES`.
 
 ## How a change goes live
 
@@ -120,7 +141,8 @@ nothing. The same workflow switches it off again if it ever leaves the plan.
 
 ## Taking it down
 
-The pipelines never delete it. On Azure, delete the static web app `cloud-labs-site` in the resource group
+The pipelines never delete it. On Azure, first take `azure` out of `DNS_COPIES` and apply the dns stack, so that no name
+points at a host that someone else could take; then delete the static web app `cloud-labs-site` in the resource group
 `rg-cloud-labs`. On AWS, in this order, so that it is never on without the plan:
 
 1. Disable the distribution.
