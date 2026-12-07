@@ -92,7 +92,13 @@ does the live channel take it, at the site's own address (`https://oplf-cloud-la
 receiver on Google lets in that origin alone). There is no Terraform stack for it: the deploy makes
 the site through Firebase's own API.
 
-- The live step uploads nothing and makes nothing. It takes the version that the preview channel shows, and only if that
+- The live step also has the site answer as `gcp.oplf.dev` (the name from [dns/names.json](../dns/names.json)), beside its
+  web.app address: it adds that custom domain to the site once, then only says how it stands (ownership, host, certificate)
+  and prints the records that Firebase asks for in the zone, in the form of `DNS_PROOFS` and `DNS_COPIES`. The dns stack makes
+  them ([dns/README.md](../dns/README.md)); the deploy writes nothing outside Firebase. A record of another form, or outside
+  that name, stops it. Custom domains and their certificates cost nothing on a project without billing. Until the receiver on
+  Google lets in `https://gcp.oplf.dev` too, the pages there show no live feed: it accepts the web.app origin alone.
+- The live step uploads nothing and makes nothing else. It takes the version that the preview channel shows, and only if that
   version carries this run's mark and holds exactly the files that were looked at. Firebase takes each file by the SHA-256
   of its packed (gzipped) bytes, and its list of a version's files may give that hash or the one of the bytes as built:
   either is taken, since both stand for exactly those bytes. When the files differ, the stop names how many are missing,

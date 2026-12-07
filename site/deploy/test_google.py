@@ -28,6 +28,19 @@ def error(status, code, message=f"Permission denied on projects/{PROJECT} for si
     return status, {}, json.dumps({"error": {"code": status, "message": message, "status": code}}).encode()
 
 
+def described(site, name, ownership="OWNERSHIP_MISSING", host="HOST_UNHOSTED", cert="CERT_PREPARING"):
+    """A custom domain as Firebase Hosting describes it right after it is added (firebasehosting v1beta1 CustomDomain)."""
+    return {
+        "name": f"projects/{PROJECT}/sites/{site}/customDomains/{name}", "ownershipState": ownership, "hostState": host,
+        "cert": {"type": "GROUPED", "state": cert, "verification": {"dns": {"desired": [{"domainName": f"_acme-challenge.{name}.", "records": [
+            {"domainName": f"_acme-challenge.{name}.", "type": "TXT", "rdata": '"Ab3_dE-f9"', "requiredAction": "ADD"}]}]}}},
+        "requiredDnsUpdates": {"desired": [{"domainName": f"{name}.", "records": [
+            {"domainName": f"{name}.", "type": "TXT", "rdata": f'"hosting-site={site}"', "requiredAction": "ADD"},
+            {"domainName": f"{name}.", "type": "A", "rdata": "199.36.158.100", "requiredAction": "ADD"},
+            {"domainName": f"{name}.", "type": "A", "rdata": "203.0.113.9", "requiredAction": "REMOVE"}]}]},
+    }
+
+
 class GoogleWorld(World):
     """Google as it should answer to site-deploy. The project has its default site, named after the project, as Firebase makes it."""
 
@@ -39,6 +52,8 @@ class GoogleWorld(World):
         # The step to the live channel, and what that channel shows.
         self.live, self.on_live = False, None
         self.adds = deploy.FIREBASE_ADDS
+        # The site's custom domains, and how Firebase describes one once it is added.
+        self.domains, self.domain_answer = set(), None
 
     def ask(self, url, method="GET"):
         """As Firebase Hosting answers: any method like a GET, unless a test says otherwise."""
@@ -78,6 +93,18 @@ class GoogleWorld(World):
             return 200, {}, b""
         assert parts.netloc == "firebasehosting.googleapis.com" and path.startswith("/v1beta1/"), url
         rest = path.removeprefix("/v1beta1/")
+        if rest.startswith(f"projects/{PROJECT}/sites/") and "/customDomains" in rest:
+            site, _, tail = rest.removeprefix(f"projects/{PROJECT}/sites/").partition("/")
+            assert site in self.sites and site != PROJECT, "never the project's default site"
+            if (method, tail) == ("POST", "customDomains"):
+                assert json.loads(body) == {}
+                self.domains.add(query["customDomainId"][0])
+                return 200, {}, json.dumps({"name": f"projects/{PROJECT}/sites/{site}/customDomains/x/operations/1"}).encode()
+            assert method == "GET", (method, rest)
+            name = tail.removeprefix("customDomains/")
+            if name not in self.domains:
+                return error(404, "NOT_FOUND", f"customDomain {name} in {PROJECT}")
+            return 200, {}, json.dumps(self.domain_answer or described(site, name)).encode()
         if rest == f"projects/{PROJECT}/sites":
             if method == "GET":
                 return 200, {}, json.dumps({"sites": [{"name": f"projects/{PROJECT}/sites/{name}"} for name in sorted(self.sites)]}).encode()
@@ -354,6 +381,7 @@ class Live(unittest.TestCase):
         mark = self.looked()
         code, output = self.go("apply", world, mark)
         self.assertEqual(code, 0, output)
+        world.sent_paths = [path for _, path in world.sent]
         world.asked.clear()
         world.order.clear()
         world.live = True
@@ -368,11 +396,63 @@ class Live(unittest.TestCase):
         # Nothing is made or uploaded: the live channel gets the version that was seen, and nothing else is changed.
         self.assertEqual(([line for line in world.order if "/upload/" in line], world.uploads[len(FILES):]), ([], []))
         made = [line for line in world.order if line.startswith(("POST", "PATCH")) and not line.endswith("/channels/live/releases")]
-        self.assertEqual((made, len(world.versions), world.channel), ([], 1, "86400s"))
+        # Besides the release, only the copy's own name is added to the site.
+        self.assertEqual((made, len(world.versions), world.channel), ([f"POST /v1beta1/projects/{PROJECT}/sites/{FIRST}/customDomains"], 1, "86400s"))
         self.assertEqual([line for line in world.order if line.endswith("/files")], [f"GET /v1beta1/sites/{FIRST}/versions/v1/files"] * 3)
         self.assertIn(f"The site: {FIRST}.\nFirebase lists each file by the SHA-256 of the packed bytes.\nSet aside: 2 of Firebase's own files, which it adds to every version (/__/firebase/init.js, /__/firebase/init.json).\nThe version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
         self.assertIn("ok   something sent to it: ignored\n", output)
         self.assertTrue(world.asked and all(url.startswith((f"https://{FIRST}.web.app/", f"http://{FIRST}.web.app/")) for url in world.asked), world.asked)
+
+    def test_the_live_step_adds_the_copys_own_name_and_says_what_the_zone_needs(self):
+        world, mark = self.previewed()
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, world.domains), (0, {"gcp.oplf.dev"}), output)
+        self.assertIn("gcp.oplf.dev was added to the site.\n"
+                      "gcp.oplf.dev: ownership OWNERSHIP_MISSING, host HOST_UNHOSTED, certificate CERT_PREPARING.\n"
+                      f"Firebase wants: gcp.oplf.dev TXT hosting-site={FIRST}\n"
+                      "Firebase wants: gcp.oplf.dev A 199.36.158.100\n"
+                      "Firebase wants: _acme-challenge.gcp.oplf.dev TXT Ab3_dE-f9\n"
+                      'For DNS_PROOFS: {"_acme-challenge.gcp": {"content": "Ab3_dE-f9", "type": "TXT"}, "gcp": {"content": "hosting-site=' + FIRST + '", "type": "TXT"}}\n'
+                      'For DNS_COPIES, once the certificate is active: {"gcp": "199.36.158.100"}\n', output)
+        # A record to remove is not asked of the zone, and the name stays out of the preview step.
+        self.assertNotIn("203.0.113.9", output)
+
+    def test_a_name_already_there_is_only_described(self):
+        world, mark = self.previewed()
+        world.domains.add("gcp.oplf.dev")
+        world.domain_answer = described(FIRST, "gcp.oplf.dev", "OWNERSHIP_ACTIVE", "HOST_ACTIVE", "CERT_ACTIVE")
+        code, output = self.go("apply", world, mark)
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("customDomains", " ".join(line for line in world.order if line.startswith("POST")))
+        self.assertIn("gcp.oplf.dev: ownership OWNERSHIP_ACTIVE, host HOST_ACTIVE, certificate CERT_ACTIVE.\n", output)
+
+    def test_the_preview_step_adds_no_name(self):
+        world, _ = self.previewed()
+        self.assertEqual(world.domains, set())
+        self.assertNotIn("customDomains", " ".join(world.sent_paths))
+
+    def test_a_record_of_another_form_or_place_stops_it(self):
+        for record in ({"domainName": "oplf.dev.", "type": "A", "rdata": "199.36.158.100"},
+                       {"domainName": "gcp.oplf.dev.", "type": "MX", "rdata": "10 mail.example.com."},
+                       {"domainName": "gcp.oplf.dev.", "type": "TXT", "rdata": '"a value with spaces <b>"'}):
+            with self.subTest(record=record):
+                world, mark = self.previewed()
+                world.domains.add("gcp.oplf.dev")
+                world.domain_answer = described(FIRST, "gcp.oplf.dev")
+                world.domain_answer["requiredDnsUpdates"]["desired"][0]["records"].append(record | {"requiredAction": "ADD"})
+                code, output = self.go("apply", world, mark)
+                self.assertEqual((code, output.splitlines()[-1]), (1, "Stopped. Firebase asks for a record of another form than a proof or an address under the copy's name."))
+
+    def test_any_other_answer_about_the_name_stops_it_with_the_code_alone(self):
+        world, mark = self.previewed()
+        world.changes["/customDomains"] = error(403, "PERMISSION_DENIED")
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, output.splitlines()[-1]), (1, "Stopped. Google refused to say how gcp.oplf.dev stands: PERMISSION_DENIED."))
+
+    def test_the_name_comes_from_the_dns_stack(self):
+        names = json.loads(deploy.DNS_NAMES.read_text())
+        self.assertEqual(deploy.gcp_name(), f"{names['copies']['gcp']['name']}.{names['domain']}")
+        self.assertEqual(names["copies"]["gcp"]["type"], "A")
 
     def test_takes_nothing_but_this_runs_version_with_these_files(self):
         def other_mark(world):
