@@ -72,10 +72,13 @@ def state_of(cloud, place, more=None):
     """What Terraform says about the resources that exist."""
     if not place:
         return {"format_version": "1.0"}
-    values = (more or {}) | {
+    values = dict(more or {})
+    # What else a test says of a resource of the place (the distribution's names) is kept beside it.
+    for address, value in {
         "aws": {"aws_s3_bucket.site": {"bucket": place.get("bucket")}, "aws_cloudfront_distribution.site": {"id": place.get("distribution"), "domain_name": place.get("host")}},
         "azure": {"azapi_resource.site": {"output": {"host": place.get("host")}}},
-    }[cloud]
+    }[cloud].items():
+        values[address] = values.get(address, {}) | value
     return {"format_version": "1.0", "values": {"root_module": {"resources": [{"address": address, "values": value} for address, value in values.items()]}}}
 
 
@@ -514,6 +517,46 @@ class Deploy(unittest.TestCase):
                     self.assertTrue(after.endswith("\noplf.dev: not the front door yet, so it is not asked.\n"), after)
                 else:
                     self.assertIn("ACM's certificate is VALIDATION_TIMED_OUT. A person looks at it.", after)
+
+    def test_the_copys_name_is_asked_once_the_distribution_has_it(self):
+        free = {"planTier": "FREE", "status": "ACTIVE", "resourceArns": [f"arn:aws:cloudfront::{ACCOUNT}:distribution/{AWS_PLACE['distribution']}"]}
+        served = certificate("ISSUED") | serving("aws.oplf.dev")
+
+        def apply(more, name=None):
+            world = World("aws", plan=[SWITCHED_ON], place=AWS_PLACE)
+            world.plans, world.more = [free], more
+            self.go("look", world)
+            world = World("aws", plan=[SWITCHED_ON], place=AWS_PLACE)
+            world.plans, world.more = [free], more
+            if name:
+                real = world.ask
+                world.ask = lambda url, method="GET", real=real: name(url) if url.startswith("https://aws.oplf.dev/") else real(url, method)
+            return world, *self.go("apply", world, self.mark)
+
+        world, code, output = apply(served)
+        self.assertIn("https://aws.oplf.dev/files.txt", world.asked)
+        self.assertIn("aws.oplf.dev: the same files.txt as was built, from the copy on aws.\n", output)
+        # After what is said of the certificates.
+        self.assertLess(output.index("aws.oplf.dev: ACM's certificate is issued, and the distribution answers for the name."), output.index("aws.oplf.dev: the same files.txt"))
+
+        # Another copy, or none, answers for it: red, after the pages and their check.
+        listing = FILES[deploy.LIST]
+        for answer, wrong in ((lambda url: (200, headers(SAFE | {"x-copy": "azure"}), listing), "x-copy says azure"),
+                              (lambda url: (200, headers(SAFE), listing), "no x-copy"),
+                              (lambda url: (200, headers(SAFE | {"x-copy": "<script>attacker"}), listing), "no x-copy")):
+            with self.subTest(wrong=wrong):
+                world, code, output = apply(served, answer)
+                self.assertEqual(code, 1, output)
+                self.assertIn("ok   8 addresses with the bytes that were built: all\n", output)
+                self.assertIn(f"aws.oplf.dev does not answer as the copy on aws: {wrong}.", output)
+                # The front door is still asked, and said, before it stops.
+                self.assertLess(output.index("oplf.dev: not the front door yet"), output.index("Stopped. aws.oplf.dev does not answer"))
+                self.assertNotIn("attacker", output)
+
+        # Before the distribution has the name, nobody asks it.
+        for more in (certificate(), certificate("ISSUED")):
+            world, code, output = apply(more)
+            self.assertNotIn("https://aws.oplf.dev/files.txt", world.asked)
 
     def test_is_on_only_while_it_is_on_the_free_plan(self):
         free = {"planTier": "FREE", "status": "ACTIVE", "resourceArns": [f"arn:aws:cloudfront::{ACCOUNT}:distribution/{AWS_PLACE['distribution']}", f"arn:aws:wafv2:us-east-1:{ACCOUNT}:global/webacl/x/y"]}

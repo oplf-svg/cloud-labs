@@ -169,6 +169,12 @@ run "lets_the_pages_call_only_this_copys_receiver" {
     error_message = "The pages may call this site, GitHub and the receiver on AWS, and nothing else."
   }
 
+  # Every answer says which copy it is, so that the front door's looks can tell, whatever Cloudflare's cache keeps.
+  assert {
+    condition     = strcontains(aws_cloudfront_function.headers.code, "response.headers['x-copy'] = { value: 'aws' };")
+    error_message = "Every answer of the copy on AWS has to say x-copy: aws."
+  }
+
   assert {
     condition     = !strcontains(aws_cloudfront_function.headers.code, jsondecode(file("../../packages/core/data/receivers.json")).azure)
     error_message = "The copy on AWS must never reach the receiver on Azure."
