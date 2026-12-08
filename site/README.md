@@ -105,8 +105,8 @@ the site through Firebase's own API.
   web.app address: it adds that custom domain to the site once, then only says how it stands (ownership, host, certificate)
   and prints the records that Firebase asks for in the zone, in the form of `DNS_PROOFS` and `DNS_COPIES`. The dns stack makes
   them ([dns/README.md](../dns/README.md)); the deploy writes nothing outside Firebase. A record of another form, or outside
-  that name, stops it. Custom domains and their certificates cost nothing on a project without billing. Until the receiver on
-  Google lets in `https://gcp.oplf.dev` too, the pages there show no live feed: it accepts the web.app origin alone.
+  that name, stops it. Custom domains and their certificates cost nothing on a project without billing. The receiver on
+  Google lets in `https://gcp.oplf.dev`, the front door `https://oplf.dev` and the web.app origin, and nothing else.
 - The live step uploads nothing and makes nothing else. It takes the version that the preview channel shows, and only if that
   version carries this run's mark and holds exactly the files that were looked at. Firebase takes each file by the SHA-256
   of its packed (gzipped) bytes, and its list of a version's files may give that hash or the one of the bytes as built:
@@ -181,9 +181,8 @@ plan. So the distribution answers for the apex too, the one apex that the free p
    unused: ACM no longer renews it, the deploy no longer looks at it, and a person may delete it.
 3. Then the dns stack points the apex at the distribution, through the proxy (base's part).
 
-A deploy never deletes or replaces, so the first certificate is never touched by it. Until the receiver on AWS lets in
-`https://aws.oplf.dev` and `https://oplf.dev` too, the pages there show no live feed: it accepts `*.cloudfront.net` origins
-alone (webhook-platform).
+A deploy never deletes or replaces, so the first certificate is never touched by it. The receiver on AWS lets in
+`https://aws.oplf.dev`, the front door `https://oplf.dev` and the `*.cloudfront.net` origin, and nothing else (webhook-platform).
 
 ## oplf.dev, the front door
 

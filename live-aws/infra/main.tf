@@ -17,8 +17,10 @@ locals {
     PLATFORM_GITHUB_FEED             = "github-cloud-labs"
     PLATFORM_GITHUB_SECRET_PARAMETER = local.parameter
     PLATFORM_LIVE_REPOSITORY         = "oplf-svg/cloud-labs"
-    # Only the site's copy on AWS may read /live.json. The owner's rule: no process goes from one cloud to another.
-    PLATFORM_LIVE_ORIGINS = "https://d1uid3ba1puocj.cloudfront.net"
+    # Only the site's copy on AWS, under both its names, and the front door https://oplf.dev (Cloudflare before every copy,
+    # which reads the receiver of the copy that answered), may read /live.json. The owner's rule: no process goes from one
+    # cloud to another.
+    PLATFORM_LIVE_ORIGINS = "https://d1uid3ba1puocj.cloudfront.net,https://oplf.dev,https://aws.oplf.dev"
   }
 
   roles = { for key, name in { function = "live-receiver", stop = "live-stop", start_stop = "live-start-stop" } : key => "arn:aws:iam::${var.account_id}:role/workload/${name}" }
