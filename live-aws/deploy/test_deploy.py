@@ -1006,11 +1006,17 @@ class Morning(unittest.TestCase):
 class OneCloud(unittest.TestCase):
     """The owner's rule: no process goes from one cloud to another. This stack is AWS's alone."""
 
-    def test_only_the_aws_site_may_read_live_json(self):
+    def test_only_the_aws_site_and_the_front_door_may_read_live_json(self):
         main = (deploy.LIVE / "infra/main.tf").read_text()
         (origins,) = re.findall(r'(?m)^\s*PLATFORM_LIVE_ORIGINS\s*=\s*"([^"]*)"', main)
         places = json.loads((deploy.LIVE.parent / "site/packages/core/data/places.json").read_text())
-        self.assertEqual(origins.split(","), [f"https://{places['aws']}"])
+        # And the front door and the AWS copy's own name under it, exactly as a browser sends them: https, the domain of
+        # dns/names.json, no port, no path, no other copy's name.
+        domain = json.loads((deploy.LIVE.parent / "dns/names.json").read_text())["domain"]
+        self.assertEqual(origins.split(","), [f"https://{places['aws']}", f"https://{domain}", f"https://aws.{domain}"])
+        self.assertEqual(domain, "oplf.dev")
+        # No other copy's name under the domain anywhere in the stack's main file.
+        self.assertEqual(set(re.findall(r"[a-z0-9-]+\." + re.escape(domain), main)), {f"aws.{domain}"})
         # A copy that is "off" has no address yet (until its first release is on file): nothing to look for.
         others = [host for cloud, host in places.items() if cloud != "aws" and host != "off"]
         self.assertTrue(others)
