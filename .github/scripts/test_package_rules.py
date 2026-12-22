@@ -1,0 +1,181 @@
+"""The rules for a package update without a person: the real update of 21 December 2026 passes, and each way to misuse one is refused."""
+
+import copy
+import datetime
+import json
+import pathlib
+import unittest
+
+import package_rules
+
+REAL = json.loads(pathlib.Path(__file__).with_name("package_rules_real.json").read_text())
+NOW = datetime.datetime(2026, 12, 21, 20, 0, tzinfo=datetime.timezone.utc)
+FILE, LOCK, WHAT, SEMVER = "site/package.json", "site/package-lock.json", "node_modules/css-what", "node_modules/semver"
+
+
+class Update:
+    """The real update, as objects that a test may change."""
+
+    def __init__(self):
+        real = copy.deepcopy(REAL)
+        self.before, self.after = ({path: json.loads(text) for path, text in real[side].items()} for side in ("before", "after"))
+        self.registry, self.notices = real["registry"], real["notices"]
+        self.lock = self.after[LOCK]["packages"]
+        self.notices[f"debug {self.lock['node_modules/debug']['version']}"] = []
+
+    def add(self, place, version="1.0.0", days=100, **more):
+        """A package that npm has, new in the lock."""
+        name = place.rpartition("node_modules/")[2]
+        dist = {"tarball": f"https://registry.npmjs.org/{name}/-/{name.rpartition('/')[2]}-{version}.tgz", "integrity": "sha512-" + "A" * 86 + "=="}
+        document = self.registry.setdefault(name, {"name": name, "time": {}, "versions": {}})
+        document["versions"][version] = {"dist": dist} | more
+        document["time"][version] = (NOW - datetime.timedelta(days=days)).isoformat().replace("+00:00", "Z")
+        self.notices.setdefault(f"{name} {version}", [])
+        self.lock[place] = {"version": version, "resolved": dist["tarball"], "integrity": dist["integrity"]} | {key: value for key, value in more.items() if key != "scripts"}
+
+    def broken(self, now=NOW):
+        text = lambda files: {path: content if isinstance(content, str) else json.dumps(content) for path, content in files.items()}
+        return package_rules.rules(text(self.before), text(self.after), self.registry.__getitem__, lambda name, version: self.notices[f"{name} {version}"], now)
+
+
+class Rules(unittest.TestCase):
+    def setUp(self):
+        self.update = Update()
+
+    def refused(self, words, now=NOW):
+        broken = self.update.broken(now)
+        self.assertTrue(any(words in one for one in broken), broken)
+
+    def test_the_real_update_passes(self):
+        self.assertEqual(self.update.broken(), [])
+
+    def test_other_files(self):
+        for path in ("site/scripts/looked-at.json", ".github/scripts/package_rules.py", "package.json", "site/../dns/package.json", "site/a/b/c/package.json", "site/package.json\n"):
+            self.update = Update()
+            self.update.before[path] = self.update.after[path] = {}
+            self.refused("not the site's package files")
+
+    def test_more_than_versions(self):
+        for part in ({"scripts": {"build": "curl example.org"}}, {"workspaces": []}, {"type": "commonjs"}, {"bin": {"a": "b"}}, {"overrides": "x"}, {"exports": None}):
+            self.update = Update()
+            self.update.after[FILE].update(part)
+            self.refused("more than versions differ")
+
+    def test_a_new_or_lost_package_or_override(self):
+        self.update.after[FILE]["devDependencies"]["left-pad"] = "1.3.0"
+        self.refused("was added or taken away")
+        self.update = Update()
+        self.update.before[FILE]["overrides"] = {"debug": "4.4.3"}
+        self.refused("an override was taken away")
+        self.update = Update()
+        del self.update.after[FILE]
+        self.refused("is new or gone")
+
+    def test_a_version_that_is_not_exact_or_not_npms(self):
+        for version in ("^8.1.0", "*", "latest", "8.1.0-beta.1", "git+https://example.org/a.git", "npm:other@8.1.0", "file:../x", {"a": "8.1.0"}, None):
+            self.update = Update()
+            self.update.after[FILE]["overrides"]["css-what"] = version
+            self.refused("not one exact version")
+
+    def test_a_version_that_the_lock_does_not_bring(self):
+        self.update.after[FILE]["overrides"]["debug"] = "4.4.2"
+        self.refused("that the lock does not bring")
+
+    def test_too_many_lines(self):
+        self.update.after[FILE]["overrides"].update({f"p{n}": "1.0.0" for n in range(19)})
+        self.refused("More than 20 lines")
+
+    def test_a_package_without_a_notice(self):
+        self.update.add("node_modules/left-pad")
+        self.refused("left-pad 1.0.0: it has no notice")
+
+    def test_what_a_noticed_package_needs_may_come_with_it(self):
+        for entry in (self.update.lock[WHAT], self.update.registry["css-what"]["versions"]["8.1.0"]):
+            entry["dependencies"] = {"a": "^1.0.0"}
+        self.update.add("node_modules/a", dependencies={"@b/c": "1.0.0"})
+        self.update.add("node_modules/a/node_modules/@b/c")
+        self.assertEqual(self.update.broken(), [])
+        # But they keep every other rule too.
+        self.update.add("node_modules/a", days=6, dependencies={"@b/c": "1.0.0"})
+        self.refused("a 1.0.0: it is less than 7 days old")
+
+    def test_too_young(self):
+        released = datetime.datetime.fromisoformat(REAL["registry"]["css-what"]["time"]["8.1.0"].replace("Z", "+00:00"))
+        self.refused("css-what 8.1.0: it is less than 7 days old", released + datetime.timedelta(days=7, seconds=-1))
+        self.assertEqual(self.update.broken(released + datetime.timedelta(days=7)), [])
+
+    def test_not_the_lowest(self):
+        self.update.notices["semver 7.8.5"] = []
+        self.refused("semver 7.8.6: a lower version ends the notice too")
+
+    def test_older_or_with_a_notice_itself(self):
+        self.update.notices["css-what 8.1.0"] = ["GHSA-2222-2222-2222"]
+        self.refused("css-what 8.1.0: it has a notice itself")
+        self.update = Update()
+        self.update.before[LOCK]["packages"][WHAT]["version"] = "9.0.0"
+        self.update.notices["css-what 9.0.0"] = ["GHSA-2222-2222-2222"]
+        self.refused("it is not newer")
+
+    def test_something_that_runs_at_installation(self):
+        for script in ("preinstall", "install", "postinstall"):
+            self.update = Update()
+            self.update.registry["css-what"]["versions"]["8.1.0"]["scripts"] = {script: "node x"}
+            self.refused("it runs something when it is installed")
+        self.update = Update()
+        self.update.lock[WHAT]["hasInstallScript"] = True
+        self.refused("it runs something when it is installed")
+
+    def test_another_source_or_fingerprint(self):
+        for part, words in (({"resolved": "https://example.org/css-what-8.1.0.tgz"}, "npm's own address"), ({"resolved": "https://registry.npmjs.org/other/-/other-8.1.0.tgz"}, "npm's own address"),
+                            ({"integrity": "sha512-" + "A" * 86 + "=="}, "fingerprint"), ({"integrity": "sha1-abc"}, "fingerprint"), ({"dependencies": {"evil": "1.0.0"}}, "not what npm says"),
+                            ({"name": "other"}, "not a plain package"), ({"link": True}, "not a plain package"), ({"inBundle": True}, "not a plain package"), ({"version": "8.1.1"}, "npm does not have it")):
+            with self.subTest(part=part):
+                self.update = Update()
+                self.update.lock[WHAT].update(part)
+                self.refused(words)
+
+    def test_the_same_version_with_another_content(self):
+        self.update.lock["node_modules/debug"]["integrity"] = "sha512-" + "A" * 86 + "=="
+        self.refused("differs, and its version does not")
+
+    def test_the_locks_own_settings_and_our_own_packages(self):
+        self.update.after[LOCK]["lockfileVersion"] = 2
+        self.refused("own settings differ")
+        self.update = Update()
+        self.update.lock[""]["workspaces"] = ["../x"]
+        self.refused("One of our own packages")
+
+    def test_a_package_that_goes(self):
+        del self.update.lock["node_modules/debug"]
+        self.refused("debug is gone")
+
+    def test_nothing_new(self):
+        self.update.after[LOCK] = self.update.before[LOCK]
+        self.refused("No package has a new version")
+        del self.update.after[LOCK]
+        self.refused("or is gone")
+
+    def test_what_cannot_be_read_is_a_no(self):
+        for path, text in ((FILE, "{"), (FILE, "[]"), (LOCK, "{}"), (LOCK, '{"packages": []}'), (FILE, '{"overrides": {}, "overrides": {}}'), (LOCK, "[" * 100000)):
+            self.update = Update()
+            self.update.after[path] = text
+            self.assertNotEqual(self.update.broken(), [], text[:40])
+        self.update = Update()
+        self.update.registry["css-what"] = {}
+        self.refused("not of the form")
+
+    def test_a_name_that_stands_twice(self):
+        # Two programs may read such a file differently: one the first, one the last.
+        self.update.after[FILE] = json.dumps(self.update.after[FILE])[:-1] + ', "type": "module"}'
+        self.refused("stands twice")
+
+    def test_no_answer_is_no_yes(self):
+        def fails(*_):
+            raise OSError
+
+        with self.assertRaises(OSError):
+            package_rules.rules(REAL["before"], REAL["after"], REAL["registry"].__getitem__, fails, NOW)
+
+
+if __name__ == "__main__":
+    unittest.main()
