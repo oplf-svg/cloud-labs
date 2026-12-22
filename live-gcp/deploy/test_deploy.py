@@ -9,6 +9,7 @@ import pathlib
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 import urllib.parse
 from contextlib import redirect_stdout
@@ -48,6 +49,29 @@ def plan(*changes, **extra):
         {"address": address, "mode": "managed", "change": {"actions": actions, "before": before, "after": after, "after_unknown": {}}}
         for address, actions, before, after in changes
     ], **extra}
+
+
+def github(*runs, asked=None):
+    """GitHub's list of runs, for lost.py: each (number, attempt) was made and over two hours ago."""
+    then = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
+
+    def fetch(path):
+        if asked is not None:
+            asked.append(path)
+        if "/actions/runs?" not in path:
+            return None
+        first, last = path.split("created=")[1].split("&")[0].split("..")
+        those = [{"id": number, "run_attempt": attempt, "status": "completed", "conclusion": "success", "created_at": then, "updated_at": then,
+                  "head_repository": {"full_name": "oplf-svg/cloud-labs"}} for number, attempt in runs if first <= then[:10] <= last]
+        return {"total_count": len(those), "workflow_runs": those}
+    return fetch
+
+
+# Firestore's document of run 41, as the receiver writes it, about whose one delivery it knows.
+RUN_41 = {"name": "projects/p/databases/(default)/documents/runs/" + hashlib.sha256(b"oplf-svg/cloud-labs#41").hexdigest(),
+          "fields": {"seen": {"integerValue": "1"}, "repository": {"stringValue": "oplf-svg/cloud-labs"}, "run": {"integerValue": "41"},
+                     "attempt": {"integerValue": "1"}, "status": {"stringValue": "completed"}}}
+ABOUT_41 = {"name": "projects/p/databases/(default)/documents/deliveries/" + "a" * 64, "fields": {"about": {"stringValue": "oplf-svg/cloud-labs#41"}}}
 
 
 class World:
@@ -544,35 +568,69 @@ class Stranger(unittest.TestCase):
 
 
 class Morning(unittest.TestCase):
-    def test_all_well_is_green_and_gives_no_fingerprint(self):
-        code, out = go("look", World(LOOK), extra={"GITHUB_EVENT_NAME": "schedule"})
-        self.assertEqual(code, 0, out)
-        self.assertIn("What is live is what main says.", out)
+    def look(self, world=None, fetch=None, event="schedule", **settings):
+        return go("look", world or World(LOOK, store={"runs": [RUN_41], "deliveries": [ABOUT_41]}), settings=GOOD | settings,
+                  extra={"GITHUB_EVENT_NAME": event}, fetch=fetch or github((41, 1)))
 
-    def test_the_look_says_once_from_the_store_as_the_look_account(self):
-        runs = [{"name": "projects/p/databases/(default)/documents/runs/" + hashlib.sha256(b"oplf-svg/cloud-labs#41").hexdigest(),
-                 "fields": {"seen": {"integerValue": "1"}}}]
-        deliveries = [{"name": "projects/p/databases/(default)/documents/deliveries/" + "a" * 64,
-                       "fields": {"about": {"stringValue": "oplf-svg/cloud-labs#41"}}}]
-        world = World(LOOK, store={"runs": runs, "deliveries": deliveries})
-        code, out = go("look", world, extra={"GITHUB_EVENT_NAME": "schedule"})
+    def test_all_well_is_green_and_gives_no_fingerprint(self):
+        world = World(LOOK, store={"runs": [RUN_41], "deliveries": [ABOUT_41]})
+        code, out = self.look(world)
         self.assertEqual(code, 0, out)
-        self.assertIn("once: runs checked 1, seen==stored 1, mismatches 0", out)
+        self.assertIn("lost: runs at GitHub 1, stored 1, missing 0\n", out)
+        self.assertIn("What is live is what main says.", out)
+        self.assertNotIn("fingerprint", out)
         self.assertEqual(world.account.split("@")[0], "live-look")
 
+    def test_the_look_says_once_from_the_store(self):
+        self.assertIn("once: runs checked 1, seen==stored 1, mismatches 0", self.look()[1])
+
     def test_once_broken_is_red(self):
-        runs = [{"name": "projects/p/databases/(default)/documents/runs/" + hashlib.sha256(b"oplf-svg/cloud-labs#41").hexdigest(),
-                 "fields": {"seen": {"integerValue": "2"}}}]
-        deliveries = [{"name": "projects/p/databases/(default)/documents/deliveries/" + "a" * 64,
-                       "fields": {"about": {"stringValue": "oplf-svg/cloud-labs#41"}}}]
-        code, out = go("look", World(LOOK, store={"runs": runs, "deliveries": deliveries}), extra={"GITHUB_EVENT_NAME": "schedule"})
+        twice = RUN_41 | {"fields": RUN_41["fields"] | {"seen": {"integerValue": "2"}}}
+        code, out = self.look(World(LOOK, store={"runs": [twice], "deliveries": [ABOUT_41]}))
         self.assertEqual(code, 1)
         self.assertIn("Stopped. once does not hold: runs checked 1, seen==stored 0, mismatches 1.", out)
 
-    def test_switched_off_or_changed_is_red(self):
-        world = World(LOOK, plan_json=plan(('google_cloud_run_v2_service.receiver["one"]', ["update"], {"ingress": "A"}, {"ingress": "B"})))
-        code, out = go("look", world, extra={"GITHUB_EVENT_NAME": "schedule"})
+    def test_a_lost_event_is_red(self):
+        code, out = self.look(World(LOOK))
         self.assertEqual(code, 1)
+        self.assertIn("lost: runs at GitHub 1, stored 0, missing 1\n", out)
+        self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
+
+    def test_github_that_does_not_answer_is_red(self):
+        code, out = self.look(fetch=lambda path: None)
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. Whether events were lost could not be checked", out)
+
+    def test_every_reason_is_said(self):
+        # The image is not signed, which stops before the plan; a run is lost; and once does not hold.
+        code, out = self.look(World(LOOK, signed=False, store={"runs": [], "deliveries": [ABOUT_41]}))
+        self.assertEqual(code, 1)
+        stopped = [line for line in out.splitlines() if line.startswith("Stopped")]
+        self.assertEqual(len(stopped), 3, out)
+        self.assertIn("Events were lost", stopped[0])
+        self.assertIn("once does not hold", stopped[1])
+
+    def test_while_the_stack_is_taken_down_nothing_can_be_lost(self):
+        asked = []
+        out = self.look(fetch=github((41, 1), asked=asked), on=False, tearing_down=True)[1]
+        self.assertIn("lost: there is no receiver, so nothing to check.", out)
+        self.assertEqual(asked, [])
+
+    def test_a_look_before_a_deploy_does_not_ask(self):
+        # Else a lost event would block the deploy that repairs what lost it.
+        asked = []
+        with tempfile.NamedTemporaryFile("r") as output:
+            code, out = go("look", World(LOOK), extra={"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": output.name}, fetch=github((41, 1), asked=asked))
+            self.assertIn("fingerprint=", output.read())
+        self.assertEqual((code, asked), (0, []), out)
+        self.assertNotIn("lost:", out)
+
+    def test_switched_off_or_changed_is_red(self):
+        world = World(LOOK, plan_json=plan(('google_cloud_run_v2_service.receiver["one"]', ["update"], {"ingress": "A"}, {"ingress": "B"})),
+                      store={"runs": [RUN_41], "deliveries": [ABOUT_41]})
+        code, out = self.look(world)
+        self.assertEqual(code, 1)
+        self.assertIn("not what main says", out)
 
 
 class Files(unittest.TestCase):

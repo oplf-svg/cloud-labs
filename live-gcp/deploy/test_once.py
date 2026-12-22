@@ -112,5 +112,24 @@ class Once(unittest.TestCase):
             self.assertNotIn(word, out + broken)
 
 
+class Runs(unittest.TestCase):
+    """What lost.py compares with GitHub's list."""
+
+    def test_number_attempt_and_status_of_that_repository_only_over_several_pages(self):
+        def kept(repository, number, attempt, status):
+            return {"name": "x/" + str(number), "fields": {"repository": {"stringValue": repository}, "run": {"integerValue": str(number)},
+                                                           "attempt": {"integerValue": str(attempt)}, "status": {"stringValue": status}}}
+
+        store = Pretended([kept("oplf-svg/cloud-labs", 41, 2, "completed"), kept("oplf-svg/other", 44, 1, "completed"), {"name": "x/0"},
+                           kept("oplf-svg/cloud-labs", 42, 1, "in_progress")])
+        self.assertEqual(once.runs(store, PROJECT, "oplf-svg/cloud-labs"), {41: (2, "completed"), 42: (1, "in_progress")})
+        for method, url, _ in store.asked:
+            self.assertEqual(method, "GET")
+            self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["mask.fieldPaths"], ["repository", "run", "attempt", "status"])
+
+    def test_no_database(self):
+        self.assertIsNone(once.runs(Pretended(missing=True), PROJECT, "oplf-svg/cloud-labs"))
+
+
 if __name__ == "__main__":
     unittest.main()

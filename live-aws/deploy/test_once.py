@@ -98,5 +98,26 @@ class Once(unittest.TestCase):
             self.assertNotIn(word, out + broken)
 
 
+class Runs(unittest.TestCase):
+    """What lost.py compares with GitHub's list."""
+
+    def test_number_attempt_and_status_of_that_repository_only(self):
+        def kept(repository, number, attempt, status):
+            return {"pk": {"S": f"r#{repository}#{number}"}, "attempt": {"N": str(attempt)}, "status": {"S": status}}
+
+        table = Pretended([kept("oplf-svg/cloud-labs", 41, 2, "completed"), kept("oplf-svg/cloud-labs", 42, 1, "in_progress"),
+                           kept("oplf-svg/cloud-labs-2", 43, 1, "completed"), kept("oplf-svg/other", 44, 1, "completed"),
+                           # A run that only a hand could make, and a delivery.
+                           {"pk": {"S": "r#oplf-svg/cloud-labs#45"}}, delivery("a" * 64)])
+        self.assertEqual(once.runs(table, "oplf-svg/cloud-labs"), {41: (2, "completed"), 42: (1, "in_progress"), 45: (0, "")})
+        (arguments, missing), = table.asked
+        self.assertEqual(arguments[:2], ("dynamodb", "scan"))
+        self.assertIn("--consistent-read", arguments)
+        self.assertEqual(missing, {"ResourceNotFoundException"})
+
+    def test_no_table(self):
+        self.assertIsNone(once.runs(Pretended(missing=True), "oplf-svg/cloud-labs"))
+
+
 if __name__ == "__main__":
     unittest.main()

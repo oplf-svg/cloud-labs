@@ -107,6 +107,8 @@ class Morning(unittest.TestCase):
         out = io.StringIO()
         with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
                 mock.patch.object(deploy, "prepare", lambda *a, **k: (azure, None, {"resource_changes": []}, "f" * 64)), \
+                mock.patch.object(deploy, "Azure", lambda *a: azure), \
+                mock.patch.object(deploy.lost, "check", lambda *a, **k: None), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: "fits"), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(once.datetime, "datetime", Fixed):

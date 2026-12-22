@@ -41,7 +41,7 @@ owner types it in; no deploy writes it, and no state, plan or setting holds it. 
 - AWS gives the night's role delete rights in the whole account. So a deny, `live-aws-apart`, on all 15 roles of the three tiers
   lets them only look at the receiver's configuration: no change, no delete, no call, not its secret, not its items. One
   exception: cloud-labs' plan role, which looks before each deploy, may Scan the table, to check that each stored delivery was
-  worked on once. Nothing else of the items, and no other role.
+  worked on once and, each morning, that every finished run is there. It prints numbers only. No other role may.
 - The workload boundary, which every role that a pipeline makes carries, denies everything on the receiver to every role but the
   receiver's three. So no pipeline can make a role of another name that reaches it. To fit AWS's limit, the boundary names the
   receiver by pattern: **in CloudWatch, Lambda, EventBridge, CloudWatch Logs, Systems Manager, SNS and IAM roles under
@@ -92,6 +92,19 @@ Every look also reads the claim `once` from the table itself ([deploy/once.py](d
 each run the receiver's count `seen` against the deliveries stored about it. It prints only `runs checked N, seen==stored N,
 mismatches N`, and any mismatch makes it red: a delivery worked on twice, or lost. The look's role needs `dynamodb:Scan` on the
 table for this, which the bootstrap gives.
+
+Each morning's look also asks what `once` cannot see: a delivery that never got into the table
+([lost.py](../bootstrap/scripts/lost.py)). It takes from GitHub's public API every run of cloud-labs that finished in the last 30 days
+and more than an hour ago, and looks for each in the table, as completed or with a newer attempt. It prints
+`lost: runs at GitHub N, stored N, missing N` and is red if one is missing, or if GitHub or the table did not answer.
+Every check of the morning is made, also after a red one, and each reason has its line.
+
+**When a run is missing:** find it by its number under Actions, and look at why its delivery failed (the repository's settings,
+Webhooks, Recent deliveries). GitHub does not send it again by itself, and keeps the button "Redeliver" for 3 days. Later, start the
+run again if that does no harm (GitHub allows it for 30 days): that is a newer attempt, and its delivery repairs the row. If neither
+is possible, a pull request adds `{"run": …, "attempt": …, "why": "…"}` to
+[bootstrap/accepted-losses.json](../bootstrap/accepted-losses.json).
+Until one of the three, each morning is red, for 30 days after the run ended. A receiver that was off counts too: its events are lost.
 
 After each deploy that leaves the function on, the deploy asks it as a stranger would, at its own `hooks/github-cloud-labs`: once
 with a well-formed signature made with a key that is thrown away (it must answer 401 `{"result":"refused"}`), once without a

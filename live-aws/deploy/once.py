@@ -6,6 +6,8 @@ and each delivery under "d#<SHA-256 of its body>", with `about` naming its run. 
 (webhook-platform, src/Platform.Lambda/Dynamo.cs), so they can differ only if a delivery was worked on twice or lost: then `once`
 is broken, and the look is red. A delivery stored twice cannot show as two rows, because the key refuses it; it shows here.
 
+`runs` reads the runs themselves, for bootstrap/scripts/lost.py: which GitHub has and the table does not.
+
 Only three numbers are printed. No key, no run, no delivery and no body: the job log is public.
 """
 
@@ -42,6 +44,18 @@ def scanned(aws):
                 "--expression-attribute-names", '{"#k":"pk","#a":"about","#s":"seen"}', "--page-size", "100",
                 missing={"ResourceNotFoundException"})
     return None if found is None else counted(found.get("Items", []))
+
+
+def runs(aws, repository):
+    """{number: (attempt, status)} of every run of the repository in the table. None if there is no table."""
+    found = aws("dynamodb", "scan", "--table-name", TABLE, "--consistent-read", "--projection-expression", "#k, #t, #u",
+                "--expression-attribute-names", '{"#k":"pk","#t":"attempt","#u":"status"}', "--page-size", "100",
+                missing={"ResourceNotFoundException"})
+    if found is None:
+        return None
+    start = f"r#{repository}#"
+    return {int(item["pk"]["S"][len(start):]): (int(item.get("attempt", {}).get("N", "0")), item.get("status", {}).get("S", ""))
+            for item in found.get("Items", []) if item.get("pk", {}).get("S", "").startswith(start)}
 
 
 def check(aws):
