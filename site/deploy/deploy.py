@@ -177,7 +177,12 @@ def difference(files, there):
 
 def settled(plan, files, there):
     """Whether a deploy would do nothing, because exactly this stack and these files are live."""
-    return not any(moves(plan)) and there == {name: hashlib.md5(body, usedforsecurity=False).hexdigest() for name, body in files.items()}
+    return not any(moves(plan)) and same(files, there)
+
+
+def same(files, there):
+    """Whether what is live is these files, and no others. `there` has the MD5 of each, by name."""
+    return there == {name: hashlib.md5(body, usedforsecurity=False).hexdigest() for name, body in files.items()}
 
 
 def look_like_visitors(host, files, ask, writes="refused"):
@@ -1146,8 +1151,33 @@ def look_gcp(token, env, run, send, ask, work, files):
     print(f"The files: {len(files)}, all to the channel {CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, after a person has seen them.")
     print(f"The settings: {HOSTING.name}, {hashlib.sha256(HOSTING.read_bytes()).hexdigest()}", flush=True)
     print(f"The live step also has the site answer as {gcp_name()}, beside its web.app address.", flush=True)
-    # The look signs in nowhere, so it cannot see what is live there: the clock has nothing to compare it with.
-    return True, mark_on_google(files, env)
+    # The look signs in nowhere, so it asks what a visitor would: what the live channel serves, at the copy's own name. Only the
+    # clock's look is decided by it; the mark does not hold it, because the deploy does not ask for it.
+    there, other = live_on_google(gcp_name(), files, ask)
+    print(*difference(files, there), sep="\n")
+    print(f"The settings on the live channel: {'as ' + HOSTING.name + ' says' if not other else 'not as ' + HOSTING.name + ' says: ' + ', '.join(other)}.", flush=True)
+    return same(files, there) and not other, mark_on_google(files, env)
+
+
+def live_on_google(host, files, ask):
+    """The MD5 of what visitors get now, by name, and which headers of hosting.json an answer did not come with."""
+    answers = {}
+
+    def kept(url):
+        answers[url] = ask(url)
+        return answers[url]
+
+    there = served(host, files, kept)
+    # Two rules, and each path is matched by one of them: everything but /_astro/, and /_astro/ (test_google.py holds that).
+    pages, astro = (rule["headers"] for rule in json.loads(HOSTING.read_text())["headers"])
+    other = set()
+    for url, (status, headers, _) in answers.items():
+        # Only where a file was given: Firebase sends a missing file of /_astro/ with the cache-control of the pages, not of
+        # /_astro/, which would read as a setting that differs.
+        if status == 200:
+            rule = astro if urllib.parse.urlsplit(url).path.startswith("/_astro/") else pages
+            other.update(name for name, value in rule.items() if headers.get(name) != value)
+    return there, sorted(other)
 
 
 def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed, live=False):

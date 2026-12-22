@@ -47,7 +47,8 @@ deploy, so there are few of them, and the budget alert is the last line.
 1. A pull request runs `checks.sh`. `site.yml` gives a pull request no access to a cloud.
 2. A person approves and merges it. [site.yml](../.github/workflows/site.yml) builds it once.
 3. It looks at both clouds, as an identity that can do nothing else, so nobody has to approve that. The looks say what
-   would change, in the stacks and in the files. The look for Google signs in nowhere: it names the files and the settings.
+   would change, in the stacks and in the files. The look for Google signs in nowhere: it names the files and the settings, and
+   says how what `gcp.oplf.dev` serves differs from them.
 4. A person approves the deploy to Azure, then the one to AWS, then the one to Google's preview channel, and, after looking
    at the preview, the step that puts it on Google's live channel. A deploy stops unless it is the same run, the same
    plan, the same files and the same starting point that its look has shown. It also stops if the plan would delete or
@@ -121,7 +122,9 @@ the site through Firebase's own API.
   another run's version, stops it before anything is released: then run all jobs again.
 - The pages name the copy's address once a deploy on file has put it there (`places.json`); until then they say it is built
   and not live yet. Its receiver is in `receivers.json`, and `hosting.json` lets the pages reach that one alone.
-- The look at Google signs in nowhere, so the clock cannot compare what is live there with `main`.
+- The look at Google signs in nowhere. It asks `gcp.oplf.dev` as a visitor does: every file that was built or that the live
+  `files.txt` names, and the headers of `hosting.json` on each answer. The clock's look is red while either differs, so also
+  between a merge and the approvals of `deploy-gcp` and `release-gcp`. A file that is live and on neither list is not seen.
 
 - The deploy acts as `site-deploy`, which may only publish to Firebase Hosting in that project. GitHub's token is
   exchanged for Google's, which may only become `site-deploy`. The look needs no cloud, so it gets no token for one.

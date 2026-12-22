@@ -53,14 +53,29 @@ class GoogleWorld(World):
         self.adds = deploy.FIREBASE_ADDS
         # The site's custom domains, and how Firebase describes one once it is added.
         self.domains, self.domain_answer = set(), None
+        # What the live channel sends at the copy's own name otherwise than hosting.json says. None: it does not send it.
+        self.otherwise = {}
 
     def ask(self, url, method="GET"):
         """As Firebase Hosting answers: any method like a GET, unless a test says otherwise."""
         parts = urllib.parse.urlsplit(url)
         if method != "GET" and (method, parts.path) not in self.extra:
             self.ignored.append((method, parts.path))
-            return super().ask(url)
-        return super().ask(url, method)
+            return self.as_hosting_says(url, super().ask(url))
+        return self.as_hosting_says(url, super().ask(url, method))
+
+    def as_hosting_says(self, url, answer):
+        """At the copy's own name the live channel sends the headers of hosting.json."""
+        parts = urllib.parse.urlsplit(url)
+        if parts.netloc != deploy.gcp_name() or parts.scheme != "https":
+            return answer
+        status, sent, body = answer
+        pages, astro = (rule["headers"] for rule in json.loads(deploy.HOSTING.read_text())["headers"])
+        said = {name.lower(): value for name, value in sent.items()} | (astro if parts.path.startswith("/_astro/") else pages) | self.otherwise
+        # As Firebase answers for a file of /_astro/ that is not there.
+        if status == 404 and parts.path.startswith("/_astro/"):
+            said["cache-control"] = "public, max-age=0, must-revalidate"
+        return status, headers({name: value for name, value in said.items() if value is not None}), body
 
     def send(self, method, url, headers=None, body=None):
         parts = urllib.parse.urlsplit(url)
@@ -196,7 +211,7 @@ class Google(unittest.TestCase):
         self.assertIn(f"all to the channel {deploy.CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, after a person has seen them.", output)
         self.assertIn(f"The settings: hosting.json, {hashlib.sha256(deploy.HOSTING.read_bytes()).hexdigest()}", output)
         self.assertIn("Not set: GCP_WORKLOAD_IDENTITY_PROVIDER.", self.go("look", GoogleWorld(), GCP_WORKLOAD_IDENTITY_PROVIDER="")[1])
-        # The look sees nothing on Google, so the clock has nothing to compare there, and is never red there.
+        # Nor does the clock's look: what is live it asks as a visitor does.
         world = GoogleWorld()
         code, output = self.go("look", world, GITHUB_EVENT_NAME="schedule")
         self.assertEqual((code, world.sent), (0, []), output)
@@ -367,6 +382,75 @@ class Google(unittest.TestCase):
         code, output = self.deployed(world)[1:]
         self.assertEqual(code, 1)
         self.assertIn("FAIL headers that protect visitors: not cache-control, referrer-policy, strict-transport-security, x-content-type-options, x-frame-options, should be all", output)
+
+
+class Morning(unittest.TestCase):
+    """What the clock's look says about the live channel."""
+
+    setUp, run_deploy, go = base.Deploy.setUp, base.Deploy.go, Google.go
+
+    RED = "\nStopped. What is live is not what main says: somebody has changed it, or a deploy is still to be approved.\n"
+
+    def look(self, world, event="schedule"):
+        code, output = self.go("look", world, GITHUB_EVENT_NAME=event)
+        # It asks as a visitor does: nothing is signed in to, and nothing is sent to anyone.
+        self.assertEqual((world.sent, world.ran, world.ignored), ([], [], []), output)
+        return code, output
+
+    def test_is_green_only_after_asking_the_live_channel_for_every_file(self):
+        world = GoogleWorld()
+        code, output = self.look(world)
+        self.assertEqual((code, self.mark), (0, ""), output)
+        self.assertTrue(output.endswith("\nWhat is live is what main says.\n"), output)
+        for address in deploy.addresses(FILES):
+            self.assertIn(f"https://{deploy.gcp_name()}{address}", world.asked)
+
+    def test_is_red_while_the_live_channel_serves_something_else(self):
+        for what, live, otherwise in (
+            ("0 new, 2 changed, 0 removed", with_list(FILES | {"index.html": b"an older build"}), {}),
+            ("0 new, 1 changed, 0 removed", FILES | {"index.html": b"by hand"}, {}),
+            ("0 new, 1 changed, 0 removed", FILES | {"404.html": b"by hand"}, {}),
+            ("1 new, 1 changed, 0 removed", with_list({name: body for name, body in FILES.items() if name not in ("robots.txt", deploy.LIST)}), {}),
+            ("0 new, 1 changed, 1 removed", with_list(FILES | {"old/index.html": b"old"}), {}),
+            # The same files, sent as an older hosting.json said.
+            ("not as hosting.json says: x-copy", FILES, {"x-copy": None}),
+            ("not as hosting.json says: content-security-policy", FILES, {"content-security-policy": "connect-src 'self'"}),
+        ):
+            with self.subTest(what):
+                world = GoogleWorld()
+                world.site, world.otherwise = dict(live), otherwise
+                code, output = self.look(world)
+                self.assertEqual((code, self.mark), (1, ""), output)
+                self.assertIn(what, output)
+                self.assertTrue(output.endswith(self.RED), output)
+
+    def test_a_file_that_is_not_live_yet_is_not_taken_for_a_setting_that_differs(self):
+        world = GoogleWorld()
+        world.site = with_list({name: body for name, body in FILES.items() if name not in ("_astro/Page.abc.css", deploy.LIST)})
+        code, output = self.look(world)
+        self.assertEqual(code, 1, output)
+        self.assertIn("\nThe settings on the live channel: as hosting.json says.\n", output)
+
+    def test_is_red_if_the_live_channel_cannot_be_asked(self):
+        world = GoogleWorld()
+        world.ask = lambda url, method="GET": (0, {}, b"")
+        code, output = self.look(world)
+        self.assertEqual(code, 1, output)
+        self.assertTrue(output.endswith(self.RED), output)
+
+    def test_a_look_that_a_person_starts_shows_the_difference_and_gives_the_same_mark(self):
+        same = GoogleWorld()
+        self.assertEqual(self.look(same, "workflow_dispatch")[0], 0)
+        mark = self.mark
+        self.assertRegex(mark, "^[0-9a-f]{64}$")
+        # What is live is no part of the mark, or the deploy, which does not ask for it, could never come to the same.
+        for event in ("push", "workflow_dispatch"):
+            older = GoogleWorld()
+            older.site = with_list(FILES | {"index.html": b"an older build"})
+            code, output = self.look(older, event)
+            self.assertEqual((code, self.mark), (0, mark), output)
+            self.assertIn("changed index.html", output)
+            self.assertNotIn("What is live", output)
 
 
 class Live(unittest.TestCase):
