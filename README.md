@@ -26,6 +26,17 @@ nothing changes until the owner approves it, and a skipped week shows on the pag
 [Live from GitHub](https://d1uid3ba1puocj.cloudfront.net/live/) shows what GitHub's scheduler and the pipelines of
 cloud-labs did, and what they should have done and did not. Each copy's `/live/` reads no receiver but its own cloud's.
 
+## What is watched
+
+[watch.py](.github/scripts/watch.py) looks twice a day at what is wrong in this repository and keeps one issue open for each
+problem: events that were lost, `once` not holding, a cloud or the domain not being what `main` says, a database open wider
+than it has to be, a security notice about a package, a check that did not run, any red that it does not know, and an approval
+or a bot's pull request that has waited for more than a day. An issue closes when the same check is green again, never because
+time has passed, and one that a person closed is not opened again for the same run. The kinds come from fixed sentences of our
+own scripts, not from a model, and nobody's comment is read. It starts once the owner has made the App oplf-svg-repair, the
+environment `watch` for `main` only, and `.github/workflows/watch.yml` from its [proposal](.github/proposed/watch.yml). Not
+watched yet: the clouds' own alarms and the receivers' error counts, which need new rights to read.
+
 ## What lives where
 
 | Folder | What it is |

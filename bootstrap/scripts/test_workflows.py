@@ -22,7 +22,9 @@ PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT 
             # The domain's zone on Cloudflare (dns/), whose identity is the bootstrap's dns.json.
             "dns.yml": ROOT / "dns/deploy/workflow.yml",
             # The weekly import of the evidence, which opens a pull request as the App oplf-svg-import.
-            "import.yml": ROOT / ".github/proposed/import.yml"}
+            "import.yml": ROOT / ".github/proposed/import.yml",
+            # The watcher, which keeps one issue open for each problem, as the App oplf-svg-repair.
+            "watch.yml": ROOT / ".github/proposed/watch.yml"}
 # Each in the environment of its own name, and running its own folder's deploy.py.
 OWN = {"live.yml": "live", "live-aws.yml": "live-aws", "live-gcp.yml": "live-gcp"}
 # One cloud each: a job of one never holds an id of another.
@@ -67,7 +69,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml"})
+        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml", "watch.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -129,7 +131,8 @@ class Workflows(unittest.TestCase):
         live, live_aws, live_gcp = ['- cron: "23 7 * * *"'], ['- cron: "41 7 * * *"'], ['- cron: "53 7 * * *"']
         weekly = ['- cron: "0 6 * * 1"']
         domain = ['- cron: "11 8 * * *"']
-        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp, "import.yml": weekly, "dns.yml": domain}
+        watch = ['- cron: "47 8 * * *"', '- cron: "47 20 * * *"']
+        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp, "import.yml": weekly, "dns.yml": domain, "watch.yml": watch}
         self.assertEqual(starts, dict.fromkeys(self.workflows, never) | expected)
 
     def test_the_rules_are_looked_at_without_an_identity(self):
@@ -226,7 +229,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 
@@ -276,6 +279,33 @@ class Workflows(unittest.TestCase):
         for file, text in self.texts.items():
             if file != "import.yml":
                 self.assertNotIn("IMPORT_APP", text, file)
+
+    def test_the_watcher_keeps_its_key_apart_from_what_it_reads(self):
+        """The job that reads logs and asks OSV holds no key and can only read. The one with the App's key gets a token for issues alone."""
+        jobs = {name: block(text) for name, text in block(self.workflows["watch.yml"]["jobs"]).items()}
+        self.assertEqual(set(jobs), {"look", "tell"})
+        self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) == "watch"}, {("watch.yml", "tell")})
+        self.assertEqual(jobs["tell"]["environment"], "watch")
+        self.assertNotIn("environment", jobs["look"])
+        self.assertEqual(block(self.workflows["watch.yml"]["concurrency"]), {"group": "watch", "cancel-in-progress": "false"})
+        self.assertEqual({job["if"] for job in jobs.values()}, {"${{ github.ref == 'refs/heads/main' }}"})
+        self.assertEqual(jobs["tell"]["needs"], "look")
+        look, tell = ("\n".join(jobs[name].values()) for name in ("look", "tell"))
+        self.assertEqual(jobs["look"]["permissions"], "actions: read\ncontents: read\npull-requests: read")
+        self.assertNotIn("secrets", look)
+        self.assertEqual(re.findall(r"run: (.*)", look), ["python3 .github/scripts/watch.py look"])
+        self.assertEqual(jobs["tell"]["permissions"], "contents: read")
+        self.assertEqual(re.findall(r"secrets\.\w+", tell), ["secrets.REPAIR_APP_PRIVATE_KEY"])
+        self.assertEqual(re.findall(r"permission-[a-z-]+: \w+", tell), ["permission-issues: write"])
+        self.assertEqual(re.findall(r"run: (.*)", tell), ["python3 .github/scripts/watch.py tell"])
+        self.assertNotRegex(tell, r"setup-node|npm|node |\.mjs")
+        for line in re.findall(r"uses: (.*)", self.texts["watch.yml"]):
+            self.assertRegex(line, r"\Aactions/[a-z-]+@[0-9a-f]{40} # v\d+(\.\d+)*\Z")
+        for name in ("secrets.REPAIR_APP_PRIVATE_KEY", "steps.token.outputs.token"):
+            self.assertEqual(self.texts["watch.yml"].count(name), 1, name)
+        for file, text in self.texts.items():
+            if file != "watch.yml":
+                self.assertNotIn("REPAIR_APP", text, file)
 
     def test_both_folders_of_tests_are_started(self):
         # A test cannot notice that nobody starts it, so each folder looks for the line of the other too.

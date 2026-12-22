@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Looks at what is wrong in cloud-labs, and keeps one GitHub issue open for each problem. watch.yml runs it, twice a day.
+
+  watch.py look   reads GitHub's own answers, and puts the problems aside for the next job
+  watch.py tell   opens, renews and closes the issues, as the App oplf-svg-repair
+
+The two halves run in two jobs. look has a token that can only read. tell holds the App's token, and takes from look only a file of
+one strict form. The kind of a problem is decided by the fixed sentences that our own scripts print, never by a model. Nothing of a
+log is copied: an issue holds words of this file, names of workflows and jobs, and links to runs.
+
+An issue closes only when the same check ran again and is green, never because time has passed. One that a person closed is not
+opened again for the same run. Nothing reads comments: anybody could write one. An issue that somebody else opened is never read
+further than its author.
+"""
+
+import datetime
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github" / "workflows"
+OWNER, REPO = "oplf-svg", "oplf-svg/cloud-labs"
+API = "https://api.github.com"
+FILE = "problems.json"
+
+# GitHub starts a daily run late, up to 29.2 hours after the one before (7 to 21 December 2026). A day that was missed is 43 or more.
+DAILY, WEEKLY = datetime.timedelta(hours=36), datetime.timedelta(hours=204)
+WAITED = datetime.timedelta(hours=24)
+# How many runs of one workflow are looked at, from the newest, and how many issues one run may open.
+RUNS, NEW, PAGES = 10, 10, 10
+
+# What our own scripts print when a check is red, from the start of a line, and what kind of problem that is.
+SENTENCES = (
+    ("lost-events", r"Stopped\. Events were lost\."),
+    ("lost-events", r"Stopped\. Whether events were lost could not be checked"),
+    ("once-broken", r"Stopped\. once does not hold"),
+    ("once-broken", r"Stopped\. once was not counted"),
+    ("live-differs", r"Stopped\. What is live is not what main says"),
+    ("firewall-open", r"Stopped\. The database's firewall is not Azure's services only"),
+    ("live-differs", r"What is in the zone is not what main says"),
+    ("zone-wrong", r"no-dangling-names: (?:does not hold\.|not checked\.)"),
+    ("zone-wrong", r"daily: (?:.* do not all hold\.|not checked\.)"),
+    ("zone-wrong", r"The looks could not run: "),
+    # Two that are said elsewhere: the watcher asks about the packages itself, and the open pull request has its own issue.
+    ("package-notice", r"\d+ package versions: [1-9]\d* new,"),
+    ("waits-for-owner", r"Stopped\. The import on import/[\d-]+ still waits to be merged or closed\."),
+)
+# A run that a newer one replaced: its job is red on purpose, and the newer run says how it stands.
+REPLACED = r"Run \d+ of this workflow, started by a newer push to main, exists;"
+# A red job may give several reasons, each on a line that starts so. One that is not known does not hide behind one that is.
+REASON = r"Stopped(?:\. | by )"
+ELSEWHERE = {"package-notice", "waits-for-owner"}
+# These are over when the watcher looked and did not find them again; the others when the same job is green.
+ASKED = {"did-not-run", "package-notice", "waits-for-owner"}
+
+# The night run opens an issue of its own for every job but this one.
+TOLD_BY_ITSELF = {"nightly-destroy": "tell"}
+
+# Each kind: the title, and what it means and what to do.
+KINDS = {
+    "lost-events": ("{workflow}: events of GitHub's are not in the store",
+                    "Finished runs that GitHub has are missing in this cloud's store, or that could not be checked. The run's log names them. "
+                    "GitHub sends a delivery again for 3 days only: the stack's README says how."),
+    "once-broken": ("{workflow}: a delivery was not counted exactly once",
+                    "The claim `once` does not hold in this cloud's store, or nobody counted it lately. The run's log has the three numbers."),
+    "live-differs": ("{workflow}: live is not what main says ({job})",
+                     "Something was changed by hand, was switched off, or a deploy waits. Look at the run, then approve the deploy or start one."),
+    "firewall-open": ("{workflow}: the database's firewall lets in more than it has to",
+                      "Azure's database for the receiver does not take Azure's own services only. Run the workflow by hand, step start, and look who changed it."),
+    "zone-wrong": ("{workflow}: a check of the domain does not hold",
+                   "A name points at nothing of ours, or one of the domain's protections is missing, or that could not be checked. The run's log says which."),
+    "package-notice": ("site: a new security notice about a package",
+                       "OSV names a package version of the site that nobody has looked at. The next build of the site is red until the package "
+                       "has a new version, or a person has added the notice to `site/scripts/looked-at.json`."),
+    "waits-for-owner": ("{what} waits for you", "It has waited for more than 24 hours. Nothing goes on without your yes or your no."),
+    "did-not-run": ("{workflow}: the check by the clock did not run",
+                    "GitHub has not started it in time, or it is switched off. What it looks at is not looked at now. Start it by hand under Actions."),
+    "unknown": ("{workflow}: {job} is red, and no known sentence says why",
+                "The watcher does not know this one. Read the log of the run."),
+}
+
+
+class Stop(Exception):
+    """Why it stopped. Never holds a token, nor anything of an answer."""
+
+
+def moment(text):
+    """GitHub writes a moment in more than one way: some with parts of a second, some with an offset."""
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)", str(text)):
+        raise Stop("GitHub gave a time that is none.")
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def written(when):
+    return when.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def reasons(log):
+    """The kinds that the log's own lines name. Each line starts with GitHub's time, and may be coloured."""
+    lines = [re.sub(r"\x1b\[[0-9;]*m", "", re.sub(r"\A\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", line)) for line in log.splitlines()]
+    if any(re.match(REPLACED, line) for line in lines):
+        return None
+    found = {kind for kind, sentence in SENTENCES for line in lines if re.match(sentence, line)}
+    if any(re.match(REASON, line) and not any(re.match(sentence, line) for _, sentence in SENTENCES) for line in lines):
+        found.add("unknown")
+    return sorted(found)
+
+
+def problem(kind, workflow, job="", since="", runs=(), also=(), pull=0, young=False):
+    """young: it waits for less than a day. That opens no issue, but keeps one that is open."""
+    return {"kind": kind, "workflow": workflow, "job": job, "since": since, "runs": list(runs), "also": list(also), "pull": pull, "young": young}
+
+
+def results(name, clock, runs, jobs, log):
+    """{job: (green, when it ended, first moment and numbers of its red runs in a row, kinds)} from the newest runs of one workflow,
+    either those that the clock started or the others. What was skipped, replaced or is not over says nothing."""
+    found, done = {}, set()
+    for place, run in enumerate(runs[:RUNS]):
+        if run["conclusion"] == "startup_failure":
+            entries = [("", "failure", run["updated_at"], 0, True)]
+        else:
+            entries = [(job["name"], job["conclusion"], job["completed_at"], job["id"], bool(job.get("steps"))) for job in jobs(run["id"])]
+            if run["conclusion"] in ("success", "failure"):
+                entries.append(("", "success", run["updated_at"], 0, True))  # It could start.
+        for job, conclusion, ended, number, began in entries:
+            if job in done or conclusion in (None, "skipped", "neutral"):
+                continue
+            # GitHub calls a job cancelled that ran out of its time, too. One that never began only waited, and one that a newer run
+            # follows was replaced.
+            if conclusion == "cancelled" and not clock and (place or not began):
+                continue
+            if conclusion == "success":
+                found.setdefault(job, {"green": True, "ended": ended, "started": run["run_started_at"]})
+                done.add(job)
+                continue
+            if job not in found:
+                kinds = reasons(log(number)) if number and conclusion == "failure" else []
+                if kinds is None:
+                    continue
+                found[job] = {"green": False, "ended": ended, "kinds": kinds or ["unknown"], "runs": []}
+            found[job]["runs"].append(run["id"])
+            found[job]["since"] = run["created_at"]
+        # Every job of it went well: older runs have nothing to add. By the clock the deploys are always left out.
+        if run["conclusion"] == "success" and (clock or all(conclusion == "success" for _, conclusion, *_ in entries)):
+            break
+    return found
+
+
+def clocks(folder):
+    """{name of the workflow's file: how long it may be since the clock started it}, from the files themselves."""
+    found = {}
+    for path in sorted(folder.glob("*.yml")):
+        days = re.findall(r'(?m)^ *- cron: "\S+ \S+ \S+ \S+ (\S+)"', path.read_text(encoding="utf-8"))
+        if days:
+            found[path.stem] = DAILY if "*" in days else WEEKLY
+    return found
+
+
+def ours(run):
+    return (run.get("head_repository") or {}).get("full_name") == REPO
+
+
+def problems(fetch, log, packages, now, folder=WORKFLOWS):
+    """Everything that is wrong now. fetch(path) gives GitHub's answer, log(number) a job's log, packages() whether OSV has news."""
+    found, green, looked, base = [], [], ["did-not-run", "waits-for-owner"], f"/repos/{REPO}"
+
+    def jobs(number):
+        return fetch(f"{base}/actions/runs/{number}/jobs?per_page=100")["jobs"]
+
+    def waits(since, **more):
+        since = min(map(moment, since))
+        return problem("waits-for-owner", since=written(since), young=now - since <= WAITED, **more)
+
+    def pulls():
+        for page in range(1, PAGES + 1):
+            some = fetch(f"{base}/pulls?state=open&per_page=100&page={page}")
+            yield from some
+            if len(some) < 100:
+                return
+        # Anybody can open pull requests, so this stops nothing else.
+        found.append(problem("unknown", "watch", "pull requests", written(now)))
+        looked.remove("waits-for-owner")
+
+    listed = fetch(f"{base}/actions/runs?status=waiting&per_page=100")
+    if listed["total_count"] > len(listed["workflow_runs"]):
+        raise Stop("More runs wait than GitHub gave.")
+    waiting = {}
+    for run in listed["workflow_runs"]:
+        name = pathlib.PurePath(run["path"].partition("@")[0]).stem
+        if run["head_branch"] == "main" and ours(run) and re.fullmatch(NAME, name) and (folder / f"{name}.yml").exists():
+            waiting.setdefault(name, []).append(run)
+    for pull in pulls():
+        if pull["user"]["type"] == "Bot" and not pull["draft"] and (pull["head"]["repo"] or {}).get("full_name") == REPO:
+            found.append(waits([pull["created_at"]], workflow="", pull=pull["number"]))
+    if "waits-for-owner" in looked:
+        green.append(["watch", "pull requests"])
+
+    allowed = clocks(folder)
+    known = {pathlib.PurePath(one["path"]).stem: one for one in fetch(f"{base}/actions/workflows?per_page=100")["workflows"]
+             if re.fullmatch(r"\.github/workflows/[a-z0-9-]+\.yml", one["path"])}
+    also = {}
+    for name, workflow in sorted(known.items()):
+        if not (folder / f"{name}.yml").exists():
+            continue
+
+        def newest(event):
+            runs = fetch(f"{base}/actions/workflows/{workflow['id']}/runs?branch=main&event={event}&per_page={RUNS}")["workflow_runs"]
+            return [run for run in runs if ours(run)]
+
+        by_clock = newest("schedule") if name in allowed else []
+        if name in allowed:
+            # One that the clock never started counts from the day it was added.
+            last = by_clock[0]["created_at"] if by_clock else workflow["created_at"]
+            if workflow["state"] != "active" or now - moment(last) > allowed[name]:
+                found.append(problem("did-not-run", name, since=written(moment(last)), runs=[run["id"] for run in by_clock[:1]]))
+        others = sorted(newest("push") + newest("workflow_dispatch"), key=lambda run: run["created_at"], reverse=True)
+        clock, other = results(name, True, by_clock, jobs, log), results(name, False, others, jobs, log)
+        if name in waiting:
+            # A newer push takes the place of a run that waits, and the owner waits on: so it counts from the first of them in a row.
+            still = {run["id"] for run in waiting[name]}
+            for run in others:
+                if run["id"] not in still and run["conclusion"] != "cancelled":
+                    break
+                waiting[name].append(run)
+        for job in sorted(set(clock) | set(other)):
+            if name in TOLD_BY_ITSELF and job not in ("", TOLD_BY_ITSELF[name]):
+                continue
+            red = [one for one in (clock.get(job), other.get(job)) if one and not one["green"]]
+            # A check by the clock looks at least at what the others look at, so if it began after their red, its green ends that. Not
+            # the other way.
+            if len(red) == 1 and red[0] is other.get(job) and job in clock and moment(clock[job]["started"]) > moment(red[0]["ended"]):
+                red = []
+            if not red:
+                green.append([name, job])
+            kinds = {kind: one for one in reversed(red) for kind in one["kinds"] if kind not in ELSEWHERE}
+            for kind, one in sorted(kinds.items()):
+                if kind == "live-differs" and name in waiting:
+                    also.setdefault(name, []).append(kind)
+                found.append(problem(kind, name, job, written(moment(one["since"])), one["runs"]))
+    for name, runs in sorted(waiting.items()):
+        numbers = sorted({run["id"] for run in runs}, reverse=True)[:RUNS]
+        found.append(waits([run["run_started_at"] for run in runs], workflow=name, runs=numbers, also=sorted(set(also.get(name, [])))))
+    news = packages()
+    if news is None:
+        found.append(problem("unknown", "site", "packages", written(now)))
+    else:
+        looked.append("package-notice")
+        green.append(["site", "packages"])
+        if news:
+            found.append(problem("package-notice", "site", since=written(now)))
+    return {"problems": found, "green": green, "looked": looked}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The token goes only to the address written here."""
+
+    def redirect_request(self, *args, **more):
+        return None
+
+
+OPEN = urllib.request.build_opener(NoRedirect).open
+
+
+def github(method, path, body=None, token=None):
+    """GitHub's answer: its status, its bytes, and where it sends us. The token is sent in a header only."""
+    request = urllib.request.Request(API + path, method=method, data=None if body is None else json.dumps(body).encode(), headers={
+        "Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}", "Content-Type": "application/json",
+        "User-Agent": "watch", "X-GitHub-Api-Version": "2022-11-28"})
+    try:
+        with OPEN(request, timeout=30) as response:
+            return response.status, response.read(), None
+    except urllib.error.HTTPError as error:
+        with error:
+            return error.code, b"", error.headers.get("Location")
+
+
+def reader(token, ask=github, get=lambda url: urllib.request.urlopen(url, timeout=60).read()):
+    """(fetch, log) with the job's token. A log lies elsewhere: GitHub gives an address for it, which gets no token."""
+    def fetch(path):
+        status, body, _ = ask("GET", path, None, token)
+        if status != 200:
+            raise Stop(f"GitHub answered {status} to a question.")
+        return json.loads(body)
+
+    def log(number):
+        status, _, place = ask("GET", f"/repos/{REPO}/actions/jobs/{number}/logs", None, token)
+        if status in (404, 410):
+            return ""  # A job that was refused has none, and an old one is deleted: red, and nothing says why.
+        if status != 302 or not str(place).startswith("https://"):
+            raise Stop(f"GitHub answered {status} to the question for a log.")
+        return get(place).decode("utf-8", "replace")
+    return fetch, log
+
+
+def packages(run=subprocess.run, sleep=time.sleep):
+    """Whether OSV names a package version of the site that nobody has looked at. None if three tries did not tell."""
+    for left in (2, 1, 0):
+        found = asked_osv(run)
+        if found is not None or not left:
+            return found
+        sleep(30)
+
+
+def asked_osv(run):
+    done = run(["node", "scripts/ask-osv.mjs", "package-lock.json", "scripts/looked-at.json"], cwd=ROOT / "site", env={"PATH": os.environ["PATH"]},
+               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+    said = re.findall(r"(?m)^\d+ package versions: (\d+) new, \d+ looked at$", done.stdout)
+    if len(said) != 1 or (done.returncode == 0) != (said[0] == "0"):
+        return None
+    return said[0] != "0"
+
+
+def look(env=os.environ):
+    if not env.get("GH_TOKEN"):
+        raise Stop("GH_TOKEN is not set.")
+    fetch, log = reader(env["GH_TOKEN"])
+    found = checked(problems(fetch, log, packages, datetime.datetime.now(datetime.timezone.utc)))
+    aside = pathlib.Path(env["RUNNER_TEMP"]) / "watch"
+    aside.mkdir(parents=True, exist_ok=True)
+    (aside / FILE).write_text(json.dumps(found, indent=1), encoding="utf-8")
+    for one in found["problems"]:
+        print(f"{one['kind']}: {title(one)}")
+    print(f"{len(found['problems'])} problems, {len(found['green'])} checks green.")
+
+
+NAME, JOB = r"[a-z0-9-]{0,40}", r"[A-Za-z0-9 ()_./,-]{0,100}"
+
+
+def checked(found):
+    """The file as it has to be, or nothing is done with it."""
+    try:
+        right = set(found) == {"problems", "green", "looked"} and set(found["looked"]) <= ASKED and all(
+            re.fullmatch(NAME, name) and re.fullmatch(JOB, job) for name, job in found["green"])
+        for one in found["problems"]:
+            right = right and set(one) == {"kind", "workflow", "job", "since", "runs", "also", "pull", "young"} and type(one["young"]) is bool and one["kind"] in KINDS \
+                and re.fullmatch(NAME, one["workflow"]) and re.fullmatch(JOB, one["job"]) and written(moment(one["since"])) == one["since"] \
+                and len(one["runs"]) <= RUNS and all(type(run) is int and run > 0 for run in one["runs"]) \
+                and set(one["also"]) <= set(KINDS) and type(one["pull"]) is int and one["pull"] >= 0
+    except (AttributeError, KeyError, TypeError, ValueError, Stop):
+        right = False
+    if not right:
+        raise Stop("What the look put aside is not of the form that it has to be. Nothing was changed.")
+    return found
+
+
+def title(one):
+    what = f"Pull request {one['pull']}" if one["pull"] else f"A run of {one['workflow']}"
+    return KINDS[one["kind"]][0].format(workflow=one["workflow"], job=one["job"] or "the run", what=what)
+
+
+def key(one):
+    return "|".join((one["kind"], one["workflow"], one["job"], str(one["pull"])))
+
+
+MARK = re.compile(rf"\A<!-- watch ((?:{'|'.join(KINDS)})\|{NAME}\|{JOB}\|\d+) since (\S+) said (\d{{4}}-\d\d-\d\d) -->\n")
+
+
+def body(one, since, said):
+    lines = [f"<!-- watch {key(one)} since {since} said {said} -->", KINDS[one["kind"]][1], "", f"First seen: {since}" + (" or earlier" if len(one["runs"]) == RUNS else "")]
+    if one["pull"]:
+        lines += ["", f"https://github.com/{REPO}/pull/{one['pull']}"]
+    if one["runs"]:
+        more = f" ({RUNS} or more in a row)" if len(one["runs"]) == RUNS else ""
+        lines += ["", f"Runs, newest first{more}:", ""] + [f"- https://github.com/{REPO}/actions/runs/{run}" for run in one["runs"]]
+    if "live-differs" in one["also"]:
+        lines += ["", "Its daily check also says that live is not what `main` says. That may be this same wait, and is looked at again after it."]
+    return "\n".join(lines + ["", "Written by `.github/scripts/watch.py`. It closes this issue when it finds that this is over."]) + "\n"
+
+
+def told_already(one, closed, today):
+    """A person closed the issue about this very run; or, if it is about no single run, closed it today."""
+    for issue, said in closed.get(key(one), ()):
+        if said == today if one["kind"] in ASKED else one["runs"] and f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n"):
+            return True
+    return False
+
+
+def tell(found, call, app, now):
+    """Brings the open issues of the App in line with what was found. call(method, path, body, wanted) is GitHub with its token."""
+    today = now.date().isoformat()
+    lists = [call("GET", f"/issues?state={state}&creator={urllib.parse.quote(app)}&per_page=100", None, 200) for state in ("open", "closed")]
+    if len(lists[0]) == 100:
+        raise Stop("More issues are open than were read. Nothing was changed.")
+    mine, closed = {}, {}
+    for state, listed in zip((mine, closed), lists):
+        for issue in listed:
+            mark = MARK.match(str(issue.get("body")).replace("\r\n", "\n"))
+            if issue["user"]["login"] == app and "pull_request" not in issue and mark:
+                state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else (issue, mark[3]))
+    # What is said in the issue about a wait gets no second one, but one that is open already stays until its check is green.
+    folded = {(kind, one["workflow"]) for one in found["problems"] if not one["young"] for kind in one["also"]}
+    opened = 0
+    for one in found["problems"]:
+        if key(one) in mine:
+            issue, since, said = mine.pop(key(one))[0]
+            again = one["kind"] == "waits-for-owner" and said != today and not one["young"]
+            text = body(one, since, today if again else said)
+            if again:
+                call("POST", f"/issues/{issue['number']}/comments", {"body": f"Still so on {today}: {title(one)}."}, 201)
+            if text != issue["body"].replace("\r\n", "\n"):
+                call("PATCH", f"/issues/{issue['number']}", {"body": text}, 200)
+        elif one["young"] or (one["kind"], one["workflow"]) in folded or told_already(one, closed, today):
+            continue
+        elif opened < NEW:
+            made = call("POST", "/issues", {"title": title(one), "body": body(one, one["since"], today), "assignees": [OWNER]}, 201)
+            print(f"Opened issue {made['number']}: {title(one)}")
+            opened += 1
+        else:
+            opened += 1
+    green = {tuple(check) for check in found["green"]}
+    for name, issues in mine.items():
+        kind, workflow, job, _ = name.split("|")
+        for issue, _, _ in issues if (kind in found["looked"] if kind in ASKED else (workflow, job) in green) else ():
+            call("PATCH", f"/issues/{issue['number']}", {"state": "closed", "state_reason": "completed"}, 200)
+            print(f"Closed issue {issue['number']}.")
+    if opened > NEW:
+        raise Stop(f"{opened - NEW} more problems than the {NEW} issues that one run may open.")
+
+
+def tell_github(env=os.environ, ask=github):
+    token, app = env.get("GH_TOKEN", ""), f"{env.get('APP_SLUG', '')}[bot]"
+    if not token or not re.fullmatch(r"[a-z0-9-]+\[bot\]", app):
+        raise Stop("GH_TOKEN and APP_SLUG have to be set.")
+
+    def call(method, path, content, wanted):
+        status, answered, _ = ask(method, f"/repos/{REPO}{path}", content, token)
+        if status != wanted:
+            raise Stop(f"GitHub answered {status} to {method} {re.sub(r'[?].*', '', path)}.")
+        return json.loads(answered)
+
+    aside = pathlib.Path(env["RUNNER_TEMP"]) / "watch" / FILE
+    if aside.is_symlink() or aside.stat().st_size > 1024 * 1024:
+        raise Stop("What the look put aside is not a small file.")
+    tell(checked(json.loads(aside.read_text(encoding="utf-8"))), call, app, datetime.datetime.now(datetime.timezone.utc))
+
+
+def main(arguments):
+    if arguments not in (["look"], ["tell"]):
+        print("usage: watch.py look|tell", file=sys.stderr)
+        return 2
+    try:
+        look() if arguments == ["look"] else tell_github()
+    except Stop as reason:
+        print(f"Stopped. {reason}")
+        return 1
+    except Exception as problem_:
+        # Not the problem itself: it could quote an answer.
+        print(f"Stopped by {type(problem_).__name__}.")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
