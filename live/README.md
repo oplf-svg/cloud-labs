@@ -87,6 +87,24 @@ newest one that ended did not succeed, or is older than 26 hours, and also when 
 (what nobody counted does not pass as held). The three numbers stay in Azure's log, which the look's
 identity may not read; the job runs for seconds a day, so it costs nothing worth counting.
 
+Each morning's look also asks what `once` cannot see: a delivery that never got into the database
+([lost.py](../bootstrap/scripts/lost.py)). It takes from GitHub's public API every run of cloud-labs that finished in the last 30 days
+and more than an hour ago, and looks for each in the list that the receiver shows to everyone, `/live.json`
+([deploy/shown.py](deploy/shown.py)), as completed or with a newer attempt. It prints
+`lost: runs at GitHub N, stored N, missing N, not seen N` and is red if one is missing, or if GitHub or the receiver did not answer.
+Every check of the morning is made, also after a red one, and each reason has its line.
+
+The list holds the 50 newest runs, and none of a fork's pull request. A run that it would not show is `not seen`: not red, and never
+called stored. A runner cannot read the database itself; a full count beside it, as for `once`, needs a new image and is not built yet.
+
+**When a run is missing:** find it by its number under Actions, and look at why its delivery failed (the repository's settings,
+Webhooks, Recent deliveries). GitHub does not send it again by itself, and keeps the button "Redeliver" for 3 days. Later, start the
+run again if that does no harm (GitHub allows it for 30 days): that is a newer attempt, and its delivery repairs the row. If neither
+is possible, a pull request adds `{"run": …, "attempt": …, "why": "…"}` to
+[bootstrap/accepted-losses.json](../bootstrap/accepted-losses.json).
+Until one of the three, each morning is red, for as long as the list would show the run: after 50 newer ones it is only `not seen`.
+While the receiver is off the internet each morning is red too, because nobody can tell.
+
 The address that starts the Logic App carries a signature. Whoever has it can only switch the API off. It is in the state and in
 the action group, which this repo's identities that look and deploy can read, and nobody else's.
 

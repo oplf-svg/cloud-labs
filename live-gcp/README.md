@@ -19,10 +19,24 @@ It lives in the project showcase-live, where no tier of the night has any role, 
   well-formed wrong signature (must be 401 `refused`) and one without (must be 400 `malformed`), with a key made in the run and
   no secret. It prints `ok`/`FAIL` lines that the site imports; a `FAIL` makes the job red.
 - `deploy/once.py`: every look reads the claim `once` from Firestore as `live-look`: `seen` of each run and `about` of each
-  delivery, nothing else, and compares each run's count with the deliveries stored about it. It prints only `runs checked N,
+  delivery, and compares each run's count with the deliveries stored about it. It prints only `runs checked N,
   seen==stored N, mismatches N`; any mismatch makes the look red. `live-look` needs `datastore.entities.get` and
   `datastore.entities.list`, a custom role that the bootstrap gives.
+- Each morning's look reads four more fields of each run with the same account (repository, number, attempt, status): see below.
 - `deploy/workflow.yml`: the workflow, which the owner copies to `.github/workflows/live-gcp.yml` unchanged.
+
+Each morning's look also asks what `once` cannot see: a delivery that never got into the database
+([lost.py](../bootstrap/scripts/lost.py)). It takes from GitHub's public API every run of cloud-labs that finished in the last 30 days
+and more than an hour ago, and looks for each in the database, as completed or with a newer attempt. It prints
+`lost: runs at GitHub N, stored N, missing N` and is red if one is missing, or if GitHub or the database did not answer.
+Every check of the morning is made, also after a red one, and each reason has its line.
+
+**When a run is missing:** find it by its number under Actions, and look at why its delivery failed (the repository's settings,
+Webhooks, Recent deliveries). GitHub does not send it again by itself, and keeps the button "Redeliver" for 3 days. Later, start the
+run again if that does no harm (GitHub allows it for 30 days): that is a newer attempt, and its delivery repairs the row. If neither
+is possible, a pull request adds `{"run": …, "attempt": …, "why": "…"}` to
+[bootstrap/accepted-losses.json](../bootstrap/accepted-losses.json).
+Until one of the three, each morning is red, for 30 days after the run ended. A receiver that was off counts too: its events are lost.
 
 On again after a stop: the workflow live-gcp with start (a person approves it), once the last five minutes and the last day
 hold fewer requests than the limits.

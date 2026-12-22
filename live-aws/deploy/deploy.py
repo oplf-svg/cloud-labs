@@ -37,6 +37,7 @@ sys.path.insert(0, str(SCRIPTS))
 from check_sign_in import CLOUDS, OWNER, SUBJECTS, Unusable, answer, github_token, subject_of
 from github_checks import check_environments, get
 
+import lost
 import once
 
 REPO = "cloud-labs"
@@ -639,6 +640,30 @@ def sign_in_with_github(step, env, send):
     return token
 
 
+def morning(env, run, send, fetch, work, settings):
+    """The look by the clock: every check, also after one that stopped, and a line for each reason. Nobody deploys what the clock
+    started. Lost events first, before what can stop by itself: the image's signature and the plan."""
+    _, aws = sign_in_to_aws(sign_in_with_github("look", env, send), env, run, work)
+
+    def events():
+        # Every finished run that GitHub has is in the table: `once` cannot see a delivery that never got there.
+        if settings["image"] is None:
+            print("lost: there is no receiver yet, so nothing to check.")
+            return
+        lost.check("aws", lambda: (once.runs(aws, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,))
+
+    def as_main_says():
+        check_image(settings["image"], env, run, work)
+        _, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, work, settings, lock=False)
+        # Also red when it was switched off.
+        if any(moves(plan)):
+            raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+        print("What is live is what main says.")
+
+    return lost.every((events, lambda: someone_hears_the_mails(aws, env["AWS_ACCOUNT_ID"]), lambda: once.check(aws), as_main_says),
+                      (Stop, Unusable, once.Broken))
+
+
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time, deliver=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
@@ -660,6 +685,12 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                     raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
         if args.step == "start" and not settings["on"]:
             raise Stop("live-aws.json says on false. A pull request that sets it to true, then deploy.")
+
+        if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
+            with workplace(env) as work:
+                stopped = morning(env, run, send, fetch, work, settings)
+            print("\n".join(stopped), end="\n" if stopped else "", flush=True)
+            return 1 if stopped else 0
         token = sign_in_with_github(args.step, env, send)
 
         with workplace(env) as work:
@@ -685,13 +716,6 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 someone_hears_the_mails(aws, env["AWS_ACCOUNT_ID"])
                 # The claim once, from the store itself: red if any run's count is not the number of its stored deliveries.
                 once.check(aws)
-            if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
-                # Each morning: red if what is live is not what main says, also when it was switched off. Nobody deploys what the
-                # clock started.
-                if any(moves(plan)):
-                    raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
-                print("What is live is what main says.")
-                return 0
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"fingerprint={mark}\n")

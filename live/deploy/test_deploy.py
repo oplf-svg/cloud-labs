@@ -10,6 +10,7 @@ import pathlib
 import re
 import subprocess
 import tempfile
+import time
 import urllib.parse
 import unittest
 from contextlib import redirect_stdout
@@ -45,6 +46,22 @@ def plan(*changes, **extra):
     return {"format_version": "1.2", "complete": True, "resource_changes": [
         {"address": address, "change": {"actions": actions, "before": before, "after": after, "after_unknown": {}}} for address, actions, before, after in changes
     ], **extra}
+
+
+def github(*runs, asked=None):
+    """GitHub's list of runs, for lost.py: each (number, attempt) was made and over two hours ago."""
+    then = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
+
+    def fetch(path):
+        if asked is not None:
+            asked.append(path)
+        if "/actions/runs?" not in path:
+            return None
+        first, last = path.split("created=")[1].split("&")[0].split("..")
+        those = [{"id": number, "run_attempt": attempt, "status": "completed", "conclusion": "success", "created_at": then, "updated_at": then,
+                  "head_repository": {"full_name": "oplf-svg/cloud-labs"}} for number, attempt in runs if first <= then[:10] <= last]
+        return {"total_count": len(those), "workflow_runs": those}
+    return fetch
 
 
 class World:
@@ -459,22 +476,62 @@ class Firewall(unittest.TestCase):
 class Morning(unittest.TestCase):
     """The look that the clock starts: no fingerprint, red if what is live is not what main says or the firewall does not fit."""
 
-    def look(self, the_plan, fits):
+    HOST = "https://ca-live.example.uksouth.azurecontainerapps.io"
+
+    def look(self, the_plan, fits, stored=(41,), address=HOST, fetch=None, event="schedule", prepare=None):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
+
+        def send(method, url, headers=None, body=None):
+            if url != f"{self.HOST}/live.json":
+                return world.send(method, url, headers, body)
+            self.assertNotIn("Authorization", headers)
+            return 200, {}, json.dumps({"repository": "oplf-svg/cloud-labs", "runs": [
+                {"run": number, "attempt": 1, "status": "completed", "created_at": "2026-12-20T00:00:00Z"} for number in stored]}).encode()
+
         out = io.StringIO()
         with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
-                mock.patch.object(deploy, "prepare", lambda *a, **k: (None, None, the_plan, "f" * 64)), \
+                mock.patch.object(deploy, "prepare", prepare or (lambda *a, **k: (None, None, the_plan, "f" * 64))), \
+                mock.patch.object(deploy.Azure, "address", lambda self: address), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")):
-            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": "schedule", "GITHUB_OUTPUT": output.name}, send=world.send, fetch=fine_rules)
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, send=send,
+                               fetch=fetch or github((41, 1)), sleep=lambda _: None)
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
 
     def test_all_well_is_green_and_gives_no_fingerprint(self):
         code, out, written = self.look(plan(), "fits")
         self.assertEqual((code, written), (0, ""), out)
-        self.assertIn("What is live is what main says", out)
+        self.assertIn("lost: runs at GitHub 1, stored 1, missing 0, not seen 0\n", out)
+        self.assertIn("What is live is what main says, and the database's firewall is its one rule.", out)
+
+    def test_a_lost_event_is_red(self):
+        code, out, _ = self.look(plan(), "fits", stored=(42,))
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
+        self.assertNotIn("What is live is what main says", out)
+
+    def test_a_receiver_that_is_off_is_red(self):
+        self.assertIn("Stopped. Whether events were lost could not be checked: the receiver is off the internet.\n", self.look(plan(), "fits", address=None)[1])
+
+    def test_github_that_does_not_answer_is_red(self):
+        code, out, _ = self.look(plan(), "fits", fetch=lambda path: None)
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. Whether events were lost could not be checked", out)
+
+    def test_every_reason_is_said(self):
+        def stops(*_, **__):
+            raise deploy.Stop("Terraform stopped.")
+
+        out = self.look(plan(), "differs", stored=(), prepare=stops)[1]
+        self.assertEqual([line.split(" ")[1] for line in out.splitlines() if line.startswith("Stopped")], ["Events", "Terraform", "The"])
+
+    def test_a_look_before_a_deploy_does_not_ask(self):
+        # Else a lost event would block the deploy that repairs what lost it.
+        asked = []
+        code, out, written = self.look(plan(), "fits", stored=(), event="push", fetch=github((41, 1), asked=asked))
+        self.assertEqual((code, written, asked), (0, f"fingerprint={'f' * 64}\n", []), out)
 
     def test_switched_off_or_changed_is_red(self):
         code, out, _ = self.look(plan(("azapi_resource.app[0]", ["update"], {"body": {"a": 1}}, {"body": {"a": 2}})), "fits")

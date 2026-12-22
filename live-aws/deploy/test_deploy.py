@@ -73,6 +73,22 @@ PROVIDER_STATEMENTS = [
 ]
 
 
+def github(*runs, asked=None):
+    """GitHub's list of runs, for lost.py: each (number, attempt) was made and over two hours ago."""
+    then = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
+
+    def fetch(path):
+        if asked is not None:
+            asked.append(path)
+        if "/actions/runs?" not in path:
+            return None
+        first, last = path.split("created=")[1].split("&")[0].split("..")
+        those = [{"id": number, "run_attempt": attempt, "status": "completed", "conclusion": "success", "created_at": then, "updated_at": then,
+                  "head_repository": {"full_name": "oplf-svg/cloud-labs"}} for number, attempt in runs if first <= then[:10] <= last]
+        return {"total_count": len(those), "workflow_runs": those}
+    return fetch
+
+
 class World:
     """GitHub's token, and the aws command: the role's keys and the function's concurrency."""
 
@@ -952,15 +968,23 @@ class Mails(unittest.TestCase):
 
 
 class Morning(unittest.TestCase):
-    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule"):
+    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
         once = once or (lambda aws: print(deploy.once.line(1, 1, 0)))
+        items = None if stored is None else {"Items": [
+            {"pk": {"S": f"r#oplf-svg/cloud-labs#{number}"}, "attempt": {"N": str(attempt)}, "status": {"S": status}} for number, attempt, status in stored]}
+
+        def aws(service, *_, **__):
+            return items if service == "dynamodb" else {"Subscriptions": list(subscriptions)}
+
         out = io.StringIO()
         with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
-                mock.patch.object(deploy, "prepare", lambda *a, **k: (lambda *a, **k: {"Subscriptions": list(subscriptions)}, None, the_plan, "f" * 64)), \
+                mock.patch.object(deploy, "sign_in_to_aws", lambda *a: ({}, aws)), \
+                mock.patch.object(deploy, "prepare", prepare or (lambda *a, **k: (aws, None, the_plan, "f" * 64))), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(deploy.once, "check", once):
-            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, run=world.run, send=world.send, fetch=lambda path: None)
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, run=world.run, send=world.send,
+                               fetch=fetch or github((41, 1)))
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
 
@@ -984,7 +1008,39 @@ class Morning(unittest.TestCase):
         self.assertIn("Stopped. Nobody would get a mail of the stop", out)
 
     def test_all_well_is_green_and_gives_no_fingerprint(self):
-        self.assertEqual(self.look(plan())[0::2], (0, ""))
+        code, out, written = self.look(plan())
+        self.assertEqual((code, written), (0, ""), out)
+        self.assertIn("lost: runs at GitHub 1, stored 1, missing 0\n", out)
+
+    def test_a_lost_event_is_red(self):
+        for stored in ((), None, ((41, 1, "in_progress"),), ((42, 1, "completed"),)):
+            with self.subTest(stored=stored):
+                code, out, _ = self.look(plan(), stored=stored)
+                self.assertEqual(code, 1)
+                self.assertIn("lost: runs at GitHub 1, stored 0, missing 1\n", out)
+                self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
+
+    def test_github_that_does_not_answer_is_red(self):
+        self.assertIn("Stopped. Whether events were lost could not be checked", self.look(plan(), fetch=lambda path: None)[1])
+
+    def test_every_reason_is_said(self):
+        def broken(aws):
+            raise deploy.once.Broken("once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
+
+        def stops(*_, **__):
+            raise deploy.Stop("Something else reaches it.")
+
+        code, out, _ = self.look(plan(), once=broken, subscriptions=[], stored=(), prepare=stops)
+        self.assertEqual(code, 1)
+        self.assertEqual([line.split(" ")[1:3] for line in out.splitlines() if line.startswith("Stopped")],
+                         [["Events", "were"], ["Nobody", "would"], ["once", "does"], ["Something", "else"]])
+
+    def test_a_look_before_a_deploy_does_not_ask(self):
+        # Else a lost event would block the deploy that repairs what lost it.
+        asked = []
+        code, out, written = self.look(plan(), event="push", stored=(), fetch=github((41, 1), asked=asked))
+        self.assertEqual((code, written, asked), (0, f"fingerprint={'f' * 64}\n", []), out)
+        self.assertNotIn("lost:", out)
 
     def test_the_look_says_once_from_the_store(self):
         self.assertIn("runs checked 1, seen==stored 1, mismatches 0", self.look(plan())[1])

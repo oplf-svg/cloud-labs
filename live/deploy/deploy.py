@@ -36,7 +36,9 @@ sys.path.insert(0, str(SCRIPTS))
 from check_sign_in import CLOUDS, OWNER, SUBJECTS, Unusable, answer, github_token, subject_of
 from github_checks import check_environments, get
 
+import lost
 import once
+import shown
 
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live.json"
@@ -634,6 +636,42 @@ def sign_in_with_github(step, env, send):
     return token
 
 
+def morning(env, run, send, fetch, work, settings, sleep):
+    """The look by the clock: every check, also after one that stopped, and a line for each reason. Nobody deploys what the clock
+    started. Lost events first, before what can stop by itself: the image's signature and the plan."""
+    azure = Azure(sign_in_with_github("look", env, send), env, send)
+
+    def stored():
+        address = azure.address()
+        if address is None:
+            raise lost.Lost("Whether events were lost could not be checked: the receiver is off the internet.")
+        return shown.runs(address, direct if send is answer else send, f"{OWNER}/{REPO}", sleep)
+
+    def events():
+        # Every finished run that GitHub has is in the receiver's list: `once` cannot see a delivery that never got there.
+        if settings["image"] is None:
+            print("lost: there is no receiver yet, so nothing to check.")
+            return
+        lost.check("azure", stored, REPO, fetch, safe=(Stop, shown.Unread))
+
+    def as_main_says():
+        check_image(settings["image"], env, run, work)
+        _, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, send, work, settings, lock=False)
+        # Also red when it was switched off.
+        if any(moves(plan)):
+            raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+
+    def firewall():
+        if firewall_state(azure) not in ("none", "fits"):
+            raise Stop("The database's firewall is not Azure's services only: run the workflow live, step start.")
+
+    # The claim once is as the job in Azure counted it: red if its newest run failed or is too old.
+    stopped = lost.every((events, lambda: look_at_once(azure), as_main_says, firewall), (Stop, Unusable, once.Broken))
+    if not stopped:
+        print("What is live is what main says, and the database's firewall is its one rule.")
+    return stopped
+
+
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
@@ -653,6 +691,11 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 newest, this = (fetch(f"/repos/{OWNER}/{REPO}/commits?path={path}&sha={at}&per_page=1") or [{}] for at in ("main", env["GITHUB_SHA"]))
                 if not newest[0].get("sha") or newest[0]["sha"] != this[0].get("sha"):
                     raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
+        if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
+            with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
+                stopped = morning(env, run, send, fetch, pathlib.Path(work), settings, sleep)
+            print("\n".join(stopped), end="\n" if stopped else "", flush=True)
+            return 1 if stopped else 0
         token = sign_in_with_github(args.step, env, send)
 
         with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
@@ -669,15 +712,6 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if args.step == "look":
                 # The claim once, as the job in Azure counted it: red if its newest run failed or is too old.
                 look_at_once(azure)
-            if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
-                # Each morning: red if what is live is not what main says (also when it was switched off), or if the database's
-                # firewall holds anything but its one rule. Nobody deploys what the clock started.
-                if any(moves(plan)):
-                    raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
-                if firewall_state(azure) not in ("none", "fits"):
-                    raise Stop("The database's firewall is not Azure's services only: run the workflow live, step start.")
-                print("What is live is what main says, and the database's firewall is its one rule.")
-                return 0
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"fingerprint={mark}\n")

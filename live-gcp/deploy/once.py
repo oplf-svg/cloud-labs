@@ -7,8 +7,10 @@ new deliveries that were counted in it, and each delivery in "deliveries", named
 differ only if a delivery was worked on twice or lost: then `once` is broken, and the look is red. A delivery stored twice cannot
 show as two documents, because a delivery is made only where none is; it shows here.
 
+`runs` reads the runs themselves, for bootstrap/scripts/lost.py: which GitHub has and the database does not.
+
 Only three numbers are printed. No document, no run, no delivery and no body: the job log is public. The account reads only the
-two fields it needs (a mask), page by page.
+fields it needs (a mask), page by page.
 """
 
 import datetime
@@ -41,12 +43,12 @@ def line(runs, equal, mismatches):
     return f"runs checked {runs}, seen==stored {equal}, mismatches {mismatches}"
 
 
-def documents(google, project, collection, field, moment):
-    """Every document of the collection as it was at that moment, with that one field. None if there is no database yet."""
+def documents(google, project, collection, fields, moment):
+    """Every document of the collection as it was at that moment, with those fields only. None if there is no database yet."""
     base = f"https://firestore.googleapis.com/v1/projects/{project}/databases/{DATABASE}/documents/{collection}"
     token, found = None, []
     while True:
-        query = [("pageSize", str(PAGE)), ("mask.fieldPaths", field), ("readTime", moment)] + ([("pageToken", token)] if token else [])
+        query = [("pageSize", str(PAGE)), *(("mask.fieldPaths", field) for field in fields), ("readTime", moment)] + ([("pageToken", token)] if token else [])
         answered = google("GET", f"{base}?{urllib.parse.urlencode(query)}", missing=True)
         if answered is None:
             return None
@@ -56,14 +58,28 @@ def documents(google, project, collection, field, moment):
             return found
 
 
+def just_past(now=None):
+    moment = ((now or datetime.datetime.now(datetime.timezone.utc)) - datetime.timedelta(seconds=2)).replace(microsecond=0)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def runs(google, project, repository, now=None):
+    """{number: (attempt, status)} of every run of the repository in the database. None if there is no database."""
+    found = documents(google, project, "runs", ("repository", "run", "attempt", "status"), just_past(now))
+    if found is None:
+        return None
+    those = [document.get("fields", {}) for document in found]
+    return {int(one["run"]["integerValue"]): (int(one.get("attempt", {}).get("integerValue", "0")), one.get("status", {}).get("stringValue", ""))
+            for one in those if one.get("repository", {}).get("stringValue") == repository}
+
+
 def check(google, project, now=None):
     """Reads both collections, as they were at one moment, and says the three numbers. Red on any mismatch. The moment is a whole
     second just past, because Firestore reads the past only within the last hour, and a delivery written between the two
     collections or two pages must not look like a mismatch."""
-    moment = ((now or datetime.datetime.now(datetime.timezone.utc)) - datetime.timedelta(seconds=2)).replace(microsecond=0)
-    moment = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
-    runs = documents(google, project, "runs", "seen", moment)
-    deliveries = None if runs is None else documents(google, project, "deliveries", "about", moment)
+    moment = just_past(now)
+    runs = documents(google, project, "runs", ("seen",), moment)
+    deliveries = None if runs is None else documents(google, project, "deliveries", ("about",), moment)
     if runs is None or deliveries is None:
         print("once: there is no database yet, so nothing to check.")
         return

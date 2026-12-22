@@ -36,6 +36,7 @@ sys.path.insert(0, str(SCRIPTS))
 from check_sign_in import OWNER, SUBJECTS, Unusable, answer, github_token, subject_of
 from github_checks import check_environments, get
 
+import lost
 import once
 
 REPO = "cloud-labs"
@@ -147,8 +148,8 @@ def read_settings(path=None):
 
 
 def check_image(image, env, run, work):
-    """GitHub's signature of how the image was built: by image.yml of webhook-platform, from main, at that commit. Before any
-    sign-in to Google, so that an image nobody signed is never even planned."""
+    """GitHub's signature of how the image was built: by image.yml of webhook-platform, from main, at that commit. Before
+    anything is planned, so that an image nobody signed never is. A look before a deploy, and the deploy, ask before they sign in to Google."""
     if image is None:
         print("No image yet: the database and its index only.")
         return
@@ -553,6 +554,30 @@ def sign_in_with_github(step, env, send):
     return token
 
 
+def morning(env, run, send, fetch, work, settings):
+    """The look by the clock: every check, also after one that stopped, and a line for each reason. Nobody deploys what the clock
+    started. Lost events first, before what can stop by itself: the image's signature and the plan."""
+    key, google = sign_in_to_google("look", sign_in_with_github("look", env, send), env, send)
+    project = env["GCP_LIVE_PROJECT_ID"]
+
+    def events():
+        # Every finished run that GitHub has is in the database: `once` cannot see a delivery that never got there.
+        if settings["image"] is None or settings["tearing_down"]:
+            print("lost: there is no receiver, so nothing to check.")
+            return
+        lost.check("gcp", lambda: (once.runs(google, project, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,))
+
+    def as_main_says():
+        check_image(settings["image"], env, run, work)
+        _, plan, _ = prepare(key, google, env, run, work, settings, lock=False)
+        # Also red when it was switched off.
+        if any(moves(plan)):
+            raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+        print("What is live is what main says.")
+
+    return lost.every((events, lambda: once.check(google, project), as_main_says), (Stop, Unusable, once.Broken))
+
+
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
@@ -575,6 +600,12 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
         if args.step == "start" and not settings["on"]:
             raise Stop("live-gcp.json says on false. A pull request that sets it to true, then deploy.")
 
+        if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
+            with workplace(env) as work:
+                stopped = morning(env, run, send, fetch, work, settings)
+            print("\n".join(stopped), end="\n" if stopped else "", flush=True)
+            return 1 if stopped else 0
+
         with workplace(env) as work:
             if args.step in ("look", "apply"):
                 # The signature first: an image that webhook-platform did not sign from main is never planned.
@@ -591,13 +622,6 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if args.step == "look":
                 # The claim once, from the store itself: red if any run's count is not the number of its stored deliveries.
                 once.check(google, env["GCP_LIVE_PROJECT_ID"])
-            if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
-                # Each morning: red if what is live is not what main says, also when it was switched off. Nobody deploys what the
-                # clock started.
-                if any(moves(plan)):
-                    raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
-                print("What is live is what main says.")
-                return 0
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"fingerprint={mark}\n")
