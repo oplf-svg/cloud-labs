@@ -134,8 +134,10 @@ def results(name, clock, runs, jobs, log):
             if job in done or conclusion in (None, "skipped", "neutral"):
                 continue
             # GitHub calls a job cancelled that ran out of its time, too. One that never began only waited, and one that a newer run
-            # follows was replaced.
+            # follows was replaced. But one that had begun leaves it open how things stand, so nothing older makes it green.
             if conclusion == "cancelled" and not clock and (place or not began):
+                if began:
+                    done.add(job)
                 continue
             if conclusion == "success":
                 found.setdefault(job, {"green": True, "ended": ended, "started": run["run_started_at"]})
@@ -221,15 +223,19 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
             last = by_clock[0]["created_at"] if by_clock else workflow["created_at"]
             if workflow["state"] != "active" or now - moment(last) > allowed[name]:
                 found.append(problem("did-not-run", name, since=written(moment(last)), runs=[run["id"] for run in by_clock[:1]]))
-        others = sorted(newest("push") + newest("workflow_dispatch"), key=lambda run: run["created_at"], reverse=True)
+        pushes = newest("push")
+        others = sorted(pushes + newest("workflow_dispatch"), key=lambda run: run["created_at"], reverse=True)
         clock, other = results(name, True, by_clock, jobs, log), results(name, False, others, jobs, log)
         if name in waiting:
-            # A newer push takes the place of a run that waits, and the owner waits on: so it counts from the first of them in a row.
-            still = {run["id"] for run in waiting[name]}
-            for run in others:
-                if run["id"] not in still and run["conclusion"] != "cancelled":
-                    break
-                waiting[name].append(run)
+            # A newer push takes the place of a run that waits, and the owner is waited for all along: so it counts from the first of
+            # them in a row. One that was cancelled before the next began was not replaced, but stopped by somebody.
+            first = min(waiting[name], key=lambda run: moment(run["created_at"]))
+            for run in pushes:
+                if moment(run["created_at"]) < moment(first["created_at"]):
+                    if run["conclusion"] != "cancelled" or moment(run["updated_at"]) < moment(first["created_at"]):
+                        break
+                    waiting[name].append(run)
+                    first = run
         for job in sorted(set(clock) | set(other)):
             if name in TOLD_BY_ITSELF and job not in ("", TOLD_BY_ITSELF[name]):
                 continue
@@ -376,11 +382,10 @@ def body(one, since, said):
 
 
 def told_already(one, closed, today):
-    """A person closed the issue about this very run; or, if it is about no single run, closed it today."""
-    for issue, said in closed.get(key(one), ()):
-        if said == today if one["kind"] in ASKED else one["runs"] and f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n"):
-            return True
-    return False
+    """The issue about this very run was closed; or, if it is about no single run, it was closed today."""
+    if one["kind"] in ASKED or not one["runs"]:
+        return any(str(issue["closed_at"])[:10] == today for issue in closed.get(key(one), ()))
+    return any(f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
 
 
 def tell(found, call, app, now):
@@ -394,13 +399,16 @@ def tell(found, call, app, now):
         for issue in listed:
             mark = MARK.match(str(issue.get("body")).replace("\r\n", "\n"))
             if issue["user"]["login"] == app and "pull_request" not in issue and mark:
-                state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else (issue, mark[3]))
+                state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else issue)
     # What is said in the issue about a wait gets no second one, but one that is open already stays until its check is green.
     folded = {(kind, one["workflow"]) for one in found["problems"] if not one["young"] for kind in one["also"]}
     opened = 0
     for one in found["problems"]:
         if key(one) in mine:
-            issue, since, said = mine.pop(key(one))[0]
+            issue, since, said = mine[key(one)][0]
+            if one["young"] and moment(one["since"]) > moment(since):
+                continue  # That wait is over, and another has begun. Closed below, with those that were not found again.
+            del mine[key(one)]
             again = one["kind"] == "waits-for-owner" and said != today and not one["young"]
             text = body(one, since, today if again else said)
             if again:
