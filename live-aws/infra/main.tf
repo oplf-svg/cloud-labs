@@ -94,6 +94,9 @@ resource "aws_lambda_function" "live" {
   reserved_concurrent_executions = local.live.on ? 5 : 0
   filename                       = var.package
   source_code_hash               = filebase64sha256(var.package)
+  # Each change of its files or settings gets a number, and AWS keeps that version as it was, its settings too: so no secret may
+  # ever stand in them, only the parameter's name.
+  publish = true
 
   environment {
     variables = local.settings
@@ -107,6 +110,55 @@ resource "aws_lambda_function" "live" {
     log_group             = aws_cloudwatch_log_group.live.name
   }
 
+}
+
+# Which version answers. An approved deploy moves it to the version that it has just published. It can be moved back without new code:
+# that is what an undo will be. The look sees any other place of it as a change.
+resource "aws_lambda_alias" "live" {
+  for_each = local.function
+
+  name             = "live"
+  description      = "The version that answers GitHub and the AWS site"
+  function_name    = aws_lambda_function.live[each.key].function_name
+  function_version = aws_lambda_function.live[each.key].version
+}
+
+# The pointer's own address, with the same two rights as below. It takes the place of the function's address, which always runs the
+# newest files and would not follow the pointer. That one stays until GitHub's webhook and the site name this one.
+resource "aws_lambda_function_url" "alias" {
+  for_each = local.function
+
+  function_name      = aws_lambda_function.live[each.key].function_name
+  qualifier          = aws_lambda_alias.live[each.key].name
+  authorization_type = "NONE"
+}
+
+resource "aws_lambda_permission" "alias_url" {
+  for_each = local.function
+
+  statement_id           = "public-address"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.live[each.key].function_name
+  qualifier              = aws_lambda_alias.live[each.key].name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+
+  # The provider writes to the same policy while it makes the address, so one after the other.
+  depends_on = [aws_lambda_function_url.alias]
+}
+
+resource "aws_lambda_permission" "alias_through_url" {
+  for_each = local.function
+
+  statement_id             = "through-the-public-address"
+  action                   = "lambda:InvokeFunction"
+  function_name            = aws_lambda_function.live[each.key].function_name
+  qualifier                = aws_lambda_alias.live[each.key].name
+  principal                = "*"
+  invoked_via_function_url = true
+
+  # The provider writes to the same policy while it makes the address, so one after the other.
+  depends_on = [aws_lambda_function_url.alias]
 }
 
 # Its address on the internet. No sign-in of AWS's: GitHub cannot sign for AWS, and GitHub's signature is the wall. No CORS of
@@ -141,5 +193,5 @@ resource "aws_lambda_permission" "through_url" {
 
 output "address" {
   description = "Where GitHub sends its news, and where the AWS site asks."
-  value       = length(local.function) == 0 ? null : aws_lambda_function_url.live["one"].function_url
+  value       = length(local.function) == 0 ? null : aws_lambda_function_url.alias["one"].function_url
 }

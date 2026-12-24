@@ -178,14 +178,14 @@ resource "aws_iam_role_policy" "live_aws" {
     Version = "2012-10-17"
     Statement = [
       {
-        # What Terraform does to the function, its address and its concurrency. Not a call of it, and no permission but the two
-        # below.
+        # What Terraform does to the function, its versions, its pointer, its addresses and its concurrency. Not a call of it, no
+        # permission but the two below, and not the pointer's end: its address would go with it.
         Sid    = "TheFunction"
         Effect = "Allow"
         Action = [
-          "lambda:CreateFunction", "lambda:CreateFunctionUrlConfig", "lambda:DeleteFunction", "lambda:DeleteFunctionConcurrency",
-          "lambda:DeleteFunctionUrlConfig", "lambda:Get*", "lambda:List*", "lambda:PutFunctionConcurrency", "lambda:RemovePermission",
-          "lambda:TagResource", "lambda:UntagResource", "lambda:UpdateFunctionCode", "lambda:UpdateFunctionConfiguration", "lambda:UpdateFunctionUrlConfig",
+          "lambda:CreateAlias", "lambda:CreateFunction", "lambda:CreateFunctionUrlConfig", "lambda:DeleteFunction", "lambda:DeleteFunctionConcurrency",
+          "lambda:DeleteFunctionUrlConfig", "lambda:Get*", "lambda:List*", "lambda:PublishVersion", "lambda:PutFunctionConcurrency", "lambda:RemovePermission",
+          "lambda:TagResource", "lambda:UntagResource", "lambda:UpdateAlias", "lambda:UpdateFunctionCode", "lambda:UpdateFunctionConfiguration", "lambda:UpdateFunctionUrlConfig",
         ]
         Resource = local.live_aws_arns.function
       },

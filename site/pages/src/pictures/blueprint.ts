@@ -20,7 +20,7 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   { stack: /^site\/infra\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "files", place: "data", glyph: "bucket", product: "Amazon S3", icon: "aws-s3" },
   { stack: /^site\/infra\/azure$/, type: /^azapi_resource$/, node: "app", place: "delivery", glyph: "app", product: "Azure Static Web Apps", icon: "azure-static-web-apps" },
   // The receivers of the live feed (L1): each a stack of its own cloud. azapi by the service that its type names.
-  { stack: /^live-aws\/infra$/, type: /^aws_lambda_(?:function|function_url|permission)$/, node: "receiver", place: "compute", glyph: "function", product: "AWS Lambda", icon: "aws-lambda" },
+  { stack: /^live-aws\/infra$/, type: /^aws_lambda_(?:function|function_url|permission|alias)$/, node: "receiver", place: "compute", glyph: "function", product: "AWS Lambda", icon: "aws-lambda" },
   { stack: /^live-aws\/infra$/, type: /^aws_dynamodb_table$/, node: "feed", place: "data", glyph: "database", product: "Amazon DynamoDB", icon: "aws-dynamodb" },
   { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_(?:log_group|metric_alarm)$/, node: "watch", place: "monitoring", glyph: "chart", product: "Amazon CloudWatch", icon: "aws-cloudwatch" },
   { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_event_(?:rule|target)$/, node: "schedule", place: "monitoring", glyph: "pipeline", product: "Amazon EventBridge", icon: "aws-eventbridge" },

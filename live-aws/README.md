@@ -13,7 +13,8 @@ the tests say so.
 | Part | What | Size |
 |---|---|---|
 | `live-receiver` | webhook-platform's function: `POST /hooks/github-cloud-labs`, `GET /live.json`. .NET 10, arm64 | 256 MB, 10 s, at most 5 at once while on, 0 while off |
-| its function URL | The address on the internet, HTTPS only, no sign-in of AWS's: GitHub's signature is the wall. No CORS of the URL's own: the function answers only the AWS site's origin | |
+| alias `live` | The pointer: which published version of the function answers. Each approved deploy that changes the function publishes a version and moves the pointer to it. AWS keeps every version, its settings too, so no secret may stand in them | on one version, for every call |
+| its function URL | The address of the pointer on the internet, HTTPS only, no sign-in of AWS's: GitHub's signature is the wall. No CORS of the URL's own: the function answers only the AWS site's origin | |
 | `live` | DynamoDB table: key `pk`, index `newest` (`shown_pk`, `shown_sk`), projection ALL. Nothing expires: a forgotten delivery could be sent again as new. Deletion protection on | 10 read and 10 write units, the index 5 and 5 |
 | `/aws/lambda/live-receiver` | The function's logs, JSON, kept 7 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
 | role `live-receiver` | The function's role, made by the bootstrap, under the workload boundary: write and check items of its table, query its index, read its one parameter (and decrypt it through SSM only), write its logs. Nothing else, no reads of single items, no scans | |
@@ -31,6 +32,23 @@ the URL answers 429).
 
 The secret for GitHub's signature is an SSM parameter, `/live-receiver/github-secret` (SecureString, AWS's own key for SSM). The
 owner types it in; no deploy writes it, and no state, plan or setting holds it. It is used by this receiver alone.
+
+**Two addresses for a while.** Until December 2026 the address belonged to the function itself, which always runs the newest
+files. The pointer has an address of its own, and that is the one the deploy prints and asks as a stranger. The old one stays,
+with the same files behind it, until GitHub's webhook and the site name the new one; then a pull request of its own removes it,
+once the site that names the new one is live on AWS. `deploy.py` refuses to delete an address, so that pull request has to allow this one.
+Nothing is undone by moving the pointer before that, because the old address would not follow.
+
+Every look checks what a plan would not show: one pointer and no other, for every call; no version with a policy or
+an address of its own; and the policies of the function and of the pointer as this stack writes them.
+
+AWS may take a deploy's files and then refuse to publish them. Terraform's next plan then has nothing to change, while the version
+before goes on answering, and rightly. So after every apply `deploy.py` publishes what has no number yet and moves the pointer there,
+and the morning look is red while the pointer does not stand on the newest files and settings. Running the deploy again repairs it.
+A look before a deploy says so too, but goes on, so that the deploy can run.
+
+If AWS refuses while the pointer's address is being made, Terraform wants to replace that address, and `deploy.py` refuses to. As long
+as nobody uses it, delete it in the Lambda console (live-receiver → Aliases → live → Configuration → Function URL) and run the deploy again.
 
 ## Apart from the night
 
@@ -158,7 +176,21 @@ They are written into the release's windows B to D.
     SSL verification on. Then empty the clipboard: `pbcopy < /dev/null`.
 11. Look that GitHub's first "ping" got 202.
 
+## The owner's steps for the pointer (once)
+
+1. Merge. The workflow live-aws starts and waits for your approval. Do not approve it yet.
+2. In AWS CloudShell, in the account of the receiver, `run.sh aws`: one change, the receiver's role may also publish versions and
+   make and move the pointer.
+3. Approve live-aws. It creates the pointer, its address and that address's two rights, and changes the function only so that it
+   publishes. It prints the new address.
+4. In GitHub, this repo → Settings → Webhooks → the webhook of the AWS receiver → Payload URL: the new address, followed by
+   `hooks/github-cloud-labs`. Nothing else, and the secret stays. Its next delivery has to get 202.
+5. A pull request names the new address on the site. Once that is live, another one removes the old address.
+
 ## What is not known yet
+
+- Whether AWS checks `lambda:PublishVersion`, `CreateAlias` and `UpdateAlias` against the function's ARN as written. The deploy of
+  the pointer shows it; if it is refused, the old address goes on answering, and the deploy can run again once the right is there.
 
 - Whether AWS takes everything as it is written here: it is tested against a stand-in only. The first look shows it.
 - Whether the account's Lambda concurrency allows 5 reserved (step 1).

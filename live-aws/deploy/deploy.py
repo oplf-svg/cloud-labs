@@ -69,19 +69,23 @@ STACK = {
     "aws_cloudwatch_metric_alarm.requests[\"five-minutes\"]",
     "aws_cloudwatch_metric_alarm.stop_failed[\"one\"]",
     "aws_dynamodb_table.live",
+    "aws_lambda_alias.live[\"one\"]",
     "aws_lambda_function.live[\"one\"]",
+    "aws_lambda_function_url.alias[\"one\"]",
     "aws_lambda_function_url.live[\"one\"]",
+    "aws_lambda_permission.alias_through_url[\"one\"]",
+    "aws_lambda_permission.alias_url[\"one\"]",
     "aws_lambda_permission.through_url[\"one\"]",
     "aws_lambda_permission.url[\"one\"]",
     "aws_ssm_document.stop[\"one\"]",
 }
 
-# What holds no data and no address that someone else knows, and so may be made again. Never the table (the feed's data) or the
-# function's address (GitHub's webhook and the site know it).
+# What holds no data and no address that someone else knows, and so may be made again. Never the table (the feed's data), an
+# address of the function (GitHub's webhook and the site know it) or the pointer that the address belongs to.
 REMADE = {
     "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_rule.stop_failed", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_target.stop_failed",
     "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed",
-    "aws_lambda_permission.through_url", "aws_lambda_permission.url", "aws_ssm_document.stop",
+    "aws_lambda_permission.alias_through_url", "aws_lambda_permission.alias_url", "aws_lambda_permission.through_url", "aws_lambda_permission.url", "aws_ssm_document.stop",
 }
 
 # The owner's rule: no process goes from one cloud to another. A plan that names another cloud is not carried out.
@@ -304,20 +308,88 @@ def held(condition, operator, key, value):
     return set(condition or {}) == {operator} and set(condition[operator]) == {key} and (found is True and value == "true" or found == value)
 
 
-def nothing_else_reaches_it(aws):
-    """The function's own policy holds only this stack's two statements (and the provider's copies of them), nothing makes Lambda call it, and the stop's rule has
-    one target."""
-    found = aws("lambda", "get-policy", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
-    if found is not None:
+# The pointer that says which published version answers, and who may be asked: AWS calls it an alias.
+POINTER = "live"
+
+
+def of_the_function(aws, what, *more):
+    return aws("lambda", what, "--function-name", FUNCTION, *more, missing={"ResourceNotFoundException"})
+
+
+def makes_the_pointer(plan):
+    return any(address == 'aws_lambda_alias.live["one"]' and change["actions"] == ["create"] for address, change in moves(plan))
+
+
+def pointed_to(aws, makes_it=False):
+    """The number of the version that answers. None where there is no function, or where this plan makes the pointer. Exactly one
+    pointer, for every call: another one, or a second version with a share of the calls, a plan would not show. $LATEST, the
+    newest files before they have a number, is what a deploy leaves when AWS refuses the publishing half way: see settle."""
+    found = of_the_function(aws, "list-aliases")
+    if found is None or makes_it and not found.get("Aliases"):
+        return None
+    pointers = found.get("Aliases", [])
+    if [pointer.get("Name") for pointer in pointers] != [POINTER]:
+        raise Stop(f"The function has to have one pointer, {POINTER}, and no other.")
+    version = str(pointers[0].get("FunctionVersion"))
+    if not re.fullmatch(r"\$LATEST|[1-9][0-9]*", version) or (pointers[0].get("RoutingConfig") or {}).get("AdditionalVersionWeights"):
+        raise Stop("The pointer has to stand on one version, for every call.")
+    return version
+
+
+# What a published version keeps as it was, and a deploy can change. Compared, never printed.
+PUBLISHED = ("CodeSha256", "Role", "Runtime", "Handler", "MemorySize", "Timeout", "Architectures", "Environment", "LoggingConfig")
+NOT_THE_NEWEST = "The pointer does not stand on the newest files and settings under a number of their own"
+
+
+def behind(aws, makes_it=False):
+    """Whether what answers is not the newest that a deploy brought. Terraform cannot tell: when AWS takes the files and then refuses to
+    publish them, its state has the new files, and its next plan says that there is nothing to change."""
+    newest, version = of_the_function(aws, "get-function-configuration"), pointed_to(aws, makes_it)
+    if newest is None or version is None:
+        return False
+    answers = of_the_function(aws, "get-function-configuration", "--qualifier", POINTER) or {}
+    return version == "$LATEST" or any(newest.get(name) != answers.get(name) for name in PUBLISHED)
+
+
+def settle(aws):
+    """After every apply: publishes what is not published yet and puts the pointer on it, so that a second deploy repairs one that AWS
+    refused half way. AWS gives the number there is when nothing is new, so mostly this changes nothing."""
+    if of_the_function(aws, "get-function-configuration") is None:
+        return
+    published = aws("lambda", "publish-version", "--function-name", FUNCTION)["Version"]
+    if pointed_to(aws) != published:
+        aws("lambda", "update-alias", "--function-name", FUNCTION, "--name", POINTER, "--function-version", published)
+    if behind(aws):
+        raise Stop(f"{NOT_THE_NEWEST}. Run this workflow again, step deploy.")
+    print(f"{POINTER} points to version {pointed_to(aws)}.")
+
+
+def nothing_else_reaches_it(aws, makes_it=False):
+    """The policies of the function and of its pointer hold only this stack's two statements (and the provider's copies of them), no
+    published version has a policy or an address of its own, nothing makes Lambda call it, and the stop's rule has one target."""
+    pointed_to(aws, makes_it)
+    for of in ([], ["--qualifier", POINTER]):
+        found = of_the_function(aws, "get-policy", *of) or {}
         for statement in json.loads(found.get("Policy", "{}")).get("Statement", []):
             action, held_by = {**POLICY, **PROVIDER}.get(statement.get("Sid"), (None, ("", "", "")))
             # The same name with another right, another principal, or without its condition and its value, is something more too.
             if (action is None or statement.get("Effect") != "Allow" or statement.get("Principal") not in ("*", {"AWS": "*"})
                     or statement.get("Action") != action or not held(statement.get("Condition"), *held_by)):
                 raise Stop("The function's policy lets something more call it or reach it than this stack says.")
-    mappings = aws("lambda", "list-event-source-mappings", "--function-name", FUNCTION, missing={"ResourceNotFoundException"})
-    if mappings is not None and mappings.get("EventSourceMappings"):
-        raise Stop("Something makes Lambda call the function that this stack does not say.")
+    # Every deploy that changes the function leaves a version, and AWS keeps them all. $LATEST can have no policy of its own.
+    versions = [version for version in (of_the_function(aws, "list-versions-by-function") or {}).get("Versions", []) if version["Version"] != "$LATEST"]
+    for version in versions:
+        if of_the_function(aws, "get-policy", "--qualifier", version["Version"]) is not None:
+            raise Stop("A published version of the function has a policy of its own, so something may call it past the pointer.")
+    for address in (of_the_function(aws, "list-function-url-configs") or {}).get("FunctionUrlConfigs", []):
+        if address.get("FunctionArn", "").partition(":function:")[2] not in (FUNCTION, f"{FUNCTION}:{POINTER}"):
+            raise Stop("The function has an address that this stack does not say.")
+    # AWS does not say whether the function's own list has those of its pointer and its versions too, and takes those by ARN only.
+    pointers = (of_the_function(aws, "list-aliases") or {}).get("Aliases", [])
+    for name in (FUNCTION, *(pointer["AliasArn"] for pointer in pointers), *(version["FunctionArn"] for version in versions)):
+        mappings = aws("lambda", "list-event-source-mappings", "--function-name", name, missing={"ResourceNotFoundException"}) or {}
+        if mappings.get("EventSourceMappings"):
+            raise Stop("Something makes Lambda call the function that this stack does not say.")
     for rule in ("live-stop", "live-stop-failed"):
         targets = aws("events", "list-targets-by-rule", "--rule", rule, missing={"ResourceNotFoundException"})
         if targets is not None and len(targets.get("Targets", [])) > 1:
@@ -527,7 +599,9 @@ def prepare(token, env, run, work, settings, lock):
         terraform.init_without_state()
     plan = terraform.plan(lock, account_id=env["AWS_ACCOUNT_ID"], package=zipped)
     print(f"{FUNCTION} now: {describe(standing(aws))}")
-    nothing_else_reaches_it(aws)
+    nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan))
+    if behind(aws, makes_it=makes_the_pointer(plan)):
+        print(f"{NOT_THE_NEWEST}. A deploy publishes them and moves it.")
     print(f"live-aws.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
     return aws, terraform, plan, terraform.mark(plan, settings, env)
 
@@ -654,10 +728,12 @@ def morning(env, run, send, fetch, work, settings):
 
     def as_main_says():
         check_image(settings["image"], env, run, work)
-        _, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, work, settings, lock=False)
+        aws, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, work, settings, lock=False)
         # Also red when it was switched off.
         if any(moves(plan)):
             raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+        if behind(aws):
+            raise Stop(f"{NOT_THE_NEWEST}. Run this workflow, step deploy.")
         print("What is live is what main says.")
 
     return lost.every((events, lambda: someone_hears_the_mails(aws, env["AWS_ACCOUNT_ID"]), lambda: once.check(aws), as_main_says),
@@ -730,6 +806,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 rearm(aws)
             state = standing(aws)
             print(f"{FUNCTION}: {describe(state)}")
+            settle(aws)
             if not ask_as_stranger(address, state, deliver or post, sleep):
                 raise Stop("The receiver did not answer a stranger as it should.")
     except (Stop, Unusable, once.Broken) as problem:

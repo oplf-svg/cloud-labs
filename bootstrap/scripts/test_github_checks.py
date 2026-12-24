@@ -26,7 +26,7 @@ def environment(name, reviewer):
 
 
 PREFIX = "repo:oplf-svg@228823995/cloud-labs@1469385611"
-NAMES = ("production", "nightly-destroy", "plan", "cost", "live", "live-aws", "live-gcp", "dns")
+NAMES = ("production", "nightly-destroy", "plan", "cost", "live", "live-aws", "live-gcp", "dns", "watch", "import")
 # Where a person approves every job.
 REVIEWED = ("production", "live", "live-aws", "live-gcp", "dns")
 TEMPLATE = f"{BASE}/actions/oidc/customization/sub"
@@ -77,8 +77,8 @@ class Environments(unittest.TestCase):
         repo, subjects = "webhook-platform", checks.SUBJECTS
         data = json.loads(json.dumps(GOOD).replace("cloud-labs", repo).replace("1469385611", "1469384538"))
         listed = data[f"/repos/oplf-svg/{repo}/environments"]
-        listed["environments"] = [environment for environment in listed["environments"] if environment["name"] not in ("cost", "live", "live-aws", "live-gcp", "dns")]
-        for name in ("cost", "live", "live-aws", "live-gcp", "dns"):
+        listed["environments"] = [environment for environment in listed["environments"] if environment["name"] not in ("cost", "live", "live-aws", "live-gcp", "dns", "watch", "import")]
+        for name in ("cost", "live", "live-aws", "live-gcp", "dns", "watch", "import"):
             del data[f"/repos/oplf-svg/{repo}/environments/{name}/deployment-branch-policies"]
         self.assertIn(repo, subjects)
         self.assertEqual(checks.check_environments(repo, data.get), [])
@@ -334,8 +334,8 @@ class Main(unittest.TestCase):
     def test_few_requests(self):
         asked = []
         checks.check_environments(REPO, lambda path: asked.append(path) or GOOD.get(path))
-        # The repo, its subject, main, the list of environments, and the branches of each of the eight.
-        self.assertEqual(len(asked), 12)
+        # The repo, its subject, main, the list of environments, and the branches of each of the ten.
+        self.assertEqual(len(asked), 14)
 
     def test_limit_reached_is_a_failure(self):
         def refuse(path):
