@@ -1,0 +1,557 @@
+"""watch.py against a pretended GitHub, and against the real one's answers as of 21 December 2026. Nothing real is called."""
+
+import contextlib
+import copy
+import datetime
+import io
+import json
+import pathlib
+import re
+import tempfile
+import types
+import unittest
+import unittest.mock
+
+import watch
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+NOW = datetime.datetime(2027, 1, 20, 9, 0, tzinfo=datetime.timezone.utc)
+APP = "oplf-svg-repair[bot]"
+
+
+def ago(hours):
+    return (NOW - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class GitHub:
+    """One daily workflow, "check", with the runs given: (event, hours ago, {job: conclusion, or the log of a red one})."""
+
+    def __init__(self, *runs, waiting=(), pulls=(), state="active", made=500, conclusion=None):
+        self.waiting, self.pulls, self.state, self.made, self.logs, self.runs = waiting, pulls, state, made, {}, []
+        for number, (event, hours, jobs) in enumerate(runs, 1):
+            entries = []
+            for place, (job, end) in enumerate(jobs.items()):
+                known = end in ("success", "skipped", "cancelled", "timeout", "neutral", "timed_out", None)
+                entries.append({"id": number * 100 + place, "name": job, "conclusion": ("cancelled" if end == "timeout" else end) if known else "failure", "completed_at": ago(hours),
+                                "steps": [] if end == "cancelled" else [{}]})
+                if not known:
+                    self.logs[number * 100 + place] = f"2027-01-20T07:00:00.0000000Z {end}\n2027-01-20T07:00:01.0000000Z ##[error]Process completed with exit code 1."
+            ends = [one["conclusion"] for one in entries]
+            self.runs.append(({"id": number, "path": ".github/workflows/check.yml", "created_at": ago(hours), "updated_at": ago(hours), "run_started_at": ago(hours),
+                               "conclusion": conclusion or next((one for one in ("failure", "cancelled") if one in ends), "success"), "head_repository": {"full_name": watch.REPO}}, event, entries))
+
+    def fetch(self, path):
+        if "status=waiting" in path:
+            return {"total_count": len(self.waiting), "workflow_runs": [
+                {"id": 900 + n, "path": f".github/workflows/{name}.yml", "run_started_at": ago(hours), "created_at": ago(hours), "head_branch": "main", "head_repository": {"full_name": watch.REPO}}
+                for n, (name, hours) in enumerate(self.waiting)]}
+        if "/pulls?" in path:
+            page = int(path.rpartition("=")[2])
+            return [{"number": number, "user": {"type": kind}, "draft": draft, "created_at": ago(hours), "head": {"repo": {"full_name": home}}}
+                    for number, kind, draft, hours, home in ((*pull, watch.REPO)[:5] for pull in self.pulls[page * 100 - 100:page * 100])]
+        if "/actions/workflows?" in path:
+            return {"workflows": [{"id": 5, "path": ".github/workflows/check.yml", "state": self.state, "created_at": ago(self.made).replace("Z", ".000Z")},
+                                  {"id": 6, "path": "dynamic/dependabot/updates", "state": "active", "created_at": ago(500)}]}
+        asked = re.search(r"/workflows/5/runs\?branch=main&event=(\w+)&", path)
+        if asked:
+            return {"workflow_runs": sorted((run for run, event, _ in self.runs if event == asked[1]), key=lambda run: run["created_at"], reverse=True)}
+        number = int(re.search(r"/runs/(\d+)/jobs", path)[1])
+        return {"jobs": next(jobs for run, _, jobs in self.runs if run["id"] == number)}
+
+    def look(self, packages=False, cron="7 7 * * *"):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "check.yml").write_text(f'on:\n  schedule:\n    - cron: "{cron}"\n')
+            (pathlib.Path(folder) / "other.yml").write_text("on:\n  push:\n")
+            return watch.checked(watch.problems(self.fetch, self.logs.__getitem__, lambda: packages, NOW, pathlib.Path(folder)))
+
+
+def kinds(found):
+    return [(one["kind"], one["workflow"], one["job"]) for one in found["problems"]]
+
+
+LOST = "Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41."
+DIFFERS = "Stopped. What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits."
+SAID = {
+    LOST: "lost-events",
+    "Stopped. Whether events were lost could not be checked: GitHub named no run at all.": "lost-events",
+    "Stopped. once does not hold: runs checked 1, seen==stored 0, mismatches 1.": "once-broken",
+    "Stopped. once was not counted: there is no job job-live-once.": "once-broken",
+    DIFFERS: "live-differs",
+    "Stopped. The database's firewall is not Azure's services only: run the workflow live, step start.": "firewall-open",
+    "no-dangling-names: does not hold.": "zone-wrong",
+    "no-dangling-names: not checked. The zone could not be read.": "zone-wrong",
+    "daily: DNSSEC, CAA, HSTS do not all hold.": "zone-wrong",
+    "The looks could not run: OSError.": "zone-wrong",
+    "What is in the zone is not what main says: somebody changed it, or an apply waits.": "live-differs",
+}
+
+
+class Kinds(unittest.TestCase):
+    def test_each_sentence_gives_its_kind(self):
+        for sentence, kind in SAID.items():
+            with self.subTest(sentence=sentence):
+                self.assertEqual(kinds(GitHub(("schedule", 3, {"look": sentence})).look()), [(kind, "check", "look")])
+
+    def test_a_coloured_line_is_read_and_one_in_the_middle_is_not(self):
+        self.assertEqual(watch.reasons(f"\ufeff2027-01-20T07:00:00.0000000Z \x1b[31m{LOST}\x1b[0m"), ["lost-events"])
+        self.assertEqual(watch.reasons(f"2027-01-20T07:00:00.0000000Z echo {LOST}"), [])
+
+    def test_each_sentence_is_one_that_our_scripts_print(self):
+        # Changed there and not here, a problem would become "unknown" without a word.
+        places = [path for folder in ("bootstrap/scripts", ".github/scripts", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/deploy", "dns/look", "site/deploy", "site/scripts")
+                  for path in (ROOT / folder).iterdir() if path.suffix in (".py", ".mjs") and "test" not in path.name and path.name != "watch.py"]
+        text = "\n".join(path.read_text() for path in places)
+        for part in ("once does not hold", "once was not counted", "What is live is not what main says", "The database's firewall is not Azure's services only",
+                     "no-dangling-names: does not hold.", "no-dangling-names: not checked. ", "daily: not checked. ", "do not all hold", "The looks could not run: ",
+                     "What is in the zone is ", "not what main says: somebody changed it", " package versions: ", "still waits to be merged or closed.",
+                     "of this workflow, started by a newer push to main, exists;"):
+            with self.subTest(part=part):
+                self.assertIn(part, text)
+        if (ROOT / "bootstrap/scripts/lost.py").exists():
+            for part in ("Events were lost.", "Whether events were lost could not be checked"):
+                self.assertIn(part, text)
+
+    def test_two_reasons_are_two_problems(self):
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": f"{LOST}\n2027-01-20T07:00:00.0Z {DIFFERS}"})).look()),
+                         [("live-differs", "check", "look"), ("lost-events", "check", "look")])
+
+    def test_one_that_is_not_known_does_not_hide_behind_one_that_is(self):
+        for more in ("Stopped by OSError.", "Stopped. Something new."):
+            self.assertEqual(kinds(GitHub(("schedule", 3, {"look": f"{LOST}\n2027-01-20T07:00:00.0Z {more}"})).look()), [("lost-events", "check", "look"), ("unknown", "check", "look")])
+
+    def test_a_red_job_without_a_known_sentence_is_unknown(self):
+        for end in ("Stopped. Something new.", "timed_out", "cancelled"):
+            self.assertEqual(kinds(GitHub(("schedule", 3, {"look": end})).look()), [("unknown", "check", "look")], end)
+        self.assertEqual(kinds(GitHub(("schedule", 3, {}), conclusion="startup_failure").look()), [("unknown", "check", "")])
+
+    def test_a_workflow_that_could_not_start_is_over_when_one_starts(self):
+        github = GitHub(("schedule", 3, {"look": LOST}), ("schedule", 27, {}))
+        github.runs[1][0]["conclusion"] = "startup_failure"
+        found = github.look()
+        self.assertEqual(kinds(found), [("lost-events", "check", "look")])
+        self.assertIn(["check", ""], found["green"])
+
+    def test_packages(self):
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": "success"})).look(packages=True)), [("package-notice", "site", "")])
+        found = GitHub(("schedule", 3, {"look": "success"})).look(packages=None)
+        self.assertEqual(kinds(found), [("unknown", "site", "packages")])
+        # What was not looked at closes nothing.
+        self.assertNotIn("package-notice", found["looked"])
+        # The build of a push says it too: that is the same problem, not a second one.
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": "success"}), ("push", 2, {"build": "639 package versions: 4 new, 0 looked at"})).look(packages=True)),
+                         [("package-notice", "site", "")])
+
+
+class Runs(unittest.TestCase):
+    def test_all_green(self):
+        found = GitHub(("schedule", 3, {"look": "success", "deploy": "skipped"})).look()
+        self.assertEqual((found["problems"], found["green"]), ([], [["watch", "pull requests"], ["check", ""], ["check", "look"], ["site", "packages"]]))
+        self.assertEqual(found["looked"], ["did-not-run", "waits-for-owner", "package-notice"])
+
+    def test_red_runs_in_a_row_are_one_problem(self):
+        found = GitHub(("schedule", 3, {"look": LOST}), ("schedule", 27, {"look": LOST}), ("schedule", 51, {"look": "success"}), ("schedule", 75, {"look": LOST})).look()
+        self.assertEqual([(one["runs"], one["since"]) for one in found["problems"]], [([1, 2], ago(27))])
+
+    def test_a_push_does_not_end_what_the_clock_found(self):
+        found = GitHub(("push", 1, {"look": "success"}), ("schedule", 3, {"look": LOST})).look()
+        self.assertEqual(kinds(found), [("lost-events", "check", "look")])
+        self.assertNotIn(["check", "look"], found["green"])
+
+    def test_the_clock_ends_what_an_earlier_push_found_and_not_a_later_one(self):
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": "success"}), ("push", 5, {"look": "Stopped. Busy."})).look()), [])
+        self.assertEqual(kinds(GitHub(("push", 1, {"look": "Stopped. Busy."}), ("schedule", 3, {"look": "success"})).look()), [("unknown", "check", "look")])
+
+    def test_a_red_deploy_stays_until_a_deploy_is_green(self):
+        red = ("push", 50, {"look": "success", "deploy": "Stopped. Busy."})
+        clock = ("schedule", 3, {"look": "success", "deploy": "skipped"})
+        self.assertEqual(kinds(GitHub(clock, ("push", 40, {"look": "success", "deploy": "skipped"}), red).look()), [("unknown", "check", "deploy")])
+        self.assertEqual(kinds(GitHub(clock, ("workflow_dispatch", 40, {"look": "success", "deploy": "success"}), red).look()), [])
+
+    def test_a_replaced_or_cancelled_deploy_is_no_problem(self):
+        replaced = "Run 9 of this workflow, started by a newer push to main, exists; run 8 does nothing. The newer run deploys at least as much. Nothing was done."
+        clock = ("schedule", 3, {"look": "success"})
+        for end in (replaced, "cancelled", None):
+            self.assertEqual(kinds(GitHub(clock, ("push", 5, {"deploy": end})).look()), [], end)
+            # And it hides no older red one.
+            self.assertEqual(kinds(GitHub(clock, ("push", 5, {"deploy": end}), ("push", 9, {"deploy": "Stopped. Busy."})).look()), [("unknown", "check", "deploy")], end)
+
+    def test_a_deploy_that_ran_out_of_its_time_is_red(self):
+        clock = ("schedule", 3, {"look": "success"})
+        self.assertEqual(kinds(GitHub(clock, ("push", 5, {"deploy": "timeout"})).look()), [("unknown", "check", "deploy")])
+        # Unless a newer push took its place.
+        self.assertEqual(kinds(GitHub(clock, ("push", 4, {"deploy": "success"}), ("push", 5, {"deploy": "timeout"})).look()), [])
+        found = GitHub(clock, ("push", 4, {"deploy": "skipped"}), ("push", 5, {"deploy": "timeout"}), ("push", 40, {"deploy": "success"})).look()
+        # Neither red nor green: an issue that is open stays.
+        self.assertEqual((kinds(found), ["check", "deploy"] in found["green"]), ([], False))
+        found = GitHub(clock, ("push", 4, {"deploy": "skipped"}), ("push", 5, {"deploy": "cancelled"}), ("push", 40, {"deploy": "success"})).look()
+        self.assertIn(["check", "deploy"], found["green"])
+
+    def test_a_check_that_began_before_the_red_run_does_not_end_it(self):
+        github = GitHub(("schedule", 2, {"look": "success"}), ("push", 3, {"look": "Stopped. Busy."}))
+        github.runs[0][0]["run_started_at"] = ago(4)
+        self.assertEqual(kinds(github.look()), [("unknown", "check", "look")])
+
+    def test_the_night_run_tells_of_itself_but_for_the_job_that_tells(self):
+        github = GitHub(("schedule", 3, {"aws": "Stopped. Busy.", "tell": "Stopped. Busy."}))
+        with unittest.mock.patch.object(watch, "TOLD_BY_ITSELF", {"check": "tell"}):
+            self.assertEqual(kinds(github.look()), [("unknown", "check", "tell")])
+        self.assertIn("  tell:\n", (watch.WORKFLOWS / "nightly-destroy.yml").read_text())
+
+    def test_a_run_of_another_repository_does_not_count(self):
+        github = GitHub(("schedule", 3, {"look": "success"}), ("push", 1, {"look": LOST}))
+        github.runs[1][0]["head_repository"] = {"full_name": "someone/cloud-labs"}
+        self.assertEqual(kinds(github.look()), [])
+
+
+class Late(unittest.TestCase):
+    GREEN = {"look": "success"}
+
+    def test_a_daily_check_that_did_not_run(self):
+        self.assertEqual(kinds(GitHub(("schedule", 35, self.GREEN)).look()), [])
+        self.assertEqual(kinds(GitHub(("schedule", 37, self.GREEN)).look()), [("did-not-run", "check", "")])
+        # A push is not the clock.
+        self.assertEqual(kinds(GitHub(("push", 1, self.GREEN), ("schedule", 37, self.GREEN)).look()), [("did-not-run", "check", "")])
+
+    def test_a_weekly_one(self):
+        self.assertEqual(kinds(GitHub(("schedule", 203, self.GREEN)).look(cron="0 6 * * 1")), [])
+        self.assertEqual(kinds(GitHub(("schedule", 205, self.GREEN)).look(cron="0 6 * * 1")), [("did-not-run", "check", "")])
+
+    def test_one_that_is_switched_off_or_new(self):
+        self.assertEqual(kinds(GitHub(("schedule", 3, self.GREEN), state="disabled_inactivity").look()), [("did-not-run", "check", "")])
+        self.assertEqual(kinds(GitHub(made=35).look()), [])
+        self.assertEqual(kinds(GitHub(made=37).look()), [("did-not-run", "check", "")])
+
+    def test_the_real_clocks(self):
+        self.assertEqual(watch.clocks(watch.WORKFLOWS) | {"watch": watch.DAILY}, {
+            "dns": watch.DAILY, "import": watch.WEEKLY, "live": watch.DAILY, "live-aws": watch.DAILY, "live-gcp": watch.DAILY,
+            "nightly-destroy": watch.DAILY, "site": watch.DAILY, "watch": watch.DAILY})
+
+
+class Waits(unittest.TestCase):
+    CLOCK = ("schedule", 3, {"look": "success"})
+
+    def test_an_approval(self):
+        self.assertEqual([one["young"] for one in GitHub(self.CLOCK, waiting=[("check", 23)]).look()["problems"]], [True])
+        found = GitHub(self.CLOCK, waiting=[("check", 25), ("check", 60)]).look()["problems"]
+        self.assertEqual([(one["kind"], one["since"], one["runs"], one["young"]) for one in found], [("waits-for-owner", ago(60), [901, 900], False)])
+
+    def test_only_our_own_runs_on_main(self):
+        for part in ({"head_branch": "x"}, {"head_repository": {"full_name": "someone/cloud-labs"}}, {"head_repository": None}, {"path": ".github/workflows/Evil Name.yml"}, {"path": ".github/workflows/none.yml"}):
+            github = GitHub(self.CLOCK, waiting=[("check", 25)])
+            fetch = github.fetch
+            github.fetch = lambda path: {"total_count": 1, "workflow_runs": [fetch(path)["workflow_runs"][0] | part]} if "status=waiting" in path else fetch(path)
+            self.assertEqual(kinds(github.look()), [], part)
+
+    def test_a_newer_push_does_not_begin_the_wait_again(self):
+        def look(*runs):
+            """runs: (event, hours ago, end, how many hours ago it was over)."""
+            github = GitHub(self.CLOCK, *((event, hours, {"deploy": end}) for event, hours, end, _ in runs), waiting=[("check", 1)])
+            for (run, _, _), (_, _, _, over) in zip(github.runs[1:], runs):
+                run["updated_at"] = ago(over)
+            return [(one["since"], one["young"]) for one in github.look()["problems"]]
+
+        self.assertEqual(look(("push", 20, "cancelled", 1), ("push", 40, "cancelled", 20), ("push", 60, "success", 59), ("push", 80, "cancelled", 60)), [(ago(40), False)])
+        # What a person starts by hand in between answers nothing.
+        self.assertEqual(look(("workflow_dispatch", 2, "success", 2), ("push", 20, "cancelled", 1), ("push", 60, "cancelled", 20)), [(ago(60), False)])
+        # One that somebody stopped, long before, was not replaced.
+        self.assertEqual(look(("push", 200, "cancelled", 199)), [(ago(1), True)])
+
+    def test_a_pull_request_of_a_bot(self):
+        pulls = [(1, "Bot", False, 25), (2, "Bot", False, 23), (3, "User", False, 99), (4, "Bot", True, 99), (5, "Bot", False, 99, "someone/cloud-labs")]
+        self.assertEqual([(one["pull"], one["young"]) for one in GitHub(self.CLOCK, pulls=pulls).look()["problems"]], [(1, False), (2, True)])
+
+    def test_a_flood_of_pull_requests_hides_nothing_else(self):
+        flood = [(number, "User", False, 1) for number in range(10, 160)]
+        self.assertEqual([one["pull"] for one in GitHub(self.CLOCK, pulls=flood + [(1, "Bot", False, 25)]).look()["problems"]], [1])
+        found = GitHub(("schedule", 3, {"look": LOST}), pulls=flood * 7).look()
+        self.assertEqual(kinds(found), [("unknown", "watch", "pull requests"), ("lost-events", "check", "look")])
+        self.assertNotIn("waits-for-owner", found["looked"])
+        self.assertNotIn(["watch", "pull requests"], found["green"])
+
+    def test_live_differs_while_its_deploy_waits_is_one_issue(self):
+        red = ("schedule", 3, {"look": f"{DIFFERS}\n2027-01-20T07:00:00.0Z {LOST}"})
+        found = GitHub(red, waiting=[("check", 25)]).look()["problems"]
+        self.assertEqual([(one["kind"], one["also"]) for one in found], [("live-differs", []), ("lost-events", []), ("waits-for-owner", ["live-differs"])])
+        issues = Issues()
+        told(found, issues)
+        self.assertEqual([one["title"][:12] for one in issues.issues.values()], ["check: event", "A run of che"])
+        # One that was open before the wait was a day old stays, until its check is green. A wait that is still young hides nothing.
+        issues = Issues()
+        told(GitHub(red, waiting=[("check", 9)]).look()["problems"], issues)
+        self.assertEqual(len(issues.issues), 2)
+        told(found, issues)
+        self.assertEqual([one["state"] for one in issues.issues.values()], ["open"] * 3)
+        told([], issues, green=[("check", "look")])
+        self.assertEqual([one["state"] for one in issues.issues.values()], ["closed"] * 3)
+        self.assertIn("live-differs", [kind for kind, _, _ in kinds(GitHub(red, waiting=[("other", 25)]).look())])
+
+    def test_more_than_was_read_stops(self):
+        github = GitHub(self.CLOCK, waiting=[("check", 25)])
+        fetch = lambda path: github.fetch(path) | ({"total_count": 200} if "status=waiting" in path else {}) if "/pulls?" not in path else []
+        with self.assertRaises(watch.Stop):
+            watch.problems(fetch, None, lambda: False, NOW)
+
+
+class December(unittest.TestCase):
+    """GitHub's own answers as of 21 December 2026, 19:00 UTC, when four things were wrong for up to two weeks and nobody was told clearly."""
+
+    def test_the_four_failures_and_what_else_waited(self):
+        kept = json.loads((HERE / "watch_answers.json").read_text())
+        found = watch.checked(watch.problems(kept["answers"].__getitem__, lambda number: kept["logs"][str(number)], lambda: True, watch.moment(kept["now"])))
+        issues = Issues()
+        told(found["problems"], issues)
+        self.assertEqual(sorted(one["title"] for one in issues.issues.values()), [
+            # The front door's certificate had to be made again: the site's deploy waited, and its daily check on AWS was red.
+            "A run of live-aws waits for you", "A run of live-gcp waits for you", "A run of site waits for you",
+            "Pull request 122 waits for you",
+            # Last week's evidence.
+            "Pull request 125 waits for you",
+            # A record that was merged and not applied.
+            "dns: a check of the domain does not hold", "dns: live is not what main says (look)",
+            # css-what.
+            "site: a new security notice about a package"])
+        self.assertEqual([one["also"] for one in found["problems"] if one["workflow"] == "site" and one["kind"] == "waits-for-owner"], [["live-differs"]])
+
+
+class Issues:
+    """GitHub's issues, as the App's token sees them."""
+
+    def __init__(self, *open_):
+        self.issues, self.calls, self.now = {issue["number"]: issue for issue in open_}, [], ago(0)
+
+    def close(self, days=0):
+        """A person closes all of them."""
+        for issue in self.issues.values():
+            if issue["state"] == "open":
+                issue.update(state="closed", closed_at=ago(-24 * days))
+
+    def __call__(self, method, path, content, wanted):
+        self.calls.append((method, path.partition("?")[0], content))
+        if method == "GET":
+            state = re.search(r"state=(open|closed)&", path)[1]
+            return [copy.deepcopy(one) for one in reversed(self.issues.values()) if one["state"] == state]
+        if path == "/issues":
+            number = max(self.issues, default=0) + 1
+            self.issues[number] = {"number": number, "state": "open", "user": {"login": APP}} | content
+            return self.issues[number]
+        number = int(path.split("/")[2])
+        if method == "PATCH":
+            self.issues[number] |= content
+            if content.get("state") == "closed":
+                self.issues[number]["closed_at"] = self.now
+        return {}
+
+    def did(self):
+        done, self.calls = [(method, path) for method, path, _ in self.calls if method != "GET"], []
+        return done
+
+
+def told(found, issues, days=0, green=(), looked=("did-not-run", "waits-for-owner", "package-notice")):
+    with contextlib.redirect_stdout(io.StringIO()):
+        watch.tell({"problems": list(found), "green": [list(one) for one in green], "looked": list(looked)}, issues, APP, NOW + datetime.timedelta(days=days))
+
+
+class Tell(unittest.TestCase):
+    RED = watch.problem("lost-events", "live-aws", "look", ago(3), [8, 7])
+    WAITS = watch.problem("waits-for-owner", "", since=ago(30), pull=125)
+
+    def test_a_new_problem_opens_one_issue_with_the_owner(self):
+        issues = Issues()
+        told([self.RED], issues)
+        self.assertEqual(issues.issues[1]["title"], "live-aws: events of GitHub's are not in the store")
+        self.assertEqual(issues.issues[1]["assignees"], ["oplf-svg"])
+        self.assertIn("- https://github.com/oplf-svg/cloud-labs/actions/runs/8\n- https", issues.issues[1]["body"])
+        issues.did()
+        # The same again: nothing. Another run of it: the same issue, first seen as before.
+        told([self.RED], issues, days=1)
+        self.assertEqual(issues.did(), [])
+        told([self.RED | {"runs": [9, 8, 7], "since": ago(1)}], issues, days=1)
+        self.assertEqual(issues.did(), [("PATCH", "/issues/1")])
+        self.assertIn(f"First seen: {ago(3)}", issues.issues[1]["body"])
+
+    def test_it_closes_only_when_the_same_check_is_green(self):
+        issues = Issues()
+        told([self.RED], issues)
+        for green in ((), [("live", "look")], [("live-aws", "deploy")]):
+            told([], issues, days=40, green=green)
+            self.assertEqual(issues.issues[1]["state"], "open", green)
+        # The check is red for another reason: it was not green, so this one stays too.
+        told([watch.problem("once-broken", "live-aws", "look", ago(1), [9])], issues)
+        self.assertEqual([one["state"] for one in issues.issues.values()], ["open", "open"])
+        told([], issues, green=[("live-aws", "look")])
+        self.assertEqual([one["state"] for one in issues.issues.values()], ["closed", "closed"])
+        # Back again in a new run: a new issue.
+        told([self.RED | {"runs": [10]}], issues)
+        self.assertEqual(len(issues.issues), 3)
+
+    def test_what_waits_is_said_again_once_a_day(self):
+        issues = Issues()
+        told([self.WAITS], issues)
+        issues.did()
+        told([self.WAITS], issues)
+        self.assertEqual(issues.did(), [])
+        for _ in range(2):
+            told([self.WAITS], issues, days=1)
+        self.assertEqual(issues.did(), [("POST", "/issues/1/comments"), ("PATCH", "/issues/1")])
+        told([], issues, days=2)
+        self.assertEqual(issues.issues[1]["state"], "closed")
+
+    def test_a_wait_that_is_still_young_opens_nothing_and_closes_nothing(self):
+        young, issues = self.WAITS | {"young": True}, Issues()
+        told([young], issues)
+        self.assertEqual(issues.issues, {})
+        told([self.WAITS], issues)
+        told([young], issues, days=1)
+        self.assertEqual((issues.issues[1]["state"], [call for call in issues.did() if "comments" in call[1]]), ("open", []))
+
+    def test_what_a_person_closed_is_not_opened_again_for_the_same_run(self):
+        issues = Issues()
+        told([self.RED, self.WAITS], issues)
+        issues.close()
+        told([self.RED, self.WAITS], issues)
+        self.assertEqual(len(issues.issues), 2)
+        # The next day it still waits, and a newer run is red too.
+        told([self.RED, self.WAITS], issues, days=1)
+        self.assertEqual(len(issues.issues), 3)
+        told([self.RED | {"runs": [9, 8, 7]}], issues, days=1)
+        self.assertEqual(len(issues.issues), 4)
+
+    def test_what_is_about_no_run_is_not_opened_again_on_the_day_that_a_person_closed_it(self):
+        for one in (watch.problem("package-notice", "site", since=ago(3)), watch.problem("unknown", "watch", "pull requests", ago(3))):
+            issues = Issues()
+            told([one], issues)
+            issues.close(days=5)
+            told([one], issues, days=5)
+            self.assertEqual(len(issues.issues), 1)
+            told([one], issues, days=6)
+            self.assertEqual(len(issues.issues), 2)
+
+    def test_a_wait_that_was_answered_is_over_even_if_another_begins(self):
+        issues = Issues()
+        told([self.WAITS], issues)
+        told([self.WAITS | {"young": True, "since": ago(-23)}], issues, days=1)
+        self.assertEqual([one["state"] for one in issues.issues.values()], ["closed"])
+
+    def test_two_of_the_same_are_closed_together(self):
+        issues = Issues()
+        told([self.RED], issues)
+        issues.issues[2] = issues.issues[1] | {"number": 2}
+        told([], issues, green=[("live-aws", "look")])
+        self.assertEqual([one["state"] for one in issues.issues.values()], ["closed", "closed"])
+
+    def test_what_was_not_looked_at_closes_nothing(self):
+        issues = Issues()
+        told([watch.problem("package-notice", "site", since=ago(1))], issues)
+        told([], issues, looked=("did-not-run", "waits-for-owner"), green=[("site", ""), ("site", "packages")])
+        self.assertEqual(issues.issues[1]["state"], "open")
+        told([], issues)
+        self.assertEqual(issues.issues[1]["state"], "closed")
+
+    def test_issues_of_others_are_left_alone(self):
+        text = watch.body(self.RED, ago(3), "2027-01-20")
+        others = [{"number": 1, "state": "open", "user": {"login": "someone"}, "body": text}, {"number": 2, "state": "open", "user": {"login": APP}, "body": "No mark."},
+                  {"number": 3, "state": "open", "user": {"login": APP}, "body": text, "pull_request": {}}, {"number": 4, "state": "open", "user": {"login": APP}, "body": None},
+                  {"number": 5, "state": "open", "user": {"login": APP}, "body": "x\n" + text}]
+        issues = Issues(*others)
+        told([], issues, green=[("live-aws", "look")])
+        self.assertEqual(issues.did(), [])
+        told([self.RED], issues)
+        self.assertEqual(issues.did(), [("POST", "/issues")])
+
+    def test_every_kind_is_found_again_by_its_mark(self):
+        for kind in watch.KINDS:
+            one = watch.problem(kind, "site", "look (aws)", ago(3), pull=4)
+            self.assertEqual(watch.MARK.match(watch.body(one, one["since"], "2027-01-20"))[1], watch.key(one))
+
+    def test_a_flood_opens_ten_and_is_red(self):
+        issues = Issues()
+        with self.assertRaisesRegex(watch.Stop, "^2 more problems"):
+            told([watch.problem("waits-for-owner", since=ago(30), workflow="", pull=n) for n in range(1, 13)], issues)
+        self.assertEqual(len(issues.issues), 10)
+        with self.assertRaisesRegex(watch.Stop, "More issues are open"):
+            told([], Issues(*({"number": n, "state": "open", "user": {"login": APP}, "body": ""} for n in range(100))))
+
+
+class Between(unittest.TestCase):
+    """What tell takes from look: one strict form, or nothing is done."""
+
+    def test_another_form_is_refused(self):
+        good = {"problems": [watch.problem("unknown", "site", "look-aws", ago(1), [5])], "green": [["site", "build"]], "looked": ["did-not-run"]}
+        self.assertEqual(watch.checked(copy.deepcopy(good)), good)
+        one = good["problems"][0]
+        for wrong in ([], None, good | {"more": 1}, good | {"looked": ["all"]}, good | {"green": [["site"]]}, good | {"green": [["site", "<b>"]]},
+                      *(good | {"problems": [one | part]} for part in (
+                          {"kind": "other"}, {"kind": None}, {"workflow": "a b"}, {"workflow": "x\n"}, {"job": "a -->"}, {"job": "@someone"}, {"job": "a|b"}, {"job": 5}, {"since": "today"},
+                          {"runs": ["5"]}, {"runs": [True]}, {"runs": [0]}, {"runs": list(range(1, 12))}, {"also": ["text"]}, {"pull": "1"}, {"pull": -1}, {"text": "x"}, {"young": 1}, {"since": "2027-01-20T09:00:00.5Z"}))):
+            with self.subTest(wrong=wrong), self.assertRaises(watch.Stop):
+                watch.checked(wrong)
+
+
+class Wire(unittest.TestCase):
+    def test_the_log_is_fetched_without_the_token(self):
+        asked, got = [], []
+
+        def ask(method, path, body, token):
+            asked.append((method, path, token))
+            return 302, b"", "https://logs.example/1?signed"
+
+        _, log = watch.reader("secret", ask, lambda url: got.append(url) or b"text")
+        self.assertEqual(log(7), "text")
+        self.assertEqual((asked, got), ([("GET", "/repos/oplf-svg/cloud-labs/actions/jobs/7/logs", "secret")], ["https://logs.example/1?signed"]))
+
+    def test_any_other_answer_stops(self):
+        for status in (404, 410):  # Refused before it began, or deleted by age.
+            self.assertEqual(watch.reader("secret", lambda *_: (status, b"", None), None)[1](7), "")
+        for status, place in ((200, None), (500, None), (302, None), (302, "http://logs.example")):
+            fetch, log = watch.reader("secret", lambda *_: (status, b"[]", place), lambda url: b"")
+            with self.assertRaises(watch.Stop):
+                log(7)
+            if status != 200:
+                with self.assertRaises(watch.Stop):
+                    fetch("/x")
+
+    def test_what_osv_says(self):
+        def run(code, text):
+            def start(command, env, **_):
+                self.assertEqual(set(env), {"PATH"})
+                return types.SimpleNamespace(returncode=code, stdout=text)
+            return start
+
+        for code, text, wanted in ((0, "639 package versions: 0 new, 2 looked at\n", False), (1, "NEW       a 1: X\n639 package versions: 4 new, 0 looked at\n", True),
+                                   (1, "Not answered, so nothing is built: OSV answered HTTP 500\n", None), (1, "639 package versions: 0 new, 2 looked at\n", None), (0, "", None)):
+            self.assertIs(watch.packages(run(code, text), lambda _: None), wanted)
+        # One bad moment is none.
+        answers = ["", "639 package versions: 0 new, 2 looked at\n"]
+        self.assertIs(watch.packages(lambda *_, **__: types.SimpleNamespace(returncode=0, stdout=answers.pop(0)), lambda _: None), False)
+
+    def test_tell_needs_its_token_and_a_small_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "watch").mkdir()
+            file = pathlib.Path(folder) / "watch" / watch.FILE
+            file.write_text(json.dumps({"problems": [], "green": [], "looked": []}))
+            asked = []
+
+            def ask(method, path, body, token):
+                asked.append((method, path, token))
+                return 200, b"[]", None
+
+            env = {"RUNNER_TEMP": folder, "GH_TOKEN": "secret", "APP_SLUG": "oplf-svg-repair"}
+            watch.tell_github(env, ask)
+            self.assertEqual(asked, [("GET", f"/repos/oplf-svg/cloud-labs/issues?state={state}&creator=oplf-svg-repair%5Bbot%5D&per_page=100", "secret") for state in ("open", "closed")])
+            for part in ({"GH_TOKEN": ""}, {"APP_SLUG": ""}, {"APP_SLUG": "a b"}):
+                with self.assertRaises(watch.Stop):
+                    watch.tell_github(env | part, ask)
+            file.write_text(" " * (1024 * 1024 + 1))
+            with self.assertRaises(watch.Stop):
+                watch.tell_github(env, ask)
+
+    def test_a_failure_says_no_more_than_its_name(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(watch, "look", side_effect=OSError("https://secret.example")):
+            self.assertEqual(watch.main(["look"]), 1)
+        self.assertEqual(out.getvalue(), "Stopped by OSError.\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

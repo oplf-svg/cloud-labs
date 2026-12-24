@@ -1,0 +1,75 @@
+name: watch
+
+# Agents may not change a workflow file. This is .github/proposed/watch.yml, which the owner copies to .github/workflows/watch.yml
+# unchanged; bootstrap/scripts/test_workflows.py holds both to the same rules and checks that they are the same.
+#
+# Twice a day it looks at what is wrong here: red checks, checks that did not run, news about the site's packages, and what waits
+# for the owner for more than a day. It keeps one issue open for each, as the App oplf-svg-repair, and closes it when the same check
+# is green again. It changes nothing else. .github/scripts/watch.py says how.
+on:
+  schedule:
+    - cron: "47 8 * * *"
+    - cron: "47 20 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Two runs never open the same issue twice: a second one waits until the first has ended.
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  # Reads, with a token that can only read. No key is here.
+  look:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - run: python3 .github/scripts/watch.py look
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: watch
+          path: ${{ runner.temp }}/watch/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Holds the App's key, which only main may use. Its token can write issues, and nothing else.
+  tell:
+    needs: look
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: watch
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: watch
+          path: ${{ runner.temp }}/watch
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.REPAIR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPAIR_APP_PRIVATE_KEY }}
+          permission-issues: write
+      - run: python3 .github/scripts/watch.py tell
+        env:
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
