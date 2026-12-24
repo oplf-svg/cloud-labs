@@ -33,11 +33,12 @@ the URL answers 429).
 The secret for GitHub's signature is an SSM parameter, `/live-receiver/github-secret` (SecureString, AWS's own key for SSM). The
 owner types it in; no deploy writes it, and no state, plan or setting holds it. It is used by this receiver alone.
 
-**Two addresses for a while.** Until December 2026 the address belonged to the function itself, which always runs the newest
-files. The pointer has an address of its own, and that is the one the deploy prints and asks as a stranger. The old one stays,
-with the same files behind it, until GitHub's webhook and the site name the new one; then a pull request of its own removes it,
-once the site that names the new one is live on AWS. `deploy.py` refuses to delete an address, so that pull request has to allow this one.
-Nothing is undone by moving the pointer before that, because the old address would not follow.
+**One address, the pointer's.** Until December 2026 the address belonged to the function itself, which always runs the newest
+files and does not follow the pointer. GitHub's webhook and the site name the pointer's own address since then, and the old one is
+removed. `deploy.py` refuses to delete an address, but for that one and its two rights, and only while the pointer's stays as it
+is. An address of the function itself is red from then on. Terraform's provider had added two rights of its own beside the old
+address (`FunctionURLAllowPublicAccess` and `FunctionURLAllowInvokeAction`) and does not take them back: without an address they
+let nobody in.
 
 Every look checks what a plan would not show: one pointer and no other, for every call; no version with a policy or
 an address of its own; and the policies of the function and of the pointer as this stack writes them.
@@ -185,7 +186,7 @@ They are written into the release's windows B to D.
    publishes. It prints the new address.
 4. In GitHub, this repo → Settings → Webhooks → the webhook of the AWS receiver → Payload URL: the new address, followed by
    `hooks/github-cloud-labs`. Nothing else, and the secret stays. Its next delivery has to get 202.
-5. A pull request names the new address on the site. Once that is live, another one removes the old address.
+5. A pull request names the new address on the site. Once that is live, another one removes the old address (approve live-aws once more).
 
 ## What is not known yet
 

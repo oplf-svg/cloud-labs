@@ -123,8 +123,9 @@ resource "aws_lambda_alias" "live" {
   function_version = aws_lambda_function.live[each.key].version
 }
 
-# The pointer's own address, with the same two rights as below. It takes the place of the function's address, which always runs the
-# newest files and would not follow the pointer. That one stays until GitHub's webhook and the site name this one.
+# The address on the internet: the pointer's own, so that it follows the pointer. The function itself has none, since that one would
+# always run the newest files. No sign-in of AWS's: GitHub cannot sign for AWS, and GitHub's signature is the wall. No CORS of the
+# address's own either: the function sets it, for the AWS site alone.
 resource "aws_lambda_function_url" "alias" {
   for_each = local.function
 
@@ -133,6 +134,7 @@ resource "aws_lambda_function_url" "alias" {
   authorization_type = "NONE"
 }
 
+# A public address needs both: the right to call the address, and to call the function through it (and only through it).
 resource "aws_lambda_permission" "alias_url" {
   for_each = local.function
 
@@ -159,36 +161,6 @@ resource "aws_lambda_permission" "alias_through_url" {
 
   # The provider writes to the same policy while it makes the address, so one after the other.
   depends_on = [aws_lambda_function_url.alias]
-}
-
-# Its address on the internet. No sign-in of AWS's: GitHub cannot sign for AWS, and GitHub's signature is the wall. No CORS of
-# the address's own either: the function sets it, for the AWS site alone.
-resource "aws_lambda_function_url" "live" {
-  for_each = local.function
-
-  function_name      = aws_lambda_function.live[each.key].function_name
-  authorization_type = "NONE"
-}
-
-# A public address needs both: the right to call the address, and to call the function through it (and only through it).
-resource "aws_lambda_permission" "url" {
-  for_each = local.function
-
-  statement_id           = "public-address"
-  action                 = "lambda:InvokeFunctionUrl"
-  function_name          = aws_lambda_function.live[each.key].function_name
-  principal              = "*"
-  function_url_auth_type = "NONE"
-}
-
-resource "aws_lambda_permission" "through_url" {
-  for_each = local.function
-
-  statement_id             = "through-the-public-address"
-  action                   = "lambda:InvokeFunction"
-  function_name            = aws_lambda_function.live[each.key].function_name
-  principal                = "*"
-  invoked_via_function_url = true
 }
 
 output "address" {

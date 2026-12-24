@@ -18,7 +18,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(213);
+    expect(RESOURCES.length).toBe(210);
     // What no cloud's blueprint draws: the domain's zone on Cloudflare, all of it, and nothing else.
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).map(key).toSorted()).toEqual(RESOURCES.filter((one) => one.stack === "dns/infra").map(key).toSorted());
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).length).toBe(19);
@@ -196,11 +196,8 @@ describe("A3, what lives on each cloud", () => {
       "live-aws/infra/aws_cloudwatch_event_target.stop_failed < aws_cloudwatch_event_rule.stop_failed",
       "live-aws/infra/aws_lambda_alias.live < aws_lambda_function.live",
       "live-aws/infra/aws_lambda_function_url.alias < aws_lambda_function.live",
-      "live-aws/infra/aws_lambda_function_url.live < aws_lambda_function.live",
       "live-aws/infra/aws_lambda_permission.alias_through_url < aws_lambda_function.live",
       "live-aws/infra/aws_lambda_permission.alias_url < aws_lambda_function.live",
-      "live-aws/infra/aws_lambda_permission.through_url < aws_lambda_function.live",
-      "live-aws/infra/aws_lambda_permission.url < aws_lambda_function.live",
       "live-gcp/infra/google_firestore_index.newest < google_firestore_database.live",
       "site/infra/aws/aws_s3_bucket_lifecycle_configuration.site < aws_s3_bucket.site",
       "site/infra/aws/aws_s3_bucket_ownership_controls.site < aws_s3_bucket.site",
