@@ -91,6 +91,7 @@ jobs:
     timeout-minutes: 60
     environment: live-aws
     outputs:
+      began: ${{ steps.apply.outputs.began }}
       receiver: ${{ steps.apply.outputs.receiver }}
     permissions:
       actions: read
@@ -148,6 +149,69 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 bootstrap/scripts/arrived.py wait aws
+
+  # Takes a bad release back without a person, while the owner has the variable UNDO on: live-aws/deploy/undo.py. Its environment has
+  # no reviewer, and its identity can move the function's pointer and nothing else. It comes after every deploy of this run, asks the
+  # receiver again itself, and mostly finds nothing to do. Never by the clock, never for a deploy that nobody approved, and never in a
+  # later attempt of the run than the deploy: by then more may have changed.
+  undo:
+    needs: [deploy, probe, arrived]
+    if: ${{ !cancelled() && vars.UNDO == 'on' && github.event_name != 'schedule' && (needs.deploy.result == 'success' || needs.deploy.result == 'failure') && needs.deploy.outputs.began == github.run_attempt }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: undo
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      undone: ${{ steps.undo.outputs.undone }}
+    env:
+      ARRIVED: ${{ needs.arrived.result }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      DEPLOY: ${{ needs.deploy.result }}
+      PROBE_RUN: ${{ needs.probe.outputs.number }}
+      UNDO: ${{ vars.UNDO }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: undo
+        run: python3 live-aws/deploy/undo.py
+
+  # After an undo the arrival test once more, on the version before. If it fails too, nothing more is done by itself.
+  probe-again:
+    needs: undo
+    if: ${{ !cancelled() && needs.undo.result == 'success' && needs.undo.outputs.undone == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      number: ${{ steps.start.outputs.number }}
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: start
+        run: python3 bootstrap/scripts/arrived.py start
+
+  arrived-again:
+    needs: probe-again
+    if: ${{ !cancelled() && needs.probe-again.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      PROBE_RUN: ${{ needs.probe-again.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 bootstrap/scripts/arrived.py again aws
 
   switch:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.step != 'deploy' }}
