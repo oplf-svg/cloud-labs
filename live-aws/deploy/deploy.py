@@ -56,6 +56,8 @@ SUBJECT = {
     "stop": LIVE_SUBJECTS[REPO]["live-aws"],
     "start": LIVE_SUBJECTS[REPO]["live-aws"],
 }
+# undo.py's: it may read the pointer and move it, and nothing else. Nobody approves it.
+UNDO_SUBJECT = json.loads((LIVE.parent / "bootstrap" / "undo.json").read_text())[REPO]["undo"]
 
 # Everything the stack may consist of. Anything else in a plan stops the deploy: no role and no right, which are the bootstrap's.
 STACK = {
@@ -357,6 +359,86 @@ def behind(aws, makes_it=False):
     return version == "$LATEST" or any(newest.get(name) != answers.get(name) for name in PUBLISHED)
 
 
+# What stands in the pointer's description: which run moved it last, and from where. A deploy that a person approved writes it, and the
+# undo. While a deploy is at work it says that too, so that the undo of an earlier run cannot come in between.
+FIRST_NOTE = "The version that answers GitHub and the AWS site"
+NOTE = re.compile(r"Run ([1-9][0-9]{0,18}) moved it from ([1-9][0-9]{0,9}) to ([1-9][0-9]{0,9})(, and undid that)?\.")
+AT_WORK = re.compile(r" Run [1-9][0-9]{0,18} is deploying\.$")
+
+
+def note(run, before, after, undone=False):
+    return f"Run {run} moved it from {before} to {after}{', and undid that' if undone else ''}."
+
+
+def noted(text):
+    """(run, before, after, undone), or None where no deploy has moved the pointer yet."""
+    text = AT_WORK.sub("", text or "")
+    if text in ("", FIRST_NOTE):
+        return None
+    found = NOTE.fullmatch(text)
+    if not found:
+        raise Stop(f"The pointer's description is not one that a deploy or the undo writes. Somebody has to look at who changed it, and then set it to: {FIRST_NOTE}")
+    return *found.groups()[:3], found.group(4) is not None
+
+
+def last_move(aws):
+    pointers = (of_the_function(aws, "list-aliases") or {}).get("Aliases", [])
+    return noted(pointers[0].get("Description")) if pointers else None
+
+
+def write_down(aws, pointer, words):
+    """Changes the description, and nothing else. AWS refuses if anybody has changed the pointer since it was read."""
+    aws("lambda", "update-alias", "--function-name", FUNCTION, "--name", POINTER, "--function-version", pointer["FunctionVersion"],
+        "--description", words, "--revision-id", pointer["RevisionId"])
+
+
+@contextlib.contextmanager
+def written_down(aws, plan, run):
+    """Around everything that a deploy changes: first the pointer says that this run is at work, and at the end, also after a failure,
+    which run moved it from where. undo.py goes by that."""
+    pointer = None if pointed_to(aws, makes_it=makes_the_pointer(plan)) is None else of_the_function(aws, "get-alias", "--name", POINTER)
+    if pointer is None:
+        yield
+        return
+    # Once more, now that the pointer's revision is known: an undo may have come since the plan was made.
+    refuse_what_was_undone(aws, plan)
+    before, words = pointer["FunctionVersion"], AT_WORK.sub("", pointer.get("Description") or "") or FIRST_NOTE
+    write_down(aws, pointer, f"{words} Run {run} is deploying.")
+
+    def end():
+        now = of_the_function(aws, "get-alias", "--name", POINTER)
+        if now is None:
+            return
+        after = now["FunctionVersion"]
+        said = note(run, before, after) if after != before and before.isdigit() and after.isdigit() else words
+        if now.get("Description") != said:
+            write_down(aws, now, said)
+    try:
+        yield
+    except BaseException:
+        try:
+            end()
+        except Exception:
+            print("What this deploy did to the pointer could not be written down, so the undo will not touch it.")
+        raise
+    end()
+
+
+def refuse_what_was_undone(aws, plan):
+    """After an undo the newest files and settings are still the ones that were undone, and a deploy would bring them back. So nothing
+    goes on until main says something else: then the version that the plan gives the pointer is not known yet."""
+    move = last_move(aws)
+    if move is None or not move[3]:
+        return
+    if any(address == 'aws_lambda_alias.live["one"]' and (change.get("after_unknown") or {}).get("function_version") is True for address, change in moves(plan)):
+        return
+    newest, undone = (of_the_function(aws, "get-function-configuration", *of) for of in ([], ["--qualifier", move[2]]))
+    # A version that cannot be read cannot be told apart, so it counts as the undone one.
+    if newest is None or undone is None or all(newest.get(name) == undone.get(name) for name in PUBLISHED):
+        raise Stop(f"What main says was undone: run {move[0]} brought version {move[2]}, and went back to {move[1]}. Merge a pull request "
+                   "that changes the image or the function's own settings, then approve its deploy.")
+
+
 def settle(aws):
     """After every apply: publishes what is not published yet and puts the pointer on it, so that a second deploy repairs one that AWS
     refused half way. AWS gives the number there is when nothing is new, so mostly this changes nothing."""
@@ -364,6 +446,9 @@ def settle(aws):
         return
     published = aws("lambda", "publish-version", "--function-name", FUNCTION)["Version"]
     if pointed_to(aws) != published:
+        move = last_move(aws)
+        if move and move[3] and move[2] == published:
+            raise Stop(f"Version {published} was undone, so the pointer does not go there.")
         aws("lambda", "update-alias", "--function-name", FUNCTION, "--name", POINTER, "--function-version", published)
     if behind(aws):
         raise Stop(f"{NOT_THE_NEWEST}. Run this workflow again, step deploy.")
@@ -614,6 +699,7 @@ def prepare(token, env, run, work, settings, lock):
     plan = terraform.plan(lock, account_id=env["AWS_ACCOUNT_ID"], package=zipped)
     print(f"{FUNCTION} now: {describe(standing(aws))}")
     nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan), drops_it=drops_the_old_address(plan))
+    refuse_what_was_undone(aws, plan)
     if behind(aws, makes_it=makes_the_pointer(plan)):
         print(f"{NOT_THE_NEWEST}. A deploy publishes them and moves it.")
     print(f"live-aws.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
@@ -759,6 +845,10 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
     parser.add_argument("step", choices=SUBJECT)
     args = parser.parse_args(argv)
     try:
+        if args.step == "apply" and env.get("GITHUB_RUN_ATTEMPT"):
+            # First of all: a person has approved it, and this attempt of the run has begun. Without this word there is no undo.
+            with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write(f"began={env['GITHUB_RUN_ATTEMPT']}\n")
         settings = read_settings()
         if args.step != "look":
             # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
@@ -815,12 +905,13 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if settings["on"] and standing(aws) == 0:
                 # Switched on by a deploy: the same wait as for a start, before anything changes.
                 quiet_enough(aws, settings, now())
-            address = terraform.apply()
-            if settings["on"]:
-                rearm(aws)
-            state = standing(aws)
-            print(f"{FUNCTION}: {describe(state)}")
-            settle(aws)
+            with written_down(aws, plan, env["GITHUB_RUN_ID"]):
+                address = terraform.apply()
+                if settings["on"]:
+                    rearm(aws)
+                state = standing(aws)
+                print(f"{FUNCTION}: {describe(state)}")
+                settle(aws)
             if not ask_as_stranger(address, state, deliver or post, sleep):
                 raise Stop("The receiver did not answer a stranger as it should.")
             # On, and right to strangers: bootstrap/scripts/arrived.py now looks whether what GitHub sends gets in.

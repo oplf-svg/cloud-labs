@@ -96,6 +96,10 @@ describe("the workflows, as the pictures read them", () => {
       [yaml({ a: ["    env:", "      X: ${{ secrets.ORACLE_KEY }}"] }), /of no known cloud/],
       [yaml({ a: ["    env:", "      X: ${{ secrets.CLOUDFLARE_OTHER_TOKEN }}"] }), /of no known cloud/],
       [yaml({ a: ["    env:", "      X: ${{ vars.DNS_SOMETHING }}"] }), /of no known cloud/],
+      // A switch in a condition has to be a known name too, and compared with a word.
+      [yaml({ a: ["    if: ${{ vars.SOMETHING == 'on' }}"] }), /of no known cloud/],
+      [yaml({ a: ["    if: ${{ vars.UNDO != 'on' }}"] }), /another form/],
+      [yaml({ a: ["    if: ${{ vars.UNDO == 'on' && secrets.AWS_ROLE_ARN }}"] }), /another form/],
       [yaml({ a: ["    environment: ${{ inputs.where }}"] }), /environment of a/],
       [yaml({ a: [], b: ["    if: needs.a.result == 'success'"] }), /without waiting/],
       [yaml({ a: [], A: [] }), /job name A/],

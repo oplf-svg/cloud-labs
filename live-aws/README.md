@@ -140,6 +140,24 @@ its secret. Any other red does not show for sure that the new version is at faul
 again, not `arrived` alone. The step `start` is not followed by this test: only the next morning's look sees what is missing then.
 Nothing is undone by itself.
 
+### Undo
+
+While the variable `UNDO` is `on`, the job `undo` ([undo.py](deploy/undo.py)) follows every deploy, and no person approves it. If the
+deploy or the arrival test is red it asks the receiver again itself. If strangers get a wrong answer three times, or GitHub's news
+reached this receiver before the deploy and only another one after it, it moves the pointer `live` back to the version that answered before this deploy, and the arrival
+test runs once more. The run stays red. In doubt it does nothing. Its identity can move that pointer and nothing else
+([undo.tf](../bootstrap/aws/undo.tf)).
+
+The pointer's description on AWS says which run moved it, from where, whether that was undone, and whether a deploy is at work: then the
+undo keeps away. After an undo every look and every
+deploy stops with "What main says was undone", until a pull request changes the image or the function's own settings (not `on`
+or the limits of the stop: to take the feed off meanwhile, start the workflow with the step stop). To take the undo itself back
+there is no switch: a version that was undone comes back only as part of a change.
+
+It cannot help when the fault is not in the function's version: the table, the secret, the webhook, the address. If one of those breaks
+during a deploy it may go back for nothing; the run is red then and says so. And it goes back one
+step only.
+
 ## What it costs (AWS's price pages, read on 1 December 2026)
 
 | | Price read | A month |

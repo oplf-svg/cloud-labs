@@ -26,7 +26,7 @@ def environment(name, reviewer):
 
 
 PREFIX = "repo:oplf-svg@228823995/cloud-labs@1469385611"
-NAMES = ("production", "nightly-destroy", "plan", "cost", "live", "live-aws", "live-gcp", "dns", "watch", "import")
+NAMES = ("production", "nightly-destroy", "plan", "cost", "live", "live-aws", "live-gcp", "dns", "undo", "watch", "import")
 # Where a person approves every job.
 REVIEWED = ("production", "live", "live-aws", "live-gcp", "dns")
 TEMPLATE = f"{BASE}/actions/oidc/customization/sub"
@@ -72,6 +72,8 @@ class Environments(unittest.TestCase):
             self.assertEqual({tier: subject.partition(":environment:")[2] for tier, subject in tiers.items()}, {"plan": f"plan{branch}", "apply": f"production{branch}", "destroy": f"nightly-destroy{branch}"})
         self.assertEqual(checks.COST, {REPO: {"cost": f"{PREFIX}:environment:cost{branch}"}})
         self.assertEqual(checks.LIVE, {REPO: {"live": f"{PREFIX}:environment:live{branch}", "live-aws": f"{PREFIX}:environment:live-aws{branch}", "live-gcp": f"{PREFIX}:environment:live-gcp{branch}", "dns": f"{PREFIX}:environment:dns{branch}"}})
+        # Not among those that need a reviewer: the undo works without a person.
+        self.assertEqual(checks.UNDO, {REPO: {"undo": f"{PREFIX}:environment:undo{branch}"}})
 
     def test_another_repo_needs_no_environment_for_costs_or_the_live_feed(self):
         repo, subjects = "webhook-platform", checks.SUBJECTS
@@ -146,7 +148,7 @@ class Environments(unittest.TestCase):
     def test_recreated_repo_has_a_new_id(self):
         self.assertEqual(
             self.problems(lambda d: (d[BASE].update(id=1), d[TEMPLATE].update(sub_claim_prefix=PREFIX.replace("1469385611", "1")))),
-            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids", "live.json, live-aws.json, live-gcp.json or dns.json does not match the repo's ids"],
+            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids", "live.json, live-aws.json, live-gcp.json or dns.json does not match the repo's ids", "undo.json does not match the repo's ids"],
         )
 
     def test_a_repo_that_is_not_public(self):
@@ -334,8 +336,8 @@ class Main(unittest.TestCase):
     def test_few_requests(self):
         asked = []
         checks.check_environments(REPO, lambda path: asked.append(path) or GOOD.get(path))
-        # The repo, its subject, main, the list of environments, and the branches of each of the ten.
-        self.assertEqual(len(asked), 14)
+        # The repo, its subject, main, the list of environments, and the branches of each of the eleven.
+        self.assertEqual(len(asked), 15)
 
     def test_limit_reached_is_a_failure(self):
         def refuse(path):

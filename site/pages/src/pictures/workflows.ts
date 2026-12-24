@@ -21,7 +21,7 @@ export interface Job {
 }
 
 /** Secrets and variables that belong to no cloud. A new one has to be named here before any picture can be drawn. */
-export const NEUTRAL = ["IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS", "REPAIR_APP_CLIENT_ID", "REPAIR_APP_PRIVATE_KEY"];
+export const NEUTRAL = ["IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS", "REPAIR_APP_CLIENT_ID", "REPAIR_APP_PRIVATE_KEY", "UNDO"];
 /**
  * The names of the domain's zone on Cloudflare (dns.yml). Cloudflare is a provider of no cloud, like its resources in stacks.ts,
  * so these reach none of the clouds. Each is said here by itself, not by its prefix, so that a new one still stops the build until
@@ -134,7 +134,9 @@ export function readJobs(text: string, file: string, clouds: string[]): Job[] {
     if (condition === "" || condition === "|" || condition === ">") fail(file, `the condition of ${id}`);
     // Every mention of secrets or variables has to be one of the plain form, or the job could name one that the picture does not see.
     const all = own.join("\n");
-    const named = [...all.matchAll(VALUE)].map((hit) => hit[2]!);
+    // In a condition a variable may also be compared with a word, as a switch is: vars.UNDO == 'on'.
+    const switches = [...(condition ?? "").matchAll(/\bvars\.([A-Za-z0-9_]+) == '/g)].map((hit) => hit[1]!);
+    const named = [...[...all.matchAll(VALUE)].map((hit) => hit[2]!), ...switches];
     if ((all.match(/\b(?:secrets|vars)\b/gi) ?? []).length !== named.length) fail(file, `secrets or variables in another form in ${id}`);
     const unique = [...new Set(named)].toSorted();
     const ofCloud = (name: string) => clouds.filter((cloud) => name.toUpperCase().startsWith(`${cloud.toUpperCase()}_`));

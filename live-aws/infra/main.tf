@@ -121,6 +121,11 @@ resource "aws_lambda_alias" "live" {
   description      = "The version that answers GitHub and the AWS site"
   function_name    = aws_lambda_function.live[each.key].function_name
   function_version = aws_lambda_function.live[each.key].version
+
+  # The deploy and the undo write here which run moved it, from which version, and whether that was undone (live-aws/deploy).
+  lifecycle {
+    ignore_changes = [description]
+  }
 }
 
 # The address on the internet: the pointer's own, so that it follows the pointer. The function itself has none, since that one would

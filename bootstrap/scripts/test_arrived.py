@@ -86,7 +86,7 @@ class Wait(unittest.TestCase):
     def test_github_that_sends_nothing_blames_no_version(self):
         code, out = World().wait()
         self.assertEqual(code, 1)
-        self.assertIn("arrived at no receiver, so the trouble may be GitHub's. This does not show for sure that the new version is at fault. Nothing was undone.", out)
+        self.assertIn("arrived at no receiver, so the trouble may be GitHub's. This does not show for sure that the new version is at fault. This test undoes nothing itself.", out)
 
     def test_a_receiver_that_is_off_or_was_stopped_blames_no_version(self):
         for status in (429, 404, 403):

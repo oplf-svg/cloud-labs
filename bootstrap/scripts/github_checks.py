@@ -28,6 +28,8 @@ LIVE = {}
 for _file in LIVE_FILES:
     for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
         LIVE.setdefault(_repo, {}).update(_names)
+# The one that may take a release back (undo.json): nobody approves its jobs, because its right reaches no further than that.
+UNDO = json.loads((BOOTSTRAP / "undo.json").read_text())
 # The environments that hold no cloud's identity but the key of an App of GitHub: the watcher's and the import's. Nobody approves
 # their jobs, because the clock starts them, so all that keeps a key in is that only main gets it.
 APP_KEYS = {"cloud-labs": ("watch", "import")}
@@ -109,6 +111,8 @@ def subject_problems(repo, prefix, fetch):
         problems.append("cost.json does not match the repo's ids")
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in LIVE.get(repo, {}).items()):
         problems.append("live.json, live-aws.json, live-gcp.json or dns.json does not match the repo's ids")
+    if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in UNDO.get(repo, {}).items()):
+        problems.append("undo.json does not match the repo's ids")
     template = fetch(f"/repos/{OWNER}/{repo}/actions/oidc/customization/sub") or {}
     if template.get("use_default") is not False or template.get("include_claim_keys") != TEMPLATE:
         problems.append("GitHub's subject does not end with the branch")
@@ -141,7 +145,7 @@ def check_environments(repo, fetch):
     problems += subject_problems(repo, f"repo:{OWNER}@{info['owner']['id']}/{repo}@{info['id']}", fetch)
     problems += main_problems(repo, fetch)
     listing = fetch(f"/repos/{OWNER}/{repo}/environments") or {}
-    extra = [*((name, False) for name in COST.get(repo, {})), *((name, True) for name in LIVE.get(repo, {})), *((name, False) for name in APP_KEYS.get(repo, ()))]
+    extra = [*((name, False) for name in COST.get(repo, {})), *((name, True) for name in LIVE.get(repo, {})), *((name, False) for name in UNDO.get(repo, {})), *((name, False) for name in APP_KEYS.get(repo, ()))]
     for name, reviewer_wanted in [*ENVIRONMENTS.values(), *extra]:
         problems += environment_problems(repo, name, listing, fetch, reviewer_wanted)
     return problems
