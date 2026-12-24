@@ -282,9 +282,7 @@ environment `dns`, the looks' of the environment `plan`; neither is ever a varia
 - Before the first DNS_FRONT: every copy sends `x-copy` (cloud-labs PR 118, merged and deployed), AWS serves `oplf.dev`
   (PR 117, its proof in DNS_PROOFS), and both tokens have the rights in "The token". Until then the looks are red once the
   apex is proxied, as they should be.
-- For the front door, `DNS_FRONT: ${{ vars.DNS_FRONT }}` after the line `DNS_COPIES: ${{ vars.DNS_COPIES }}` in both jobs, look and
-  deploy, of `.github/workflows/dns.yml` and of [deploy/workflow.yml](deploy/workflow.yml), in one change: a test holds the two
-  the same. Until then the jobs do not pass DNS_FRONT, and the stack makes no front door.
+- Both jobs of the workflow pass `DNS_FRONT`. While the variable is not set, the stack makes no front door.
 - [deploy/workflow.yml](deploy/workflow.yml) as `.github/workflows/dns.yml`: on a push to `main` that changes `dns/`, a look
   (as cloud-labs' plan role, with the token that reads) and, after approval in `dns`, the apply of exactly what the look showed;
   each morning the look alone, red if the zone is not what `main` says or if either look of the zone is red.

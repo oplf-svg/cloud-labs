@@ -21,14 +21,14 @@ export interface Job {
 }
 
 /** Secrets and variables that belong to no cloud. A new one has to be named here before any picture can be drawn. */
-export const NEUTRAL = ["IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS"];
+export const NEUTRAL = ["IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS", "REPAIR_APP_CLIENT_ID", "REPAIR_APP_PRIVATE_KEY"];
 /**
  * The names of the domain's zone on Cloudflare (dns.yml). Cloudflare is a provider of no cloud, like its resources in stacks.ts,
  * so these reach none of the clouds. Each is said here by itself, not by its prefix, so that a new one still stops the build until
  * someone looks at it. Unlike NEUTRAL, a token here is no key to any cloud: the blueprint does not count it against "no secret
  * named as a key" (blueprint.ts).
  */
-export const CLOUDFLARE = ["CLOUDFLARE_LOOK_TOKEN", "CLOUDFLARE_API_TOKEN", "DNS_COPIES", "DNS_HOMES", "DNS_PROOFS", "DNS_DOMAIN"];
+export const CLOUDFLARE = ["CLOUDFLARE_LOOK_TOKEN", "CLOUDFLARE_API_TOKEN", "DNS_COPIES", "DNS_FRONT", "DNS_HOMES", "DNS_PROOFS", "DNS_DOMAIN"];
 /** The clouds' own sign-in actions: a job that uses one reaches that cloud, with or without a secret. */
 export const SIGN_IN: Record<string, string> = { "aws-actions/configure-aws-credentials": "aws", "azure/login": "azure", "google-github-actions/auth": "gcp" };
 /** Commands and literal names in a workflow that reach a cloud without a secret. Not every way there is: see the page's limits. */

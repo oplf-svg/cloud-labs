@@ -157,7 +157,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   # Google's look signs in nowhere: only the deploy's identity may do anything in the site's project. It shows the files and the
-  # settings, and gives the mark that its deploys must come to. It cannot see what is live there, so the clock compares nothing.
+  # settings, and gives the mark that its deploys must come to. The clock compares both with what the live channel serves to
+  # everybody.
   look-gcp:
     if: ${{ github.event_name != 'pull_request' }}
     needs: build
