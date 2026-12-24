@@ -78,7 +78,8 @@ POINTER = {"AliasArn": f"{FUNCTION_ARN}:live", "Name": "live", "FunctionVersion"
 # What the function is, as Lambda says it: the newest files and settings, which each published version keeps as they were.
 MADE = {"CodeSha256": "new", "Role": "r", "Runtime": "dotnet10", "Handler": "h", "MemorySize": 256, "Timeout": 10, "Architectures": ["arm64"],
         "Environment": {"Variables": {"PLATFORM_LIVE_TABLE": "live"}}, "LoggingConfig": {"LogFormat": "JSON"}, "Version": "$LATEST", "RevisionId": "x"}
-ADDRESSES = [{"FunctionArn": FUNCTION_ARN, "AuthType": "NONE"}, {"FunctionArn": f"{FUNCTION_ARN}:live", "AuthType": "NONE"}]
+OLD_ADDRESS = {"FunctionArn": FUNCTION_ARN, "AuthType": "NONE"}
+ADDRESSES = [{"FunctionArn": f"{FUNCTION_ARN}:live", "AuthType": "NONE"}]
 
 
 def github(*runs, asked=None):
@@ -329,11 +330,36 @@ class Plans(unittest.TestCase):
         self.assertEqual(lines, ["create aws_dynamodb_table.live", 'update aws_lambda_function.live["one"]: reserved_concurrent_executions'])
 
     def test_nothing_that_holds_data_or_an_address_is_deleted_or_replaced(self):
-        for address in ("aws_dynamodb_table.live", 'aws_lambda_function.live["one"]', 'aws_lambda_function_url.live["one"]', 'aws_lambda_function_url.alias["one"]', 'aws_lambda_alias.live["one"]', "aws_iam_role.function", "aws_cloudwatch_log_group.live"):
+        for address in ("aws_dynamodb_table.live", 'aws_lambda_function.live["one"]', 'aws_lambda_function_url.alias["one"]', 'aws_lambda_alias.live["one"]', "aws_iam_role.function", "aws_cloudwatch_log_group.live"):
             for actions in (["delete"], ["delete", "create"], ["create", "delete"]):
                 with self.subTest(address=address, actions=actions), self.assertRaises(deploy.Stop):
                     deploy.changes(plan((address, actions, {}, None)))
         self.assertEqual(deploy.changes(plan(('aws_ssm_document.stop["one"]', ["delete", "create"], {}, {}))), ['replace aws_ssm_document.stop["one"]'])
+
+    def test_the_old_address_may_go_while_the_new_one_stays(self):
+        old = [(address, ["delete"], {}, None) for address in sorted(deploy.OLD_ADDRESS)]
+        self.assertEqual(len(old), 3)
+        self.assertEqual(deploy.changes(plan(*old)), [f"delete {address}" for address, *_ in old])
+        # What is left of it after a deploy that stopped halfway.
+        self.assertEqual(deploy.changes(plan(old[2])), [f"delete {old[2][0]}"])
+        for address in sorted(deploy.NEW_ADDRESS):
+            for actions in (["create"], ["update"], ["delete", "create"]):
+                with self.subTest(address=address, actions=actions), self.assertRaises(deploy.Stop):
+                    deploy.changes(plan(*old, (address, actions, {}, {})))
+        for address in sorted(deploy.OLD_ADDRESS):
+            for actions in (["create"], ["update"], ["delete", "create"], ["create", "delete"]):
+                with self.subTest(address=address, actions=actions), self.assertRaises(deploy.Stop):
+                    deploy.changes(plan((address, actions, {}, {})))
+        with self.assertRaisesRegex(deploy.Stop, "another cloud"):
+            deploy.changes(plan((old[0][0], ["delete"], {"x": "https://x.run.app"}, None)))
+
+    def test_a_second_change_of_the_same_address_hides_nothing(self):
+        # Terraform lists what a half-done replacement left (a deposed object) under the same address, as an entry of its own.
+        one = 'aws_lambda_function.live["one"]'
+        update, delete = (one, ["update"], {"timeout": 1}, {"timeout": 2}), (one, ["delete"], {}, None)
+        for order in ((update, delete), (delete, update)):
+            with self.subTest(first=order[0][1]), self.assertRaisesRegex(deploy.Stop, "would be deleted or replaced"):
+                deploy.changes(plan(*order))
 
     def test_nothing_outside_the_stack(self):
         for address in ("aws_s3_bucket.other", 'aws_lambda_function.live["two"]', "aws_iam_role.other", "aws_budgets_budget.live_aws"):
@@ -864,8 +890,18 @@ class NothingElse(unittest.TestCase):
         # No function yet: Lambda may answer that it knows none.
         self.check(World("x", mappings=None))
         self.check(World("x", concurrency=None, mappings=None, statements=[]))
-        # Once the address without the pointer is gone, only the pointer's is left.
-        self.check(World("x", addresses=ADDRESSES[1:]))
+
+    def test_the_function_itself_has_no_address_but_the_one_that_the_plan_drops(self):
+        world = World("x", addresses=[OLD_ADDRESS, *ADDRESSES])
+        with self.assertRaisesRegex(deploy.Stop, "an address that this stack does not say"):
+            self.check(world)
+        self.check(world, drops_it=True)
+        with self.assertRaisesRegex(deploy.Stop, "an address that this stack does not say"):
+            self.check(World("x", addresses=[OLD_ADDRESS, {**OLD_ADDRESS, "FunctionArn": f"{FUNCTION_ARN}:2"}]), drops_it=True)
+        old = 'aws_lambda_function_url.live["one"]'
+        for the_plan, drops in ((plan((old, ["delete"], {}, None)), True), (plan(), False), (plan((old, ["update"], {}, {})), False),
+                                (plan(('aws_lambda_permission.url["one"]', ["delete"], {}, None)), False)):
+            self.assertEqual(deploy.drops_the_old_address(the_plan), drops)
 
     def test_the_pointer_is_one_and_points_to_one_published_version(self):
         for pointers in (
@@ -881,7 +917,7 @@ class NothingElse(unittest.TestCase):
         self.check(World("x", pointers=[{**POINTER, "RoutingConfig": {"AdditionalVersionWeights": {}}}]))
 
     def test_only_a_plan_that_makes_the_pointer_may_find_none(self):
-        self.check(World("x", pointers=[], addresses=ADDRESSES[:1]), makes_it=True)
+        self.check(World("x", pointers=[], addresses=[]), makes_it=True)
         with self.assertRaises(deploy.Stop):
             self.check(World("x", pointers=[{**POINTER, "Name": "other"}]), makes_it=True)
         make = ('aws_lambda_alias.live["one"]', ["create"], None, {})
@@ -910,7 +946,7 @@ class NothingElse(unittest.TestCase):
             World("x", policies={"2": [through]}),
             World("x", policies={"3": [public]}),
             World("x", addresses=[*ADDRESSES, stranger]),
-            World("x", addresses=[*ADDRESSES, {**ADDRESSES[1], "FunctionArn": f"{FUNCTION_ARN}:other"}]),
+            World("x", addresses=[*ADDRESSES, {**ADDRESSES[0], "FunctionArn": f"{FUNCTION_ARN}:other"}]),
         ):
             with self.assertRaises(deploy.Stop):
                 self.check(world)
@@ -943,9 +979,9 @@ class NothingElse(unittest.TestCase):
                 self.check(world)
 
     def test_every_look_checks(self):
-        self.assertIn("    nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan))\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
+        self.assertIn("    nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan), drops_it=drops_the_old_address(plan))\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
         main = (deploy.LIVE / "infra/main.tf").read_text()
-        self.assertEqual(sorted(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), sorted([*deploy.POLICY] * 2))
+        self.assertEqual(sorted(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), sorted(deploy.POLICY))
         # The condition that each permission of main.tf makes Lambda write.
         self.assertRegex(main, r'statement_id\s*=\s*"public-address"[^}]*function_url_auth_type\s*=\s*"NONE"')
         self.assertRegex(main, r'statement_id\s*=\s*"through-the-public-address"[^}]*invoked_via_function_url\s*=\s*true')

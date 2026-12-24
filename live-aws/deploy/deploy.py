@@ -72,11 +72,8 @@ STACK = {
     "aws_lambda_alias.live[\"one\"]",
     "aws_lambda_function.live[\"one\"]",
     "aws_lambda_function_url.alias[\"one\"]",
-    "aws_lambda_function_url.live[\"one\"]",
     "aws_lambda_permission.alias_through_url[\"one\"]",
     "aws_lambda_permission.alias_url[\"one\"]",
-    "aws_lambda_permission.through_url[\"one\"]",
-    "aws_lambda_permission.url[\"one\"]",
     "aws_ssm_document.stop[\"one\"]",
 }
 
@@ -85,8 +82,13 @@ STACK = {
 REMADE = {
     "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_rule.stop_failed", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_target.stop_failed",
     "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed",
-    "aws_lambda_permission.alias_through_url", "aws_lambda_permission.alias_url", "aws_lambda_permission.through_url", "aws_lambda_permission.url", "aws_ssm_document.stop",
+    "aws_lambda_permission.alias_through_url", "aws_lambda_permission.alias_url", "aws_ssm_document.stop",
 }
+
+# The address that the function itself had until December 2026, and its two rights. A deploy may delete these three and nothing else,
+# and only while it leaves the pointer's address, which took its place, as it is.
+OLD_ADDRESS = {"aws_lambda_function_url.live[\"one\"]", "aws_lambda_permission.through_url[\"one\"]", "aws_lambda_permission.url[\"one\"]"}
+NEW_ADDRESS = {"aws_lambda_function_url.alias[\"one\"]", "aws_lambda_permission.alias_through_url[\"one\"]", "aws_lambda_permission.alias_url[\"one\"]"}
 
 # The owner's rule: no process goes from one cloud to another. A plan that names another cloud is not carried out.
 OTHER_CLOUD = re.compile(
@@ -320,6 +322,10 @@ def makes_the_pointer(plan):
     return any(address == 'aws_lambda_alias.live["one"]' and change["actions"] == ["create"] for address, change in moves(plan))
 
 
+def drops_the_old_address(plan):
+    return any(address == 'aws_lambda_function_url.live["one"]' and change["actions"] == ["delete"] for address, change in moves(plan))
+
+
 def pointed_to(aws, makes_it=False):
     """The number of the version that answers. None where there is no function, or where this plan makes the pointer. Exactly one
     pointer, for every call: another one, or a second version with a share of the calls, a plan would not show. $LATEST, the
@@ -364,9 +370,10 @@ def settle(aws):
     print(f"{POINTER} points to version {pointed_to(aws)}.")
 
 
-def nothing_else_reaches_it(aws, makes_it=False):
+def nothing_else_reaches_it(aws, makes_it=False, drops_it=False):
     """The policies of the function and of its pointer hold only this stack's two statements (and the provider's copies of them), no
-    published version has a policy or an address of its own, nothing makes Lambda call it, and the stop's rule has one target."""
+    published version has a policy or an address of its own, nor has the function itself (but the one that this plan drops),
+    nothing makes Lambda call it, and the stop's rule has one target."""
     pointed_to(aws, makes_it)
     for of in ([], ["--qualifier", POINTER]):
         found = of_the_function(aws, "get-policy", *of) or {}
@@ -382,7 +389,7 @@ def nothing_else_reaches_it(aws, makes_it=False):
         if of_the_function(aws, "get-policy", "--qualifier", version["Version"]) is not None:
             raise Stop("A published version of the function has a policy of its own, so something may call it past the pointer.")
     for address in (of_the_function(aws, "list-function-url-configs") or {}).get("FunctionUrlConfigs", []):
-        if address.get("FunctionArn", "").partition(":function:")[2] not in (FUNCTION, f"{FUNCTION}:{POINTER}"):
+        if address.get("FunctionArn", "").partition(":function:")[2] not in {f"{FUNCTION}:{POINTER}", *([FUNCTION] if drops_it else [])}:
             raise Stop("The function has an address that this stack does not say.")
     # AWS does not say whether the function's own list has those of its pointer and its versions too, and takes those by ARN only.
     pointers = (of_the_function(aws, "list-aliases") or {}).get("Aliases", [])
@@ -575,7 +582,14 @@ def changes(plan):
     for part in ("planned_values", "prior_state", "configuration", "variables", "resource_drift", "output_changes"):
         one_cloud(plan.get(part) or {}, f"the plan's {part}")
     lines = []
+    moving = {address for address, _ in moves(plan)}
     for address, change in moves(plan):
+        if address in OLD_ADDRESS and change["actions"] == ["delete"]:
+            if NEW_ADDRESS & moving:
+                raise Stop("The old address goes only while the pointer's address stays as it is.")
+            one_cloud({"before": change.get("before") or {}}, "a change")
+            lines.append(f"delete {address}")
+            continue
         if address not in STACK:
             raise Stop("The plan has something in it that is not part of the live feed's receiver.")
         one_cloud({"before": change.get("before") or {}, "after": change.get("after") or {}}, "a change")
@@ -599,7 +613,7 @@ def prepare(token, env, run, work, settings, lock):
         terraform.init_without_state()
     plan = terraform.plan(lock, account_id=env["AWS_ACCOUNT_ID"], package=zipped)
     print(f"{FUNCTION} now: {describe(standing(aws))}")
-    nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan))
+    nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan), drops_it=drops_the_old_address(plan))
     if behind(aws, makes_it=makes_the_pointer(plan)):
         print(f"{NOT_THE_NEWEST}. A deploy publishes them and moves it.")
     print(f"live-aws.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)

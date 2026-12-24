@@ -5,6 +5,7 @@
 //
 // The addresses stand in packages/core/data/receivers.json. Until all are known they end in .invalid, which no name can, and a
 // test stays red: the release fills them in.
+import DOMAIN from "../../../packages/core/data/domain.json";
 import PLACES from "../../../packages/core/data/places.json";
 import RECEIVERS from "../../../packages/core/data/receivers.json";
 import { REPO, filterRuns, type Run } from "./feed.ts";
@@ -29,9 +30,10 @@ export const RECEIVER: Record<Cloud, string> = RECEIVERS;
 /** The receivers' addresses that are still the placeholders. */
 export const PLACEHOLDERS = CLOUDS.filter((cloud) => RECEIVERS[cloud].endsWith(".invalid"));
 
-/** The receiver of the copy that the page is served from, or none. A copy that is off has no address. */
+/** The receiver of the copy that the page is served from, or none: by its cloud's address or by its own name under the domain
+ *  (aws.oplf.dev). A copy that is off has neither. The domain itself is no copy's name, since any of them may answer it. */
 export function receiverFor(host: string): string | null {
-  const cloud = CLOUDS.find((one) => PLACES[one] === host && host !== "off");
+  const cloud = CLOUDS.find((one) => PLACES[one] !== "off" && (host === PLACES[one] || host === `${DOMAIN.copies[one]}.${DOMAIN.domain}`));
   return cloud ? RECEIVERS[cloud] : null;
 }
 

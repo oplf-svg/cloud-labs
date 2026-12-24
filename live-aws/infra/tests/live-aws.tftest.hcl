@@ -22,11 +22,6 @@ override_resource {
 }
 
 override_resource {
-  target = aws_lambda_function_url.live
-  values = { function_url = "https://example.lambda-url.eu-west-2.on.aws/" }
-}
-
-override_resource {
   target = aws_cloudwatch_metric_alarm.requests
   values = { arn = "arn:aws:cloudwatch:eu-west-2:111122223333:alarm:live-requests" }
 }
@@ -42,7 +37,7 @@ run "before_there_is_an_image" {
 
   assert {
     condition = (
-      length(aws_lambda_function.live) + length(aws_lambda_alias.live) + length(aws_lambda_function_url.alias) + length(aws_lambda_permission.alias_url) + length(aws_lambda_permission.alias_through_url) + length(aws_lambda_function_url.live) + length(aws_lambda_permission.url) + length(aws_lambda_permission.through_url)
+      length(aws_lambda_function.live) + length(aws_lambda_alias.live) + length(aws_lambda_function_url.alias) + length(aws_lambda_permission.alias_url) + length(aws_lambda_permission.alias_through_url)
       + length(aws_cloudwatch_metric_alarm.requests) + length(aws_cloudwatch_metric_alarm.errors) + length(aws_ssm_document.stop) + length(aws_cloudwatch_event_rule.stop)
     ) == 0
     error_message = "Without an image there is no function, and nothing to stop."
@@ -112,15 +107,6 @@ run "with_an_image" {
 
   assert {
     condition = (
-      aws_lambda_function_url.live["one"].authorization_type == "NONE" && length(aws_lambda_function_url.live["one"].cors) == 0
-      && aws_lambda_permission.url["one"].action == "lambda:InvokeFunctionUrl" && aws_lambda_permission.url["one"].function_url_auth_type == "NONE"
-      && aws_lambda_permission.through_url["one"].action == "lambda:InvokeFunction" && aws_lambda_permission.through_url["one"].invoked_via_function_url == true
-    )
-    error_message = "A public address without AWS's sign-in and without CORS of its own (the function sets it), callable only through the address."
-  }
-
-  assert {
-    condition = (
       aws_lambda_function.live["one"].publish == true
       && aws_lambda_alias.live["one"].name == "live" && aws_lambda_alias.live["one"].function_name == "live-receiver"
       && aws_lambda_alias.live["one"].function_version == "7" && length(aws_lambda_alias.live["one"].routing_config) == 0
@@ -135,7 +121,7 @@ run "with_an_image" {
       && aws_lambda_permission.alias_url["one"].function_url_auth_type == "NONE" && aws_lambda_permission.alias_through_url["one"].invoked_via_function_url == true
       && output.address == "https://pointer.lambda-url.eu-west-2.on.aws/"
     )
-    error_message = "The pointer has an address of its own, with the same two rights and no more, and that is the address the deploy says."
+    error_message = "One public address, the pointer's: without AWS's sign-in and without CORS of its own (the function sets it), callable only through the address, and that is the address the deploy says."
   }
 
   assert {
