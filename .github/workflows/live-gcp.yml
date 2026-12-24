@@ -90,6 +90,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: live-gcp
+    outputs:
+      receiver: ${{ steps.apply.outputs.receiver }}
     permissions:
       actions: read
       attestations: read
@@ -108,7 +110,44 @@ jobs:
       # Before any sign-in: a newer run that a push to main started deploys at least as much, so this one does nothing. The look
       # has said so already, and this job is skipped then; red here means that something unexpected happened in between.
       - run: python3 .github/scripts/superseded.py check
-      - run: python3 live-gcp/deploy/deploy.py apply
+      - id: apply
+        run: python3 live-gcp/deploy/deploy.py apply
+
+  # After a deploy that left the receiver on: does what GitHub really sends still get in? The deploy itself only asks as a stranger.
+  # probe starts probe.yml, which does nothing, and arrived waits until the news of that run stands in the receiver's public list.
+  # Neither has a cloud's identity, and neither is in the deploys' line, so that it never takes the place of a deploy that waits.
+  probe:
+    needs: deploy
+    if: ${{ needs.deploy.outputs.receiver == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      number: ${{ steps.start.outputs.number }}
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: start
+        run: python3 bootstrap/scripts/arrived.py start
+
+  arrived:
+    needs: probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      PROBE_RUN: ${{ needs.probe.outputs.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 bootstrap/scripts/arrived.py wait gcp
 
   switch:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.step != 'deploy' }}

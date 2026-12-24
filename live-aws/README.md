@@ -131,6 +131,15 @@ signature (400 `{"result":"malformed"}`). No secret is read for it. Each is trie
 function wakes (no answer, 502, 503, 504). The lines it prints are read word for word by the site's importer; a `FAIL` line makes
 the deploy red. While the function is off (it answers 429) it is not asked, and the deploy says so.
 
+After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look whether what GitHub really sends still gets in
+([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to
+ten minutes until that run stands in the receiver's public list, up to its end. If it does not, the two other receivers are asked.
+Red with "the new version should not stay" means that GitHub's message reached another receiver and not this one. If the deploy
+changed the receiver, put the image in `live-aws.json` back with a pull request, and approve its deploy; if not, look at the webhook and
+its secret. Any other red does not show for sure that the new version is at fault, and says why. To test again, start the job `probe`
+again, not `arrived` alone. The step `start` is not followed by this test: only the next morning's look sees what is missing then.
+Nothing is undone by itself.
+
 ## What it costs (AWS's price pages, read on 1 December 2026)
 
 | | Price read | A month |

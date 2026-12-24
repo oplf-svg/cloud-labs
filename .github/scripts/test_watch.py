@@ -79,6 +79,8 @@ SAID = {
     "Stopped. once was not counted: there is no job job-live-once.": "once-broken",
     DIFFERS: "live-differs",
     "Stopped. The database's firewall is not Azure's services only: run the workflow live, step start.": "firewall-open",
+    "Stopped. The arrival test did not pass: What GitHub sent arrived at another receiver, and not here.": "not-arrived",
+    "Stopped. The arrival test could not start: GitHub said 403.": "not-arrived",
     "no-dangling-names: does not hold.": "zone-wrong",
     "no-dangling-names: not checked. The zone could not be read.": "zone-wrong",
     "daily: DNSSEC, CAA, HSTS do not all hold.": "zone-wrong",
@@ -103,6 +105,7 @@ class Kinds(unittest.TestCase):
                   for path in (ROOT / folder).iterdir() if path.suffix in (".py", ".mjs") and "test" not in path.name and path.name != "watch.py"]
         text = "\n".join(path.read_text() for path in places)
         for part in ("once does not hold", "once was not counted", "What is live is not what main says", "The database's firewall is not Azure's services only",
+                     "Stopped. The arrival test did not pass: ", "Stopped. The arrival test could not start: ",
                      "no-dangling-names: does not hold.", "no-dangling-names: not checked. ", "daily: not checked. ", "do not all hold", "The looks could not run: ",
                      "What is in the zone is ", "not what main says: somebody changed it", " package versions: ", "still waits to be merged or closed.",
                      "of this workflow, started by a newer push to main, exists;"):

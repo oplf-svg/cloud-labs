@@ -342,10 +342,23 @@ def describe(state):
     return f"{reach}at least {replicas} replica{'s' if replicas != 1 else ''}"
 
 
+def newest_answers(azure, sleep):
+    """Waits until the version that this deploy made is the one that answers. Until it is ready, or if it never is, Azure lets the one
+    before it go on, and that one would pass every question that is asked here."""
+    for left in reversed(range(READY_TRIES)):
+        app = azure("GET", f"{GROUP}/providers/Microsoft.App/containerApps/ca-live", APPS, what="read the programs").get("properties") or {}
+        if app.get("latestRevisionName") and app["latestRevisionName"] == app.get("latestReadyRevisionName") and app.get("provisioningState") == "Succeeded":
+            return
+        if left:
+            sleep(READY_PAUSE)
+    raise Stop("The newest version did not become ready in ten minutes, so the one before it may still answer. Look at its logs in Azure.")
+
+
 # The receiver, asked as a stranger. The lines are read by site/scripts/import-receivers.mjs: change their words only with it.
 
 HOOK = "/hooks/github-cloud-labs"
 # A made-up event: no real run has these ids. Only its shape matters, since both deliveries are turned away before it is read.
+READY_TRIES, READY_PAUSE = 41, 15
 STRANGER_EVENT = json.dumps({
     "action": "completed",
     "workflow_run": {
@@ -731,7 +744,14 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             fit_firewall(azure, sleep)
             for name, state in azure.standing().items():
                 print(f"{name}: {describe(state)}")
-            ask_as_stranger(azure.address(), direct if send is answer else send, sleep)
+            address = azure.address()
+            if address is not None:
+                newest_answers(azure, sleep)
+            ask_as_stranger(address, direct if send is answer else send, sleep)
+            # On, and right to strangers: bootstrap/scripts/arrived.py now looks whether what GitHub sends gets in.
+            if address is not None:
+                with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    output.write("receiver=on\n")
     except (Stop, Unusable, once.Broken) as problem:
         print(f"Stopped. {problem}")
         return 1

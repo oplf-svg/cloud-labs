@@ -251,6 +251,9 @@ class Workflows(unittest.TestCase):
             for name, job in jobs(text).items():
                 if file == "ci.yml" or (file, name) in TELLS:
                     continue
+                if (file, name) == ("probe.yml", "nothing"):
+                    self.assertEqual(commands(job), ['"true"'])  # It does nothing on purpose, and has nothing to do it with.
+                    continue
                 for one in commands(job):
                     with self.subTest(file=file, job=name):
                         script = r"\A(?:exec )?(?:bash|python3) [\w./-]+\.(?:sh|py)(?: [a-z0-9-]+)*"

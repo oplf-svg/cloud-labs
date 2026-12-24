@@ -67,7 +67,7 @@ export interface SiteWords {
     since: (oldest: string | null) => string; source: { receiver: (host: string) => string; github: string; fallback: (why: string) => string };
     refused: (why: string, next: string) => string; why: { limit: string; network: string; answer: string };
     feed: { title: string; lead: string; workflow: string; how: string; result: string; started: string; took: string; open: string };
-    events: Record<Event, string>; results: Record<Result, string>; states: Record<State, string>;
+    events: Record<Event, string>; byDeploy: string; results: Record<Result, string>; states: Record<State, string>;
     attempt: (n: number) => string; took: (minutes: number) => string; late: (minutes: number) => string;
     expected: { title: string; lead: string; due: string; workflow: string; what: string };
     slots: { started: (late: string) => string } & Record<Exclude<SlotState, "started">, string>;

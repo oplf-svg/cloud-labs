@@ -37,6 +37,7 @@ ENV = {
     "GITHUB_SHA": "a" * 40,
     "GITHUB_RUN_ID": "7",
     "GITHUB_RUN_ATTEMPT": "1",
+    "GITHUB_OUTPUT": "/dev/null",
     "GITHUB_TOKEN": "token-of-the-job",
     "AWS_ACCOUNT_ID": "111122223333",
     "AWS_ROLE_ARN": "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-live-aws",
@@ -736,13 +737,21 @@ class Stranger(unittest.TestCase):
         terraform = mock.Mock()
         terraform.apply.return_value = URL
         out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+        with redirect_stdout(out), tempfile.NamedTemporaryFile("r+") as output, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
                 mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on}), mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
                 mock.patch.object(deploy, "prepare", lambda *a, **k: (aws, terraform, plan(), "a" * 64)):
-            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}],
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64, "GITHUB_OUTPUT": output.name}, fetch=lambda path: [{"sha": "c" * 40}],
                                now=lambda: 1_800_000_000, sleep=lambda _: None, deliver=receiver)
+            self.said = output.read()
         return code, out.getvalue()
+
+    def test_only_a_receiver_that_is_on_and_right_is_said_to_be_on(self):
+        # The arrival test starts on this word.
+        for receiver, more, said in ((Receiver(), {}, "receiver=on\n"), (Receiver(), {"on": False, "standing": 0}, ""), (Receiver(), {"on": False, "standing": None}, ""),
+                                     (Receiver(signed=[(202, b'{"result":"stored"}')]), {}, "")):
+            self.apply(receiver, **more)
+            self.assertEqual(self.said, said)
 
     def test_a_deploy_asks_right_after_its_final_state(self):
         code, out = self.apply(Receiver())

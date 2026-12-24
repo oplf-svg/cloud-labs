@@ -29,7 +29,7 @@ cloud-labs did, and what they should have done and did not. Each copy's `/live/`
 ## What is watched
 
 [watch.py](.github/scripts/watch.py) looks twice a day at what is wrong in this repository and keeps one issue open for each
-problem: events that were lost, `once` not holding, a cloud or the domain not being what `main` says, a database open wider
+problem: events that were lost, a deploy after which GitHub's message did not arrive, `once` not holding, a cloud or the domain not being what `main` says, a database open wider
 than it has to be, a security notice about a package, a check that did not run, any red that it does not know, and an approval
 or a bot's pull request that has waited for more than a day. An issue closes when the same check is green again, never because
 time has passed, and one that a person closed is not opened again for the same run. The kinds come from fixed sentences of our

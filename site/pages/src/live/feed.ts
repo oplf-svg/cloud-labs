@@ -9,8 +9,9 @@ export const WORKFLOWS_URL = `${API}/workflows`;
 /** As many runs as one answer can hold. An answer this long may not reach back over the whole window. */
 export const PAGE = 100;
 
-// live and live-aws deploy the live feed: the receivers that /live/ asks (.github/workflows/live.yml and live-aws.yml).
-export const WORKFLOWS = ["ci", "site", "sign-in", "nightly-destroy", "cost", "live", "live-aws"] as const;
+// live and live-aws deploy the live feed: the receivers that /live/ asks (.github/workflows/live.yml and live-aws.yml). A deploy of a
+// receiver starts probe, which does nothing, to see its news arrive.
+export const WORKFLOWS = ["ci", "site", "sign-in", "nightly-destroy", "cost", "live", "live-aws", "probe"] as const;
 export const EVENTS = ["schedule", "push", "workflow_dispatch", "pull_request"] as const;
 export const RESULTS = ["success", "failure", "cancelled", "skipped", "timed_out", "action_required", "startup_failure", "neutral", "stale", "running", "waiting"] as const;
 export const STATES = ["active", "disabled_manually", "disabled_inactivity"] as const;

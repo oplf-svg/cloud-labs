@@ -25,6 +25,7 @@ ENV = {
     "GITHUB_SHA": "a" * 40,
     "GITHUB_RUN_ID": "7",
     "GITHUB_RUN_ATTEMPT": "1",
+    "GITHUB_OUTPUT": "/dev/null",
     "GITHUB_TOKEN": "token-of-the-job",
     "GCP_LIVE_PROJECT_ID": "example-live-1",
     "GCP_STATE_BUCKET": "tfstate-0a1b2c3d",
@@ -87,6 +88,8 @@ class World:
         # The receiver's answers, as lists of what each try gets, for the wrongly signed and the unsigned delivery.
         self.receiver = receiver or Receiver()
         self.deliveries = []
+        # What the service says of its versions, one for each question, where it is not simply ready.
+        self.ready = []
         # Firestore's two collections, as once.py reads them: one page each.
         self.store = store if store is not None else {"runs": [], "deliveries": []}
 
@@ -123,7 +126,7 @@ class World:
             if method == "PATCH":
                 assert url.endswith("?updateMask=ingress")
                 self.ingress = json.loads(body)["ingress"]
-            return reply({"ingress": self.ingress, "reconciling": False})
+            return reply({"ingress": self.ingress, "reconciling": False, "latestCreatedRevision": "r-2", "latestReadyRevision": "r-2"} | (self.ready.pop(0) if self.ready else {}))
         if host == "monitoring.googleapis.com":
             seconds = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["aggregation.alignmentPeriod"][0].rstrip("s"))
             return reply({"timeSeries": [{"points": [{"value": {"int64Value": str(self.calls[seconds])}}]}]})
@@ -450,9 +453,31 @@ class Stranger(unittest.TestCase):
     HEAD = "The receiver, asked as a stranger:"
     OK = ["ok   a delivery with a wrong signature: refused", "ok   a delivery without a signature: malformed"]
 
-    def apply(self, world):
-        with mock.patch.object(deploy.Terraform, "mark", return_value="c" * 64):
-            return go("apply", world, extra={"FINGERPRINT": "c" * 64})
+    def apply(self, world, **more):
+        with mock.patch.object(deploy.Terraform, "mark", return_value="c" * 64), tempfile.NamedTemporaryFile("r+") as output:
+            done = go("apply", world, extra={"FINGERPRINT": "c" * 64, "GITHUB_OUTPUT": output.name}, **more)
+            self.said = output.read()
+        return done
+
+    def test_only_a_receiver_that_is_on_and_right_is_said_to_be_on(self):
+        # The arrival test starts on this word.
+        for world, more, said in ((World(LIVE), {}, "receiver=on\n"), (World(LIVE, ingress=deploy.INTERNAL), {"settings": GOOD | {"on": False}}, ""),
+                                  (World(LIVE, receiver=Receiver(unsigned=[(202, {}, b"{}")])), {}, "")):
+            self.apply(world, **more)
+            self.assertEqual(self.said, said)
+
+    def test_the_one_before_is_not_asked_in_the_newest_ones_place(self):
+        behind, busy = {"latestReadyRevision": "r-1"}, {"reconciling": True}
+        world = World(LIVE)
+        # The first two answers are for the questions before it: what the state is, before and after the apply.
+        world.ready = [{}, {}, behind, busy]
+        self.assertEqual(self.apply(world)[0], 0)
+        self.assertEqual((world.ready, len(world.deliveries), self.said), ([], 2, "receiver=on\n"))
+        world = World(LIVE)
+        world.ready = [behind] * 99
+        code, out = self.apply(world)
+        self.assertEqual((code, world.deliveries, self.said), (1, [], ""))
+        self.assertIn("Stopped. The newest version did not become ready in ten minutes", out)
 
     def tail(self, out):
         """The lines from the final state line on."""
