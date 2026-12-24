@@ -210,14 +210,15 @@ token to a job outside of the four environments.
 GitHub's clock is set for 02:17 and 04:17 UTC for the night, and 06:41 UTC for the site's look. From 26 to 30 November
 it started the night between 10:16 and 15:35 UTC, and the look between 15:47 and 19:41 UTC; it may also drop a start. It
 also turns off scheduled workflows in a public repo after 60 days without activity, and its documentation does not say
-what counts as activity. Three things catch that, and the second only when somebody runs it:
+what counts as activity. Four things catch that, and the second only when somebody runs it:
 
 1. **Before an apply.** The apply job runs `github_checks.py schedules <repo>` before it asks for cloud access, and
    stops if the nightly destroy is off, has never run, failed, or last ran over 36 hours ago, or if `main` has had no
    commit for 50 days. A stack can only be created when its destroy is known to work and has at least ten nights left.
    Other repos get the script by checking out this one at a pinned commit.
 2. **By hand.** The same command without a repo name covers all five. No workflow runs it.
-3. **Budget alerts** on each cloud are the last line. They send email and do not stop spending.
+3. **Each night**, for this repo: its job for GitHub is red once `main` has had no commit for 50 days.
+4. **Budget alerts** on each cloud are the last line. They send email and do not stop spending.
 
 ```bash
 python3 scripts/github_checks.py schedules
@@ -248,6 +249,13 @@ rule that is gone, and cannot prevent it. It is the only thing that sees a lost 
 token says whether a person has approved. A deploy of the site looks at the same rules of this repo right before it
 asks for a token. How many have to approve a pull request, GitHub shows to administrators only, so nothing here can
 look at that.
+
+The same job looks whether the [watcher](../.github/scripts/watch.py) still runs: its workflow is on, and its clock has
+started a run that ended green in the last 36 hours. The watcher opens an issue for everything else, but cannot tell that
+it has stopped itself. If it has, the night run is red and opens its own issue, without the watcher's App or key. The
+site's deploys do not wait for that: each looks at its own cloud's job of the night. `github_checks.py schedules` without a
+cloud does need the whole night to be green. The job also warns when `main` has had no commit for 50 days: at 60, GitHub
+switches off every clock of the repo, the night run's and the watcher's together.
 
 ## Rules for project code
 
