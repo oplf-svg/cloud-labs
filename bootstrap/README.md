@@ -139,7 +139,8 @@ approves every job, and only `main`.
 The environments `plan`, `production` and `nightly-destroy` must exist in all five repos first, and `cost` in
 `cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. The
 live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, with a required
-reviewer: once one of them is named in a file here, every check of the rules, and so every deploy, stops until it exists. If
+reviewer. So must `watch` and `import`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
+the clock starts their jobs. Once one of them is named in a file here, every check of the rules, and so every deploy, stops until it exists. If
 a workflow names an environment that does not exist, GitHub creates it with no rules at all, from any branch. Every repo
 also needs the subject template from above, `main` must need the check `ci` from everyone, and the repos must be public:
 in a private repo of a free account, GitHub ignores the rules of an environment.
