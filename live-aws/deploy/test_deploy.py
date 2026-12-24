@@ -73,6 +73,14 @@ PROVIDER_STATEMENTS = [
 ]
 
 
+FUNCTION_ARN = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver"
+POINTER = {"AliasArn": f"{FUNCTION_ARN}:live", "Name": "live", "FunctionVersion": "3", "RevisionId": "r"}
+# What the function is, as Lambda says it: the newest files and settings, which each published version keeps as they were.
+MADE = {"CodeSha256": "new", "Role": "r", "Runtime": "dotnet10", "Handler": "h", "MemorySize": 256, "Timeout": 10, "Architectures": ["arm64"],
+        "Environment": {"Variables": {"PLATFORM_LIVE_TABLE": "live"}}, "LoggingConfig": {"LogFormat": "JSON"}, "Version": "$LATEST", "RevisionId": "x"}
+ADDRESSES = [{"FunctionArn": FUNCTION_ARN, "AuthType": "NONE"}, {"FunctionArn": f"{FUNCTION_ARN}:live", "AuthType": "NONE"}]
+
+
 def github(*runs, asked=None):
     """GitHub's list of runs, for lost.py: each (number, attempt) was made and over two hours ago."""
     then = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 7200))
@@ -92,12 +100,17 @@ def github(*runs, asked=None):
 class World:
     """GitHub's token, and the aws command: the role's keys and the function's concurrency."""
 
-    def __init__(self, subject, concurrency=5, calls=0, statements=None, mappings=(), targets=1, off_after_arming=False):
+    def __init__(self, subject, concurrency=5, calls=0, statements=None, mappings=(), targets=1, off_after_arming=False,
+                 pointers=(POINTER,), addresses=tuple(ADDRESSES), versions=("$LATEST", "2", "3"), policies=None, answers=None, publishes=True):
         self.subject, self.concurrency, self.commands = subject, concurrency, []
         # calls: one number for every window, or a number per window in seconds.
         self.calls = calls if isinstance(calls, dict) else {300: calls, 86400: calls}
         self.statements = STATEMENTS if statements is None else statements
         self.mappings, self.targets, self.off_after_arming = mappings, targets, off_after_arming
+        # policies: the statements of a version or the pointer. The pointer's are the function's own unless named; a version has none.
+        # answers: what the version that the pointer stands on differs in from the newest files and settings.
+        self.answers, self.publishes = MADE | {"Version": "3", "RevisionId": "y"} | (answers or {}), publishes
+        self.pointers, self.addresses, self.versions, self.policies = pointers, addresses, versions, {"live": self.statements} | (policies or {})
 
     def send(self, method, url, headers=None, body=None):
         return 200, {}, json.dumps({"value": jwt(self.subject)}).encode()
@@ -115,8 +128,32 @@ class World:
         elif command[1:3] == ["cloudwatch", "get-metric-statistics"]:
             answer = {"Datapoints": [{"Sum": float(self.calls[int(command[command.index("--period") + 1])])}]}
         elif command[1:3] == ["lambda", "get-policy"]:
-            answer = {"Policy": json.dumps({"Statement": self.statements})}
+            of = self.policies.get(command[command.index("--qualifier") + 1]) if "--qualifier" in command else self.statements
+            if of is None:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            answer = {"Policy": json.dumps({"Statement": of})}
+        elif command[1:3] in (["lambda", "list-aliases"], ["lambda", "list-function-url-configs"], ["lambda", "list-versions-by-function"]):
+            if self.concurrency is None:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            answer = {"list-aliases": {"Aliases": list(self.pointers)}, "list-function-url-configs": {"FunctionUrlConfigs": list(self.addresses)},
+                      "list-versions-by-function": {"Versions": [{"Version": version, "FunctionArn": f"{FUNCTION_ARN}:{version}"} for version in self.versions]}}[command[2]]
+        elif command[1:3] == ["lambda", "get-function-configuration"]:
+            if self.concurrency is None or "--qualifier" in command and not self.pointers:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            answer = self.answers if "--qualifier" in command else MADE
+        elif command[1:3] == ["lambda", "publish-version"]:
+            if self.concurrency is None or not self.publishes:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            # As Lambda does: a new number only if something differs from the newest published version.
+            behind = any(self.answers[name] != MADE[name] for name in MADE if name not in ("Version", "RevisionId")) or not self.pointers[0]["FunctionVersion"].isdigit()
+            answer = {"Version": "4" if behind else "3"}
+        elif command[1:3] == ["lambda", "update-alias"]:
+            version = command[command.index("--function-version") + 1]
+            self.pointers, self.answers = [{**self.pointers[0], "FunctionVersion": version}], MADE | {"Version": version}
+            answer = self.pointers[0]
         elif command[1:3] == ["lambda", "list-event-source-mappings"]:
+            if isinstance(self.mappings, dict):
+                return subprocess.CompletedProcess(command, 0, json.dumps({"EventSourceMappings": self.mappings.get(command[command.index("--function-name") + 1], [])}), "")
             if self.mappings is None:
                 return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
             answer = {"EventSourceMappings": list(self.mappings)}
@@ -292,7 +329,7 @@ class Plans(unittest.TestCase):
         self.assertEqual(lines, ["create aws_dynamodb_table.live", 'update aws_lambda_function.live["one"]: reserved_concurrent_executions'])
 
     def test_nothing_that_holds_data_or_an_address_is_deleted_or_replaced(self):
-        for address in ("aws_dynamodb_table.live", 'aws_lambda_function.live["one"]', 'aws_lambda_function_url.live["one"]', "aws_iam_role.function", "aws_cloudwatch_log_group.live"):
+        for address in ("aws_dynamodb_table.live", 'aws_lambda_function.live["one"]', 'aws_lambda_function_url.live["one"]', 'aws_lambda_function_url.alias["one"]', 'aws_lambda_alias.live["one"]', "aws_iam_role.function", "aws_cloudwatch_log_group.live"):
             for actions in (["delete"], ["delete", "create"], ["create", "delete"]):
                 with self.subTest(address=address, actions=actions), self.assertRaises(deploy.Stop):
                     deploy.changes(plan((address, actions, {}, None)))
@@ -487,7 +524,7 @@ class Apply(unittest.TestCase):
         for standing, calls, code in ((0, 300_001, 1), (0, 0, 0), (5, 300_001, 0)):
             with self.subTest(standing=standing, calls=calls):
                 world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing, calls={300: 0, 86400: calls})
-                aws = lambda *c, **o: json.loads(world.run(["aws", *c]).stdout or "{}")
+                aws = found_or_none(world)
                 terraform = mock.Mock()
                 terraform.apply.return_value = URL
                 out = io.StringIO()
@@ -504,6 +541,7 @@ class Apply(unittest.TestCase):
         for on, armed in ((True, 2), (False, 0)):
             with self.subTest(on=on):
                 calls = []
+                world = World("x")
                 terraform = mock.Mock()
                 terraform.apply.return_value = URL
                 out = io.StringIO()
@@ -511,7 +549,7 @@ class Apply(unittest.TestCase):
                         mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on}), \
                         mock.patch.object(deploy, "check_image", lambda *a: None), \
                         mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
-                        mock.patch.object(deploy, "prepare", lambda *a, **k: (lambda *c, **o: calls.append(c) or {}, terraform, plan(), "a" * 64)):
+                        mock.patch.object(deploy, "prepare", lambda *a, **k: (lambda *c, **o: calls.append(c) or found_or_none(world)(*c), terraform, plan(), "a" * 64)):
                     code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64}, fetch=lambda path: [{"sha": "c" * 40}], deliver=Receiver(), sleep=lambda _: None)
                 self.assertEqual(code, 0, out.getvalue())
                 terraform.apply.assert_called_once()
@@ -524,6 +562,14 @@ class Apply(unittest.TestCase):
 
 
 URL = "https://abcdefghijklmnopqrstuvwxyz012345.lambda-url.eu-west-2.on.aws/"
+
+
+def found_or_none(world):
+    """The aws command of deploy.py, without its keys: None where AWS knows nothing of that name."""
+    def aws(*arguments, **_):
+        done = world.run(["aws", *arguments])
+        return None if done.returncode else json.loads(done.stdout or "{}")
+    return aws
 
 
 class Receiver:
@@ -658,9 +704,9 @@ class Stranger(unittest.TestCase):
         for word in ("lambda-url", "abcdefghij", "secret-looking", "body", "github-cloud-labs"):
             self.assertNotIn(word, out)
 
-    def apply(self, receiver, on=True, standing=5):
-        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing)
-        aws = lambda *c, **o: json.loads(world.run(["aws", *c]).stdout or "{}")
+    def apply(self, receiver, on=True, standing=5, **options):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing, **options)
+        aws = found_or_none(world)
         terraform = mock.Mock()
         terraform.apply.return_value = URL
         out = io.StringIO()
@@ -677,9 +723,40 @@ class Stranger(unittest.TestCase):
         self.assertEqual(code, 0, out)
         lines = out.splitlines()
         at = lines.index("live-receiver: on, at most 5 at once")
-        self.assertEqual(lines[at + 1:], ["The receiver, asked as a stranger:",
+        self.assertEqual(lines[at + 1:], ["live points to version 3.",
+                                          "The receiver, asked as a stranger:",
                                           "ok   a delivery with a wrong signature: refused",
                                           "ok   a delivery without a signature: malformed"])
+
+    def test_a_deploy_finishes_what_one_before_it_left_half_done(self):
+        # AWS took the files and then refused the publishing: Terraform's next plan says "nothing to change", or puts the pointer
+        # on the files that have no number.
+        for half in ({"answers": {"CodeSha256": "old"}}, {"answers": {"Environment": {"Variables": {}}}}, {"pointers": [{**POINTER, "FunctionVersion": "$LATEST"}]}):
+            for on, standing in ((True, 5), (False, 0)):
+                with self.subTest(half=half, on=on):
+                    code, out = self.apply(Receiver(), on=on, standing=standing, **half)
+                    self.assertEqual(code, 0, out)
+                    self.assertIn("live points to version 4.\n", out)
+
+    def test_a_deploy_that_changed_nothing_leaves_the_pointer(self):
+        world = World("x")
+        with redirect_stdout(io.StringIO()):
+            deploy.settle(found_or_none(world))
+        self.assertNotIn("update-alias", [command[2] for command in world.commands])
+
+    def test_a_deploy_is_red_while_the_pointer_does_not_stand_on_the_newest(self):
+        real = World.run
+
+        def deaf(world, command, **options):
+            # AWS says yes to the move, and does not do it.
+            return subprocess.CompletedProcess(command, 0, "{}", "") if command[1:3] == ["lambda", "update-alias"] else real(world, command, **options)
+
+        for half in ({"answers": {"CodeSha256": "old"}}, {"pointers": [{**POINTER, "FunctionVersion": "$LATEST"}]}):
+            receiver = Receiver()
+            with mock.patch.object(World, "run", deaf):
+                code, out = self.apply(receiver, **half)
+            self.assertEqual((code, receiver.seen), (1, []), out)
+            self.assertIn("Stopped. The pointer does not stand on the newest files", out)
 
     def test_a_deploy_with_a_fail_line_is_red_after_both_lines(self):
         code, out = self.apply(Receiver(signed=[(202, b'{"result":"stored"}')]))
@@ -692,7 +769,7 @@ class Stranger(unittest.TestCase):
         receiver = Receiver()
         code, out = self.apply(receiver, on=False, standing=0)
         self.assertEqual(code, 0, out)
-        self.assertEqual(out.splitlines()[-2:], ["live-receiver: off: the address answers 429", "The receiver is off, so it was not asked as a stranger."])
+        self.assertEqual(out.splitlines()[-3:], ["live-receiver: off: the address answers 429", "live points to version 3.", "The receiver is off, so it was not asked as a stranger."])
         self.assertEqual(receiver.seen, [])
 
 
@@ -766,7 +843,7 @@ class NothingElse(unittest.TestCase):
     """Terraform reads only what it made: another statement in the function's policy, a mapping that makes Lambda call it, or
     another target of the stop's rule would not show in a plan."""
 
-    def check(self, world):
+    def check(self, world, **options):
         def aws(*arguments, missing=None):
             done = world.run(["aws", *arguments])
             if done.returncode:
@@ -775,7 +852,7 @@ class NothingElse(unittest.TestCase):
                 raise deploy.Refused("refused")
             return json.loads(done.stdout or "{}")
 
-        deploy.nothing_else_reaches_it(aws)
+        deploy.nothing_else_reaches_it(aws, **options)
 
     def test_this_stacks_own_is_fine(self):
         self.check(World("x"))
@@ -786,6 +863,57 @@ class NothingElse(unittest.TestCase):
         self.check(World("x", statements=[STATEMENTS[0], {**STATEMENTS[1], "Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": True}}}]))
         # No function yet: Lambda may answer that it knows none.
         self.check(World("x", mappings=None))
+        self.check(World("x", concurrency=None, mappings=None, statements=[]))
+        # Once the address without the pointer is gone, only the pointer's is left.
+        self.check(World("x", addresses=ADDRESSES[1:]))
+
+    def test_the_pointer_is_one_and_points_to_one_published_version(self):
+        for pointers in (
+            [],
+            [{**POINTER, "Name": "other"}],
+            [POINTER, {**POINTER, "Name": "other"}],
+            [{**POINTER, "FunctionVersion": "$LATEST.PUBLISHED"}],
+            [{**POINTER, "RoutingConfig": {"AdditionalVersionWeights": {"2": 0.1}}}],
+        ):
+            with self.subTest(pointers=pointers), self.assertRaisesRegex(deploy.Stop, "pointer"):
+                self.check(World("x", pointers=pointers))
+        # AWS may give the weights back as empty.
+        self.check(World("x", pointers=[{**POINTER, "RoutingConfig": {"AdditionalVersionWeights": {}}}]))
+
+    def test_only_a_plan_that_makes_the_pointer_may_find_none(self):
+        self.check(World("x", pointers=[], addresses=ADDRESSES[:1]), makes_it=True)
+        with self.assertRaises(deploy.Stop):
+            self.check(World("x", pointers=[{**POINTER, "Name": "other"}]), makes_it=True)
+        make = ('aws_lambda_alias.live["one"]', ["create"], None, {})
+        for the_plan, may in ((plan(make), True), (plan(), False), (plan((make[0], ["update"], {}, {"function_version": "4"})), False),
+                              (plan(('aws_lambda_function_url.alias["one"]', ["create"], None, {})), False)):
+            self.assertEqual(deploy.makes_the_pointer(the_plan), may)
+
+    def test_newest_files_that_no_number_stands_for_are_noticed(self):
+        self.assertFalse(deploy.behind(found_or_none(World("x"))))
+        self.assertFalse(deploy.behind(found_or_none(World("x", concurrency=None))))
+        self.assertFalse(deploy.behind(found_or_none(World("x", pointers=[])), makes_it=True))
+        for name in deploy.PUBLISHED:
+            self.assertTrue(deploy.behind(found_or_none(World("x", answers={name: "another"}))), name)
+        self.assertTrue(deploy.behind(found_or_none(World("x", pointers=[{**POINTER, "FunctionVersion": "$LATEST"}]))))
+        self.assertEqual({*deploy.PUBLISHED, "Version", "RevisionId"}, set(MADE))
+
+    def test_nobody_reaches_a_version_or_the_pointer_another_way(self):
+        public, through = STATEMENTS
+        stranger = {"FunctionArn": f"{FUNCTION_ARN}:2", "AuthType": "NONE"}
+        for world in (
+            # The function's own policy is looked at beside a pointer's that is right, and the other way round.
+            World("x", statements=[public, through, {**public, "Sid": "someone-else"}], policies={"live": STATEMENTS}),
+            World("x", policies={"live": [public, through, {**public, "Sid": "someone-else"}]}),
+            World("x", policies={"live": [{**through, "Condition": {}}]}),
+            # Even what is right for an address is too much on a version: it has none.
+            World("x", policies={"2": [through]}),
+            World("x", policies={"3": [public]}),
+            World("x", addresses=[*ADDRESSES, stranger]),
+            World("x", addresses=[*ADDRESSES, {**ADDRESSES[1], "FunctionArn": f"{FUNCTION_ARN}:other"}]),
+        ):
+            with self.assertRaises(deploy.Stop):
+                self.check(world)
 
     def test_anything_more_stops(self):
         public, through = STATEMENTS
@@ -805,6 +933,9 @@ class NothingElse(unittest.TestCase):
             World("x", statements=[{**PROVIDER_STATEMENTS[0], "Condition": {"StringEquals": {"lambda:FunctionUrlAuthType": "AWS_IAM"}}}]),
             World("x", statements=[{**PROVIDER_STATEMENTS[1], "Action": "lambda:InvokeFunctionUrl"}]),
             World("x", mappings=[{"UUID": "u"}]),
+            World("x", mappings={"live-receiver": [{"UUID": "u"}]}),
+            World("x", mappings={f"{FUNCTION_ARN}:live": [{"UUID": "u"}]}),
+            World("x", mappings={f"{FUNCTION_ARN}:2": [{"UUID": "u"}]}),
             World("x", targets=2),
             World("x", targets={"live-stop-failed": 2}),
         ):
@@ -812,9 +943,9 @@ class NothingElse(unittest.TestCase):
                 self.check(world)
 
     def test_every_look_checks(self):
-        self.assertIn("    nothing_else_reaches_it(aws)\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
+        self.assertIn("    nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan))\n", (deploy.LIVE / "deploy/deploy.py").read_text().split("def prepare(")[1].split("def ")[0])
         main = (deploy.LIVE / "infra/main.tf").read_text()
-        self.assertEqual(set(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), set(deploy.POLICY))
+        self.assertEqual(sorted(re.findall(r'statement_id\s*=\s*"([^"]+)"', main)), sorted([*deploy.POLICY] * 2))
         # The condition that each permission of main.tf makes Lambda write.
         self.assertRegex(main, r'statement_id\s*=\s*"public-address"[^}]*function_url_auth_type\s*=\s*"NONE"')
         self.assertRegex(main, r'statement_id\s*=\s*"through-the-public-address"[^}]*invoked_via_function_url\s*=\s*true')
@@ -968,13 +1099,15 @@ class Mails(unittest.TestCase):
 
 
 class Morning(unittest.TestCase):
-    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None):
-        world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
+    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None, **options):
+        world = World(deploy.SUBJECTS["cloud-labs"]["plan"], **options)
         once = once or (lambda aws: print(deploy.once.line(1, 1, 0)))
         items = None if stored is None else {"Items": [
             {"pk": {"S": f"r#oplf-svg/cloud-labs#{number}"}, "attempt": {"N": str(attempt)}, "status": {"S": status}} for number, attempt, status in stored]}
 
-        def aws(service, *_, **__):
+        def aws(service, *more, **__):
+            if service == "lambda":
+                return found_or_none(world)(service, *more)
             return items if service == "dynamodb" else {"Subscriptions": list(subscriptions)}
 
         out = io.StringIO()
@@ -1057,6 +1190,13 @@ class Morning(unittest.TestCase):
         code, out, _ = self.look(plan(('aws_lambda_function.live["one"]', ["update"], {"reserved_concurrent_executions": 0}, {"reserved_concurrent_executions": 5})))
         self.assertEqual(code, 1)
         self.assertIn("not what main says", out)
+
+    def test_files_that_nobody_is_given_are_red(self):
+        # Terraform has nothing to change then, and the receiver answers strangers rightly: with the version before.
+        for half in ({"answers": {"CodeSha256": "old"}}, {"pointers": [{**POINTER, "FunctionVersion": "$LATEST"}]}):
+            code, out, _ = self.look(plan(), **half)
+            self.assertEqual(code, 1)
+            self.assertIn("Stopped. The pointer does not stand on the newest files", out)
 
 
 class OneCloud(unittest.TestCase):

@@ -30,7 +30,7 @@ export const KINDS: [RegExp, Kind][] = [
   [/^aws_cloudfront_(?:distribution|function|origin_access_control)$/, "site"],
   // The certificate of the copy's own name (aws.oplf.dev), which CloudFront takes from ACM in us-east-1.
   [/^aws_acm_certificate$/, "site"],
-  [/^aws_lambda_(?:function|function_url|permission)$/, "app"],
+  [/^aws_lambda_(?:function|function_url|permission|alias)$/, "app"],
   [/^aws_dynamodb_table$/, "storage"],
   [/^aws_(?:cloudwatch_(?:log_group|metric_alarm|event_rule|event_target)|ssm_document|sns_topic|sns_topic_policy)$/, "watch"],
   [/^aws_iam_(?:openid_connect_provider|role|role_policy|role_policy_attachment|policy)$/, "access"],
@@ -124,7 +124,7 @@ export const PARENTS: [RegExp, string[]][] = [
   [/^google_secret_manager_secret_iam_member$/, ["secret_id"]],
   [/^google_pubsub_topic_iam_member$/, ["topic"]],
   [/^google_firestore_index$/, ["database"]],
-  [/^aws_lambda_(?:function_url|permission)$/, ["function_name"]],
+  [/^aws_lambda_(?:function_url|permission|alias)$/, ["function_name"]],
   [/^aws_cloudwatch_event_target$/, ["rule"]],
   [/^aws_sns_topic_policy$/, ["arn"]],
 ];

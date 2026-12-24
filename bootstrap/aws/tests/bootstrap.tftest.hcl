@@ -521,6 +521,15 @@ run "live_aws" {
     error_message = "The live feed's role may pass its three roles to their services and arm its stop again; it may make, change or delete no role and no right."
   }
 
+  # It publishes versions and moves the pointer between them, and cannot end the pointer.
+  assert {
+    condition = (
+      [for a in one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s.Action if s.Sid == "TheFunction"]) : a if can(regex("Alias|Version", a))] == ["lambda:CreateAlias", "lambda:PublishVersion", "lambda:UpdateAlias"]
+      && one([for s in jsondecode(aws_iam_role_policy.live_aws.policy).Statement : s.Resource if s.Sid == "TheFunction"]) == ["arn:aws:lambda:eu-west-2:111122223333:function:live-receiver", "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver:*"]
+    )
+    error_message = "The live feed's role may publish versions of its function and move its pointer, not delete the pointer."
+  }
+
   # Not a call of the function, no grant of it to an account or a role, and alarms that only mail.
   assert {
     condition = (
@@ -584,7 +593,7 @@ run "live_aws" {
       && length(aws_iam_role_policy_attachment.live_aws_apart) == 15
       && alltrue([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Effect == "Deny"])
       && contains(one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheReceiver"]), "arn:aws:dynamodb:eu-west-2:111122223333:table/live")
-      && alltrue([for a in ["dynamodb:DeleteTable", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:BatchGetItem", "dynamodb:PartiQLSelect", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory", "lambda:InvokeFunction", "lambda:UpdateFunctionCode", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "logs:GetLogEvents", "logs:FilterLogEvents", "cloudwatch:SetAlarmState"] :
+      && alltrue([for a in ["dynamodb:DeleteTable", "dynamodb:GetItem", "dynamodb:Query", "dynamodb:BatchGetItem", "dynamodb:PartiQLSelect", "ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory", "lambda:InvokeFunction", "lambda:UpdateFunctionCode", "lambda:PublishVersion", "lambda:CreateAlias", "lambda:UpdateAlias", "lambda:DeleteAlias", "iam:PutRolePolicy", "iam:UpdateAssumeRolePolicy", "logs:GetLogEvents", "logs:FilterLogEvents", "cloudwatch:SetAlarmState"] :
         !anytrue([for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
       ])
       && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoReachAround"]) == { Sid = "NoReachAround", Effect = "Deny", Action = ["events:UpdateEventBus", "ssm:GetParametersByPath"], Resource = ["arn:aws:events:eu-west-2:111122223333:event-bus/default", "arn:aws:ssm:eu-west-2:111122223333:parameter/", "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver"] }
