@@ -46,7 +46,7 @@ export function view(answer: Answer, expected: Expected[], lang: Lang, words: Si
   const rows = answer.runs.slice(0, ROWS).map((run) => {
     const took = run.started && run.result !== "running" && run.result !== "waiting" ? Math.max(0, Math.floor((Date.parse(run.updated) - Date.parse(run.started)) / 60000)) : null;
     const result = live.results[run.result] + (run.attempt > 1 ? `, ${live.attempt(run.attempt)}` : "");
-    return { id: run.id, workflow: cell(run.workflow, words), how: live.events[run.event], result, kind: run.result, started: stamp(lang, run.started ?? run.created, words), took: took === null ? "–" : live.took(took), url: runUrl(run) };
+    return { id: run.id, workflow: cell(run.workflow, words), how: run.workflow === "probe" && run.event === "workflow_dispatch" ? live.byDeploy : live.events[run.event], result, kind: run.result, started: stamp(lang, run.started ?? run.created, words), took: took === null ? "–" : live.took(took), url: runUrl(run) };
   });
   const days = matchDays(expected, answer.runs, answer.asked, answer.full, 7, answer.heard === true).map(({ date, slots }) => ({
     date: day(lang, `${date}T12:00:00Z`),

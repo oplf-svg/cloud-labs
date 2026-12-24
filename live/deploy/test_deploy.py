@@ -25,6 +25,7 @@ ENV = {
     "GITHUB_SHA": "a" * 40,
     "GITHUB_RUN_ID": "7",
     "GITHUB_RUN_ATTEMPT": "1",
+    "GITHUB_OUTPUT": "/dev/null",
     "GITHUB_TOKEN": "token-of-the-job",
     "AZURE_CLIENT_ID": "00000000-0000-0000-0000-000000000001",
     "AZURE_TENANT_ID": "00000000-0000-0000-0000-000000000002",
@@ -815,19 +816,43 @@ class Address(unittest.TestCase):
 
 class Apply(unittest.TestCase):
     def apply(self, fails, receiver=None, send=None):
-        fitted, terraform = [], mock.Mock()
+        fitted, terraform, self.waited = [], mock.Mock(), []
         if fails:
             terraform.apply.side_effect = deploy.Stop("Terraform apply failed.")
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
         out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+        with redirect_stdout(out), tempfile.NamedTemporaryFile("r+") as output, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
                 mock.patch.object(deploy, "prepare", lambda *a, **k: (deploy.Azure.__new__(deploy.Azure), terraform, plan(), "f" * 64)), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), mock.patch.object(deploy, "register", lambda *a: None), \
                 mock.patch.object(deploy, "fit_firewall", lambda azure, sleep: fitted.append(True)), \
                 mock.patch.object(deploy.Azure, "standing", lambda self: {"ca-live": (receiver is not None, 1)}), \
+                mock.patch.object(deploy, "newest_answers", lambda azure, sleep: self.waited.append(receiver)), \
                 mock.patch.object(deploy.Azure, "address", lambda self: receiver):
-            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64}, send=send or world.send, fetch=lambda path: [{"sha": "c" * 40}], sleep=lambda s: None)
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name}, send=send or world.send, fetch=lambda path: [{"sha": "c" * 40}], sleep=lambda s: None)
+            self.said = output.read()
         return code, fitted, out.getvalue()
+
+    def test_only_a_receiver_that_is_on_and_right_is_said_to_be_on(self):
+        # The arrival test starts on this word.
+        here = "https://ca-live.example.uksouth.azurecontainerapps.io"
+        for more, said in (({"receiver": here, "send": Receiver().send}, "receiver=on\n"), ({}, ""),
+                           ({"receiver": here, "send": Receiver(wrong=(200, b"{}")).send}, "")):
+            self.apply(fails=False, **more)
+            self.assertEqual(self.said, said)
+        self.assertEqual(self.waited, [here])
+        self.apply(fails=True, receiver=here, send=Receiver().send)
+        self.assertEqual((self.said, self.waited), ("", []))
+
+    def test_the_one_before_is_not_asked_in_the_newest_ones_place(self):
+        fine = {"latestRevisionName": "v2", "latestReadyRevisionName": "v2", "provisioningState": "Succeeded"}
+        waits = [fine | {"latestReadyRevisionName": "v1"}, fine | {"provisioningState": "InProgress"}, {}, {"provisioningState": "Succeeded"}]
+        said, slept = iter([*waits, fine]), []
+        deploy.newest_answers(lambda *a, **k: {"properties": next(said)}, slept.append)
+        self.assertEqual(slept, [15] * 4)
+        slept.clear()
+        with self.assertRaisesRegex(deploy.Stop, "newest version did not become ready in ten minutes"):
+            deploy.newest_answers(lambda *a, **k: {"properties": waits[0]}, slept.append)
+        self.assertEqual(sum(slept), 600)
 
     def test_the_firewall_is_fitted_after_an_apply(self):
         self.assertEqual(self.apply(fails=False)[:2], (0, [True]))

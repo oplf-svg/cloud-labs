@@ -823,6 +823,10 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             settle(aws)
             if not ask_as_stranger(address, state, deliver or post, sleep):
                 raise Stop("The receiver did not answer a stranger as it should.")
+            # On, and right to strangers: bootstrap/scripts/arrived.py now looks whether what GitHub sends gets in.
+            if state not in (None, 0):
+                with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    output.write("receiver=on\n")
     except (Stop, Unusable, once.Broken) as problem:
         print(f"Stopped. {problem}")
         return 1

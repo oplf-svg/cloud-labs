@@ -44,6 +44,7 @@ SENTENCES = (
     ("once-broken", r"Stopped\. once does not hold"),
     ("once-broken", r"Stopped\. once was not counted"),
     ("live-differs", r"Stopped\. What is live is not what main says"),
+    ("not-arrived", r"Stopped\. The arrival test (?:did not pass|could not start): "),
     ("firewall-open", r"Stopped\. The database's firewall is not Azure's services only"),
     ("live-differs", r"What is in the zone is not what main says"),
     ("zone-wrong", r"no-dangling-names: (?:does not hold\.|not checked\.)"),
@@ -73,6 +74,9 @@ KINDS = {
                     "The claim `once` does not hold in this cloud's store, or nobody counted it lately. The run's log has the three numbers."),
     "live-differs": ("{workflow}: live is not what main says ({job})",
                      "Something was changed by hand, was switched off, or a deploy waits. Look at the run, then approve the deploy or start one."),
+    "not-arrived": ("{workflow}: what GitHub sends was not seen to arrive after a deploy ({job})",
+                    "After a deploy, a workflow that does nothing is started, and its news has to reach the receiver. It did not, or that could not be "
+                    "told. The run's log says which, and whether the new version should stay. Nothing was undone. It is over when a later deploy passes the test."),
     "firewall-open": ("{workflow}: the database's firewall lets in more than it has to",
                       "Azure's database for the receiver does not take Azure's own services only. Run the workflow by hand, step start, and look who changed it."),
     "zone-wrong": ("{workflow}: a check of the domain does not hold",

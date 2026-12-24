@@ -24,7 +24,9 @@ PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT 
             # The weekly import of the evidence, which opens a pull request as the App oplf-svg-import.
             "import.yml": ROOT / ".github/proposed/import.yml",
             # The watcher, which keeps one issue open for each problem, as the App oplf-svg-repair.
-            "watch.yml": ROOT / ".github/proposed/watch.yml"}
+            "watch.yml": ROOT / ".github/proposed/watch.yml",
+            # The workflow that does nothing, for the arrival test after a deploy of a receiver.
+            "probe.yml": ROOT / ".github/proposed/probe.yml"}
 # Each in the environment of its own name, and running its own folder's deploy.py.
 OWN = {"live.yml": "live", "live-aws.yml": "live-aws", "live-gcp.yml": "live-gcp"}
 # One cloud each: a job of one never holds an id of another.
@@ -50,6 +52,27 @@ SUPERSEDE = {
     "env": "GITHUB_TOKEN: ${{ github.token }}",
     "steps": CHECKOUT + "- run: python3 .github/scripts/superseded.py cancel",
 }
+# After a deploy that left its receiver on (bootstrap/scripts/arrived.py): probe may start workflows, and runs that one step. arrived
+# may only read the repo, and waits. Word for word, so neither has an environment, an identity, a secret or a concurrency group.
+CLOUD = {"live.yml": "azure", "live-aws.yml": "aws", "live-gcp.yml": "gcp"}
+PROBE = {
+    "needs": "deploy",
+    "if": "${{ needs.deploy.outputs.receiver == 'on' }}",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "5",
+    "permissions": "actions: write\ncontents: read",
+    "outputs": "number: ${{ steps.start.outputs.number }}",
+    "env": "GITHUB_TOKEN: ${{ github.token }}",
+    "steps": CHECKOUT + "- id: start\n  run: python3 bootstrap/scripts/arrived.py start",
+}
+ARRIVED = {
+    "needs": "probe",
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": "20",
+    "permissions": "contents: read",
+    "env": "PROBE_RUN: ${{ needs.probe.outputs.number }}",
+    "steps": CHECKOUT + "- run: python3 bootstrap/scripts/arrived.py wait ",
+}
 
 
 def block(text):
@@ -69,7 +92,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "sign-in.yml", "site.yml", "watch.yml"})
+        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "sign-in.yml", "site.yml", "watch.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -97,7 +120,7 @@ class Workflows(unittest.TestCase):
             if (file, name) in found:
                 folder = OWN[file]
                 self.assertEqual(job["environment"], folder)
-                self.assertTrue(job["steps"].endswith((f"- run: python3 {folder}/deploy/deploy.py apply", f'- run: python3 {folder}/deploy/deploy.py "$STEP"')))
+                self.assertTrue(job["steps"].endswith((f"- id: apply\n  run: python3 {folder}/deploy/deploy.py apply", f'- run: python3 {folder}/deploy/deploy.py "$STEP"')))
             # Only those workflows may name the step of the switch, and only from the list of its input.
             self.assertNotIn("deploy.py stop", "\n".join(job.values()))
         for file in OWN:
@@ -170,6 +193,8 @@ class Workflows(unittest.TestCase):
             tells = (file, name) == ("nightly-destroy.yml", "tell")
             if (file, name) in {(one, "supersede") for one in DEPLOYS}:
                 continue  # Held word for word in test_a_newer_push_cancels_what_waits_and_nothing_else.
+            if (file, name) in {(one, "probe") for one in CLOUD}:
+                continue  # Held word for word in test_after_a_deploy_a_real_delivery_is_waited_for.
             self.assertLessEqual(set(filter(None, job.get("permissions", "").split("\n"))), {"issues: write"} if tells else RIGHTS)
             # What another workflow would ask for cannot be seen here.
             self.assertNotIn("uses", job)
@@ -187,7 +212,7 @@ class Workflows(unittest.TestCase):
                 # identity, no secret, no concurrency group, and one step after the checkout.
                 self.assertEqual(jobs["supersede"], SUPERSEDE)
                 self.assertNotIn("needs", jobs["supersede"])
-                self.assertEqual(self.texts[file].count("actions: write"), 1)
+                self.assertEqual(self.texts[file].count("actions: write"), 2 if file in CLOUD else 1)
                 self.assertEqual(self.texts[file].count("superseded.py cancel"), 1)
                 # Every job that deploys checks first, right after the checkout and before anything else; a job that a person
                 # starts (stop, start) never does, so that a merge never stops it.
@@ -219,6 +244,23 @@ class Workflows(unittest.TestCase):
                     self.assertIn("github.run_id", block(self.workflows[file]["concurrency"])["group"])
                 self.assertNotIn("concurrency", jobs["supersede"])
 
+    def test_after_a_deploy_a_real_delivery_is_waited_for(self):
+        for file, workflow in self.workflows.items():
+            jobs = {name: block(text) for name, text in block(workflow["jobs"]).items()}
+            with self.subTest(file=file):
+                if file not in CLOUD:
+                    self.assertNotIn("arrived.py", self.texts[file])
+                    continue
+                self.assertEqual(jobs["probe"], PROBE)
+                self.assertEqual(jobs["arrived"], ARRIVED | {"steps": ARRIVED["steps"] + CLOUD[file]})
+                # The word that starts it is the deploy's own, from the step that asked the receiver.
+                self.assertEqual(jobs["deploy"]["outputs"], "receiver: ${{ steps.apply.outputs.receiver }}")
+                self.assertEqual(self.texts[file].count("arrived.py"), 2)
+
+    def test_the_probe_does_nothing(self):
+        self.assertEqual(self.texts["probe.yml"], 'name: probe\n\non:\n  workflow_dispatch:\n\npermissions: {}\n\njobs:\n  nothing:\n'
+                         '    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: "true"\n')
+
     def test_a_token_is_only_for_jobs_in_an_environment(self):
         found = {file: set() for file in self.workflows}
         for file, name, job, _ in self.each_job():
@@ -229,7 +271,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 

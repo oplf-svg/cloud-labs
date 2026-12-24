@@ -1,0 +1,191 @@
+"""arrived.py against pretended receivers, a pretended GitHub and a pretended clock. Nothing real is called."""
+
+import contextlib
+import io
+import json
+import pathlib
+import tempfile
+import unittest
+
+import arrived
+from arrived import ABSENT, BROKEN, CALL, DONE, KEEP, OFF, SEEN, SILENT, UNDO
+
+RECEIVERS = json.loads(arrived.RECEIVERS.read_text())
+RUN = 51660011276
+
+
+def listed(*runs):
+    """A receiver's /live.json, in the form that it really has: the newest first."""
+    return json.dumps({"repository": arrived.REPO, "source": "webhook", "runs": [
+        {"run": number, "attempt": 1, "workflow": "probe", "event": "workflow_dispatch", "status": status, "conclusion": None, "created_at": f"2026-12-24T20:{59 - place}:00Z"}
+        for place, (number, status) in enumerate(runs)]}).encode()
+
+
+BEFORE = (51660011000, "completed")
+
+
+class World:
+    """The clock, and each receiver: what it answers from which second on, as (seconds, status, body) or (seconds, an exception)."""
+
+    def __init__(self, **clouds):
+        self.now, self.asked, self.clouds = 0, [], {cloud: [(0, 200, listed(BEFORE))] for cloud in RECEIVERS} | clouds
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+    def clock(self):
+        return self.now
+
+    def send(self, method, url, headers=None, body=None):
+        (cloud,) = [cloud for cloud, address in RECEIVERS.items() if url == f"{address}/live.json"]
+        assert (method, body) == ("GET", None) and "Authorization" not in headers
+        self.asked.append(cloud)
+        _, answer, *more = [step for step in self.clouds[cloud] if step[0] <= self.now][-1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, {}, more[0] if more else b""
+
+    def wait(self, cloud="aws", run=str(RUN)):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = arrived.main(["wait", cloud], {"PROBE_RUN": run}, self.send, self.sleep, self.clock)
+        return code, out.getvalue()
+
+
+def has(status="completed", since=0):
+    return [(0, 200, listed(BEFORE)), (since, 200, listed((RUN, status), BEFORE))]
+
+
+class Wait(unittest.TestCase):
+    def test_it_ends_when_the_runs_end_is_there(self):
+        world = World(aws=[*has("queued", 10), *has("completed", 40)[1:]])
+        code, out = world.wait()
+        self.assertEqual((code, world.now, set(world.asked)), (0, 45, {"aws"}), out)
+        self.assertIn("arrived, up to the run's end", out)
+
+    def test_each_cloud_is_asked_at_its_own_address(self):
+        for cloud in RECEIVERS:
+            world = World(**{cloud: has()})
+            self.assertEqual((world.wait(cloud)[0], world.asked), (0, [cloud]))
+
+    def test_a_version_that_stores_nothing_is_to_be_undone(self):
+        for others in ({"azure": has(), "gcp": has()}, {"gcp": has("queued")}, {"azure": [(0, 500)], "gcp": has()}):
+            world = World(**others)
+            code, out = world.wait()
+            self.assertEqual((code, world.now), (1, 600))
+            self.assertIn("Stopped. The arrival test did not pass: What GitHub sent arrived at another receiver, and not here. If this deploy changed the receiver, the new version should not stay: ", out)
+            self.assertIn("start the job probe again", out)
+
+    def test_a_list_that_cannot_be_read_is_red_and_the_owner_looks(self):
+        for broken in ((0, 500), (0, 200, b"<html>"), (0, 200, b"{}"), (0, 502)):
+            code, out = World(aws=[broken], azure=has()).wait()
+            self.assertEqual(code, 1)
+            self.assertIn("This receiver's list cannot be read", out)
+            self.assertNotIn("should not stay", out)
+
+    def test_github_that_sends_nothing_blames_no_version(self):
+        code, out = World().wait()
+        self.assertEqual(code, 1)
+        self.assertIn("arrived at no receiver, so the trouble may be GitHub's. This does not show for sure that the new version is at fault. Nothing was undone.", out)
+
+    def test_a_receiver_that_is_off_or_was_stopped_blames_no_version(self):
+        for status in (429, 404, 403):
+            code, out = World(aws=[(0, 200, listed(BEFORE)), (100, status)], azure=has(), gcp=has()).wait()
+            self.assertEqual(code, 1)
+            self.assertIn("off, was stopped", out)
+            self.assertNotIn("should not stay", out)
+
+    def test_no_answer_blames_no_version(self):
+        code, out = World(aws=[(0, OSError("https://secret.example"))], azure=has()).wait()
+        self.assertEqual(code, 1)
+        self.assertIn("Nobody answers", out)
+        self.assertNotIn("secret", out)
+        self.assertNotIn("should not stay", out)
+
+    def test_right_after_a_deploy_it_may_still_wake(self):
+        code, _ = World(aws=[(0, 503), (30, OSError()), (60, 200, listed((RUN, "completed"), BEFORE))]).wait()
+        self.assertEqual(code, 0)
+
+    def test_the_last_moment_counts(self):
+        self.assertEqual(World(aws=has(since=600), azure=has()).wait()[0], 0)
+        self.assertEqual(World(aws=has(since=601), azure=has()).wait()[0], 1)
+        # Also what arrives while the others are asked.
+        world, answers = World(), iter([ABSENT, DONE])
+        world.now = 1
+        self.assertEqual(arrived.wait(lambda: next(answers), [lambda: DONE], world.sleep, iter([0, 600]).__next__), (DONE, [DONE]))
+
+    def test_without_a_run_to_wait_for_it_is_red(self):
+        for run in ("", "0", "-1", "7x", "7\n8", " 7"):
+            world = World(aws=has())
+            code, out = world.wait(run=run)
+            self.assertEqual((code, world.asked), (1, []))
+            self.assertIn("Stopped. The arrival test did not pass: nobody said which run", out)
+
+    def test_the_log_holds_no_address(self):
+        for world in (World(), World(aws=has()), World(aws=[(0, 500)], azure=has())):
+            self.assertNotRegex(world.wait()[1], r"https?:|\.on\.aws|\.run\.app|containerapps")
+
+
+class Decide(unittest.TestCase):
+    def test_every_case(self):
+        for here, others, wanted in (
+                (DONE, [], KEEP), (DONE, [ABSENT, ABSENT], KEEP),
+                (SEEN, [SEEN, ABSENT], KEEP), (SEEN, [ABSENT, ABSENT], KEEP), (SEEN, [DONE, SEEN], CALL), (SEEN, [SEEN, OFF], CALL), (SEEN, [], CALL),
+                (OFF, [DONE, DONE], CALL), (SILENT, [DONE, DONE], CALL), (OFF, [ABSENT, ABSENT], CALL),
+                (ABSENT, [DONE, OFF], UNDO), (ABSENT, [BROKEN, SEEN], UNDO), (BROKEN, [DONE, DONE], CALL),
+                (ABSENT, [ABSENT, ABSENT], CALL), (ABSENT, [ABSENT, SILENT], CALL), (ABSENT, [OFF, BROKEN], CALL), (BROKEN, [ABSENT, ABSENT], CALL), (ABSENT, [], CALL)):
+            with self.subTest(here=here, others=others):
+                self.assertEqual(arrived.decide(here, others)[0], wanted)
+
+    def test_it_blames_github_only_when_all_have_said_no(self):
+        self.assertIn("GitHub's", arrived.decide(ABSENT, [ABSENT, ABSENT])[1])
+        for others in ([ABSENT, OFF], [SILENT, ABSENT], []):
+            self.assertNotIn("GitHub's", arrived.decide(ABSENT, others)[1])
+
+
+class Start(unittest.TestCase):
+    def start(self, answer, **env):
+        self.asked = []
+
+        def send(*args):
+            self.asked.append(args)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(out):
+            output = pathlib.Path(folder) / "output"
+            code = arrived.main(["start"], {"GITHUB_TOKEN": "a-token-never-printed", "GITHUB_OUTPUT": str(output)} | env, send)
+            wrote = output.read_text() if output.exists() else ""
+        self.assertNotIn("a-token", out.getvalue())
+        return code, wrote, out.getvalue()
+
+    def test_the_run_that_github_names(self):
+        code, wrote, _ = self.start((200, {}, json.dumps({"workflow_run_id": RUN, "run_url": "u", "html_url": "h"}).encode()))
+        self.assertEqual((code, wrote), (0, f"number={RUN}\n"))
+        ((method, url, headers, body),) = self.asked
+        self.assertEqual((method, url), ("POST", "https://api.github.com/repos/oplf-svg/cloud-labs/actions/workflows/probe.yml/dispatches"))
+        self.assertEqual(json.loads(body), {"ref": "main", "return_run_details": True})
+        self.assertEqual(headers["Authorization"], "Bearer a-token-never-printed")
+
+    def test_anything_else_is_red_and_names_no_run(self):
+        for answer in ((204, {}, b""), (403, {}, b""), (404, {}, b""), (200, {}, b""), (200, {}, b"[]"), (200, {}, b"{}"), (200, {}, b'{"workflow_run_id": "7"}'),
+                       (200, {}, b'{"workflow_run_id": true}'), (200, {}, b'{"workflow_run_id": 0}'), OSError("https://secret.example")):
+            with self.subTest(answer=answer):
+                code, wrote, out = self.start(answer)
+                self.assertEqual((code, wrote), (1, ""))
+                self.assertRegex(out, r"\AStopped\. The arrival test could not start: GitHub ")
+                self.assertNotIn("secret", out)
+
+    def test_without_a_token_nothing_is_asked(self):
+        self.assertEqual(self.start((200, {}, b""), GITHUB_TOKEN="")[0], 1)
+        self.assertEqual(self.asked, [])
+
+    def test_any_other_words_are_refused(self):
+        for argv in ([], ["wait"], ["wait", "moon"], ["start", "aws"], ["stop"]):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(arrived.main(argv, {}, self.fail), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -236,6 +236,9 @@ def where(url):
     return f"{parts.netloc.split('.')[0]} /{'/'.join(shown)}"
 
 
+READY_TRIES, READY_PAUSE = 41, 15
+
+
 def service_url(env):
     return f"https://run.googleapis.com/v2/projects/{env['GCP_LIVE_PROJECT_ID']}/locations/{REGION}/services/{SERVICE}"
 
@@ -244,6 +247,18 @@ def standing(google, env):
     """The service's ingress: None where there is no service."""
     found = google("GET", service_url(env), missing=True)
     return None if found is None else found.get("ingress", "")
+
+
+def newest_answers(google, env, sleep):
+    """Waits until the version that this deploy made is the one that answers. Until it is ready, or if it never is, Cloud Run lets the
+    one before it go on, and that one would pass every question that is asked here."""
+    for left in reversed(range(READY_TRIES)):
+        service = google("GET", service_url(env))
+        if not service.get("reconciling") and service.get("latestCreatedRevision") and service["latestCreatedRevision"] == service.get("latestReadyRevision"):
+            return
+        if left:
+            sleep(READY_PAUSE)
+    raise Stop("The newest version did not become ready in ten minutes, so the one before it may still answer. Look at its logs in Google Cloud.")
 
 
 def describe(state):
@@ -634,9 +649,15 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             address = terraform.apply()
             state = standing(google, env)
             print(f"{SERVICE}: {describe(state)}", flush=True)
+            if state == PUBLIC:
+                newest_answers(google, env, sleep)
             if not as_a_stranger(address, state, send, sleep):
                 # Red only after both lines are printed. Nothing more is printed: the lines say what was wrong.
                 return 1
+            # On, and right to strangers: bootstrap/scripts/arrived.py now looks whether what GitHub sends gets in.
+            if state == PUBLIC:
+                with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    output.write("receiver=on\n")
     except (Stop, Unusable, once.Broken) as problem:
         print(f"Stopped. {problem}")
         return 1

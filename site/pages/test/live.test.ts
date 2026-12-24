@@ -209,6 +209,15 @@ describe("what the page says", () => {
     }
   });
 
+  it("says that a deploy started probe, and that a person started any other run by hand", () => {
+    const run = { id: "7", event: "workflow_dispatch", result: "success", attempt: 1, created: "2026-12-01T06:00:00Z", started: "2026-12-01T06:00:00Z", updated: "2026-12-01T06:00:10Z" } as const;
+    const runs = [{ ...run, workflow: "probe" }, { ...run, id: "8", workflow: "live-aws" }] as const;
+    const how = (lang: "en" | "es" | "fr") => view({ asked: "2026-12-01T07:00:00Z", runs: runs.map((one) => ({ ...one })), states: {}, full: false }, [], lang, WORDS[lang]).rows.map((row) => row.how);
+    expect(how("en")).toEqual(["a deploy", "a person"]);
+    expect(how("es")).toEqual(["un despliegue", "una persona"]);
+    expect(how("fr")).toEqual(["un déploiement", "une personne"]);
+  });
+
   it("names a run that was tried twice, and a workflow that is off", () => {
     const words = WORDS.en;
     const shown = view({ asked: AT, runs: [run({ id: "6", attempt: 2, result: "failure" })], states: { "nightly-destroy": "disabled_inactivity", site: "active" }, full: false }, EXPECTED, "en", words);
