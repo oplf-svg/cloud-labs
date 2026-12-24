@@ -263,7 +263,11 @@ class Waits(unittest.TestCase):
             github = GitHub(self.CLOCK, ("push", 2, {"deploy": "skipped", "deploy-aws": "skipped"} | more), ("push", 40, {"deploy": "cancelled"}), waiting=[("check", 1)])
             github.runs[1][0]["updated_at"], github.runs[2][0]["updated_at"] = ago(1), ago(2)
             self.assertEqual([(one["since"], one["young"]) for one in github.look()["problems"] if one["kind"] == "waits-for-owner"], [(ago(40), False)])
-        # But one that ended before the next push did not see it, and one without deploys never asks.
+        # One whose build was red never asked either, even if the push that mends it came long after it had ended.
+        github = GitHub(self.CLOCK, ("push", 5, {"build": "Stopped. Busy.", "deploy": "skipped"}), ("push", 40, {"deploy": "cancelled"}), waiting=[("check", 1)])
+        github.runs[1][0]["updated_at"], github.runs[2][0]["updated_at"] = ago(4), ago(5)
+        self.assertEqual([(one["since"], one["young"]) for one in github.look()["problems"] if one["kind"] == "waits-for-owner"], [(ago(40), False)])
+        # But one that ended well before the next push did not see it, and one without deploys never asks.
         self.assertEqual(look(("push", 5, "skipped", 4), ("push", 40, "cancelled", 5)), [(ago(1), True)])
         github = GitHub(self.CLOCK, ("push", 2, {"build": "success"}), ("push", 40, {"deploy": "cancelled"}), waiting=[("check", 1)])
         github.runs[1][0]["updated_at"], github.runs[2][0]["updated_at"] = ago(1), ago(2)
@@ -447,6 +451,15 @@ class Tell(unittest.TestCase):
             self.assertEqual([issue["state"] for issue in issues.issues.values()], ["closed"])
             told([one], issues)
             self.assertEqual([issue["state"] for issue in issues.issues.values()], ["closed", "open"])
+
+    def test_a_run_that_was_told_of_is_not_told_of_again_after_the_watcher_closed_it(self):
+        issues = Issues()
+        told([self.RED], issues)
+        told([], issues, green=[(self.RED["workflow"], self.RED["job"])])
+        self.assertEqual([issue["state"] for issue in issues.issues.values()], ["closed"])
+        for days in (0, 3):
+            told([self.RED], issues, days=days)
+            self.assertEqual(len(issues.issues), 1)
 
     def test_a_wait_that_was_answered_is_over_even_if_another_begins(self):
         issues = Issues()

@@ -231,11 +231,11 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
         if name in waiting:
             # A newer push takes the place of a run that waits, and the owner is waited for all along: so it counts from the first of
             # them in a row. One that was cancelled before the next began was not replaced, but stopped by somebody. One that skipped
-            # its deploys because a newer push was there already never asked, so nobody answered.
+            # its deploys, because a newer push was there already or its build was red, never asked, so nobody answered.
             first = min(waiting[name], key=lambda run: moment(run["created_at"]))
             for run in pushes:
                 if moment(run["created_at"]) < moment(first["created_at"]):
-                    if moment(run["updated_at"]) < moment(first["created_at"]):
+                    if moment(run["updated_at"]) < moment(first["created_at"]) and run["conclusion"] != "failure":
                         break
                     if run["conclusion"] == "cancelled":
                         waiting[name].append(run)
@@ -391,9 +391,9 @@ OVER = "\nClosed by `.github/scripts/watch.py`: this is over.\n"
 
 
 def told_already(one, closed, today):
-    """A person closed the issue about this very run; or, if it is about no single run, closed it today."""
+    """The issue about this very run was closed; or, if it is about no single run, a person closed it today."""
     if one["kind"] in ASKED or not one["runs"]:
-        return any(str(issue["closed_at"])[:10] == today for issue in closed.get(key(one), ()))
+        return any(str(issue["closed_at"])[:10] == today and OVER not in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
     return any(f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
 
 
@@ -407,7 +407,7 @@ def tell(found, call, app, now):
     for state, listed in zip((mine, closed), lists):
         for issue in listed:
             mark = MARK.match(str(issue.get("body")).replace("\r\n", "\n"))
-            if issue["user"]["login"] == app and "pull_request" not in issue and mark and (state is mine or OVER not in issue["body"].replace("\r\n", "\n")):
+            if issue["user"]["login"] == app and "pull_request" not in issue and mark:
                 state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else issue)
     # What is said in the issue about a wait gets no second one, but one that is open already stays until its check is green.
     folded = {(kind, one["workflow"]) for one in found["problems"] if not one["young"] for kind in one["also"]}
