@@ -122,7 +122,7 @@ def problem(kind, workflow, job="", since="", runs=(), also=(), pull=0, young=Fa
 def results(name, clock, runs, jobs, log):
     """{job: (green, when it ended, first moment and numbers of its red runs in a row, kinds)} from the newest runs of one workflow,
     either those that the clock started or the others. What was skipped, replaced or is not over says nothing."""
-    found, done = {}, set()
+    found, done, unsure = {}, set(), set()
     for place, run in enumerate(runs[:RUNS]):
         if run["conclusion"] == "startup_failure":
             entries = [("", "failure", run["updated_at"], 0, True)]
@@ -134,13 +134,15 @@ def results(name, clock, runs, jobs, log):
             if job in done or conclusion in (None, "skipped", "neutral"):
                 continue
             # GitHub calls a job cancelled that ran out of its time, too. One that never began only waited, and one that a newer run
-            # follows was replaced. But one that had begun leaves it open how things stand, so nothing older makes it green.
+            # follows was replaced. But one that had begun leaves it open how things stand, so nothing older makes it green; an
+            # older red still counts.
             if conclusion == "cancelled" and not clock and (place or not began):
                 if began:
-                    done.add(job)
+                    unsure.add(job)
                 continue
             if conclusion == "success":
-                found.setdefault(job, {"green": True, "ended": ended, "started": run["run_started_at"]})
+                if job not in unsure:
+                    found.setdefault(job, {"green": True, "ended": ended, "started": run["run_started_at"]})
                 done.add(job)
                 continue
             if job not in found:
@@ -228,13 +230,17 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
         clock, other = results(name, True, by_clock, jobs, log), results(name, False, others, jobs, log)
         if name in waiting:
             # A newer push takes the place of a run that waits, and the owner is waited for all along: so it counts from the first of
-            # them in a row. One that was cancelled before the next began was not replaced, but stopped by somebody.
+            # them in a row. One that was cancelled before the next began was not replaced, but stopped by somebody. One that skipped
+            # its deploys because a newer push was there already never asked, so nobody answered.
             first = min(waiting[name], key=lambda run: moment(run["created_at"]))
             for run in pushes:
                 if moment(run["created_at"]) < moment(first["created_at"]):
-                    if run["conclusion"] != "cancelled" or moment(run["updated_at"]) < moment(first["created_at"]):
+                    if moment(run["updated_at"]) < moment(first["created_at"]):
                         break
-                    waiting[name].append(run)
+                    if run["conclusion"] == "cancelled":
+                        waiting[name].append(run)
+                    elif {job["conclusion"] for job in jobs(run["id"]) if job["name"].startswith("deploy")} != {"skipped"}:
+                        break
                     first = run
         for job in sorted(set(clock) | set(other)):
             if name in TOLD_BY_ITSELF and job not in ("", TOLD_BY_ITSELF[name]):
@@ -381,8 +387,11 @@ def body(one, since, said):
     return "\n".join(lines + ["", "Written by `.github/scripts/watch.py`. It closes this issue when it finds that this is over."]) + "\n"
 
 
+OVER = "\nClosed by `.github/scripts/watch.py`: this is over.\n"
+
+
 def told_already(one, closed, today):
-    """The issue about this very run was closed; or, if it is about no single run, it was closed today."""
+    """A person closed the issue about this very run; or, if it is about no single run, closed it today."""
     if one["kind"] in ASKED or not one["runs"]:
         return any(str(issue["closed_at"])[:10] == today for issue in closed.get(key(one), ()))
     return any(f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
@@ -398,7 +407,7 @@ def tell(found, call, app, now):
     for state, listed in zip((mine, closed), lists):
         for issue in listed:
             mark = MARK.match(str(issue.get("body")).replace("\r\n", "\n"))
-            if issue["user"]["login"] == app and "pull_request" not in issue and mark:
+            if issue["user"]["login"] == app and "pull_request" not in issue and mark and (state is mine or OVER not in issue["body"].replace("\r\n", "\n")):
                 state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else issue)
     # What is said in the issue about a wait gets no second one, but one that is open already stays until its check is green.
     folded = {(kind, one["workflow"]) for one in found["problems"] if not one["young"] for kind in one["also"]}
@@ -427,7 +436,7 @@ def tell(found, call, app, now):
     for name, issues in mine.items():
         kind, workflow, job, _ = name.split("|")
         for issue, _, _ in issues if (kind in found["looked"] if kind in ASKED else (workflow, job) in green) else ():
-            call("PATCH", f"/issues/{issue['number']}", {"state": "closed", "state_reason": "completed"}, 200)
+            call("PATCH", f"/issues/{issue['number']}", {"state": "closed", "state_reason": "completed", "body": issue["body"].replace("\r\n", "\n") + OVER}, 200)
             print(f"Closed issue {issue['number']}.")
     if opened > NEW:
         raise Stop(f"{opened - NEW} more problems than the {NEW} issues that one run may open.")
