@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import DOMAIN from "../../packages/core/data/domain.json";
 import PLACES from "../../packages/core/data/places.json";
 import RECEIVERS from "../../packages/core/data/receivers.json";
 import { CLOUDS, MOST, PLACEHOLDERS, checkReceivers, filterLive, isFullLive, readAtOf, receiverFor } from "../src/live/receiver.ts";
@@ -23,6 +24,12 @@ describe("L1, each copy reads its own cloud's receiver", () => {
     expect(receiverFor("oplf-cloud-labs.web.app")).toBe(PLACES.gcp === "oplf-cloud-labs.web.app" ? RECEIVERS.gcp : null);
     for (const host of ["localhost", "127.0.0.1", `x.${PLACES.azure}`, PLACES.azure.toUpperCase(), "", "off"]) expect(receiverFor(host), host).toBeNull();
     expect(new Set(Object.values(RECEIVERS)).size).toBe(3);
+  });
+
+  it("picks it by the copy's own name under the domain too, but not by the domain itself, which any copy may answer", () => {
+    expect(CLOUDS.map((cloud) => receiverFor(`${DOMAIN.copies[cloud]}.${DOMAIN.domain}`))).toEqual(CLOUDS.map((cloud) => (PLACES[cloud] === "off" ? null : RECEIVERS[cloud])));
+    expect(receiverFor("aws.oplf.dev")).toBe(RECEIVERS.aws);
+    for (const host of [DOMAIN.domain, `www.${DOMAIN.domain}`, `x.aws.${DOMAIN.domain}`, `aws.${DOMAIN.domain}.example.com`, "aws", "AWS.oplf.dev"]) expect(receiverFor(host), host).toBeNull();
   });
 
   it("reads a receiver's answer through the same filter as GitHub's, newest first", () => {
