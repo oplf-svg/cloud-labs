@@ -134,8 +134,8 @@ def read_settings(path=SETTINGS):
     except ValueError:
         raise Stop("live-aws.json is not JSON.") from None
     names = {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"}
-    if not isinstance(settings, dict) or set(settings) != names:
-        raise Stop("live-aws.json does not have exactly its four names.")
+    if not isinstance(settings, dict) or set(settings) - {"rehearsal"} != names:
+        raise Stop("live-aws.json does not have exactly its four names, and rehearsal only for a rehearsal of the undo.")
     image = settings["image"]
     if image is not None:
         if not isinstance(image, dict) or set(image) != {"digest", "commit"}:
@@ -148,6 +148,13 @@ def read_settings(path=SETTINGS):
     for name, most in (("stop_after_requests_in_5_minutes", 100_000), ("stop_after_requests_in_a_day", 1_000_000)):
         if type(settings[name]) is not int or not 1 <= settings[name] <= most:
             raise Stop(f"{name} has to be a whole number from 1 to {most}.")
+    if "rehearsal" in settings:
+        ordered = settings["rehearsal"]
+        if not isinstance(ordered, dict) or set(ordered) != {"number", "digest"} or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999:
+            raise Stop("rehearsal in live-aws.json has to be a number from 1 to 999 and the image's digest.")
+        # Left behind when the image changes, it would have a real release taken back.
+        if not settings["on"] or ordered["digest"] != image["digest"]:
+            raise Stop("The rehearsal in live-aws.json is for another image, or the receiver is off. Take it out.")
     return settings
 
 
@@ -688,6 +695,10 @@ def changes(plan):
 
 
 def prepare(token, env, run, work, settings, lock):
+    if "rehearsal" in settings:
+        # The watcher looks for the first words, and says that what follows is a rehearsal (.github/scripts/watch.py).
+        print(f"This is rehearsal {settings['rehearsal']['number']} of the undo: the same program becomes a new version. After the deploy the "
+              "arrival test takes what GitHub sends for missing, and while the variable UNDO is on, the undo goes back to the version before.")
     keys, aws = sign_in_to_aws(token, env, run, work)
     zipped = package(settings["image"], env, run, work)
     # Terraform asks AWS with the same role, for its own state and the resources.

@@ -190,7 +190,17 @@ class Settings(unittest.TestCase):
 
     def test_the_one_in_the_repo_is_read(self):
         # Its values change with the release (the image, then on), so only that it is one that a deploy takes.
-        self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
+        self.assertEqual(set(deploy.read_settings()) - {"rehearsal"}, {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
+
+    def test_a_rehearsal_names_its_number_and_the_image_that_is_live(self):
+        good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
+        right = good | {"rehearsal": {"number": 1, "digest": DIGEST}}
+        self.assertEqual(self.read(right), right)
+        # One that was left behind when the image changed would have a real release taken back.
+        for wrong in ({"image": {"digest": "sha256:" + "9" * 64, "commit": COMMIT}}, {"on": False}, {"rehearsal": None}, {"rehearsal": True}, {"rehearsal": 1},
+                      *({"rehearsal": right["rehearsal"] | more} for more in ({"number": 0}, {"number": True}, {"number": "1"}, {"number": 1000}, {"digest": None}, {"why": "x"}))):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(deploy.Stop, "rehearsal"):
+                self.read(right | wrong)
 
     def test_wrong_ones_are_refused(self):
         good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
@@ -606,6 +616,16 @@ class Apply(unittest.TestCase):
             for lock in (True, False):
                 with self.assertRaisesRegex(deploy.Stop, "What main says was undone"):
                     deploy.prepare("t", ENV, None, None, ON, lock)
+
+    def test_the_look_says_that_a_rehearsal_is_what_gets_approved(self):
+        terraform = mock.Mock()
+        terraform.return_value.plan.return_value = plan()
+        for settings, said in ((ON, False), (ON | {"rehearsal": {"number": 1, "digest": DIGEST}}, True)):
+            out = io.StringIO()
+            with redirect_stdout(out), mock.patch.object(deploy, "Terraform", terraform), mock.patch.object(deploy, "package", lambda *a: "zip"), \
+                    mock.patch.object(deploy, "sign_in_to_aws", lambda *a: ({}, found_or_none(World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])))):
+                deploy.prepare("t", ENV, None, None, settings, False)
+            self.assertEqual(bool(re.search(r"(?m)^This is rehearsal 1 of the undo: ", out.getvalue())), said)
 
     def test_a_deploy_that_switches_on_waits_like_a_start(self):
         for standing, calls, code in ((0, 300_001, 1), (0, 0, 0), (5, 300_001, 0)):

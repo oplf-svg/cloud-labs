@@ -59,6 +59,8 @@ SENTENCES = (
 )
 # A run that a newer one replaced: its job is red on purpose, and the newer run says how it stands.
 REPLACED = r"Run \d+ of this workflow, started by a newer push to main, exists;"
+# A rehearsal of the undo (live-aws/live-aws.json) is red on purpose in these two ways. Any other red of it is a real one.
+REHEARSED, ON_PURPOSE = r"This is rehearsal \d+ of the undo: ", {"not-arrived", "undone"}
 # A red job may give several reasons, each on a line that starts so. One that is not known does not hide behind one that is.
 REASON = r"Stopped(?:\. | by )"
 ELSEWHERE = {"package-notice", "waits-for-owner"}
@@ -83,6 +85,9 @@ KINDS = {
     "undone": ("{workflow}: a bad release was undone, and main still names it",
                "The deploy brought a version that did not work, and the pointer went back to the one before. Nothing is deployed until a pull "
                "request changes the image or the settings. The run's log names both versions."),
+    "rehearsal": ("{workflow}: a rehearsal of the undo, no real failure ({job})",
+                  "`live-aws/live-aws.json` orders a rehearsal: the arrival test is told to fail, and the undo has to go back to the version before. It is "
+                  "over when a pull request has taken the rehearsal out again and its deploy is green."),
     "undo-failed": ("{workflow}: going back to the version before did not work ({job})",
                     "A release had to be undone, and that failed or did not help. Nothing more is done by itself: look at the receiver now."),
     "firewall-open": ("{workflow}: the database's firewall lets in more than it has to",
@@ -123,6 +128,8 @@ def reasons(log):
     found = {kind for kind, sentence in SENTENCES for line in lines if re.match(sentence, line)}
     if any(re.match(REASON, line) and not any(re.match(sentence, line) for _, sentence in SENTENCES) for line in lines):
         found.add("unknown")
+    if any(re.match(REHEARSED, line) for line in lines):
+        found = {"rehearsal" if kind in ON_PURPOSE else kind for kind in found}
     return sorted(found)
 
 

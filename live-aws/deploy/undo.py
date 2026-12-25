@@ -85,7 +85,7 @@ def not_arrived(run, this_run, ask):
     receivers = json.loads(arrived.RECEIVERS.read_text(encoding="utf-8"))
     if arrived.look(receivers["aws"], int(this_run), ask) not in (arrived.SEEN, arrived.DONE):
         return None
-    here = arrived.look(receivers["aws"], int(run), ask)
+    here = arrived.look_after_deploy("aws", receivers["aws"], int(run), ask)
     answer, why = arrived.decide(here, [arrived.look(address, int(run), ask) for cloud, address in receivers.items() if cloud != "aws"])
     return why if answer == arrived.UNDO else None
 
@@ -130,6 +130,8 @@ def main(env=os.environ, run=subprocess.run, send=answer, deliver=None, ask=arri
         if env.get("DEPLOY") == "success" and env.get("ARRIVED") == "success":
             print("Nothing to undo: the deploy and the arrival test are green.")
             return 0
+        if arrived.rehearsal("aws"):
+            print(f"This is rehearsal {arrived.rehearsal('aws')} of the undo: GitHub's news of the probe is taken for missing here. All the rest is real.")
         address = json.loads(arrived.RECEIVERS.read_text(encoding="utf-8"))["aws"]
         if not deploy.ADDRESS.fullmatch(address):
             raise Failed("The receiver's address in the repo is not a function's address in London.")

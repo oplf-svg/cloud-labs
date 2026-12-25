@@ -12,6 +12,9 @@ If the run is not there in time, the two other receivers are asked. One that has
 trouble may be GitHub's, and going back to an earlier version would repair nothing. A receiver that is off, or that the automatic stop
 took off, is no fault of the new version either. In doubt the answer is to call the owner.
 
+In a rehearsal of the undo, which only live-aws/live-aws.json on main can order, one thing is made up: what did arrive on AWS is taken
+for missing. The log says so. After the undo nothing is made up.
+
 What it cannot see: a loss that happens only under load, or only for other runs. lost.py finds that the next morning. The log is
 public, so it prints its own words and the run's number, never an address or what was answered.
 """
@@ -31,6 +34,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "live" / "deploy"))
 import shown  # noqa: E402
 
+SETTINGS = ROOT / "live-aws" / "live-aws.json"
 RECEIVERS = ROOT / "site" / "packages" / "core" / "data" / "receivers.json"
 REPO = "oplf-svg/cloud-labs"
 START = f"https://api.github.com/repos/{REPO}/actions/workflows/probe.yml/dispatches"
@@ -103,6 +107,21 @@ def look(address, run, ask=send):
     return DONE if found[run][1] == "completed" else SEEN
 
 
+def rehearsal(cloud):
+    """The number of the rehearsal of the undo that this commit orders on this cloud, or None. Only for the image that it names."""
+    if cloud != "aws":
+        return None
+    settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    ordered = settings.get("rehearsal")
+    return ordered["number"] if ordered and ordered["digest"] == (settings["image"] or {}).get("digest") else None
+
+
+def look_after_deploy(cloud, address, run, ask=send):
+    """look, but in a rehearsal what is there counts as missing. Any real trouble stays what it is."""
+    found = look(address, run, ask)
+    return ABSENT if found in (DONE, SEEN) and rehearsal(cloud) else found
+
+
 def wait(here, others, sleep=time.sleep, clock=time.monotonic):
     """(here, others): what each said last. here and others are asked by calling them. Ends as soon as the run's end is here."""
     end = clock() + WAIT
@@ -167,7 +186,13 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
         return 1
     run, cloud = int(env["PROBE_RUN"]), argv[1]
     print(f"Waiting for run {run} in the list of the receiver on {cloud}.", flush=True)
-    here, *others = [lambda address=receivers[one]: look(address, run, ask) for one in (cloud, *(one for one in receivers if one != cloud))]
+    if argv[0] == "wait" and rehearsal(cloud):
+        print(f"This is rehearsal {rehearsal(cloud)} of the undo: what arrives here is taken for missing, for the whole ten minutes.", flush=True)
+
+    def here():
+        # After an undo nothing is made up any more.
+        return look(receivers[cloud], run, ask) if argv[0] == "again" else look_after_deploy(cloud, receivers[cloud], run, ask)
+    others = [lambda address=address: look(address, run, ask) for one, address in receivers.items() if one != cloud]
     answer, why = decide(*wait(here, others, sleep, clock))
     if answer == KEEP:
         print(why)

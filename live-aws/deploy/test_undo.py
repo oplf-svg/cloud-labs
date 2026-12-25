@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -27,7 +28,7 @@ def listed(*runs):
 
 
 class Undo(unittest.TestCase):
-    def go(self, note=MOVED, version="4", answers=None, lists=None, moved_meanwhile=False, stuck=False, hiccups=None, lingers=0, after=None, subject=deploy.UNDO_SUBJECT, weights=None, **env):
+    def go(self, note=MOVED, version="4", answers=None, lists=None, moved_meanwhile=False, stuck=False, rehearsal=None, hiccups=None, lingers=0, after=None, subject=deploy.UNDO_SUBJECT, weights=None, **env):
         """answers: what a stranger gets, by signed or not, until the pointer moves; after: from then on. lists: what each cloud's list says."""
         self.pointer = {"FunctionVersion": version, "RevisionId": "r1", "Description": note} | ({"RoutingConfig": {"AdditionalVersionWeights": weights}} if weights else {})
         self.commands, self.asked, self.since = [], 0, 0
@@ -78,10 +79,14 @@ class Undo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, redirect_stdout(out):
             output = pathlib.Path(folder) / "output"
             output.touch()
+            # Never the repo's own file, which may name a rehearsal on the day of one.
+            settings = pathlib.Path(folder) / "live-aws.json"
+            settings.write_text(json.dumps({"image": {"digest": "d"}} | ({"rehearsal": {"number": 1, "digest": rehearsal}} if rehearsal else {})))
             known = {"UNDO": "on", "DEPLOY": "success", "ARRIVED": "failure", "PROBE_RUN": "9", "GITHUB_RUN_ID": "7", "GITHUB_EVENT_NAME": "push", "PATH": "/usr/bin",
                      "RUNNER_TEMP": folder, "GITHUB_REPOSITORY": "oplf-svg/cloud-labs", "AWS_ROLE_ARN": "arn", "GITHUB_OUTPUT": str(output),
                      "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid/token?x=1", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "t"}
-            code = undo.main(env=known | env, run=run, send=send, deliver=deliver, ask=ask, sleep=lambda _: None)
+            with unittest.mock.patch.object(arrived, "SETTINGS", settings):
+                code = undo.main(env=known | env, run=run, send=send, deliver=deliver, ask=ask, sleep=lambda _: None)
             self.said = output.read_text()
         return code, out.getvalue()
 
@@ -103,6 +108,30 @@ class Undo(unittest.TestCase):
         for wrong in ({True: (202, b'{"result":"stored"}')}, {False: (500, b"")}, {True: (502, b"")}, {True: (404, b"")}):
             code, out = self.go(answers=wrong, DEPLOY="failure", ARRIVED="skipped", PROBE_RUN="")
             self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
+
+    def test_a_rehearsal_takes_a_good_version_back(self):
+        good = {"aws": listed((9, "completed"), (7, "in_progress"))}
+        code, out = self.go(rehearsal="d", lists=good)
+        self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
+        self.assertRegex(out, r"(?m)^This is rehearsal 1 of the undo: ")
+        # The same without one, and with one for another image: a good version stays.
+        for other in (None, "e"):
+            code, out = self.go(rehearsal=other, lists=good)
+            self.assertNotIn("rehearsal", out)
+            self.left(code, out, "nothing shows")
+
+    def test_a_rehearsal_makes_up_nothing_else(self):
+        good = {"aws": listed((9, "completed"), (7, "in_progress"))}
+        for words, options in {
+            "Nothing to undo: it is not this deploy": {"lists": good, "note": "Run 6 moved it from 3 to 4."},  # A later deploy, while the file still names it.
+            "The receiver is off": {"lists": good, "answers": {True: (429, b"")}},
+            "nothing shows": {"lists": {"aws": listed((9, "completed"))}},  # This run's own news is really missing.
+            "nothing shows ": {"lists": good | {cloud: listed() for cloud in json.loads(arrived.RECEIVERS.read_text()) if cloud != "aws"}},
+            "Nothing to undo: the deploy and the arrival test are green.": {"lists": good, "ARRIVED": "success"},
+        }.items():
+            with self.subTest(options):
+                self.left(*self.go(rehearsal="d", **options), words.strip())
+        self.left(*self.go(rehearsal="d", lists=good, UNDO=""), "Undo is off", red=True)
 
     def test_one_wrong_answer_is_no_reason(self):
         # Wrong in the first and the second round, right in the third: a good version stays.
