@@ -154,6 +154,21 @@ deploy stops with "What main says was undone", until a pull request changes the 
 or the limits of the stop: to take the feed off meanwhile, start the workflow with the step stop). To take the undo itself back
 there is no switch: a version that was undone comes back only as part of a change.
 
+A rehearsal is a pull request that does nothing but add one more name to `live-aws.json`, with the next number and the digest that `image` has there:
+
+```json
+"rehearsal": { "number": 1, "digest": "sha256:…" }
+```
+
+Its deploy makes a real new version of the same program: one setting more, `REHEARSAL`, which the program does not read. One thing is
+made up: the arrival test and the undo take the probe's news, which did arrive here, for missing. So the arrival test needs its full ten
+minutes and is red; everything after that is real, also the test after the undo. Without `UNDO` `on` nothing is moved. Real
+trouble in between is still found and acted on as always. Where something was made up the log says "This is rehearsal 1 of the undo", and
+the watcher files that apart from real failures. Do not start `probe` or `arrived` again in that run: they would make it up once more. Then a second pull request takes the name out again: its deploy makes a newer version and moves the pointer to it, which shows
+that releases go on after an undo. Until then every look is red, so do both in one sitting. A deploy
+refuses a rehearsal that was deployed already, that is for another image or that comes with any other change, so one that was forgotten
+cannot have a real release taken back. What it does not show: an undo after a deploy that is itself red.
+
 It cannot help when the fault is not in the function's version: the table, the secret, the webhook, the address. If one of those breaks
 during a deploy it may go back for nothing; the run is red then and says so. And it goes back one
 step only.

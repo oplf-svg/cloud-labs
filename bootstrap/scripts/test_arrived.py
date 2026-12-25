@@ -6,12 +6,25 @@ import json
 import pathlib
 import tempfile
 import unittest
+import unittest.mock
 
 import arrived
 from arrived import ABSENT, BROKEN, CALL, DONE, KEEP, OFF, SEEN, SILENT, UNDO
 
 RECEIVERS = json.loads(arrived.RECEIVERS.read_text())
 RUN = 51660011276
+DIGEST = "sha256:" + "1" * 64
+
+
+def settings(test, number=None, digest=DIGEST):
+    """The receiver's file on AWS for this test: never the repo's own, which may name a rehearsal on the day of one."""
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    path = pathlib.Path(folder.name) / "live-aws.json"
+    path.write_text(json.dumps({"image": {"digest": DIGEST}} | ({"rehearsal": {"number": number, "digest": digest}} if number else {})))
+    changed = unittest.mock.patch.object(arrived, "SETTINGS", path)
+    changed.start()
+    test.addCleanup(changed.stop)
 
 
 def listed(*runs):
@@ -45,10 +58,10 @@ class World:
             raise answer
         return answer, {}, more[0] if more else b""
 
-    def wait(self, cloud="aws", run=str(RUN)):
+    def wait(self, cloud="aws", run=str(RUN), how="wait"):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = arrived.main(["wait", cloud], {"PROBE_RUN": run}, self.send, self.sleep, self.clock)
+            code = arrived.main([how, cloud], {"PROBE_RUN": run}, self.send, self.sleep, self.clock)
         return code, out.getvalue()
 
 
@@ -57,6 +70,9 @@ def has(status="completed", since=0):
 
 
 class Wait(unittest.TestCase):
+    def setUp(self):
+        settings(self)
+
     def test_it_ends_when_the_runs_end_is_there(self):
         world = World(aws=[*has("queued", 10), *has("completed", 40)[1:]])
         code, out = world.wait()
@@ -124,6 +140,52 @@ class Wait(unittest.TestCase):
     def test_the_log_holds_no_address(self):
         for world in (World(), World(aws=has()), World(aws=[(0, 500)], azure=has())):
             self.assertNotRegex(world.wait()[1], r"https?:|\.on\.aws|\.run\.app|containerapps")
+
+
+class Rehearsal(unittest.TestCase):
+    """live-aws.json names one: the arrival test on AWS takes what is there for missing, and nothing else is made up."""
+    MARK = r"(?m)^This is rehearsal 2 of the undo: "
+
+    def test_what_arrived_is_taken_for_missing(self):
+        settings(self, 2)
+        for status in ("completed", "queued"):
+            world = World(**{cloud: has(status) for cloud in RECEIVERS})
+            code, out = world.wait()
+            self.assertEqual((code, world.now), (1, 600))
+            self.assertRegex(out, self.MARK)
+            self.assertIn("Stopped. The arrival test did not pass: What GitHub sent arrived at another receiver, and not here.", out)
+
+    def test_after_the_undo_nothing_is_made_up(self):
+        settings(self, 2)
+        code, out = World(aws=has()).wait(how="again")
+        self.assertEqual((code, "rehearsal" in out), (0, False), out)
+        self.assertEqual(World(azure=has()).wait(how="again")[0], 1)
+
+    def test_the_other_clouds_have_none(self):
+        settings(self, 2)
+        for cloud in ("azure", "gcp"):
+            code, out = World(**{cloud: has()}).wait(cloud)
+            self.assertEqual((code, "rehearsal" in out), (0, False), out)
+
+    def test_a_receiver_that_is_really_in_trouble_is_no_rehearsal(self):
+        settings(self, 2)
+        for broken, words in (((0, 429), "is off, was stopped"), ((0, 500), "cannot be read"), ((0, OSError()), "Nobody answers")):
+            out = World(aws=[broken], azure=has()).wait()[1]
+            self.assertIn(words, out)
+            self.assertNotRegex(out, self.MARK)
+
+    def test_only_what_was_made_up_is_called_a_rehearsal(self):
+        # The watcher files what carries the mark as no real failure.
+        settings(self, 2)
+        for world in (World(azure=has(), gcp=has()), World(aws=has()), World()):
+            code, out = world.wait()
+            self.assertEqual(code, 1)
+            self.assertIn("Rehearsal 2 of the undo is ordered", out)
+            self.assertNotRegex(out, self.MARK)
+
+    def test_one_for_another_image_does_not_count(self):
+        settings(self, 2, "sha256:" + "2" * 64)
+        self.assertEqual(World(aws=has()).wait()[0], 0)
 
 
 class Decide(unittest.TestCase):

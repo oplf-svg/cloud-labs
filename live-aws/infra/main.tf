@@ -12,7 +12,7 @@ locals {
 
   # As webhook-platform's code reads them. The secret is GitHub's for this receiver alone, in SSM, typed in by the owner.
   parameter = "/live-receiver/github-secret"
-  settings = {
+  settings = merge({
     PLATFORM_LIVE_TABLE              = "live"
     PLATFORM_GITHUB_FEED             = "github-cloud-labs"
     PLATFORM_GITHUB_SECRET_PARAMETER = local.parameter
@@ -21,7 +21,8 @@ locals {
     # which reads the receiver of the copy that answered), may read /live.json. The owner's rule: no process goes from one
     # cloud to another.
     PLATFORM_LIVE_ORIGINS = "https://d1uid3ba1puocj.cloudfront.net,https://oplf.dev,https://aws.oplf.dev"
-  }
+    # Only for a rehearsal of the undo: a setting that the code does not read, so that AWS makes a new version of the same program.
+  }, try({ REHEARSAL = tostring(local.live.rehearsal.number) }, {}))
 
   roles = { for key, name in { function = "live-receiver", stop = "live-stop", start_stop = "live-start-stop" } : key => "arn:aws:iam::${var.account_id}:role/workload/${name}" }
 }

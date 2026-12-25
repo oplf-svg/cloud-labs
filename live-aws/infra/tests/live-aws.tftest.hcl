@@ -220,6 +220,28 @@ run "the_rehearsal" {
   }
 }
 
+# One more setting makes a new version with the same program, and nothing else.
+run "the_rehearsal_of_the_undo" {
+  command = plan
+
+  variables {
+    settings_file = "samples/rehearsal-of-the-undo.json"
+    package       = "samples/function.zip"
+  }
+
+  assert {
+    condition = one(aws_lambda_function.live["one"].environment).variables == tomap({
+      PLATFORM_LIVE_TABLE              = "live"
+      PLATFORM_GITHUB_FEED             = "github-cloud-labs"
+      PLATFORM_GITHUB_SECRET_PARAMETER = "/live-receiver/github-secret"
+      PLATFORM_LIVE_REPOSITORY         = "oplf-svg/cloud-labs"
+      PLATFORM_LIVE_ORIGINS            = "https://d1uid3ba1puocj.cloudfront.net,https://oplf.dev,https://aws.oplf.dev"
+      REHEARSAL                        = "1"
+    })
+    error_message = "A rehearsal adds its number to the function's settings, and changes none of them."
+  }
+}
+
 run "refuses_another_kind_of_id" {
   command         = plan
   expect_failures = [var.account_id]
