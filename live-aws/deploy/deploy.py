@@ -150,11 +150,9 @@ def read_settings(path=SETTINGS):
             raise Stop(f"{name} has to be a whole number from 1 to {most}.")
     if "rehearsal" in settings:
         ordered = settings["rehearsal"]
-        if not isinstance(ordered, dict) or set(ordered) != {"number", "digest"} or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999:
+        if not isinstance(ordered, dict) or set(ordered) != {"number", "digest"} or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999 \
+                or not isinstance(ordered["digest"], str):
             raise Stop("rehearsal in live-aws.json has to be a number from 1 to 999 and the image's digest.")
-        # Left behind when the image changes, it would have a real release taken back.
-        if not settings["on"] or ordered["digest"] != image["digest"]:
-            raise Stop("The rehearsal in live-aws.json is for another image, or the receiver is off. Take it out.")
     return settings
 
 
@@ -694,6 +692,19 @@ def changes(plan):
     return lines or ["nothing to change"]
 
 
+def only_a_rehearsal(plan, settings):
+    """A rehearsal is deployed once and alone. Whatever real thing came with it, or after it while it was forgotten in the file, would
+    be taken back for nothing."""
+    if "rehearsal" not in settings:
+        return
+    if not settings["on"] or settings["rehearsal"]["digest"] != settings["image"]["digest"]:
+        raise Stop("The rehearsal in live-aws.json is for another image, or the receiver is off. Take it out.")
+    found = {address: touched(change)[0] for address, change in moves(plan)}
+    pointer = found.pop('aws_lambda_alias.live["one"]', None)
+    if pointer not in ([], ["function_version"]) or found != {'aws_lambda_function.live["one"]': ["environment[0].variables.REHEARSAL"]}:
+        raise Stop("A rehearsal changes its own number on the function and nothing else. This one was deployed already, or comes with a real change. Take it out.")
+
+
 def prepare(token, env, run, work, settings, lock):
     if "rehearsal" in settings:
         # The watcher looks for the first words, and says that what follows is a rehearsal (.github/scripts/watch.py).
@@ -711,6 +722,7 @@ def prepare(token, env, run, work, settings, lock):
     print(f"{FUNCTION} now: {describe(standing(aws))}")
     nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan), drops_it=drops_the_old_address(plan))
     refuse_what_was_undone(aws, plan)
+    only_a_rehearsal(plan, settings)
     if behind(aws, makes_it=makes_the_pointer(plan)):
         print(f"{NOT_THE_NEWEST}. A deploy publishes them and moves it.")
     print(f"live-aws.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)

@@ -13,7 +13,7 @@ trouble may be GitHub's, and going back to an earlier version would repair nothi
 took off, is no fault of the new version either. In doubt the answer is to call the owner.
 
 In a rehearsal of the undo, which only live-aws/live-aws.json on main can order, one thing is made up: what did arrive on AWS is taken
-for missing. The log says so. After the undo nothing is made up.
+for missing. The log says so. The test after the undo makes nothing up.
 
 What it cannot see: a loss that happens only under load, or only for other runs. lost.py finds that the next morning. The log is
 public, so it prints its own words and the run's number, never an address or what was answered.
@@ -117,9 +117,14 @@ def rehearsal(cloud):
 
 
 def look_after_deploy(cloud, address, run, ask=send):
-    """look, but in a rehearsal what is there counts as missing. Any real trouble stays what it is."""
+    """(what look says, whether that was made up): in a rehearsal what is there counts as missing. Any real trouble stays what it is."""
     found = look(address, run, ask)
-    return ABSENT if found in (DONE, SEEN) and rehearsal(cloud) else found
+    return (ABSENT, True) if found in (DONE, SEEN) and rehearsal(cloud) else (found, False)
+
+
+def say_rehearsal(cloud):
+    """The mark by which the watcher knows that a red job is no real failure (.github/scripts/watch.py): only where something was made up."""
+    print(f"This is rehearsal {rehearsal(cloud)} of the undo: what GitHub sent did arrive here, and is taken for missing.", flush=True)
 
 
 def wait(here, others, sleep=time.sleep, clock=time.monotonic):
@@ -187,11 +192,14 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     run, cloud = int(env["PROBE_RUN"]), argv[1]
     print(f"Waiting for run {run} in the list of the receiver on {cloud}.", flush=True)
     if argv[0] == "wait" and rehearsal(cloud):
-        print(f"This is rehearsal {rehearsal(cloud)} of the undo: what arrives here is taken for missing, for the whole ten minutes.", flush=True)
+        print(f"Rehearsal {rehearsal(cloud)} of the undo is ordered: what arrives here will be taken for missing, for the whole ten minutes.", flush=True)
+    made_up = False
 
     def here():
+        nonlocal made_up
         # After an undo nothing is made up any more.
-        return look(receivers[cloud], run, ask) if argv[0] == "again" else look_after_deploy(cloud, receivers[cloud], run, ask)
+        found, made_up = (look(receivers[cloud], run, ask), False) if argv[0] == "again" else look_after_deploy(cloud, receivers[cloud], run, ask)
+        return found
     others = [lambda address=address: look(address, run, ask) for one, address in receivers.items() if one != cloud]
     answer, why = decide(*wait(here, others, sleep, clock))
     if answer == KEEP:
@@ -200,6 +208,8 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     if argv[0] == "again":
         print(f"Stopped. The arrival test after the undo did not pass: {why} Going back did not help, or the fault lies elsewhere. Nothing more is done by itself.")
         return 1
+    if made_up and answer == UNDO:
+        say_rehearsal(cloud)
     print(f"Stopped. The arrival test did not pass: {why} {THEN[answer]} This test undoes nothing itself. To test again, start the job probe again: this one alone would wait for the same run.")
     return 1
 

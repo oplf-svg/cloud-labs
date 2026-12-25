@@ -131,6 +131,10 @@ class Undo(unittest.TestCase):
         }.items():
             with self.subTest(options):
                 self.left(*self.go(rehearsal="d", **options), words.strip())
+        # Taken back for a real reason: that is no rehearsal, and does not say so.
+        for options in ({}, {"lists": good, "answers": {True: (500, b"")}}):
+            code, out = self.go(rehearsal="d", **options)
+            self.assertEqual((self.said, "This is rehearsal" in out), ("undone=yes\n", False), out)
         self.left(*self.go(rehearsal="d", lists=good, UNDO=""), "Undo is off", red=True)
 
     def test_one_wrong_answer_is_no_reason(self):

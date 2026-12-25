@@ -196,8 +196,10 @@ class Settings(unittest.TestCase):
         good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
         right = good | {"rehearsal": {"number": 1, "digest": DIGEST}}
         self.assertEqual(self.read(right), right)
-        # One that was left behind when the image changed would have a real release taken back.
-        for wrong in ({"image": {"digest": "sha256:" + "9" * 64, "commit": COMMIT}}, {"on": False}, {"rehearsal": None}, {"rehearsal": True}, {"rehearsal": 1},
+        # One that does not fit stops the look and the deploy, never the steps stop and start: see only_a_rehearsal.
+        for stale in ({"image": {"digest": "sha256:" + "9" * 64, "commit": COMMIT}}, {"on": False}):
+            self.assertEqual(self.read(right | stale), right | stale)
+        for wrong in ({"rehearsal": None}, {"rehearsal": True}, {"rehearsal": 1},
                       *({"rehearsal": right["rehearsal"] | more} for more in ({"number": 0}, {"number": True}, {"number": "1"}, {"number": 1000}, {"digest": None}, {"why": "x"}))):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(deploy.Stop, "rehearsal"):
                 self.read(right | wrong)
@@ -619,13 +621,46 @@ class Apply(unittest.TestCase):
 
     def test_the_look_says_that_a_rehearsal_is_what_gets_approved(self):
         terraform = mock.Mock()
-        terraform.return_value.plan.return_value = plan()
-        for settings, said in ((ON, False), (ON | {"rehearsal": {"number": 1, "digest": DIGEST}}, True)):
+        one = ON | {"image": {"digest": DIGEST, "commit": COMMIT}, "rehearsal": {"number": 1, "digest": DIGEST}}
+        for settings, said, planned in ((ON, False, plan()), (one, True, self.ordered())):
             out = io.StringIO()
+            terraform.return_value.plan.return_value = planned
             with redirect_stdout(out), mock.patch.object(deploy, "Terraform", terraform), mock.patch.object(deploy, "package", lambda *a: "zip"), \
                     mock.patch.object(deploy, "sign_in_to_aws", lambda *a: ({}, found_or_none(World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])))):
                 deploy.prepare("t", ENV, None, None, settings, False)
+                if said:
+                    terraform.return_value.plan.return_value = plan()
+                    with self.assertRaisesRegex(deploy.Stop, "rehearsal"):
+                        deploy.prepare("t", ENV, None, None, settings, True)
             self.assertEqual(bool(re.search(r"(?m)^This is rehearsal 1 of the undo: ", out.getvalue())), said)
+
+    @staticmethod
+    def ordered(function={}, version={"function_version": True}, more=()):
+        """The plan of a rehearsal as Terraform makes it: one setting more, and the pointer to a version that is not known yet."""
+        was = {"memory_size": 256, "source_code_hash": "a", "environment": [{"variables": {"A": "1"}}], "version": "1"}
+        will = {"memory_size": 256, "source_code_hash": "a", "environment": [{"variables": {"A": "1", "REHEARSAL": "1"}}]} | function
+        made = plan(('aws_lambda_alias.live["one"]', ["update"], {"function_version": "1"}, {}), ('aws_lambda_function.live["one"]', ["update"], was, will), *more)
+        made["resource_changes"][0]["change"]["after_unknown"] = version
+        made["resource_changes"][1]["change"]["after_unknown"] = {"version": True}
+        return made
+
+    def test_a_rehearsal_comes_alone_and_once(self):
+        one = ON | {"image": {"digest": DIGEST, "commit": COMMIT}, "rehearsal": {"number": 1, "digest": DIGEST}}
+        deploy.only_a_rehearsal(self.ordered(), one)
+        deploy.only_a_rehearsal(plan(), ON)
+        # A pointer that stays where it is gives the undo nothing to take back.
+        alone = self.ordered()
+        del alone["resource_changes"][0]
+        with self.assertRaisesRegex(deploy.Stop, "rehearsal"):
+            deploy.only_a_rehearsal(alone, one)
+        # Anything real beside it would be taken back for nothing: also when it was forgotten in the file and another change follows.
+        for wrong, settings in ((plan(), one), (self.ordered({"memory_size": 512}), one), (self.ordered({"source_code_hash": "b"}), one),
+                                (self.ordered({"environment": [{"variables": {"A": "2", "REHEARSAL": "1"}}]}), one),
+                                (self.ordered({"environment": [{"variables": {"A": "1"}}], "memory_size": 512}), one),
+                                (self.ordered(more=[("aws_dynamodb_table.live", ["update"], {"a": 1}, {"a": 2})]), one),
+                                (self.ordered(), one | {"on": False}), (self.ordered(), one | {"image": {"digest": "sha256:" + "9" * 64, "commit": COMMIT}})):
+            with self.assertRaisesRegex(deploy.Stop, "rehearsal"):
+                deploy.only_a_rehearsal(wrong, settings)
 
     def test_a_deploy_that_switches_on_waits_like_a_start(self):
         for standing, calls, code in ((0, 300_001, 1), (0, 0, 0), (5, 300_001, 0)):

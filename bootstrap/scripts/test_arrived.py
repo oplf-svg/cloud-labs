@@ -144,6 +144,7 @@ class Wait(unittest.TestCase):
 
 class Rehearsal(unittest.TestCase):
     """live-aws.json names one: the arrival test on AWS takes what is there for missing, and nothing else is made up."""
+    MARK = r"(?m)^This is rehearsal 2 of the undo: "
 
     def test_what_arrived_is_taken_for_missing(self):
         settings(self, 2)
@@ -151,7 +152,7 @@ class Rehearsal(unittest.TestCase):
             world = World(**{cloud: has(status) for cloud in RECEIVERS})
             code, out = world.wait()
             self.assertEqual((code, world.now), (1, 600))
-            self.assertRegex(out, r"(?m)^This is rehearsal 2 of the undo: ")
+            self.assertRegex(out, self.MARK)
             self.assertIn("Stopped. The arrival test did not pass: What GitHub sent arrived at another receiver, and not here.", out)
 
     def test_after_the_undo_nothing_is_made_up(self):
@@ -169,7 +170,18 @@ class Rehearsal(unittest.TestCase):
     def test_a_receiver_that_is_really_in_trouble_is_no_rehearsal(self):
         settings(self, 2)
         for broken, words in (((0, 429), "is off, was stopped"), ((0, 500), "cannot be read"), ((0, OSError()), "Nobody answers")):
-            self.assertIn(words, World(aws=[broken], azure=has()).wait()[1])
+            out = World(aws=[broken], azure=has()).wait()[1]
+            self.assertIn(words, out)
+            self.assertNotRegex(out, self.MARK)
+
+    def test_only_what_was_made_up_is_called_a_rehearsal(self):
+        # The watcher files what carries the mark as no real failure.
+        settings(self, 2)
+        for world in (World(azure=has(), gcp=has()), World(aws=has()), World()):
+            code, out = world.wait()
+            self.assertEqual(code, 1)
+            self.assertIn("Rehearsal 2 of the undo is ordered", out)
+            self.assertNotRegex(out, self.MARK)
 
     def test_one_for_another_image_does_not_count(self):
         settings(self, 2, "sha256:" + "2" * 64)
