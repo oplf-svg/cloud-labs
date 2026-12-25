@@ -22,11 +22,12 @@ REPOS = list(json.loads((BOOTSTRAP / "subjects.json").read_text()))
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
 LIVE = {}
 # The domain's identity (dns.json) is kept the same way: an environment of its own, on AWS, for its state.
-for _file in ("live.json", "live-aws.json", "live-gcp.json", "dns.json"):
+# So is the one that may take a release of the AWS receiver back (undo.json).
+for _file in ("live.json", "live-aws.json", "live-gcp.json", "dns.json", "undo.json"):
     for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
         LIVE.setdefault(_repo, {}).update(_names)
 # Each environment of the live feed belongs to one cloud, and is given only there.
-LIVE_CLOUD = {"live": "azure", "live-aws": "aws", "live-gcp": "gcp", "dns": "aws"}
+LIVE_CLOUD = {"live": "azure", "live-aws": "aws", "live-gcp": "gcp", "dns": "aws", "undo": "aws"}
 
 # Where a secret goes, and whose identity a job gets there. The environment plan has no secrets of its own,
 # so its jobs get those of the repo.

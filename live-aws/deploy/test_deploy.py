@@ -143,15 +143,24 @@ class World:
             if self.concurrency is None or "--qualifier" in command and not self.pointers:
                 return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
             answer = self.answers if "--qualifier" in command else MADE
+        elif command[1:3] == ["lambda", "get-alias"]:
+            if self.concurrency is None or not self.pointers:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
+            answer = self.pointers[0]
         elif command[1:3] == ["lambda", "publish-version"]:
             if self.concurrency is None or not self.publishes:
                 return subprocess.CompletedProcess(command, 254, "", "An error occurred (ResourceNotFoundException) when calling")
             # As Lambda does: a new number only if something differs from the newest published version.
             behind = any(self.answers[name] != MADE[name] for name in MADE if name not in ("Version", "RevisionId")) or not self.pointers[0]["FunctionVersion"].isdigit()
-            answer = {"Version": "4" if behind else "3"}
+            answer = {"Version": "4" if behind else max("3", self.pointers[0]["FunctionVersion"])}
         elif command[1:3] == ["lambda", "update-alias"]:
             version = command[command.index("--function-version") + 1]
-            self.pointers, self.answers = [{**self.pointers[0], "FunctionVersion": version}], MADE | {"Version": version}
+            words = {"Description": command[command.index("--description") + 1]} if "--description" in command else {}
+            if "--revision-id" in command and command[command.index("--revision-id") + 1] != self.pointers[0]["RevisionId"]:
+                return subprocess.CompletedProcess(command, 254, "", "An error occurred (PreconditionFailedException) when calling")
+            if version != self.pointers[0]["FunctionVersion"]:
+                self.answers = MADE | {"Version": version}
+            self.pointers = [{**self.pointers[0], "FunctionVersion": version, "RevisionId": self.pointers[0]["RevisionId"] + "'"} | words]
             answer = self.pointers[0]
         elif command[1:3] == ["lambda", "list-event-source-mappings"]:
             if isinstance(self.mappings, dict):
@@ -526,6 +535,13 @@ class Apply(unittest.TestCase):
             self.assertEqual(deploy.main(["apply"], env=ENV, send=self.fail, fetch=lambda path: None), 1)
         self.assertIn("Nobody has looked", out.getvalue())
 
+    def test_the_first_word_is_that_it_has_begun(self):
+        # Also when all else fails. A look, which nobody approves, does not say it.
+        for step, said in (("apply", "began=2\n"), ("look", ""), ("stop", ""), ("start", "")):
+            with self.subTest(step), tempfile.NamedTemporaryFile("r+") as output, redirect_stdout(io.StringIO()), mock.patch.object(deploy, "read_settings", side_effect=deploy.Stop("x")):
+                self.assertEqual(deploy.main([step], env=ENV | {"GITHUB_OUTPUT": output.name, "GITHUB_RUN_ATTEMPT": "2"}), 1)
+                self.assertEqual(output.read(), said)
+
     def test_an_older_commit_is_not_deployed(self):
         def rules(path):
             return [{"sha": "c" * 40}] if "sha=main" in path else [{"sha": "d" * 40}]
@@ -546,6 +562,50 @@ class Apply(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("not what was looked at", out.getvalue())
         terraform.apply.assert_not_called()
+
+    def test_what_was_undone_is_refused_until_main_says_something_else(self):
+        undone = {**POINTER, "FunctionVersion": "2", "Description": "Run 5 moved it from 2 to 3, and undid that."}
+        alias = lambda known: {"address": 'aws_lambda_alias.live["one"]', "change": {"actions": ["update"], "before": {"function_version": "2"},
+                               "after": {"function_version": "3"} if known else {}, "after_unknown": {} if known else {"function_version": True}}}
+        def refused(pointer, change, **answers):
+            try:
+                deploy.refuse_what_was_undone(found_or_none(World("x", pointers=[pointer] if pointer else [], **answers)), {"resource_changes": [change] if change else []})
+            except deploy.Stop as stop:
+                return str(stop)
+        # The same files and settings, whatever else the plan changes.
+        for change in (alias(known=True), None, {"address": "aws_dynamodb_table.live", "change": {"actions": ["update"], "after_unknown": {"function_version": True}}}):
+            self.assertRegex(refused(undone, change), "^What main says was undone: run 5 brought version 3, and went back to 2")
+        # New files or settings: the pointer's next version has no number yet. Or a deploy brought them, and stopped before it moved it.
+        self.assertIsNone(refused(undone, alias(known=False)))
+        self.assertIsNone(refused(undone, alias(known=True), answers={"CodeSha256": "bad"}))
+        # One of the two cannot be read: they cannot be told apart, so nothing goes on.
+        for gone in ("$LATEST", "3"):
+            def aws(service, operation, *rest, missing=(), gone=gone):
+                version = rest[rest.index("--qualifier") + 1] if "--qualifier" in rest else "$LATEST"
+                if operation == "get-function-configuration":
+                    return None if version == gone else {"CodeSha256": version}
+                return {"Aliases": [undone]}
+            with self.assertRaisesRegex(deploy.Stop, "What main says was undone"):
+                deploy.refuse_what_was_undone(aws, {"resource_changes": []})
+        # Nothing was undone.
+        for pointer in (None, POINTER, POINTER | {"Description": ""}, POINTER | {"Description": deploy.FIRST_NOTE}, POINTER | {"Description": "Run 5 moved it from 2 to 3."}):
+            self.assertIsNone(refused(pointer, alias(known=True)))
+        self.assertIn("not one that a deploy or the undo writes", refused(POINTER | {"Description": "Run 5 moved it from 2 to 3, and undid that. "}, None))
+        # Terraform leaves the note alone, or every plan would wipe out what the undo wrote.
+        pointer = (deploy.LIVE / "infra/main.tf").read_text().partition('resource "aws_lambda_alias" "live" {')[2].partition("\n}\n")[0]
+        self.assertIn("  lifecycle {\n    ignore_changes = [description]\n  }", pointer)
+        # What Terraform writes at the start is what counts as no note.
+        self.assertIn(f'description      = "{deploy.FIRST_NOTE}"', (deploy.LIVE / "infra/main.tf").read_text())
+
+    def test_every_look_and_deploy_asks_whether_it_was_undone(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], pointers=[{**POINTER, "FunctionVersion": "2", "Description": "Run 5 moved it from 2 to 3, and undid that."}])
+        terraform = mock.Mock()
+        terraform.return_value.plan.return_value = plan()
+        with redirect_stdout(io.StringIO()), mock.patch.object(deploy, "Terraform", terraform), mock.patch.object(deploy, "package", lambda *a: "zip"), \
+                mock.patch.object(deploy, "sign_in_to_aws", lambda *a: ({}, found_or_none(world))):
+            for lock in (True, False):
+                with self.assertRaisesRegex(deploy.Stop, "What main says was undone"):
+                    deploy.prepare("t", ENV, None, None, ON, lock)
 
     def test_a_deploy_that_switches_on_waits_like_a_start(self):
         for standing, calls, code in ((0, 300_001, 1), (0, 0, 0), (5, 300_001, 0)):
@@ -751,7 +811,7 @@ class Stranger(unittest.TestCase):
         for receiver, more, said in ((Receiver(), {}, "receiver=on\n"), (Receiver(), {"on": False, "standing": 0}, ""), (Receiver(), {"on": False, "standing": None}, ""),
                                      (Receiver(signed=[(202, b'{"result":"stored"}')]), {}, "")):
             self.apply(receiver, **more)
-            self.assertEqual(self.said, said)
+            self.assertEqual(self.said, "began=1\n" + said)
 
     def test_a_deploy_asks_right_after_its_final_state(self):
         code, out = self.apply(Receiver())
@@ -772,6 +832,70 @@ class Stranger(unittest.TestCase):
                     code, out = self.apply(Receiver(), on=on, standing=standing, **half)
                     self.assertEqual(code, 0, out)
                     self.assertIn("live points to version 4.\n", out)
+
+    def release(self, world, during=lambda: None, before=lambda: None, dies=False, moves="4", known=False, run="7"):
+        """What a deploy changes, with Terraform as it is: it moves the pointer, and sends the description again that it saw at its plan."""
+        aws, saw = found_or_none(world), world.pointers[0].get("Description")
+        change = {"address": 'aws_lambda_alias.live["one"]', "change": {"actions": ["update"], "after_unknown": {} if known else {"function_version": True}}}
+        before()
+        with redirect_stdout(io.StringIO()), deploy.written_down(aws, {"resource_changes": [change] if moves else []}, run):
+            during()
+            if moves:
+                aws("lambda", "update-alias", "--function-version", moves, "--description", saw or "")
+            if dies:
+                raise deploy.Stop("AWS refused something")
+            deploy.settle(aws)
+        return world.pointers[0]
+
+    def test_a_deploy_writes_down_what_it_moved(self):
+        was = lambda **more: World("x", answers={"CodeSha256": "old"}, pointers=[{**POINTER, "Description": deploy.FIRST_NOTE} | more])
+        self.assertEqual(self.release(was())["Description"], "Run 7 moved it from 3 to 4.")
+        self.assertEqual(self.release(was(Description=""))["Description"], "Run 7 moved it from 3 to 4.")
+        # Terraform leaves the publishing to settle.
+        self.assertEqual(self.release(was(), moves=None)["Description"], "Run 7 moved it from 3 to 4.")
+        # Nothing new: the note of the earlier run stays, without a word of this one.
+        earlier = "Run 5 moved it from 2 to 3."
+        self.assertEqual(self.release(World("x", pointers=[{**POINTER, "Description": earlier}]), moves=None)["Description"], earlier)
+        self.assertEqual(self.release(World("x", pointers=[{**POINTER, "Description": earlier + " Run 6 is deploying."}]), moves=None)["Description"], earlier)
+        # No number to go back to.
+        self.assertEqual(self.release(was(FunctionVersion="$LATEST"))["Description"], deploy.FIRST_NOTE)
+
+    def test_a_deploy_that_dies_after_the_move_has_written_it_down(self):
+        world = World("x", answers={"CodeSha256": "old"})
+        with self.assertRaisesRegex(deploy.Stop, "AWS refused something"):
+            self.release(world, dies=True)
+        self.assertEqual((world.pointers[0]["FunctionVersion"], world.pointers[0]["Description"]), ("4", "Run 7 moved it from 3 to 4."))
+
+    def test_a_whole_deploy_writes_it_down(self):
+        worlds, real = [], World.__init__
+        with mock.patch.object(World, "__init__", lambda world, *a, **k: worlds.append(world) or real(world, *a, **k)):
+            self.assertEqual(self.apply(Receiver(), answers={"CodeSha256": "old"})[0], 0)
+        self.assertEqual(worlds[-1].pointers[0]["Description"], "Run 7 moved it from 3 to 4.")
+
+    def test_an_undo_and_a_later_deploy_never_mix(self):
+        import undo
+        def world():
+            return World("x", answers={"CodeSha256": "old"}, pointers=[{**POINTER, "Description": "Run 7 moved it from 2 to 3."}])
+        # While run 8 is at work, the undo of run 7 changes nothing and calls the owner.
+        one = world()
+        def during():
+            with self.assertRaisesRegex(deploy.Stop, "A deploy is at work"):
+                undo.back(found_or_none(one), "7")
+        self.assertEqual(self.release(one, during, run="8")["Description"], "Run 8 moved it from 3 to 4.")
+        # After run 8's plan and before its first change: what it brings is new, so it goes on, and goes back to the version that is good.
+        two = world()
+        self.assertEqual(self.release(two, before=lambda: undo.back(found_or_none(two), "7"), run="8")["Description"], "Run 8 moved it from 2 to 4.")
+        # The same, and run 8 brings no new version: it would put the undone one back.
+        three = World("x", pointers=[{**POINTER, "Description": "Run 7 moved it from 2 to 3."}])
+        with self.assertRaisesRegex(deploy.Stop, "What main says was undone"):
+            self.release(three, before=lambda: undo.back(found_or_none(three), "7"), moves=None, run="8")
+        self.assertEqual((three.pointers[0]["FunctionVersion"], three.pointers[0]["Description"]), ("2", "Run 7 moved it from 2 to 3, and undid that."))
+
+    def test_the_pointer_never_goes_to_what_was_undone(self):
+        world = World("x", pointers=[{**POINTER, "FunctionVersion": "2", "Description": "Run 7 moved it from 2 to 3, and undid that."}])
+        with self.assertRaisesRegex(deploy.Stop, "Version 3 was undone"):
+            deploy.settle(found_or_none(world))
+        self.assertEqual(world.pointers[0]["FunctionVersion"], "2")
 
     def test_a_deploy_that_changed_nothing_leaves_the_pointer(self):
         world = World("x")

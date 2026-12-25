@@ -394,8 +394,8 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 18
-    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 19
+    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's, the undo's and the 15."
   }
 }
 
@@ -467,14 +467,14 @@ run "github_secrets" {
           }
           production      = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/apply"].arn }
           nightly-destroy = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/destroy"].arn }
-        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn } } : {})
+        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn }, undo = { AWS_ROLE_ARN = aws_iam_role.undo.arn } } : {})
       }
     }
-    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws and dns roles."
+    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws, dns and undo roles."
   }
 
   assert {
-    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn]))) == 18
+    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn, aws_iam_role.undo.arn]))) == 19
     error_message = "The comparison above needs 18 different roles."
   }
 }
@@ -755,6 +755,40 @@ run "live_aws" {
       && alltrue([for n in aws_budgets_budget.live_aws.notification : try(length(n.subscriber_email_addresses), 0) == 0 && n.subscriber_sns_topic_arns == toset([aws_sns_topic.live_aws_mail.arn])])
     )
     error_message = "2 USD a month for what carries the tag of the live feed, told through a topic: no address in the repo."
+  }
+}
+
+run "undo" {
+  command = apply
+
+  variables {
+    undo_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:undo:ref:refs/heads/main"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.undo.assume_role_policy).Statement[0].Condition.StringEquals == {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = var.undo_subject
+        "token.actions.githubusercontent.com:ref" = "refs/heads/main"
+      }
+      && length(jsondecode(aws_iam_role.undo.assume_role_policy).Statement) == 1
+      && aws_iam_role.undo.path == "/github-actions/"
+      && contains(output.trusted_subjects, var.undo_subject)
+      && jsondecode(file("../undo.json")) == { cloud-labs = { undo = var.undo_subject } }
+    )
+    error_message = "The undo's role trusts one literal subject, of cloud-labs, in the environment undo, on main."
+  }
+
+  # Nobody approves its jobs, so this is all that holds it: word for word, and nothing beside it but the guardrails' denies.
+  assert {
+    condition = (
+      jsondecode(aws_iam_role_policy.undo.policy).Statement == [{
+        Sid = "OnlyThePointer", Effect = "Allow", Action = ["lambda:GetAlias", "lambda:UpdateAlias"], Resource = "arn:aws:lambda:eu-west-2:111122223333:function:live-receiver"
+      }]
+      && aws_iam_role_policy_attachment.undo_guardrails.policy_arn == aws_iam_policy.guardrails.arn
+    )
+    error_message = "The undo's role may read and move the receiver's pointer, and nothing else."
   }
 }
 

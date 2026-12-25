@@ -3,6 +3,7 @@
 
   arrived.py start        starts probe.yml, a workflow that does nothing, and writes number=<its number> to the job's outputs
   arrived.py wait CLOUD   waits up to ten minutes until that run stands in the public list of CLOUD's receiver, up to its end
+  arrived.py again CLOUD  the same after an undo: whether the version before gets what GitHub sends
 
 GitHub signs and sends the news of that run to every receiver, as it does for any run, so this needs no secret and no identity. The
 deploy itself only asks as a stranger: a receiver that turns strangers away and stores nothing would pass there, and not here.
@@ -146,8 +147,8 @@ THEN = {
 
 def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     receivers = json.loads(RECEIVERS.read_text(encoding="utf-8"))
-    if argv != ["start"] and not (len(argv) == 2 and argv[0] == "wait" and argv[1] in receivers):
-        print("usage: arrived.py start | arrived.py wait aws|azure|gcp")
+    if argv != ["start"] and not (len(argv) == 2 and argv[0] in ("wait", "again") and argv[1] in receivers):
+        print("usage: arrived.py start | arrived.py wait|again aws|azure|gcp")
         return 2
     if argv == ["start"]:
         try:
@@ -171,7 +172,10 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     if answer == KEEP:
         print(why)
         return 0
-    print(f"Stopped. The arrival test did not pass: {why} {THEN[answer]} Nothing was undone. To test again, start the job probe again: this one alone would wait for the same run.")
+    if argv[0] == "again":
+        print(f"Stopped. The arrival test after the undo did not pass: {why} Going back did not help, or the fault lies elsewhere. Nothing more is done by itself.")
+        return 1
+    print(f"Stopped. The arrival test did not pass: {why} {THEN[answer]} This test undoes nothing itself. To test again, start the job probe again: this one alone would wait for the same run.")
     return 1
 
 

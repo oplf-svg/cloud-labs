@@ -134,13 +134,21 @@ apply. The bucket's policy keeps the role to its state, the plan role to reading
 It is not on Azure or Google Cloud. `github_checks.py` holds the environment `dns` to the same rules as the live feed's: a person
 approves every job, and only `main`.
 
+### The undo's identity
+
+`gha-cloud-labs-undo` ([aws/undo.tf](aws/undo.tf)) takes a bad release of the AWS receiver back without a person
+([undo.py](../live-aws/deploy/undo.py)). It trusts only a job of cloud-labs in the environment `undo`, on `main`
+([undo.json](undo.json)). It may read the pointer of the one function and move it, and nothing else, so it can choose among what
+approved deploys left there and bring nothing new. That is why `undo` has no reviewer, and `github_checks.py` is red if it has
+one. It works only while the owner has the variable `UNDO` on `on`.
+
 ## Before the first run
 
 The environments `plan`, `production` and `nightly-destroy` must exist in all five repos first, and `cost` in
 `cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. The
 live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, with a required
 reviewer. So must `watch` and `import`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
-the clock starts their jobs. Once one of them is named in a file here, every check of the rules, and so every deploy, stops until it exists. If
+the clock starts their jobs, and `undo`, with none either (above). Once one of them is named in a file here, every check of the rules, and so every deploy and every stop and start of a receiver, stops until it exists. If
 a workflow names an environment that does not exist, GitHub creates it with no rules at all, from any branch. Every repo
 also needs the subject template from above, `main` must need the check `ci` from everyone, and the repos must be public:
 in a private repo of a free account, GitHub ignores the rules of an environment.
@@ -150,7 +158,7 @@ python3 scripts/github_checks.py environments
 ```
 
 This reads GitHub's public API and must print `ok` five times. Every runbook starts with it. GitHub allows 60 anonymous
-requests an hour per address and the check uses 36, so if a Cloud Shell is refused, run it on your own computer.
+requests an hour per address and the check uses 37, so if a Cloud Shell is refused, run it on your own computer.
 
 On AWS, not every kind of account can run this: see [Which account](aws/RUNBOOK.md#which-account).
 

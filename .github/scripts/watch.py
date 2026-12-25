@@ -44,6 +44,9 @@ SENTENCES = (
     ("once-broken", r"Stopped\. once does not hold"),
     ("once-broken", r"Stopped\. once was not counted"),
     ("live-differs", r"Stopped\. What is live is not what main says"),
+    ("undone", r"Stopped\. What main says was undone: "),
+    ("undo-failed", r"Stopped\. The undo did not do its work: "),
+    ("undo-failed", r"Stopped\. The arrival test after the undo did not pass: "),
     ("not-arrived", r"Stopped\. The arrival test (?:did not pass|could not start): "),
     ("firewall-open", r"Stopped\. The database's firewall is not Azure's services only"),
     ("live-differs", r"What is in the zone is not what main says"),
@@ -76,7 +79,12 @@ KINDS = {
                      "Something was changed by hand, was switched off, or a deploy waits. Look at the run, then approve the deploy or start one."),
     "not-arrived": ("{workflow}: what GitHub sends was not seen to arrive after a deploy ({job})",
                     "After a deploy, a workflow that does nothing is started, and its news has to reach the receiver. It did not, or that could not be "
-                    "told. The run's log says which, and whether the new version should stay. Nothing was undone. It is over when a later deploy passes the test."),
+                    "told. The run's log says which, and whether the new version should stay. While undo is on, the job undo of the same run says what it did. It is over when a later deploy passes the test."),
+    "undone": ("{workflow}: a bad release was undone, and main still names it",
+               "The deploy brought a version that did not work, and the pointer went back to the one before. Nothing is deployed until a pull "
+               "request changes the image or the settings. The run's log names both versions."),
+    "undo-failed": ("{workflow}: going back to the version before did not work ({job})",
+                    "A release had to be undone, and that failed or did not help. Nothing more is done by itself: look at the receiver now."),
     "firewall-open": ("{workflow}: the database's firewall lets in more than it has to",
                       "Azure's database for the receiver does not take Azure's own services only. Run the workflow by hand, step start, and look who changed it."),
     "zone-wrong": ("{workflow}: a check of the domain does not hold",

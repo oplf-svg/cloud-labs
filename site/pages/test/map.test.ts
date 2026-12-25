@@ -18,7 +18,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(210);
+    expect(RESOURCES.length).toBe(213);
     // What no cloud's blueprint draws: the domain's zone on Cloudflare, all of it, and nothing else.
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).map(key).toSorted()).toEqual(RESOURCES.filter((one) => one.stack === "dns/infra").map(key).toSorted());
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).length).toBe(19);
@@ -167,11 +167,13 @@ describe("A3, what lives on each cloud", () => {
       "bootstrap/aws/aws_iam_role_policy.live_aws_look < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy.live_receiver < aws_iam_role.live_receiver",
       "bootstrap/aws/aws_iam_role_policy.state < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy.undo < aws_iam_role.undo",
       "bootstrap/aws/aws_iam_role_policy_attachment.ci < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy_attachment.dns_guardrails < aws_iam_role.dns",
       "bootstrap/aws/aws_iam_role_policy_attachment.live_aws_apart < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy_attachment.live_aws_guardrails < aws_iam_role.live_aws",
       "bootstrap/aws/aws_iam_role_policy_attachment.site_apart < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy_attachment.undo_guardrails < aws_iam_role.undo",
       "bootstrap/aws/aws_s3_bucket_lifecycle_configuration.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_ownership_controls.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_policy.state < aws_s3_bucket.state",
