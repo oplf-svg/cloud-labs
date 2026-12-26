@@ -28,7 +28,7 @@ def listed(*runs):
 
 
 class Undo(unittest.TestCase):
-    def go(self, note=MOVED, version="4", answers=None, lists=None, moved_meanwhile=False, stuck=False, rehearsal=None, hiccups=None, lingers=0, after=None, subject=deploy.UNDO_SUBJECT, weights=None, **env):
+    def go(self, note=MOVED, version="4", answers=None, lists=None, moved_meanwhile=False, stuck=False, rehearsal=None, fails=None, hiccups=None, lingers=0, after=None, subject=deploy.UNDO_SUBJECT, weights=None, **env):
         """answers: what a stranger gets, by signed or not, until the pointer moves; after: from then on. lists: what each cloud's list says."""
         self.pointer = {"FunctionVersion": version, "RevisionId": "r1", "Description": note} | ({"RoutingConfig": {"AdditionalVersionWeights": weights}} if weights else {})
         self.commands, self.asked, self.since = [], 0, 0
@@ -81,7 +81,7 @@ class Undo(unittest.TestCase):
             output.touch()
             # Never the repo's own file, which may name a rehearsal on the day of one.
             settings = pathlib.Path(folder) / "live-aws.json"
-            settings.write_text(json.dumps({"image": {"digest": "d"}} | ({"rehearsal": {"number": 1, "digest": rehearsal}} if rehearsal else {})))
+            settings.write_text(json.dumps({"image": {"digest": "d"}} | ({"rehearsal": {"number": 1, "digest": rehearsal} | ({"fails": fails} if fails else {})} if rehearsal else {})))
             known = {"UNDO": "on", "DEPLOY": "success", "ARRIVED": "failure", "PROBE_RUN": "9", "GITHUB_RUN_ID": "7", "GITHUB_EVENT_NAME": "push", "PATH": "/usr/bin",
                      "RUNNER_TEMP": folder, "GITHUB_REPOSITORY": "oplf-svg/cloud-labs", "AWS_ROLE_ARN": "arn", "GITHUB_OUTPUT": str(output),
                      "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid/token?x=1", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "t"}
@@ -136,6 +136,47 @@ class Undo(unittest.TestCase):
             code, out = self.go(rehearsal="d", **options)
             self.assertEqual((self.said, "This is rehearsal" in out), ("undone=yes\n", False), out)
         self.left(*self.go(rehearsal="d", lists=good, UNDO=""), "Undo is off", red=True)
+
+    RED = {"DEPLOY": "failure", "ARRIVED": "skipped", "PROBE_RUN": ""}
+
+    def test_a_rehearsal_takes_back_what_a_red_deploy_left(self):
+        code, out = self.go(rehearsal="d", fails="deploy", **self.RED)
+        self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
+        self.assertRegex(out, r"(?m)^This is rehearsal 1 of the undo: the deploy is red, and that alone is taken for reason enough")
+        self.assertIn("Strangers get the right answers.", out)
+        # A red deploy whose version answers rightly stays, unless exactly this was ordered for exactly this image.
+        for other in ({}, {"rehearsal": "d"}, {"rehearsal": "e", "fails": "deploy"}):
+            with self.subTest(other):
+                code, out = self.go(**self.RED, **other)
+                self.assertNotIn("rehearsal", out)
+                self.left(code, out, "nothing shows")
+
+    def test_a_rehearsal_of_a_red_deploy_makes_up_nothing_else(self):
+        good = {"aws": listed((9, "completed"), (7, "in_progress"))}
+        for words, options in {
+            "nothing shows": {"DEPLOY": "success", "ARRIVED": "failure", "PROBE_RUN": "9", "lists": good},  # The deploy did not fail, and what GitHub sent is there.
+            "The receiver is off": {"answers": {True: (429, b"")}},
+            "nobody answers": {"answers": {True: None}},
+        }.items():
+            with self.subTest(options):
+                code, out = self.go(rehearsal="d", fails="deploy", **self.RED | options)
+                self.assertNotIn("This is rehearsal", out)
+                self.left(code, out, words)
+        # The deploy failed for a real reason before it moved anything, and its own log says which. Or the failed jobs were started again
+        # after a good rehearsal. There is nothing to undo then, and that is no failure of the undo.
+        for note, version in (("Run 6 moved it from 3 to 4.", "4"), ("Run 7 moved it from 3 to 4, and undid that.", "3")):
+            with self.subTest(note):
+                self.left(*self.go(rehearsal="d", fails="deploy", note=note, version=version, **self.RED), "Nothing to undo: it is not this deploy")
+        # Really wrong answers after such a deploy stay a failure of the undo.
+        self.left(*self.go(rehearsal="d", fails="deploy", note="Run 6 moved it from 3 to 4.", answers={True: (500, b"")}, **self.RED), "Stopped. The undo did not do its work: ", red=True)
+        self.left(*self.go(rehearsal="d", fails="deploy", **self.RED | {"UNDO": ""}), "Undo is off", red=True)
+        # Really wrong answers are no rehearsal, and it does not say so.
+        code, out = self.go(rehearsal="d", fails="deploy", answers={True: (500, b"")}, **self.RED)
+        self.assertEqual((self.said, "This is rehearsal" in out), ("undone=yes\n", False), out)
+        # After the undo nothing is made up: a version before that is broken too is told as it is.
+        code, out = self.go(rehearsal="d", fails="deploy", after={True: (500, b"")}, **self.RED)
+        self.assertEqual(code, 1, out)
+        self.assertIn("The version before does not answer", out)
 
     def test_one_wrong_answer_is_no_reason(self):
         # Wrong in the first and the second round, right in the third: a good version stays.

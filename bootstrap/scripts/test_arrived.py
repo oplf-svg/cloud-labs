@@ -16,12 +16,12 @@ RUN = 51660011276
 DIGEST = "sha256:" + "1" * 64
 
 
-def settings(test, number=None, digest=DIGEST):
+def settings(test, number=None, digest=DIGEST, **more):
     """The receiver's file on AWS for this test: never the repo's own, which may name a rehearsal on the day of one."""
     folder = tempfile.TemporaryDirectory()
     test.addCleanup(folder.cleanup)
     path = pathlib.Path(folder.name) / "live-aws.json"
-    path.write_text(json.dumps({"image": {"digest": DIGEST}} | ({"rehearsal": {"number": number, "digest": digest}} if number else {})))
+    path.write_text(json.dumps({"image": {"digest": DIGEST}} | ({"rehearsal": {"number": number, "digest": digest} | more} if number else {})))
     changed = unittest.mock.patch.object(arrived, "SETTINGS", path)
     changed.start()
     test.addCleanup(changed.stop)
@@ -186,6 +186,12 @@ class Rehearsal(unittest.TestCase):
     def test_one_for_another_image_does_not_count(self):
         settings(self, 2, "sha256:" + "2" * 64)
         self.assertEqual(World(aws=has()).wait()[0], 0)
+
+    def test_where_the_deploy_is_the_one_to_fail_nothing_is_made_up_here(self):
+        settings(self, 2, fails="deploy")
+        for how in ("wait", "again"):
+            code, out = World(aws=has()).wait(how=how)
+            self.assertEqual((code, "ehearsal" in out), (0, False), out)
 
 
 class Decide(unittest.TestCase):

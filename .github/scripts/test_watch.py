@@ -104,6 +104,11 @@ class Kinds(unittest.TestCase):
             with self.subTest(sentence=sentence):
                 self.assertEqual(watch.reasons(f"{then}{mark}\n{then}{sentence}"), ["rehearsal" if kind in ("not-arrived", "undone") else kind])
         self.assertEqual(watch.reasons(f"{then}{mark}\n{then}Stopped. Something new."), ["unknown"])
+        # The deploy that a rehearsal lets fail. Its log has the mark from its start, so any other red of it stays a real one.
+        failed = "Stopped. Rehearsal 2 of the undo lets this deploy fail here, on purpose."
+        self.assertEqual(watch.reasons(f"{then}{mark}\n{then}{failed}"), ["rehearsal"])
+        self.assertEqual(watch.reasons(f"{then}{mark}\n{then}{failed}\n{then}Stopped. Something new."), ["rehearsal", "unknown"])
+        self.assertEqual(watch.reasons(f"{then}{mark}\n{then}Stopped. The receiver did not answer a stranger as it should."), ["unknown"])
         self.assertEqual(watch.reasons(f"{then}echo {mark}\n{then}{next(iter(SAID))}"), ["lost-events"])
         self.assertIn("rehearsal", watch.title(watch.problem("rehearsal", "live-aws", "arrived")))
 
@@ -117,7 +122,7 @@ class Kinds(unittest.TestCase):
                   for path in (ROOT / folder).iterdir() if path.suffix in (".py", ".mjs") and "test" not in path.name and path.name != "watch.py"]
         text = "\n".join(path.read_text() for path in places)
         for part in ("once does not hold", "once was not counted", "What is live is not what main says", "The database's firewall is not Azure's services only",
-                     "Stopped. The arrival test did not pass: ", "Stopped. The arrival test could not start: ", "This is rehearsal {",
+                     "Stopped. The arrival test did not pass: ", "Stopped. The arrival test could not start: ", "This is rehearsal {", " of the undo lets this deploy fail here, on purpose.",
                      "no-dangling-names: does not hold.", "no-dangling-names: not checked. ", "daily: not checked. ", "do not all hold", "The looks could not run: ",
                      "What is in the zone is ", "not what main says: somebody changed it", " package versions: ", "still waits to be merged or closed.",
                      "of this workflow, started by a newer push to main, exists;"):

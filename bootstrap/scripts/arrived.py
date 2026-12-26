@@ -13,7 +13,7 @@ trouble may be GitHub's, and going back to an earlier version would repair nothi
 took off, is no fault of the new version either. In doubt the answer is to call the owner.
 
 In a rehearsal of the undo, which only live-aws/live-aws.json on main can order, one thing is made up: what did arrive on AWS is taken
-for missing. The log says so. The test after the undo makes nothing up.
+for missing. The log says so. The test after the undo makes nothing up, and neither does this script where it is the deploy that fails.
 
 What it cannot see: a loss that happens only under load, or only for other runs. lost.py finds that the next morning. The log is
 public, so it prints its own words and the run's number, never an address or what was answered.
@@ -107,13 +107,14 @@ def look(address, run, ask=send):
     return DONE if found[run][1] == "completed" else SEEN
 
 
-def rehearsal(cloud):
-    """The number of the rehearsal of the undo that this commit orders on this cloud, or None. Only for the image that it names."""
+def rehearsal(cloud, fails=None):
+    """The number of the rehearsal of the undo that this commit orders on this cloud, or None. Only for the image that it names, and only
+    if it is the one that is asked for: fails is None where the arrival test is told to fail, "deploy" where the deploy is."""
     if cloud != "aws":
         return None
     settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
     ordered = settings.get("rehearsal")
-    return ordered["number"] if ordered and ordered["digest"] == (settings["image"] or {}).get("digest") else None
+    return ordered["number"] if ordered and ordered["digest"] == (settings["image"] or {}).get("digest") and ordered.get("fails") == fails else None
 
 
 def look_after_deploy(cloud, address, run, ask=send):
