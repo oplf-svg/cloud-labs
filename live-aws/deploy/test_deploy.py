@@ -199,7 +199,9 @@ class Settings(unittest.TestCase):
         # One that does not fit stops the look and the deploy, never the steps stop and start: see only_a_rehearsal.
         for stale in ({"image": {"digest": "sha256:" + "9" * 64, "commit": COMMIT}}, {"on": False}):
             self.assertEqual(self.read(right | stale), right | stale)
+        self.assertEqual(self.read(right | {"rehearsal": right["rehearsal"] | {"fails": "deploy"}})["rehearsal"]["fails"], "deploy")
         for wrong in ({"rehearsal": None}, {"rehearsal": True}, {"rehearsal": 1},
+                      *({"rehearsal": right["rehearsal"] | {"fails": other}} for other in (None, True, "", "arrived", "undo", ["deploy"])),
                       *({"rehearsal": right["rehearsal"] | more} for more in ({"number": 0}, {"number": True}, {"number": "1"}, {"number": 1000}, {"digest": None}, {"why": "x"}))):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(deploy.Stop, "rehearsal"):
                 self.read(right | wrong)
@@ -634,6 +636,17 @@ class Apply(unittest.TestCase):
                         deploy.prepare("t", ENV, None, None, settings, True)
             self.assertEqual(bool(re.search(r"(?m)^This is rehearsal 1 of the undo: ", out.getvalue())), said)
 
+    def test_the_look_says_which_part_of_a_rehearsal_will_be_red(self):
+        one = {"number": 2, "digest": DIGEST}
+        for ordered, said, other in ((one, "takes what GitHub sends for missing", "stops on purpose"), (one | {"fails": "deploy"}, "stops on purpose", "for missing")):
+            out, terraform = io.StringIO(), mock.Mock()
+            terraform.return_value.plan.return_value = self.ordered()
+            with redirect_stdout(out), mock.patch.object(deploy, "Terraform", terraform), mock.patch.object(deploy, "package", lambda *a: "zip"), \
+                    mock.patch.object(deploy, "sign_in_to_aws", lambda *a: ({}, found_or_none(World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"])))):
+                deploy.prepare("t", ENV, None, None, ON | {"image": {"digest": DIGEST, "commit": COMMIT}, "rehearsal": ordered}, False)
+            self.assertRegex(out.getvalue(), rf"(?m)^This is rehearsal 2 of the undo: .*{said}")
+            self.assertNotIn(other, out.getvalue())
+
     @staticmethod
     def ordered(function={}, version={"function_version": True}, more=()):
         """The plan of a rehearsal as Terraform makes it: one setting more, and the pointer to a version that is not known yet."""
@@ -846,14 +859,14 @@ class Stranger(unittest.TestCase):
         for word in ("lambda-url", "abcdefghij", "secret-looking", "body", "github-cloud-labs"):
             self.assertNotIn(word, out)
 
-    def apply(self, receiver, on=True, standing=5, **options):
+    def apply(self, receiver, on=True, standing=5, rehearsal=None, **options):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing, **options)
         aws = found_or_none(world)
         terraform = mock.Mock()
         terraform.apply.return_value = URL
         out = io.StringIO()
         with redirect_stdout(out), tempfile.NamedTemporaryFile("r+") as output, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
-                mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on}), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "read_settings", lambda: ON | {"on": on} | ({"rehearsal": rehearsal} if rehearsal else {})), mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), \
                 mock.patch.object(deploy, "prepare", lambda *a, **k: (aws, terraform, plan(), "a" * 64)):
             code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "a" * 64, "GITHUB_OUTPUT": output.name}, fetch=lambda path: [{"sha": "c" * 40}],
@@ -978,6 +991,27 @@ class Stranger(unittest.TestCase):
         self.assertIn("FAIL a delivery with a wrong signature: HTTP 202, should be refused\n"
                       "ok   a delivery without a signature: malformed\n"
                       "Stopped. The receiver did not answer a stranger as it should.\n", out)
+
+    def test_a_rehearsal_can_order_the_deploy_itself_to_fail(self):
+        worlds, real, receiver = [], World.__init__, Receiver()
+        with mock.patch.object(World, "__init__", lambda world, *a, **k: worlds.append(world) or real(world, *a, **k)):
+            code, out = self.apply(receiver, answers={"CodeSha256": "old"}, rehearsal={"number": 2, "digest": DIGEST, "fails": "deploy"})
+        self.assertEqual((code, self.said), (1, "began=1\n"), out)
+        self.assertEqual(out.splitlines()[-2:], ["live points to version 4.", "Stopped. Rehearsal 2 of the undo lets this deploy fail here, on purpose."])
+        # The pointer has moved, and the undo can read by whom.
+        self.assertEqual((worlds[-1].pointers[0]["FunctionVersion"], worlds[-1].pointers[0]["Description"]), ("4", "Run 7 moved it from 3 to 4."))
+        # The site's importer keeps every answer that a stranger got, and stops at a red deploy whose answers were right. So nobody is asked.
+        self.assertEqual(receiver.seen, [])
+        self.assertNotIn("stranger", out)
+
+    def test_the_other_rehearsal_leaves_the_deploy_green(self):
+        code, out = self.apply(Receiver(), rehearsal={"number": 1, "digest": DIGEST})
+        self.assertEqual((code, self.said), (0, "began=1\nreceiver=on\n"), out)
+
+    def test_a_rehearsal_hides_no_real_failure_of_its_deploy(self):
+        with mock.patch.object(deploy, "settle", mock.Mock(side_effect=deploy.Stop("AWS refused something."))):
+            code, out = self.apply(Receiver(), rehearsal={"number": 2, "digest": DIGEST, "fails": "deploy"})
+        self.assertEqual((code, out.splitlines()[-1]), (1, "Stopped. AWS refused something."))
 
     def test_a_deploy_that_leaves_it_off_says_so(self):
         receiver = Receiver()

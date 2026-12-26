@@ -150,9 +150,9 @@ def read_settings(path=SETTINGS):
             raise Stop(f"{name} has to be a whole number from 1 to {most}.")
     if "rehearsal" in settings:
         ordered = settings["rehearsal"]
-        if not isinstance(ordered, dict) or set(ordered) != {"number", "digest"} or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999 \
+        if not isinstance(ordered, dict) or set(ordered) - {"fails"} != {"number", "digest"} or ordered.get("fails", "deploy") != "deploy" or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999 \
                 or not isinstance(ordered["digest"], str):
-            raise Stop("rehearsal in live-aws.json has to be a number from 1 to 999 and the image's digest.")
+            raise Stop("rehearsal in live-aws.json has to be a number from 1 to 999 and the image's digest, and fails only as deploy.")
     return settings
 
 
@@ -708,8 +708,10 @@ def only_a_rehearsal(plan, settings):
 def prepare(token, env, run, work, settings, lock):
     if "rehearsal" in settings:
         # The watcher looks for the first words, and says that what follows is a rehearsal (.github/scripts/watch.py).
-        print(f"This is rehearsal {settings['rehearsal']['number']} of the undo: the same program becomes a new version. After the deploy the "
-              "arrival test takes what GitHub sends for missing, and while the variable UNDO is on, the undo goes back to the version before.")
+        then = "The deploy stops on purpose once the pointer has moved, before it asks as anybody" if "fails" in settings["rehearsal"] else \
+               "After the deploy the arrival test takes what GitHub sends for missing"
+        print(f"This is rehearsal {settings['rehearsal']['number']} of the undo: the same program becomes a new version. {then}, and while the "
+              "variable UNDO is on, the undo goes back to the version before.")
     keys, aws = sign_in_to_aws(token, env, run, work)
     zipped = package(settings["image"], env, run, work)
     # Terraform asks AWS with the same role, for its own state and the resources.
@@ -935,6 +937,9 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 state = standing(aws)
                 print(f"{FUNCTION}: {describe(state)}")
                 settle(aws)
+            if "fails" in settings.get("rehearsal", {}):
+                # Before anybody is asked: the site keeps every answer that a stranger got, and right ones do not fit a red deploy.
+                raise Stop(f"Rehearsal {settings['rehearsal']['number']} of the undo lets this deploy fail here, on purpose.")
             if not ask_as_stranger(address, state, deliver or post, sleep):
                 raise Stop("The receiver did not answer a stranger as it should.")
             # On, and right to strangers: bootstrap/scripts/arrived.py now looks whether what GitHub sends gets in.

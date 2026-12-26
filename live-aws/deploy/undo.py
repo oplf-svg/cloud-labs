@@ -94,6 +94,14 @@ def not_arrived(run, this_run, ask):
     return why
 
 
+def failed_on_purpose(result):
+    """The one thing that is made up in a rehearsal of a red deploy: that this is reason enough, though strangers get the right answers."""
+    number = arrived.rehearsal("aws", fails="deploy")
+    if number is None or result != "failure":
+        return None
+    return f"This is rehearsal {number} of the undo: the deploy failed on purpose, and its version is taken for a bad one."
+
+
 def sign_in(env, run, send, work):
     if env.get("GITHUB_REPOSITORY") != f"{OWNER}/{deploy.REPO}":
         raise Failed("This is not the repo that the live feed is deployed from.")
@@ -138,7 +146,8 @@ def main(env=os.environ, run=subprocess.run, send=answer, deliver=None, ask=arri
         if not deploy.ADDRESS.fullmatch(address):
             raise Failed("The receiver's address in the repo is not a function's address in London.")
         try:
-            why = at_fault(address, deliver or deploy.post, sleep) or not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask)
+            why = at_fault(address, deliver or deploy.post, sleep) or not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask) \
+                or failed_on_purpose(env.get("DEPLOY"))
         except deploy.Stop as reason:
             print(f"Nothing was undone. {reason}")
             return 0
@@ -149,7 +158,7 @@ def main(env=os.environ, run=subprocess.run, send=answer, deliver=None, ask=arri
         with deploy.workplace(env) as work:
             if back(sign_in(env, run, send, work), env["GITHUB_RUN_ID"]) is None:
                 if env.get("DEPLOY") != "success":
-                    raise Failed("The deploy is red and the receiver answers wrongly, but this deploy did not move the pointer, or could not say so.")
+                    raise Failed("The deploy is red and was to be undone, but it did not move the pointer, or could not say so.")
                 return 0
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write("undone=yes\n")
