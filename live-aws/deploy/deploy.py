@@ -150,8 +150,8 @@ def read_settings(path=SETTINGS):
             raise Stop(f"{name} has to be a whole number from 1 to {most}.")
     if "rehearsal" in settings:
         ordered = settings["rehearsal"]
-        if not isinstance(ordered, dict) or set(ordered) - {"fails"} != {"number", "digest"} or ordered.get("fails", "deploy") != "deploy" or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999 \
-                or not isinstance(ordered["digest"], str):
+        if not isinstance(ordered, dict) or set(ordered) - {"fails"} != {"number", "digest"} or ordered.get("fails", "deploy") != "deploy" \
+                or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999 or not isinstance(ordered["digest"], str):
             raise Stop("rehearsal in live-aws.json has to be a number from 1 to 999 and the image's digest, and fails only as deploy.")
     return settings
 

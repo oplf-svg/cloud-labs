@@ -6,8 +6,9 @@ It can do one thing. Its identity may read the function's pointer and move it, a
 AWS cannot say to which version it may go, so this script does: only back to the one that answered before this same run's deploy,
 as the deploy wrote it into the pointer's description, only once, and only while nobody else has moved the pointer since.
 
-It takes nobody's word that the release is bad. It asks again: as a stranger, and for the run that the job probe started
-(bootstrap/scripts/arrived.py). In doubt it does nothing. Then the deploy or the arrival test is red already, and the owner looks.
+It takes nobody's word that the release is bad, but for a rehearsal that main orders (live-aws.json). It asks again: as a stranger,
+and for the run that the job probe started (bootstrap/scripts/arrived.py). In doubt it does nothing. Then the deploy or the arrival
+test is red already, and the owner looks.
 
 Green: there was nothing to undo, or it was undone and strangers get the right answers again. Whether GitHub's news arrives again,
 the jobs after it look. Red: it should have been undone and was not, or going back did not help.
@@ -94,12 +95,13 @@ def not_arrived(run, this_run, ask):
     return why
 
 
-def failed_on_purpose(result):
-    """The one thing that is made up in a rehearsal of a red deploy: that this is reason enough, though strangers get the right answers."""
+def red_is_enough(result):
+    """The one thing that is made up in a rehearsal of a red deploy: that this is reason enough, though strangers get the right answers.
+    Whether it is red on purpose or for a real reason is not known here, so that is not said: the deploy's own log tells."""
     number = arrived.rehearsal("aws", fails="deploy")
     if number is None or result != "failure":
         return None
-    return f"This is rehearsal {number} of the undo: the deploy failed on purpose, and its version is taken for a bad one."
+    return f"This is rehearsal {number} of the undo: the deploy is red, and that alone is taken for reason enough to go back."
 
 
 def sign_in(env, run, send, work):
@@ -146,8 +148,8 @@ def main(env=os.environ, run=subprocess.run, send=answer, deliver=None, ask=arri
         if not deploy.ADDRESS.fullmatch(address):
             raise Failed("The receiver's address in the repo is not a function's address in London.")
         try:
-            why = at_fault(address, deliver or deploy.post, sleep) or not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask) \
-                or failed_on_purpose(env.get("DEPLOY"))
+            found = at_fault(address, deliver or deploy.post, sleep) or not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask)
+            why = found or red_is_enough(env.get("DEPLOY"))
         except deploy.Stop as reason:
             print(f"Nothing was undone. {reason}")
             return 0
@@ -157,8 +159,8 @@ def main(env=os.environ, run=subprocess.run, send=answer, deliver=None, ask=arri
         print(why)
         with deploy.workplace(env) as work:
             if back(sign_in(env, run, send, work), env["GITHUB_RUN_ID"]) is None:
-                if env.get("DEPLOY") != "success":
-                    raise Failed("The deploy is red and was to be undone, but it did not move the pointer, or could not say so.")
+                if found and env.get("DEPLOY") != "success":
+                    raise Failed("The deploy is red and the receiver answers wrongly, but this deploy did not move the pointer, or could not say so.")
                 return 0
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write("undone=yes\n")

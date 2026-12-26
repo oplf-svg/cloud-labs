@@ -142,7 +142,7 @@ class Undo(unittest.TestCase):
     def test_a_rehearsal_takes_back_what_a_red_deploy_left(self):
         code, out = self.go(rehearsal="d", fails="deploy", **self.RED)
         self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
-        self.assertRegex(out, r"(?m)^This is rehearsal 1 of the undo: the deploy failed on purpose")
+        self.assertRegex(out, r"(?m)^This is rehearsal 1 of the undo: the deploy is red, and that alone is taken for reason enough")
         self.assertIn("Strangers get the right answers.", out)
         # A red deploy whose version answers rightly stays, unless exactly this was ordered for exactly this image.
         for other in ({}, {"rehearsal": "d"}, {"rehearsal": "e", "fails": "deploy"}):
@@ -162,8 +162,13 @@ class Undo(unittest.TestCase):
                 code, out = self.go(rehearsal="d", fails="deploy", **self.RED | options)
                 self.assertNotIn("This is rehearsal", out)
                 self.left(code, out, words)
-        # The deploy failed before it moved anything: then the rehearsal did not work, and that is said.
-        self.left(*self.go(rehearsal="d", fails="deploy", note="Run 6 moved it from 3 to 4.", **self.RED), "Stopped. The undo did not do its work: ", red=True)
+        # The deploy failed for a real reason before it moved anything, and its own log says which. Or the failed jobs were started again
+        # after a good rehearsal. There is nothing to undo then, and that is no failure of the undo.
+        for note, version in (("Run 6 moved it from 3 to 4.", "4"), ("Run 7 moved it from 3 to 4, and undid that.", "3")):
+            with self.subTest(note):
+                self.left(*self.go(rehearsal="d", fails="deploy", note=note, version=version, **self.RED), "Nothing to undo: it is not this deploy")
+        # Really wrong answers after such a deploy stay a failure of the undo.
+        self.left(*self.go(rehearsal="d", fails="deploy", note="Run 6 moved it from 3 to 4.", answers={True: (500, b"")}, **self.RED), "Stopped. The undo did not do its work: ", red=True)
         self.left(*self.go(rehearsal="d", fails="deploy", **self.RED | {"UNDO": ""}), "Undo is off", red=True)
         # Really wrong answers are no rehearsal, and it does not say so.
         code, out = self.go(rehearsal="d", fails="deploy", answers={True: (500, b"")}, **self.RED)

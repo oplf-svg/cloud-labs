@@ -170,13 +170,14 @@ With `"fails": "deploy"` beside those two, the deploy itself is the red one. It 
 asks as a stranger (the site keeps those answers, and right ones do not fit a red deploy). Here one thing is made up too: that this is
 reason enough to go back, though strangers get the right answers. The arrival test runs only after the undo then, and is real. This kind
 shows whether GitHub passes on what a red deploy wrote down (`began`): without that no red deploy is undone. If it does not, the undo is
-skipped, and the new version of the same program stays until the second pull request.
+skipped, and the new version of the same program stays until the second pull request; the looks until then are filed as real failures.
+Here the deploy asks nobody. Only the undo does, so without it a version that is really wrong would not be noticed in that run.
 
-Do not start `probe` or `arrived` again in the run of a rehearsal: they would make it up once more. Then a second pull request takes the
-name out again: its deploy makes a newer version and moves the pointer to it, which shows that releases go on after an undo. Until then
-every look is red, so do both in one sitting. A deploy refuses a rehearsal that was deployed already, that is for another image or that
-comes with any other change, so one that was forgotten cannot have a real release taken back. What neither kind shows: that the undo
-recognises an answer that is really wrong. Only the tests do.
+Do not start any job of a rehearsal's run again: `probe` and `arrived` would make it up once more, and the deploy refuses. Then a second
+pull request takes the name out again: its deploy makes a newer version and moves the pointer to it, which shows that releases go on
+after an undo. Until then every look is red, so do both in one sitting. A deploy refuses a rehearsal whose number is deployed already,
+that is for another image or that comes with any other change, so one that was forgotten cannot have a real release taken back. What
+neither kind shows: that the undo recognises an answer that is really wrong. Only the tests do.
 
 It cannot help when the fault is not in the function's version: the table, the secret, the webhook, the address. If one of those breaks
 during a deploy it may go back for nothing; the run is red then and says so. And it goes back one
