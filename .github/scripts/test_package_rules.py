@@ -86,18 +86,113 @@ class Rules(unittest.TestCase):
         self.refused("More than 20 lines")
 
     def test_a_package_without_a_notice(self):
-        self.update.add("node_modules/left-pad")
-        self.refused("left-pad 1.0.0: it has no notice")
+        for side, version in (("before", "4.4.2"), ("after", "4.4.9")):
+            self.update.lock = self.update.__dict__[side][LOCK]["packages"]
+            self.update.add("node_modules/debug", version)
+        self.refused("debug 4.4.9: the version before it has no notice")
 
-    def test_what_a_noticed_package_needs_may_come_with_it(self):
-        for entry in (self.update.lock[WHAT], self.update.registry["css-what"]["versions"]["8.1.0"]):
-            entry["dependencies"] = {"a": "^1.0.0"}
-        self.update.add("node_modules/a", dependencies={"@b/c": "1.0.0"})
-        self.update.add("node_modules/a/node_modules/@b/c")
-        self.assertEqual(self.update.broken(), [])
-        # But they keep every other rule too.
-        self.update.add("node_modules/a", days=6, dependencies={"@b/c": "1.0.0"})
-        self.refused("a 1.0.0: it is less than 7 days old")
+    def test_a_package_that_comes_goes_or_moves(self):
+        # Also as a path that npm might write to, and as a second copy that no longer counts as an update of the first.
+        for place in ("node_modules/left-pad", "node_modules/css-select/node_modules/css-what", "../../../x/node_modules/css-what", "/etc/node_modules/css-what",
+                      "site/../../.github/node_modules/css-what", "evilnode_modules/css-what"):
+            with self.subTest(place=place):
+                self.update = Update()
+                self.update.add(place)
+                self.refused("comes, goes or moves")
+        for place in ("node_modules/debug", WHAT):
+            self.update = Update()
+            del self.update.lock[place]
+            self.refused("comes, goes or moves")
+
+    def known(self):
+        return self.update.registry["css-what"]["versions"]["8.1.0"]
+
+    def test_it_may_not_need_anything_new(self):
+        for key in ("dependencies", "optionalDependencies", "peerDependencies"):
+            self.update = Update()
+            for entry in (self.update.lock[WHAT], self.known()):
+                entry[key] = {"debug": "^4.0.0"}
+            self.refused("needs something that the version before it did not")
+            self.update.before[LOCK]["packages"][WHAT][key] = {"debug": "^3.0.0", "other": "1.0.0"}
+            self.assertEqual(self.update.broken(), [])
+            for wanted in ("git+https://example.org/a.git", "npm:other@1.0.0", "latest", "file:../x", "https://example.org/a.tgz", ""):
+                self.update.lock[WHAT][key]["debug"] = self.known()[key]["debug"] = wanted
+                self.refused("needs something that the version before it did not")
+
+    def test_what_npm_says_it_needs(self):
+        for key in ("dependencies", "optionalDependencies", "peerDependencies"):
+            self.update = Update()
+            self.known()[key] = {"debug": "^4.0.0"}
+            self.refused("what it needs is not what npm says")
+
+    def test_more_than_its_version(self):
+        for part in ({"bin": {"tsc": "x.js"}}, {"os": ["win32"]}, {"optional": True}, {"dev": True}, {"peerDependenciesMeta": {}}, {"deprecated": "x"}):
+            self.update = Update()
+            self.update.lock[WHAT].update(part)
+            self.refused("css-what 8.1.0: more than its version differs")
+
+    def test_what_npm_would_hide(self):
+        for part in ({"bundleDependencies": ["evil"]}, {"bundledDependencies": True}, {"_hasShrinkwrap": True}, {"gypfile": True}, {"deprecated": "hijacked"}):
+            self.update = Update()
+            self.known().update(part)
+            self.refused("a person has to look at")
+
+    def test_the_notice_has_to_end(self):
+        old = self.update.before[LOCK]["packages"]
+        for lock in (old, self.update.lock):
+            lock["node_modules/css-select/node_modules/css-what"] = copy.deepcopy(old[WHAT])
+        self.refused("css-what: a copy of it still has a notice")
+
+    def test_no_word_about_notices_is_no_yes(self):
+        for version in ("7.0.0", "8.1.0"):
+            for answer in (None, {}, "", False):
+                self.update = Update()
+                self.update.notices[f"css-what {version}"] = answer
+                self.refused("no answer about notices")
+
+    def test_what_the_lock_says_that_we_ask_for(self):
+        for wanted in ("https://example.org/e.tgz", "git+https://example.org/e.git", "99.0.0"):
+            for name in ("evil", "typescript"):
+                self.update = Update()
+                self.update.lock[""].setdefault("devDependencies", {})[name] = wanted
+                self.refused("our own files do not ask for")
+
+    def test_our_own_files_may_ask_for_the_new_version(self):
+        for key in ("dependencies", "devDependencies", "optionalDependencies"):
+            self.update = Update()
+            for files, version in ((self.update.before, "7.0.0"), (self.update.after, "8.1.0")):
+                files[FILE].setdefault(key, {})["css-what"] = version
+                files[LOCK]["packages"][""].setdefault(key, {})["css-what"] = version
+            self.assertEqual(self.update.broken(), [])
+            self.update.lock[""][key]["css-what"] = "8.0.0"
+            self.refused("our own files do not ask for")
+
+    def test_true_is_not_one(self):
+        self.update.after[FILE]["private"] = 1
+        self.refused("more than versions differ")
+        self.update = Update()
+        self.update.after[LOCK]["lockfileVersion"] = float(self.update.after[LOCK]["lockfileVersion"])
+        self.refused("own settings differ")
+
+    def test_npm_answers_of_another_package(self):
+        self.update.registry["css-what"]["name"] = "other"
+        self.refused("npm does not have it")
+        self.update = Update()
+        self.known()["dist"]["tarball"] = "https://example.org/css-what-8.1.0.tgz"
+        self.refused("npm's own address")
+        self.update = Update()
+        self.known()["hasInstallScript"] = True
+        self.refused("runs something when it is installed")
+        self.update = Update()
+        self.update.lock[WHAT]["integrity"] = self.known()["dist"]["integrity"] = "sha1-abc"
+        self.refused("fingerprint")
+
+    def test_versions_and_names_that_are_not_plain(self):
+        self.update.lock[WHAT]["version"] = "8.1.0-beta.1"
+        self.refused("not three numbers")
+        for lock in (self.update.before[LOCK]["packages"], self.update.lock):
+            lock["node_modules/Css What"] = lock.pop(WHAT)
+        self.refused("not a plain package")
 
     def test_too_young(self):
         released = datetime.datetime.fromisoformat(REAL["registry"]["css-what"]["time"]["8.1.0"].replace("Z", "+00:00"))
@@ -144,10 +239,6 @@ class Rules(unittest.TestCase):
         self.update = Update()
         self.update.lock[""]["workspaces"] = ["../x"]
         self.refused("One of our own packages")
-
-    def test_a_package_that_goes(self):
-        del self.update.lock["node_modules/debug"]
-        self.refused("debug is gone")
 
     def test_nothing_new(self):
         self.update.after[LOCK] = self.update.before[LOCK]
