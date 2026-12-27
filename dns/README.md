@@ -5,9 +5,10 @@ what is in the zone and two looks at it. The domain stands in [names.json](names
 the two the same. The copies are at `aws.`, `azure.` and `gcp.oplf.dev`; the front door is the apex, `oplf.dev`, proxied through
 Cloudflare to one of them ([below](#the-front-door)).
 
-Nothing here is applied yet, and no workflow runs it: agents do not change `.github/workflows`. The workflow is drafted as
-[deploy/workflow.yml](deploy/workflow.yml), which the owner copies to `.github/workflows/dns.yml` unchanged, once the bootstrap
-has the identity for it (see the end of this page).
+The stack is applied by the workflow dns ([.github/workflows/dns.yml](../.github/workflows/dns.yml)): after a push to `main`
+that changes `dns/`, or a run started by hand, the apply waits for the owner's approval, and each day the look runs alone.
+Agents do not change `.github/workflows`: a change of the workflow is drafted as [deploy/workflow.yml](deploy/workflow.yml),
+which the owner copies there unchanged. The front door is made only while the repo variable `DNS_FRONT` names a copy.
 
 ## What the stack makes ([infra](infra))
 
