@@ -495,7 +495,8 @@ class Morning(unittest.TestCase):
                 mock.patch.object(deploy.Azure, "address", lambda self: address), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
-                mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")):
+                mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")), \
+                mock.patch.object(deploy, "look_at_lost", lambda *a: print("lost: the job looked.")):
             code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, send=send,
                                fetch=fetch or github((41, 1)), sleep=lambda _: None)
             written = pathlib.Path(output.name).read_text()

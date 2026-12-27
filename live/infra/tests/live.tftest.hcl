@@ -154,7 +154,7 @@ run "before_there_is_an_image" {
 
   assert {
     condition = (
-      length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles) + length(azapi_resource.once)
+      length(azapi_resource.app) + length(azapi_resource.migrate) + length(azapi_resource.roles) + length(azapi_resource.once) + length(azapi_resource.lost)
       + length(azapi_resource.stop) + length(azapi_resource_action.callback) + length(azapi_resource.action_group) + length(azapi_resource.alert)
       + length(azapi_resource.mail) + length(azapi_resource.errors) + length(azapi_resource.stop_failed) + length(azapi_resource.stop_gone)
     ) == 0
@@ -429,8 +429,29 @@ run "with_an_image" {
   }
 
   assert {
+    condition = (
+      azapi_resource.lost[0].name == "job-live-lost"
+      && azapi_resource.lost[0].body.properties.template.containers[0].image == azapi_resource.once[0].body.properties.template.containers[0].image
+      && jsonencode(azapi_resource.lost[0].body.properties.template.containers[0].command) == jsonencode(["/usr/bin/dotnet"])
+      && jsonencode(azapi_resource.lost[0].body.properties.template.containers[0].args) == jsonencode(["/app/worker/Platform.Worker.dll", "lost"])
+      && azapi_resource.lost[0].identity[0].identity_ids == azapi_resource.once[0].identity[0].identity_ids
+      && jsonencode({ for setting in azapi_resource.lost[0].body.properties.template.containers[0].env : setting.name => setting.value }) == jsonencode({
+        PLATFORM_DATABASE          = "Host=psql-live-${substr(sha256(var.subscription_id), 0, 8)}.postgres.database.azure.com;Port=5432;Database=platform;Username=id-live-look;SSL Mode=VerifyFull;Maximum Pool Size=1"
+        PLATFORM_DATABASE_IDENTITY = "00000000-0000-0000-0000-00000000eeeeee"
+        PLATFORM_LIVE_REPOSITORY   = "oplf-svg/cloud-labs"
+        PLATFORM_LOST_ACCEPTED     = "https://raw.githubusercontent.com/oplf-svg/cloud-labs/main/bootstrap/accepted-losses.json"
+      })
+      && azapi_resource.lost[0].body.properties.configuration.triggerType == "Schedule"
+      && azapi_resource.lost[0].body.properties.configuration.scheduleTriggerConfig.cronExpression == "12 7 * * *"
+      && azapi_resource.lost[0].body.properties.configuration.replicaTimeout == 300
+      && !can(azapi_resource.lost[0].body.properties.configuration.secrets)
+    )
+    error_message = "The job lost compares every morning before the look, as id-live-look alone, with its token and no password, and reads nothing from the vault."
+  }
+
+  assert {
     condition = alltrue([
-      for one in [azapi_resource.app[0], azapi_resource.migrate[0], azapi_resource.once[0]] : !contains(one.identity[0].identity_ids, "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin")
+      for one in [azapi_resource.app[0], azapi_resource.migrate[0], azapi_resource.once[0], azapi_resource.lost[0]] : !contains(one.identity[0].identity_ids, "/subscriptions/11111111-2222-3333-4444-555555555555/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-admin")
     ])
     error_message = "Only the job roles may act as the server's Entra administrator."
   }

@@ -10,11 +10,19 @@ The look only reads the job's runs (its identity reads configuration, never logs
 not succeed, or is older than HOURS hours, so that a job that stopped running cannot look like one that holds. A job that is not
 there, or has no run that ended, is red too: what nobody counted must not pass as held. The numbers stay in Azure's log, which
 the look may not read.
+
+A second job, LOST_JOB, is read the same way, by the look that the clock starts and by no other: webhook-platform's program
+`lost` (`Platform.Worker.dll lost`), which compares GitHub's finished runs with the database. It ends with 1 when a run is
+missing and also when it could not tell, and the look cannot see which. It is a job of its own, so that a lost event never turns
+`once` red: the look before a deploy reads `once`, and a lost event must not block the deploy that may repair it.
 """
 
 import datetime
 
+import lost
+
 JOB = "job-live-once"
+LOST_JOB = "job-live-lost"
 HOURS = 26
 # What Azure says of a run that has ended. Running and Processing ones are not looked at yet.
 ENDED = {"Succeeded", "Failed", "Stopped", "Degraded", "Unknown"}
@@ -37,28 +45,45 @@ def said(when):
     return when.strftime("%Y-%m-%d %H:%M UTC")
 
 
-def check(azure, group, version, now=None):
-    """Reads the job and its runs, says what the newest ended one says, and is red if it failed or is too old, or if there is no
-    job or no run that ended."""
-    now = now or datetime.datetime.now(datetime.timezone.utc)
-    path = f"{group}/providers/Microsoft.App/jobs/{JOB}"
-    job = azure("GET", path, version, what="read the job once", missing=True)
+def newest(azure, group, version, name, what, broken):
+    """(when, status) of the job's newest run that has ended. Raises broken(why) if there is none that can be believed."""
+    path = f"{group}/providers/Microsoft.App/jobs/{name}"
+    job = azure("GET", path, version, what=f"read the job {what}", missing=True)
     if job is None:
-        raise Broken(f"once was not counted: there is no job {JOB}.")
-    listed = (azure("GET", f"{path}/executions", version, what="read the runs of the job once", missing=True) or {}).get("value") or []
+        raise broken(f"there is no job {name}.")
+    listed = (azure("GET", f"{path}/executions", version, what=f"read the runs of the job {what}", missing=True) or {}).get("value") or []
     ended = sorted(
         ((moment((run.get("properties") or {}).get("startTime")), (run.get("properties") or {}).get("status")) for run in listed
          if (run.get("properties") or {}).get("status") in ENDED),
         key=lambda pair: pair[0] or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc),
     )
-    too_old = now - datetime.timedelta(hours=HOURS)
     if not ended:
-        raise Broken("once was not counted: the job has no run that ended.")
+        raise broken("the job has no run that ended.")
     when, status = ended[-1]
     if when is None:
-        raise Broken("once was not counted: Azure gave the newest run of the job no time.")
+        raise broken("Azure gave the newest run of the job no time.")
+    return when, status
+
+
+def check(azure, group, version, now=None):
+    """Reads the job and its runs, says what the newest ended one says, and is red if it failed or is too old, or if there is no
+    job or no run that ended."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    when, status = newest(azure, group, version, JOB, "once", lambda why: Broken(f"once was not counted: {why}"))
     print(f"once: the job counted at {said(when)}: {status}. Its three numbers are in its log in Azure.", flush=True)
-    if when <= too_old:
+    if when <= now - datetime.timedelta(hours=HOURS):
         raise Broken(f"once was not counted: the newest run of the job is older than {HOURS} hours.")
     if status != "Succeeded":
         raise Broken(f"once does not hold, or could not be counted: the job's newest run says {status}. Its log in Azure says which.")
+
+
+def looked_for_lost(azure, group, version, now=None):
+    """The same for the job that looks for lost events. Raises lost.Lost, whose first words the watcher knows."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    nobody = "Whether events were lost could not be checked"
+    when, status = newest(azure, group, version, LOST_JOB, "lost", lambda why: lost.Lost(f"{nobody}: {why}"))
+    print(f"lost: the job {LOST_JOB} looked at {said(when)}: {status}. Its numbers are in its log in Azure.", flush=True)
+    if when <= now - datetime.timedelta(hours=HOURS):
+        raise lost.Lost(f"{nobody}: the newest run of the job {LOST_JOB} is older than {HOURS} hours.")
+    if status != "Succeeded":
+        raise lost.Lost(f"{nobody}, or some were: the newest run of the job {LOST_JOB} says {status}. Its log in Azure says which.")
