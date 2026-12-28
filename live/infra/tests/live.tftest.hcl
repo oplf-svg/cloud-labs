@@ -646,6 +646,23 @@ run "the_rehearsal" {
   }
 }
 
+# One more setting makes a new version with the same program, and nothing else.
+run "the_rehearsal_of_the_undo" {
+  command = plan
+
+  variables {
+    settings_file = "samples/rehearsal-of-the-undo.json"
+  }
+
+  assert {
+    condition = (
+      [for setting in azapi_resource.app[0].body.properties.template.containers[0].env : setting.name] == ["PLATFORM_DATABASE", "PLATFORM_DATABASE_IDENTITY", "PLATFORM_FEEDS", "PLATFORM_LIVE_REPOSITORY", "PLATFORM_LIVE_ORIGINS", "PLATFORM_LOOPS", "PLATFORM_PAUSE_MS", "PLATFORM_WORKER", "REHEARSAL"]
+      && azapi_resource.app[0].body.properties.template.containers[0].env[8] == { name = "REHEARSAL", value = "1" }
+    )
+    error_message = "A rehearsal adds its number at the end of the app's settings, and changes none of them."
+  }
+}
+
 run "refuses_another_kind_of_id" {
   command         = plan
   expect_failures = [var.subscription_id, var.tenant_id]

@@ -93,7 +93,7 @@ def released(on=False):
 
 
 class Undo(unittest.TestCase):
-    def go(self, azure=None, answers=None, lists=None, hiccups=None, after=None, lingers=0, **env):
+    def go(self, azure=None, answers=None, lists=None, hiccups=None, after=None, lingers=0, rehearsal=None, fails=None, **env):
         """answers: what a stranger gets, by signed or not, until a version is switched on; after: from then on."""
         self.azure = azure = azure or released()
         self.asked, self.since, self.slept = 0, 0, []
@@ -115,7 +115,12 @@ class Undo(unittest.TestCase):
             return answer[0], {}, answer[1]
 
         out = io.StringIO()
-        with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out):
+        # Never the repo's own file, which may name a rehearsal on the day of one.
+        settings = {"image": {"digest": "d"}} | ({"rehearsal": {"number": 1, "digest": rehearsal} | ({"fails": fails} if fails else {})} if rehearsal else {})
+        with tempfile.NamedTemporaryFile("r") as output, tempfile.NamedTemporaryFile("w") as file, redirect_stdout(out), \
+                unittest.mock.patch.object(arrived, "SETTINGS", {"azure": pathlib.Path(file.name)}):
+            file.write(json.dumps(settings))
+            file.flush()
             known = {"UNDO": "on", "DEPLOY": "success", "ARRIVED": "failure", "PROBE_RUN": "9", "GITHUB_RUN_ID": "7", "GITHUB_EVENT_NAME": "push", "BEFORE": OLD, "AFTER": BAD, "BACK": "yes",
                      "GITHUB_REPOSITORY": "oplf-svg/cloud-labs", "AZURE_CLIENT_ID": "1", "AZURE_TENANT_ID": "2", "AZURE_SUBSCRIPTION_ID": "3", "GITHUB_OUTPUT": output.name,
                      "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid/token?x=1", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "t"}
@@ -143,6 +148,66 @@ class Undo(unittest.TestCase):
         for wrong in ({True: (202, b'{"result":"stored"}')}, {False: (500, b"")}, {True: (502, b"")}, {True: (404, b"")}):
             with self.subTest(wrong):
                 self.undone(*self.go(answers=wrong, **self.RED))
+
+    GOOD = {"azure": listed((9, "completed"), (7, "in_progress"))}
+
+    def test_a_rehearsal_takes_a_good_version_back(self):
+        code, out = self.go(rehearsal="d", lists=self.GOOD)
+        self.undone(code, out)
+        self.assertRegex(out, r"(?m)^This is rehearsal 1 of the undo: ")
+        # The same without one, and with one for another image: a good version stays.
+        for other in (None, "e"):
+            code, out = self.go(rehearsal=other, lists=self.GOOD)
+            self.assertNotIn("rehearsal", out)
+            self.left(code, out, "nothing shows")
+
+    def test_a_rehearsal_makes_up_nothing_else(self):
+        for words, options in {
+            "The receiver was stopped": {"answers": {True: (403, b"")}},
+            "nothing shows": {"lists": {"azure": listed((9, "completed"))}},  # This run's own news is really missing.
+            "nothing shows ": {"lists": self.GOOD | {cloud: listed() for cloud in OTHERS}},
+            "Nothing to undo: the deploy and the arrival test are green.": {"ARRIVED": "success"},
+            "Nothing to undo: it is not a new version": {"AFTER": OLD},
+        }.items():
+            with self.subTest(options):
+                self.left(*self.go(**{"rehearsal": "d", "lists": self.GOOD} | options), words.strip())
+        # Taken back for a real reason: that is no rehearsal, and does not say so.
+        for options in ({}, {"lists": self.GOOD, "answers": {True: (500, b"")}}):
+            code, out = self.go(rehearsal="d", **options)
+            self.undone(code, out)
+            self.assertNotIn("This is rehearsal", out)
+        self.left(*self.go(rehearsal="d", lists=self.GOOD, UNDO=""), "Undo is off", red=True)
+        self.left(*self.go(rehearsal="d", lists=self.GOOD, BACK=""), "cannot be taken back by itself", red=True)
+
+    def test_a_rehearsal_takes_back_what_a_red_deploy_left(self):
+        code, out = self.go(rehearsal="d", fails="deploy", **self.RED)
+        self.undone(code, out)
+        self.assertRegex(out, r"(?m)^This is rehearsal 1 of the undo: the deploy is red, and that alone is taken for reason enough")
+        # A red deploy whose version answers rightly stays, unless exactly this was ordered for exactly this image.
+        for other in ({}, {"rehearsal": "d"}, {"rehearsal": "e", "fails": "deploy"}):
+            with self.subTest(other):
+                code, out = self.go(**self.RED, **other)
+                self.assertNotIn("rehearsal", out)
+                self.left(code, out, "nothing shows")
+
+    def test_a_rehearsal_of_a_red_deploy_makes_up_nothing_else(self):
+        ordered = {"rehearsal": "d", "fails": "deploy"} | self.RED
+        for words, options in {
+            "nothing shows": {"DEPLOY": "success", "ARRIVED": "failure", "PROBE_RUN": "9", "lists": self.GOOD},
+            "The receiver was stopped": {"answers": {True: (403, b"")}},
+            "nobody answers": {"answers": {True: None}},
+        }.items():
+            with self.subTest(options):
+                code, out = self.go(**ordered | options)
+                self.assertNotIn("This is rehearsal", out)
+                self.left(code, out, words)
+        # The deploy failed for a real reason before it made a version: nothing to undo, and that is no failure of the undo. Unless the answers are really wrong.
+        self.left(*self.go(**ordered | {"AFTER": OLD}), "Nothing to undo: it is not a new version")
+        self.left(*self.go(**ordered | {"AFTER": OLD, "answers": {True: (500, b"")}}), "Stopped. The undo did not do its work: ", red=True)
+        # After the undo nothing is made up: a version before that is broken too is told as it is.
+        code, out = self.go(**ordered | {"after": {True: (500, b"")}})
+        self.assertEqual(code, 1, out)
+        self.assertIn("The version before does not answer", out)
 
     def test_a_receiver_that_is_off_is_left_alone(self):
         azure = released()
@@ -317,6 +382,18 @@ class AfterAnUndo(unittest.TestCase):
         for answer, one in ((False, plan(old, old | {"scale": {"minReplicas": 0}})), (True, plan(old, old | {"volumes": ["x"]})), (True, plan(old, new)),
                             (False, plan(old, {"containers": [{"image": "a", "env": [{}]}]}, unknown)), (True, plan(old, new, unknown)), (False, plan(old, None, True))):
             self.assertEqual(deploy.brings_another_program(one), answer)
+
+    def test_the_end_of_a_rehearsal_is_another_program_and_the_rehearsal_again_is_not(self):
+        """The pull request that takes a rehearsal out again has to get through, or no deploy ever would."""
+        def plan(before, after):
+            made = planned()
+            for part, env in (("before", before), ("after", after)):
+                made["resource_changes"][0]["change"][part] = {"body": {"properties": {"template": {"containers": [{"image": "a", "env": env}]}}}}
+            return made
+        one, more = [{"name": "A", "value": "1"}], [{"name": "A", "value": "1"}, {"name": "REHEARSAL", "value": "1"}]
+        self.assertFalse(self.refused(self.undone(), self.fail, plan(more, one)))
+        self.assertTrue(self.refused(self.undone(), self.fail, plan(more, more)))
+        self.assertTrue(self.refused(self.undone(), self.fail, {"resource_changes": []}))
 
     def test_a_version_that_is_not_ready_yet_was_not_undone(self):
         self.assertFalse(self.refused(released(on=True), GitHub()))

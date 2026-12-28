@@ -151,8 +151,8 @@ def read_settings(path=SETTINGS):
     except ValueError:
         raise Stop("live.json is not JSON.") from None
     names = {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"}
-    if not isinstance(settings, dict) or set(settings) != names:
-        raise Stop("live.json does not have exactly its four names.")
+    if not isinstance(settings, dict) or set(settings) - {"rehearsal"} != names:
+        raise Stop("live.json does not have exactly its four names, and rehearsal only for a rehearsal of the undo.")
     # The app is made switched off, so that its firewall, its tables and its roles can be made before it starts.
     if type(settings["on"]) is not bool or (settings["on"] and settings["image"] is None):
         raise Stop("on in live.json has to be true or false, and can be true only once there is an image.")
@@ -166,6 +166,11 @@ def read_settings(path=SETTINGS):
     for name, most in (("stop_after_requests_in_5_minutes", 100_000), ("stop_after_requests_in_a_day", 1_000_000)):
         if type(settings[name]) is not int or not 1 <= settings[name] <= most:
             raise Stop(f"{name} has to be a whole number from 1 to {most}.")
+    if "rehearsal" in settings:
+        ordered = settings["rehearsal"]
+        if not isinstance(ordered, dict) or set(ordered) - {"fails"} != {"number", "digest"} or ordered.get("fails", "deploy") != "deploy" \
+                or type(ordered["number"]) is not int or not 1 <= ordered["number"] <= 999 or not isinstance(ordered["digest"], str):
+            raise Stop("rehearsal in live.json has to be a number from 1 to 999 and the image's digest, and fails only as deploy.")
     return settings
 
 
@@ -383,6 +388,8 @@ def newest_answers(azure, sleep):
 # the app, also of its scale alone, would make a version from that record and bring back what was undone.
 
 VERSION = re.compile(r"ca-live--[a-z0-9]{1,40}")
+# The setting that makes a new version of the same program, for a rehearsal of the undo (infra/apps.tf). The program does not read it.
+REHEARSAL = "REHEARSAL"
 MIGRATION = re.compile(r"[0-9]{3}_.*\.sql")
 # The name of the last step of the job undo (workflow.yml), which runs only once undo.py has begun to switch.
 SWITCHED = "A version was switched"
@@ -834,7 +841,41 @@ def changes(plan):
     return lines or ["nothing to change"]
 
 
+def only_a_rehearsal(plan, settings):
+    """A rehearsal is deployed once and alone. Whatever real thing came with it, or after it while it was forgotten in the file, would
+    be taken back for nothing."""
+    if "rehearsal" not in settings:
+        return
+    ordered = settings["rehearsal"]
+    if not settings["on"] or ordered["digest"] != settings["image"]["digest"]:
+        raise Stop("The rehearsal in live.json is for another image, or the receiver is off. Take it out.")
+    found = dict(moves(plan))
+    app = found.pop("azapi_resource.app[0]", None)
+    if found or app is None or app["actions"] != ["update"] or not adds_only_its_number(app, str(ordered["number"])):
+        raise Stop("A rehearsal adds its own number to the app's settings and changes nothing else. This one was deployed already, or comes with a real change. Take it out.")
+
+
+def adds_only_its_number(change, number):
+    """The app as it is, and one setting more at the end. What Azure answers after a change (output) is not known before, and is no change."""
+    before, after = (json.loads(json.dumps({name: value for name, value in (change.get(part) or {}).items() if name != "output"})) for part in ("before", "after"))
+    try:
+        (settings,), (wanted,) = ([one["env"] for one in some["body"]["properties"]["template"]["containers"]] for some in (before, after))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if any(one.get("name") == REHEARSAL for one in settings) or not wanted or wanted.pop() != {"name": REHEARSAL, "value": number}:
+        return False
+    # Compared as the look shows it (touched): nothing said and null are the same to Azure.
+    before, after = ({path: value for path, value in leaves(some) if value is not None} for some in (before, after))
+    return before == after and not not_known_yet({name: value for name, value in (change.get("after_unknown") or {}).items() if name != "output"})
+
+
 def prepare(token, env, run, send, work, settings, lock, fetch=get):
+    if "rehearsal" in settings:
+        # The watcher looks for the first words, and says that what follows is a rehearsal (.github/scripts/watch.py).
+        then = "The deploy stops on purpose once the new version answers, before it asks as anybody" if "fails" in settings["rehearsal"] else \
+               "After the deploy the arrival test takes what GitHub sends for missing"
+        print(f"This is rehearsal {settings['rehearsal']['number']} of the undo: the same program becomes a new version. {then}, and while the "
+              "variable UNDO is on, the undo goes back to the version before.")
     azure = Azure(token, env, send)
     own = {
         "PATH": env["PATH"],
@@ -857,6 +898,7 @@ def prepare(token, env, run, send, work, settings, lock, fetch=get):
     for name, state in azure.standing().items():
         print(f"{name} now: {describe(state)}")
     refuse_what_was_undone(azure, fetch, plan)
+    only_a_rehearsal(plan, settings)
     state = firewall_state(azure)
     print("The database's firewall: " + {"none": "no database yet", "fits": "Azure's services only", "differs": "not Azure's services only; the deploy puts it right"}[state])
     print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
@@ -985,6 +1027,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             check_image(settings["image"], env, run, work)
             azure, terraform, plan, mark = prepare(token, env, run, send, work, settings, lock=args.step == "apply", fetch=fetch)
             can_go_back = say_way_back(azure, plan, settings, fetch, env["GITHUB_SHA"])
+            if "rehearsal" in settings and not can_go_back:
+                raise Stop("The undo could not go back, so there is nothing to rehearse.")
             if args.step == "look":
                 # The claim once, as the job in Azure counted it: red if its newest run failed or is too old.
                 look_at_once(azure)
@@ -1011,6 +1055,9 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             address = azure.address()
             if address is not None:
                 newest_answers(azure, sleep)
+            if "fails" in settings.get("rehearsal", {}):
+                # Before anybody is asked: the site keeps every answer that a stranger got, and right ones do not fit a red deploy.
+                raise Stop(f"Rehearsal {settings['rehearsal']['number']} of the undo lets this deploy fail here, on purpose.")
             ask_as_stranger(address, direct if send is answer else send, sleep)
             # On, and right to strangers: bootstrap/scripts/arrived.py now looks whether what GitHub sends gets in.
             if address is not None:

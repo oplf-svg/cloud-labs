@@ -16,13 +16,14 @@ RUN = 51660011276
 DIGEST = "sha256:" + "1" * 64
 
 
-def settings(test, number=None, digest=DIGEST, **more):
-    """The receiver's file on AWS for this test: never the repo's own, which may name a rehearsal on the day of one."""
+def settings(test, number=None, digest=DIGEST, cloud="aws", **more):
+    """The receivers' files for this test, of which one may order a rehearsal: never the repo's own, which may do so on the day of one."""
     folder = tempfile.TemporaryDirectory()
     test.addCleanup(folder.cleanup)
-    path = pathlib.Path(folder.name) / "live-aws.json"
-    path.write_text(json.dumps({"image": {"digest": DIGEST}} | ({"rehearsal": {"number": number, "digest": digest} | more} if number else {})))
-    changed = unittest.mock.patch.object(arrived, "SETTINGS", path)
+    paths = {one: pathlib.Path(folder.name) / f"{one}.json" for one in arrived.SETTINGS}
+    for one, path in paths.items():
+        path.write_text(json.dumps({"image": {"digest": DIGEST}} | ({"rehearsal": {"number": number, "digest": digest} | more} if number and one == cloud else {})))
+    changed = unittest.mock.patch.object(arrived, "SETTINGS", paths)
     changed.start()
     test.addCleanup(changed.stop)
 
@@ -143,7 +144,7 @@ class Wait(unittest.TestCase):
 
 
 class Rehearsal(unittest.TestCase):
-    """live-aws.json names one: the arrival test on AWS takes what is there for missing, and nothing else is made up."""
+    """The cloud's own file names one: the arrival test there takes what is there for missing, and nothing else is made up."""
     MARK = r"(?m)^This is rehearsal 2 of the undo: "
 
     def test_what_arrived_is_taken_for_missing(self):
@@ -162,10 +163,22 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(World(azure=has()).wait(how="again")[0], 1)
 
     def test_the_other_clouds_have_none(self):
-        settings(self, 2)
-        for cloud in ("azure", "gcp"):
-            code, out = World(**{cloud: has()}).wait(cloud)
-            self.assertEqual((code, "rehearsal" in out), (0, False), out)
+        for ordered, others in (("aws", ("azure", "gcp")), ("azure", ("aws", "gcp"))):
+            settings(self, 2, cloud=ordered)
+            for cloud in others:
+                code, out = World(**{cloud: has()}).wait(cloud)
+                self.assertEqual((code, "rehearsal" in out), (0, False), out)
+
+    def test_azure_has_its_own(self):
+        settings(self, 2, cloud="azure")
+        code, out = World(aws=has(), azure=has()).wait("azure")
+        self.assertEqual(code, 1)
+        self.assertRegex(out, self.MARK)
+        code, out = World(azure=has()).wait("azure", how="again")
+        self.assertEqual((code, "rehearsal" in out), (0, False), out)
+
+    def test_each_file_is_the_one_that_its_cloud_deploys_from(self):
+        self.assertEqual({cloud: str(path.relative_to(arrived.ROOT)) for cloud, path in arrived.SETTINGS.items()}, {"aws": "live-aws/live-aws.json", "azure": "live/live.json"})
 
     def test_a_receiver_that_is_really_in_trouble_is_no_rehearsal(self):
         settings(self, 2)

@@ -12,8 +12,8 @@ If the run is not there in time, the two other receivers are asked. One that has
 trouble may be GitHub's, and going back to an earlier version would repair nothing. A receiver that is off, or that the automatic stop
 took off, is no fault of the new version either. In doubt the answer is to call the owner.
 
-In a rehearsal of the undo, which only live-aws/live-aws.json on main can order, one thing is made up: what did arrive on AWS is taken
-for missing. The log says so. The test after the undo makes nothing up, and neither does this script where it is the deploy that fails.
+In a rehearsal of the undo, which only the cloud's own file on main can order (live-aws/live-aws.json, live/live.json), one thing is made
+up: what did arrive there is taken for missing. The log says so. The test after the undo makes nothing up, and neither does this script where it is the deploy that fails.
 
 What it cannot see: a loss that happens only under load, or only for other runs. lost.py finds that the next morning. The log is
 public, so it prints its own words and the run's number, never an address or what was answered.
@@ -34,7 +34,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "live" / "deploy"))
 import shown  # noqa: E402
 
-SETTINGS = ROOT / "live-aws" / "live-aws.json"
+# The clouds whose undo can be rehearsed, and the file that orders it.
+SETTINGS = {"aws": ROOT / "live-aws" / "live-aws.json", "azure": ROOT / "live" / "live.json"}
 RECEIVERS = ROOT / "site" / "packages" / "core" / "data" / "receivers.json"
 REPO = "oplf-svg/cloud-labs"
 START = f"https://api.github.com/repos/{REPO}/actions/workflows/probe.yml/dispatches"
@@ -110,9 +111,9 @@ def look(address, run, ask=send):
 def rehearsal(cloud, fails=None):
     """The number of the rehearsal of the undo that this commit orders on this cloud, or None. Only for the image that it names, and only
     if it is the one that is asked for: fails is None where the arrival test is told to fail, "deploy" where the deploy is."""
-    if cloud != "aws":
+    if cloud not in SETTINGS:
         return None
-    settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    settings = json.loads(SETTINGS[cloud].read_text(encoding="utf-8"))
     ordered = settings.get("rehearsal")
     return ordered["number"] if ordered and ordered["digest"] == (settings["image"] or {}).get("digest") and ordered.get("fails") == fails else None
 

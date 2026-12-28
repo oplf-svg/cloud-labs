@@ -143,7 +143,7 @@ class Settings(unittest.TestCase):
 
     def test_the_one_in_the_repo_is_read(self):
         # Its values change with the release (the image, then on), so only that it is one that a deploy takes.
-        self.assertEqual(set(deploy.read_settings()), {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
+        self.assertEqual(set(deploy.read_settings()) - {"rehearsal"}, {"image", "on", "stop_after_requests_in_5_minutes", "stop_after_requests_in_a_day"})
 
     def test_an_image_is_named_by_its_fingerprint_and_whole_commit(self):
         good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
@@ -165,6 +165,82 @@ class Settings(unittest.TestCase):
             self.read("{not json")
         with self.assertRaises(deploy.Stop):
             self.read({"image": None, "passwords": 1})
+
+    def test_a_rehearsal_names_its_number_and_the_image_that_is_live(self):
+        good = {"image": {"digest": DIGEST, "commit": COMMIT}, "on": True, "stop_after_requests_in_5_minutes": 50000, "stop_after_requests_in_a_day": 300000}
+        right = good | {"rehearsal": {"number": 1, "digest": DIGEST}}
+        self.assertEqual(self.read(right), right)
+        # One that does not fit stops the look and the deploy, never the steps stop and start: see only_a_rehearsal.
+        for stale in ({"image": {"digest": "sha256:" + "9" * 64, "commit": COMMIT}}, {"on": False}):
+            self.assertEqual(self.read(right | stale), right | stale)
+        self.assertEqual(self.read(right | {"rehearsal": right["rehearsal"] | {"fails": "deploy"}})["rehearsal"]["fails"], "deploy")
+        for wrong in ({"rehearsal": None}, {"rehearsal": True}, {"rehearsal": 1},
+                      *({"rehearsal": right["rehearsal"] | {"fails": other}} for other in (None, True, "", "arrived", "undo", ["deploy"])),
+                      *({"rehearsal": right["rehearsal"] | more} for more in ({"number": 0}, {"number": True}, {"number": "1"}, {"number": 1000}, {"digest": None}, {"why": "x"}))):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(deploy.Stop, "rehearsal"):
+                self.read(right | wrong)
+
+
+class Rehearsal(unittest.TestCase):
+    """What a look and a deploy let through as a rehearsal of the undo."""
+
+    ONE = {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}, "rehearsal": {"number": 1, "digest": DIGEST}}
+    HAS = [{"name": "A", "value": "1"}, {"name": "B", "value": "2"}]
+
+    def ordered(self, before=None, after=None, unknown=None, more=(), actions=("update",), scale=1, image="a"):
+        """The plan as Terraform makes it: one setting more, and Azure's answer that is not known yet."""
+        def app(env, image="a", scale=1):
+            return {"type": "Microsoft.App/containerApps@2024-03-01", "body": {"properties": {"template": {"containers": [{"image": image, "env": env}], "scale": {"minReplicas": scale}}}}}
+        after = [*self.HAS, {"name": "REHEARSAL", "value": "1"}] if after is None else after
+        made = plan(("azapi_resource.app[0]", list(actions), app(before or self.HAS) | {"output": {"host": "h"}}, app(after, image, scale)), *more)
+        made["resource_changes"][0]["change"]["after_unknown"] = {"output": True, "body": {"properties": {"template": {"containers": [{"env": [{}, {}, {}]}]}}}} | (unknown or {})
+        return made
+
+    def test_it_comes_alone_and_once(self):
+        deploy.only_a_rehearsal(self.ordered(), self.ONE)
+        deploy.only_a_rehearsal(plan(), {"on": True, "image": None})
+        # Null on one side and nothing on the other is no change, and the look would show none.
+        silent = self.ordered()
+        silent["resource_changes"][0]["change"]["before"] |= {"locks": None, "timeouts": {}}
+        deploy.only_a_rehearsal(silent, self.ONE)
+        last = {"name": "REHEARSAL", "value": "1"}
+        for wrong, settings in {
+            "deployed already": (plan(), self.ONE),
+            "a value": (self.ordered(after=[self.HAS[0], {"name": "B", "value": "3"}, last]), self.ONE),
+            "one more setting": (self.ordered(after=[*self.HAS, {"name": "C", "value": "3"}, last]), self.ONE),
+            "one setting less": (self.ordered(after=[self.HAS[0], last]), self.ONE),
+            "no number": (self.ordered(after=self.HAS), self.ONE),
+            "no settings": (self.ordered(after=[]), self.ONE),
+            "another number": (self.ordered(after=[*self.HAS, last | {"value": "2"}]), self.ONE),
+            "after another one": (self.ordered(before=[*self.HAS, last | {"value": "2"}]), self.ONE),
+            "another image": (self.ordered(image="b"), self.ONE),
+            "the scale": (self.ordered(scale=0), self.ONE),
+            "made again": (self.ordered(actions=("delete", "create")), self.ONE),
+            "not known": (self.ordered(unknown={"body": {"properties": {"template": {"containers": [{"image": True}]}}}}), self.ONE),
+            "all of it not known": (self.ordered(unknown={"body": True}), self.ONE),
+            "another resource": (self.ordered(more=[("azapi_resource.logs", ["update"], {"a": 1}, {"a": 2})]), self.ONE),
+            "switched off": (self.ordered(), self.ONE | {"on": False}),
+            "for another image": (self.ordered(), self.ONE | {"image": {"digest": "sha256:" + "9" * 64, "commit": COMMIT}}),
+        }.values():
+            with self.subTest(wrong=wrong, settings=settings), self.assertRaisesRegex(deploy.Stop, "rehearsal"):
+                deploy.only_a_rehearsal(wrong, settings)
+        # And it is what makes the new version, so that the undo has something to take back.
+        self.assertTrue(deploy.brings_another_program(self.ordered()))
+
+    def test_whoever_approves_is_told(self):
+        for ordered, said, other in (({}, "takes what GitHub sends for missing", "stops on purpose"), ({"fails": "deploy"}, "stops on purpose", "for missing"), (None, None, "ehearsal")):
+            settings = self.ONE | {"rehearsal": self.ONE["rehearsal"] | ordered} if ordered is not None else {"on": True, "image": self.ONE["image"]}
+            out, terraform = io.StringIO(), mock.Mock()
+            terraform.return_value.plan.return_value = self.ordered() if ordered is not None else plan()
+            with redirect_stdout(out), mock.patch.object(deploy, "Terraform", terraform), mock.patch.object(deploy, "has_state", lambda *a: True), mock.patch.object(deploy, "refuse_what_was_undone", lambda *a: None):
+                deploy.prepare("t", ENV, None, World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"]).send, pathlib.Path("/w"), settings, False)
+                if ordered is not None:
+                    terraform.return_value.plan.return_value = plan()
+                    with self.assertRaisesRegex(deploy.Stop, "rehearsal"):
+                        deploy.prepare("t", ENV, None, World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"]).send, pathlib.Path("/w"), settings, True)
+            if said:
+                self.assertRegex(out.getvalue(), rf"(?m)^This is rehearsal 1 of the undo: .*{said}")
+            self.assertNotIn(other, out.getvalue())
 
 
 class NoPassword(unittest.TestCase):
@@ -500,6 +576,7 @@ class Morning(unittest.TestCase):
                 mock.patch.object(deploy.Azure, "address", lambda self: address), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "read_settings", lambda: {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}}), \
                 mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")), \
                 mock.patch.object(deploy, "look_at_lost", lambda *a: print("lost: the job looked.")):
             code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, send=send,
@@ -821,7 +898,7 @@ class Address(unittest.TestCase):
 
 
 class Apply(unittest.TestCase):
-    def apply(self, fails, receiver=None, send=None):
+    def apply(self, fails, receiver=None, send=None, rehearsal=None, back=True):
         fitted, terraform, self.waited = [], mock.Mock(), []
         if fails:
             terraform.apply.side_effect = deploy.Stop("Terraform apply failed.")
@@ -833,12 +910,38 @@ class Apply(unittest.TestCase):
                 mock.patch.object(deploy, "fit_firewall", lambda azure, sleep: fitted.append(True)), \
                 mock.patch.object(deploy.Azure, "standing", lambda self: {"ca-live": (receiver is not None, 1)}), \
                 mock.patch.object(deploy, "newest_answers", lambda azure, sleep: self.waited.append(receiver)), \
+                mock.patch.object(deploy, "read_settings", lambda: {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}} | ({"rehearsal": rehearsal} if rehearsal else {})), \
+                mock.patch.object(deploy, "say_way_back", lambda *a: back and rehearsal is not None), \
                 mock.patch.object(deploy.Azure, "address", lambda self: receiver):
             code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name}, send=send or world.send, fetch=lambda path: {"workflow_runs": []} if "/live.yml/runs?" in path else [{"sha": "c" * 40}], sleep=lambda s: None)
             self.said = output.read()
-        self.assertTrue(self.said.startswith("began=1\nbefore=ca-live--0000001\nafter=ca-live--0000001\n"), self.said)
+        if rehearsal and not back:
+            self.assertFalse(terraform.apply.called)
+            return code, fitted, out.getvalue()
+        self.assertTrue(self.said.startswith("began=1\nbefore=ca-live--0000001\n" + ("back=yes\n" if rehearsal else "") + "after=ca-live--0000001\n"), self.said)
         self.said = self.said.partition("after=ca-live--0000001\n")[2]
         return code, fitted, out.getvalue()
+
+    HERE = "https://ca-live.example.uksouth.azurecontainerapps.io"
+
+    def test_a_rehearsal_can_order_the_deploy_itself_to_fail(self):
+        code, fitted, out = self.apply(fails=False, receiver=self.HERE, send=Receiver().send, rehearsal={"number": 2, "digest": DIGEST, "fails": "deploy"})
+        # The new version answers, the firewall is right, and nobody was asked: the site keeps every answer that a stranger got.
+        self.assertEqual((code, self.said, fitted, self.waited), (1, "", [True], [self.HERE]), out)
+        self.assertEqual(out.splitlines()[-1], "Stopped. Rehearsal 2 of the undo lets this deploy fail here, on purpose.")
+        self.assertNotIn("stranger", out)
+
+    def test_the_other_rehearsal_leaves_the_deploy_green(self):
+        code, _, out = self.apply(fails=False, receiver=self.HERE, send=Receiver().send, rehearsal={"number": 1, "digest": DIGEST})
+        self.assertEqual((code, self.said), (0, "receiver=on\n"), out)
+
+    def test_a_rehearsal_hides_no_real_failure_of_its_deploy(self):
+        code, _, out = self.apply(fails=True, receiver=self.HERE, send=Receiver().send, rehearsal={"number": 2, "digest": DIGEST, "fails": "deploy"})
+        self.assertEqual((code, out.splitlines()[-1]), (1, "Stopped. Terraform apply failed."))
+
+    def test_without_a_way_back_there_is_nothing_to_rehearse(self):
+        code, _, out = self.apply(fails=False, receiver=self.HERE, send=Receiver().send, rehearsal={"number": 1, "digest": DIGEST}, back=False)
+        self.assertEqual((code, out.splitlines()[-1]), (1, "Stopped. The undo could not go back, so there is nothing to rehearse."))
 
     def test_only_a_receiver_that_is_on_and_right_is_said_to_be_on(self):
         # The arrival test starts on this word.
