@@ -84,13 +84,12 @@ describe("/proof/ 1, from the runs on file", () => {
   it("says beside a move that it came only from a cloud's copy counted later, and only then", () => {
     // The day comes from the runs on file: the first deploy that asked Google's copy, not a date typed here.
     const deploys = WORLD.runs.filter((run) => run.kind === "deploy");
-    const first = deploys.filter((run) => run.checks.some(({ lane }) => lane === "gcp")).map(({ date }) => date).toSorted()[0]!;
+    const [first, second] = deploys.filter((run) => run.checks.some(({ lane }) => lane === "gcp")).map(({ date }) => date).toSorted() as [string, string];
     expect(firstAsked("gcp")).toBe(first);
     expect(firstAsked("nowhere")).toBeNull();
-    // On file now: the two claims of the site that Google's copy moved from shown to proven say so, and nothing else does.
-    const since = changedFrom();
-    expect(first > since).toBe(true);
-    expect(changedSince(CLAIMS, since).map(({ claim, before, now, counted }) => [claim.id, before, now, counted])).toEqual([
+    // On file up to the second such deploy, and so the same whatever a later week brings: the two claims of the site that Google's
+    // copy moved from shown to proven say so, and nothing else does.
+    expect(changedSince(CLAIMS, new Date(Date.parse(first) - 1).toISOString(), asOf(WORLD, second)).map(({ claim, before, now, counted }) => [claim.id, before, now, counted])).toEqual([
       ["same-for-machines", "shown", "proven", [{ cloud: "gcp", from: first }]],
       ["same-bytes", "shown", "proven", [{ cloud: "gcp", from: first }]],
     ]);
