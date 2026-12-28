@@ -5,5 +5,9 @@
   },
   "on": true,
   "stop_after_requests_in_5_minutes": 50000,
-  "stop_after_requests_in_a_day": 300000
+  "stop_after_requests_in_a_day": 300000,
+  "rehearsal": {
+    "number": 1,
+    "digest": "sha256:8fcfd807406bda2f655e2fbb1ae034f42cf30a15f52ec09a1bfc26d019c71862"
+  }
 }
