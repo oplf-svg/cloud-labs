@@ -1,0 +1,73 @@
+{
+  "about": "What webhook-platform's receiver, at commit 0944e39, answered and wrote for message 7 of this round, and what it answered to three forged ones.",
+  "round": "20261228-233000-abc123",
+  "number": 7,
+  "body": "{\"action\":\"completed\",\"workflow_run\":{\"id\":1798500600007,\"name\":\"message\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"success\",\"run_attempt\":1,\"created_at\":\"2026-12-28T23:30:00Z\",\"run_started_at\":\"2026-12-28T23:30:00Z\",\"updated_at\":\"2026-12-28T23:30:00Z\",\"node_id\":\"20261228-233000-abc123\",\"head_repository\":{\"full_name\":\"oplf-svg/arena\"}},\"repository\":{\"full_name\":\"oplf-svg/arena\"}}",
+  "status": 202,
+  "forged": [
+    401,
+    400,
+    401
+  ],
+  "delivery": {
+    "pk": {
+      "S": "d#d04e9987141f1bd8481f698ef5c7f2fd1479d4992349f1379d052d059ac096d8"
+    },
+    "received_at": {
+      "S": "2026-12-28T23:29:52Z"
+    },
+    "about": {
+      "S": "r#oplf-svg/arena#1798500600007"
+    }
+  },
+  "record": {
+    "repository": {
+      "S": "oplf-svg/arena"
+    },
+    "run": {
+      "N": "1798500600007"
+    },
+    "attempt": {
+      "N": "1"
+    },
+    "workflow": {
+      "S": "message"
+    },
+    "event": {
+      "S": "push"
+    },
+    "status": {
+      "S": "completed"
+    },
+    "conclusion": {
+      "S": "success"
+    },
+    "created_at": {
+      "S": "2026-12-28T23:30:00Z"
+    },
+    "started_at": {
+      "S": "2026-12-28T23:30:00Z"
+    },
+    "updated_at": {
+      "S": "2026-12-28T23:30:00Z"
+    },
+    "rank": {
+      "S": "0001|2026-12-28T23:30:00Z|10"
+    },
+    "from_fork": {
+      "BOOL": false
+    },
+    "shown_pk": {
+      "S": "oplf-svg/arena"
+    },
+    "shown_sk": {
+      "S": "2026-12-28T23:30:00Z|00000001798500600007"
+    },
+    "pk": {
+      "S": "r#oplf-svg/arena#1798500600007"
+    },
+    "seen": {
+      "N": "1"
+    }
+  }
+}
