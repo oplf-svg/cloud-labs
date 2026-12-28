@@ -28,13 +28,14 @@ which the owner copies there unchanged. The front door is made only while the re
 | `amazon.com`, `amazontrust.com`, `awstrust.com`, `amazonaws.com` | CloudFront's certificate from ACM | [AWS](https://docs.aws.amazon.com/acm/latest/userguide/setup-caa.html) |
 | `digicert.com` | Static Web Apps' free certificate | Microsoft says it of App Service's free certificates ([Microsoft](https://learn.microsoft.com/azure/app-service/configure-ssl-certificate)); its page on Static Web Apps names no CA. The daily look and the first certificate will tell |
 | `letsencrypt.org`, `pki.goog` | Firebase Hosting's certificate | [Firebase](https://firebase.google.com/docs/hosting/custom-domain) |
-| `letsencrypt.org`, `pki.goog; cansignhttpexchanges=yes`, `ssl.com`, `sectigo.com`, each as issue and issuewild | Cloudflare's edge certificate for the apex, added by Cloudflare itself while Universal SSL is on, that is, while there is a front door | [Cloudflare](https://developers.cloudflare.com/ssl/edge-certificates/caa-records/), which says the list can change |
+| `comodoca.com`, `digicert.com; cansignhttpexchanges=yes`, `letsencrypt.org`, `pki.goog; cansignhttpexchanges=yes`, `ssl.com`, each as issue and issuewild | Cloudflare's edge certificate for the apex, added by Cloudflare itself while Universal SSL is on, that is, while there is a front door | [Cloudflare](https://developers.cloudflare.com/ssl/edge-certificates/caa-records/) lists `sectigo.com` for the same company's `comodoca.com`, leaves out DigiCert, and says the list is not exhaustive and can change. These five are what the domain's own name servers answered on 28 December 2026 |
 
 Cloudflare's own edge certificate is the only free one, and it always covers `*.oplf.dev` too, so the narrowest fix is to change
-none of our records: our `issuewild ";"` stays, and Cloudflare's own records let its four CAs issue, for every name and
+none of our records: our `issuewild ";"` stays, and Cloudflare's own records let its five CAs issue, for every name and
 wildcards too, and no other CA beyond the clouds' own. That is wider than before, so the stack turns Universal SSL on only while
 there is a front door: without one, ours are all there is. The daily look is red on any CAA record more or fewer than it
-expects, so a change of Cloudflare's list is seen, and a reviewed change of names.json answers it. A paid certificate (Advanced
+expects, so a change of Cloudflare's list is seen, and a reviewed change of names.json answers it. For a CA that is on both
+lists, DigiCert and Google's, only Cloudflare's form of the issue record is served; it allows that CA as ours does. A paid certificate (Advanced
 Certificate Manager) would let us choose one CA and leave out the wildcard. The first time DNS_FRONT is set, Cloudflare issues
 its certificate only after Universal SSL comes on. Its docs give a new zone 15 minutes to 24 hours, and no time for turning it on
 again: until it is there the apex answers with a certificate error, and the looks are red.
@@ -209,7 +210,7 @@ a dns run turns a pool back on. The looks are red until then.
 | One rate rule, 100 requests in 10 s per address | Crawlers and floods that would cost the copies; it is the free plan's only one | Free |
 | Bot Fight Mode off (the owner and the lead, 7 December) | It sets `__cf_bm` where the site promises no cookie, and its challenges cannot spare our looks. The cache and the rate rule are the crawler protection | Free |
 | SSL Full (strict); our CAA unchanged | Cloudflare checks each copy's certificate | Free |
-| Universal SSL only while there is a front door | Its CAA records let four more CAs issue, wildcards too | Free |
+| Universal SSL only while there is a front door | Its CAA records let five CAs issue, wildcards too; two of them, `comodoca.com` and `ssl.com`, are not among ours | Free |
 | Azure and Google at their own names, by a Worker or the balancer | Neither can keep a certificate for the apex behind Cloudflare | Workers free, up to 100,000 requests a day, then error 1027 or AWS until midnight UTC; balancer 10 USD a month |
 
 ### What else hangs on one cloud
@@ -389,7 +390,7 @@ the build of `main` is the site's own look. A look that could not read the zone 
 
 As any visitor sees it, with the token only to read when a record was made and, with the balancer, the pools' health: DNSSEC (a
 DS record at the registry, and validated answers), CAA (exactly the records of the stack, and Cloudflare's own while there is a
-front door), HSTS (every copy's name asks browsers to keep to HTTPS for at least a year), and the front door
+front door, whose form replaces ours for a CA on both lists), HSTS (every copy's name asks browsers to keep to HTTPS for at least a year), and the front door
 ([above](#the-looks)). Each name is asked of the same two resolvers. With no copy named yet it is red, because it checked no
 name.
 
