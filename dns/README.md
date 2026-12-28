@@ -102,9 +102,9 @@ header, the SNI or the resolved name in an Origin Rule is for Enterprise plans o
     ([Cloudflare](https://developers.cloudflare.com/workers/platform/limits/)); the provider cannot set it, and no-dangling-names
     is red either way. A storm of crawlers while Azure or Google is the front can do that, and adds nothing to the bill;
   - with the balancer, as the endpoint's address and Host. The Workers stand then too, with no route, for a move by hand.
-- **Which name the balancer uses towards Azure and Google**: Cloudflare's docs, searched on 28 December 2026, do not say which SNI a
+- **Which name the balancer uses towards a copy**: Cloudflare's docs, searched on 28 December 2026, do not say which SNI a
   visitor's request gets at an endpoint whose Host we set. So it was tried that day on a spare name, one copy at a time: 12 of
-  12 requests answered 200 with the right copy and the same bytes, for Azure and for Google
+  12 requests answered 200 with the right copy and the same bytes, for each of the three
   ([below](#the-one-off-test-before-switching-on)).
 
 ### www
@@ -284,12 +284,15 @@ It answers which SNI the balancer sends. It needs the subscription, and no chang
 2. `curl -sSD - https://flip-test.oplf.dev/files.txt` must answer 200 with `x-copy: azure` and the bytes of
    `https://azure.oplf.dev/files.txt`. A 525 or 526 means the SNI is wrong: **do not switch on**.
 3. The same with `gcp` in place of `azure`.
-4. Delete the test balancer, pools and monitor, all of them, before the change that switches on: they count against the
+4. AWS, the one copy whose address (CloudFront's own name) is not its Host: a pool `test-aws` with that address and the Host header
+   `oplf.dev`, since CloudFront carries no spare name, and failover across pools on, as in front.tf. Then take the Host header
+   away, as in front.tf: the pool must stay healthy on the monitor's Host alone (the spare name then answers 525, rightly).
+5. Delete the test balancer, pools and monitor, all of them, before the change that switches on: they count against the
    subscription's endpoints. No look sees a test balancer while the balancer is off, so look in the dashboard.
 
-Done on 28 December 2026: Azure 12 of 12, Google 12 of 12, both pools healthy, and everything deleted after it.
-
-AWS cannot be tried on a spare name (CloudFront carries only `oplf.dev`); the drill below is its test.
+Done on 28 December 2026: 12 of 12 for Azure, Google and AWS, every pool healthy, AWS's without its Host header too, and
+everything deleted after it. Without that header the spare name answered 525: CloudFront has no certificate for it, so the SNI is the
+visitor's own name, and for the apex CloudFront has one.
 
 ### Switching on: the owner's steps, in order
 
