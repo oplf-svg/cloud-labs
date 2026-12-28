@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { APP_ID, byPerson, checked, collect, repairs, ROWS } from "./import-repairs.mjs";
+import { APP_ID, byPerson, checked, collect, keyFor, repairs, ROWS } from "./import-repairs.mjs";
 
 const HOME = "https://github.com/oplf-svg/cloud-labs";
 const APP = { id: APP_ID, type: "Bot", login: "oplf-svg-repair[bot]" };
@@ -137,4 +137,13 @@ describe("the importer of what was put right", () => {
     const file = JSON.parse(readFileSync(new URL("../evidence/repairs.json", import.meta.url), "utf8"));
     expect(file.entries).toEqual(repairs(file.issues, file.attempts));
   });
+});
+
+it("sends the token only with questions about runs and files", () => {
+  for (const path of ["/actions/runs/1/attempts/1/jobs?per_page=100", "/contents/live-aws/live-aws.json?ref=abc"]) {
+    expect(keyFor(path, "t")).toEqual({ authorization: "Bearer t" });
+    expect(keyFor(path, undefined)).toEqual({});
+    expect(keyFor(path, "")).toEqual({});
+  }
+  for (const path of ["/issues?state=all", "/issues/1/timeline", "/issues/actions/", "/actionsx/1"]) expect(keyFor(path, "t")).toEqual({});
 });

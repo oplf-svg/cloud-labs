@@ -367,7 +367,7 @@ export const fr: SiteWords = {
     counted: {
       title: "Comment c'est compté",
       list: [
-        "Les problèmes viennent des issues que le veilleur ouvre, en tant qu'app à part, et, pour le retour en arrière, des exécutions du déploiement sur AWS. Ils sont lus sans mot de passe ni clé.",
+        "Les problèmes viennent des issues que le veilleur ouvre, en tant qu'app à part, et, pour le retour en arrière, des exécutions du déploiement sur AWS. Tout le monde peut les lire.",
         "Réparé tout seul signifie qu'une étape du logiciel l'a corrigé, que personne n'a approuvé cette étape et qu'aucune personne n'a rien fait sur son issue. Aujourd'hui, seul le retour en arrière le peut.",
         "Pas tout seul signifie qu'aucune réparation faite par le logiciel n'est établie. Cela ne dit pas qui y a mis fin, ni si quelqu'un l'a fait.",
         "Un essai se reconnaît au fichier qui l'ordonne, tel qu'il était dans le code de cette exécution.",

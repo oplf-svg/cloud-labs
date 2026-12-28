@@ -367,7 +367,7 @@ export const en: SiteWords = {
     counted: {
       title: "How this is counted",
       list: [
-        "Troubles come from the issues that the watcher opens, as an app of its own, and, for the undo, from the runs of the AWS deploy. They are read without a password or a key.",
+        "Troubles come from the issues that the watcher opens, as an app of its own, and, for the undo, from the runs of the AWS deploy. Anybody can read them.",
         "Repaired by itself means that a step of the software put it right, that nobody approved that step, and that no person did anything on its issue. Today only the undo can do that.",
         "Not by itself means that no repair by the software is shown. It does not say who ended it, or whether anybody did.",
         "A rehearsal is told apart by the file that orders it, as it stood in the code of that run.",

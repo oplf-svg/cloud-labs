@@ -2,8 +2,9 @@
 //
 //   node scripts/import-repairs.mjs
 //
-// It reads GitHub's public API without any credential, which GitHub limits to a number of questions an hour, so it asks only about
-// what is new. Two things are read:
+// It reads only GitHub's public answers, and asks only about what is new, because GitHub limits the questions an hour. With GH_TOKEN
+// set, as in the weekly import, it asks about runs and files with it, and still about issues as anybody would: that token may not
+// read issues. Two things are read:
 // - the issues of the repair App (.github/scripts/watch.py), known by the App's id as their author and never by a name;
 // - the runs of live-aws.yml since the undo went in, because an undo can be over before the watcher ever looks.
 // A rehearsal is told apart by the file that orders it, live-aws/live-aws.json as it stood in the run's own commit, which the run
@@ -41,9 +42,13 @@ const time = (value) => {
   return value;
 };
 
-/** GitHub's public answer, asked as anybody would. */
+/** The token for a question: only about runs and files, which the weekly import's token may read, and never about anything else. */
+export const keyFor = (path, token) => (token && /^\/(?:actions|contents)\//.test(path) ? { authorization: `Bearer ${token}` } : {});
+
+/** GitHub's public answer. */
 export async function anybody(path) {
-  const answer = await fetch(`https://api.github.com/repos/${SOURCE}${path}`, { headers: { accept: "application/vnd.github+json", "user-agent": "import-repairs", "x-github-api-version": "2022-11-28" }, redirect: "error" });
+  const headers = { accept: "application/vnd.github+json", "user-agent": "import-repairs", "x-github-api-version": "2022-11-28", ...keyFor(path, process.env.GH_TOKEN) };
+  const answer = await fetch(`https://api.github.com/repos/${SOURCE}${path}`, { headers, redirect: "error" });
   if (!answer.ok) throw new Error(`GitHub answered ${answer.status} to ${path.split("?")[0]}${answer.status === 403 || answer.status === 429 ? " (too many questions in an hour: try later)" : ""}`);
   return answer.json();
 }

@@ -367,7 +367,7 @@ export const es: SiteWords = {
     counted: {
       title: "Cómo se cuenta",
       list: [
-        "Los problemas salen de los issues que abre el vigilante, como una app propia, y, para la marcha atrás, de las ejecuciones del despliegue en AWS. Se leen sin contraseña ni clave.",
+        "Los problemas salen de los issues que abre el vigilante, como una app propia, y, para la marcha atrás, de las ejecuciones del despliegue en AWS. Cualquiera puede leerlos.",
         "Reparado solo significa que un paso del software lo corrigió, que nadie aprobó ese paso y que ninguna persona hizo nada en su issue. Hoy solo la marcha atrás puede hacerlo.",
         "No solo significa que no consta ninguna reparación hecha por el software. No dice quién lo terminó, ni si alguien lo hizo.",
         "Un ensayo se distingue por el archivo que lo ordena, tal como estaba en el código de esa ejecución.",
