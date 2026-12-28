@@ -76,7 +76,9 @@ resource "azapi_resource" "app" {
               { name = "PLATFORM_LIVE_ORIGINS", value = local.live_origins },
               ], local.worker_settings, [
               { name = "PLATFORM_WORKER", value = "inside" },
-            ])
+              # Only for a rehearsal of the undo: a setting that the code does not read, so that Azure makes a new version of the same
+              # program. Last, so that no other setting moves (only_a_rehearsal in deploy/deploy.py).
+            ], try([{ name = "REHEARSAL", value = tostring(local.live.rehearsal.number) }], []))
             volumeMounts = [{ volumeName = "feeds", mountPath = "/feeds" }]
             probes = [
               { type = "Liveness", httpGet = { path = "/health/live", port = 8080 }, periodSeconds = 60, failureThreshold = 3 },

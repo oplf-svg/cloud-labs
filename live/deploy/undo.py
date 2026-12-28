@@ -10,8 +10,8 @@ deploy read it (the job's outputs), and only while the version of that deploy is
 The deploy allows it only if both images make the same tables in the database (deploy.py, no_way_back). Without that word nothing is
 undone, and if the release is bad this is red.
 
-It takes nobody's word that the release is bad. It asks again: as a stranger, and for the run that the job probe started
-(bootstrap/scripts/arrived.py). In doubt it does nothing. Then the deploy or the arrival test is red already, and the owner looks.
+It takes nobody's word that the release is bad, but for a rehearsal that main orders (live.json). It asks again: as a stranger, and for
+the run that the job probe started (bootstrap/scripts/arrived.py). In doubt it does nothing. Then the deploy or the arrival test is red already, and the owner looks.
 
 Green: there was nothing to undo, or it was undone and strangers get the right answers again. Whether GitHub's news arrives again,
 the jobs after it look. Red: it should have been undone and was not, or going back did not help.
@@ -92,9 +92,22 @@ def not_arrived(run, this_run, ask):
     receivers = json.loads(arrived.RECEIVERS.read_text(encoding="utf-8"))
     if arrived.look(receivers["azure"], int(this_run), ask) not in (arrived.SEEN, arrived.DONE):
         return None
-    here = arrived.look(receivers["azure"], int(run), ask)
+    here, made_up = arrived.look_after_deploy("azure", receivers["azure"], int(run), ask)
     answer, why = arrived.decide(here, [arrived.look(address, int(run), ask) for cloud, address in receivers.items() if cloud != "azure"])
-    return why if answer == arrived.UNDO else None
+    if answer != arrived.UNDO:
+        return None
+    if made_up:
+        arrived.say_rehearsal("azure")
+    return why
+
+
+def red_is_enough(result):
+    """The one thing that is made up in a rehearsal of a red deploy: that this is reason enough, though strangers get the right answers.
+    Whether it is red on purpose or for a real reason is not known here, so that is not said: the deploy's own log tells."""
+    number = arrived.rehearsal("azure", fails="deploy")
+    if number is None or result != "failure":
+        return None
+    return f"This is rehearsal {number} of the undo: the deploy is red, and that alone is taken for reason enough to go back."
 
 
 def sign_in(env, send):
@@ -163,7 +176,7 @@ def main(argv=(), env=os.environ, send=answer, deliver=None, ask=arrived.send, s
             raise Failed("The receiver's address in the repo is not a container app's.")
         try:
             found = at_fault(address, deliver or deploy.direct, sleep)
-            why = found or not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask)
+            why = found or not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask) or red_is_enough(env.get("DEPLOY"))
         except deploy.Stop as reason:
             print(f"Nothing was undone. {reason}")
             return 0

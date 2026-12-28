@@ -85,7 +85,7 @@ class Undo(unittest.TestCase):
             known = {"UNDO": "on", "DEPLOY": "success", "ARRIVED": "failure", "PROBE_RUN": "9", "GITHUB_RUN_ID": "7", "GITHUB_EVENT_NAME": "push", "PATH": "/usr/bin",
                      "RUNNER_TEMP": folder, "GITHUB_REPOSITORY": "oplf-svg/cloud-labs", "AWS_ROLE_ARN": "arn", "GITHUB_OUTPUT": str(output),
                      "ACTIONS_ID_TOKEN_REQUEST_URL": "https://example.invalid/token?x=1", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "t"}
-            with unittest.mock.patch.object(arrived, "SETTINGS", settings):
+            with unittest.mock.patch.object(arrived, "SETTINGS", {"aws": settings}):
                 code = undo.main(env=known | env, run=run, send=send, deliver=deliver, ask=ask, sleep=lambda _: None)
             self.said = output.read_text()
         return code, out.getvalue()

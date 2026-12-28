@@ -60,7 +60,7 @@ SENTENCES = (
 )
 # A run that a newer one replaced: its job is red on purpose, and the newer run says how it stands.
 REPLACED = r"Run \d+ of this workflow, started by a newer push to main, exists;"
-# A rehearsal of the undo (live-aws/live-aws.json) is red on purpose in these two ways, and where the deploy says so itself. Any other red of it is a real one.
+# A rehearsal of the undo (live-aws/live-aws.json, live/live.json) is red on purpose in these two ways, and where the deploy says so itself. Any other red of it is a real one.
 REHEARSED, ON_PURPOSE = r"This is rehearsal \d+ of the undo: ", {"not-arrived", "undone"}
 # A red job may give several reasons, each on a line that starts so. One that is not known does not hide behind one that is.
 REASON = r"Stopped(?:\. | by )"
@@ -87,7 +87,7 @@ KINDS = {
                "The deploy brought a version that did not work, and the one before was put back in its place, or should have been. Nothing is deployed until a pull "
                "request changes the image or the settings. The run's log names both versions."),
     "rehearsal": ("{workflow}: a rehearsal of the undo, no real failure ({job})",
-                  "`live-aws/live-aws.json` orders a rehearsal: the arrival test or the deploy is told to fail, and the undo has to go back to the version before. It is "
+                  "The receiver's own file (`live-aws/live-aws.json`, or `live/live.json` on Azure) orders a rehearsal: the arrival test or the deploy is told to fail, and the undo has to go back to the version before. It is "
                   "over when a pull request has taken the rehearsal out again and its deploy is green."),
     "undo-failed": ("{workflow}: going back to the version before did not work ({job})",
                     "A release had to be undone, and that failed or did not help. Nothing more is done by itself: look at the receiver now."),
