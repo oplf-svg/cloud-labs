@@ -329,6 +329,18 @@ until the change is made.
 This shows that traffic moves. It does not show how long the monitor takes to notice a dead copy, since turning a pool off
 skips the monitor.
 
+Done on 28 December 2026 on the live apex, asked every 2 seconds from one place. Every answer was 200.
+
+| Change in the dashboard | The apex answers from | After |
+|---|---|---|
+| Pool `front-aws` off | Azure | about 4 seconds |
+| Pool `front-aws` on again | AWS | about 3 seconds |
+| Route `oplf.dev/*` to `front-door-gcp` | Google | first after about 8 seconds, every time from about 14 seconds on |
+| Route deleted | AWS | about 2 seconds |
+
+Until the route had settled, some answers still came from AWS. The files are the same in every copy, so a visitor does not see
+it.
+
 ### What failover by DNS costs elsewhere
 
 For two copies, one health check each over HTTPS that reads the page, and few queries. The list prices were read on 7 December
