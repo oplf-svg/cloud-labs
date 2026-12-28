@@ -187,6 +187,21 @@ export interface SiteWords {
   };
   who: { title: string; first: (name: string) => string; portfolio: string; lead: (name: string) => string; line: string; mine: { title: string; list: string[] }; claude: { title: string; list: string[] }; code: { title: string; repositories: string; licence: string }; reach: string };
   /** The page that shows in a minute what the owner can do, and where each thing is proven (glance.ts holds its rows). */
+  /** /hands-off/: how far the software repairs itself. The numbers come from evidence/repairs.json. */
+  handsoff: {
+    name: string; title: string; lead: string; link: string;
+    asOf: (day: string) => string;
+    table: { caption: (since: string) => string; trouble: string; seen: string; alone: string; not: string; open: string; nothing: string };
+    rows: {
+      release: { name: string; about: (since: string) => string };
+      lost: { name: string; about: string }; packages: { name: string; about: string }; other: { name: string; about: string }; code: { name: string; about: string }; updates: { name: string; about: string };
+    };
+    behind: { title: string; none: string; kinds: Record<"release" | "lost-events" | "package-notice" | "not-arrived" | "undone" | "undo-failed" | "live-differs" | "once-broken" | "firewall-open" | "zone-wrong" | "waits-for-owner" | "did-not-run" | "unknown", string>; states: { alone: string; not: string; open: string }; open: string; issues: string; runs: string };
+    rehearsals: { title: string; lead: string; count: string; alone: string; numbered: (n: number) => string; fails: { arrival: string; deploy: string }; after: (seconds: number) => string; not: string; approved: string; run: string; issue: string; limit: string };
+    undo: { title: string; text: string[]; google: (day: string) => string };
+    person: { title: string; list: string[] };
+    counted: { title: string; list: string[]; byHand: (all: number, hand: number) => string; study: string; data: string; importer: string; watcher: string };
+  };
   glance: {
     title: string; lead: string;
     who: { title: string };

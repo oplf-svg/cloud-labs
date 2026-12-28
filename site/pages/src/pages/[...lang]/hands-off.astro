@@ -1,0 +1,113 @@
+---
+import CloudText from "../../components/CloudText.astro";
+import Part from "../../components/Part.astro";
+import Page from "../../layouts/Page.astro";
+import { showcaseUntil } from "../../pictures/pictures.ts";
+import { day, everyLang, to } from "../../text/paths.ts";
+import { WORDS } from "../../text/recordings.ts";
+import { COUNTED, REHEARSED, REPAIRS, ROWS_SHOWN, cellsOf } from "../../text/repairs.ts";
+import type { Lang } from "../../text/types.ts";
+import { colon } from "../../text/typeset.ts";
+
+export const getStaticPaths = everyLang;
+const { lang } = Astro.props as { lang: Lang };
+const words = WORDS[lang].handsoff;
+const COLUMNS = ["seen", "alone", "not", "open"] as const;
+const byHand = REPAIRS.issues.filter((issue) => issue.opener?.byHand).length;
+const FILES = "https://github.com/oplf-svg/cloud-labs/blob/main";
+---
+
+<Page lang={lang} path="/hands-off/" title={words.name} description={`${words.title} ${words.lead}`}>
+  <div class="wide page-head">
+    <h1>{words.title}</h1>
+    <p class="lead">{words.lead}</p>
+    <p class="after quiet-text">{words.asOf(day(lang, REPAIRS.until))}</p>
+  </div>
+  <div class="wide">
+    <table class="stack repairs">
+      <caption>{words.table.caption(day(lang, REPAIRS.watchedSince))}</caption>
+      <thead>
+        <tr><th scope="col">{words.table.trouble}</th>{COLUMNS.map((column) => <th scope="col">{words.table[column]}</th>)}</tr>
+      </thead>
+      <tbody>
+        {ROWS_SHOWN.map((row) => {
+          const cells = cellsOf(row);
+          const name = words.rows[row].name;
+          return (
+            <tr data-row={row}>
+              <th scope="row">{name}<span class="about">{row === "release" ? words.rows.release.about(day(lang, REPAIRS.undoSince)) : words.rows[row].about}</span>{cells.seen.length === 0 && <span class="about">{words.table.nothing}</span>}</th>
+              {COLUMNS.map((column) => (
+                <td class="num big" data-label={words.table[column]} data-column={column}>
+                  {cells[column].length === 0 ? "0" : <a href={cells[column].length === 1 ? cells[column][0]!.url : "#behind"} aria-label={`${cells[column].length}${colon(lang)}${name}, ${words.table[column]}`}>{cells[column].length}</a>}
+                </td>
+              ))}
+            </tr>
+          );
+        })}
+        {(["code", "updates"] as const).map((row) => (
+          <tr data-row={row}>
+            <th scope="row">{words.rows[row].name}</th>
+            <td class="long quiet-text" colspan="4">{words.rows[row].about}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <Part id="behind" title={words.behind.title}>
+    <div class="prose">
+      {COUNTED.length === 0 ? <p>{words.behind.none}</p> : (
+        <ul>
+          {COUNTED.map((entry) => (
+            <li>{day(lang, entry.opened)}{colon(lang)}<CloudText text={words.behind.kinds[entry.kind]} /> ({words.behind.states[entry.by]}). <a href={entry.url} aria-label={`${words.behind.open}${colon(lang)}${entry.url.split("/").slice(-1)[0]}, ${day(lang, entry.opened)}`}>{words.behind.open}</a></li>
+          ))}
+        </ul>
+      )}
+      <p><a href="https://github.com/oplf-svg/cloud-labs/issues?q=is%3Aissue+author%3Aapp%2Foplf-svg-repair">{words.behind.issues}</a></p>
+      <p><a href="https://github.com/oplf-svg/cloud-labs/actions/workflows/live-aws.yml">{words.behind.runs}</a></p>
+    </div>
+  </Part>
+  <Part id="rehearsals" title={words.rehearsals.title}>
+    <div class="prose">
+      <p><CloudText text={words.rehearsals.lead} /></p>
+      <p><CloudText text={words.rehearsals.count} />{colon(lang)}{REHEARSED.length === 0 ? "0" : <a href="#rehearsed" data-count="rehearsals">{REHEARSED.length}</a>}. {words.rehearsals.alone}{colon(lang)}{REHEARSED.every((one) => one.by !== "alone") ? "0" : <a href="#rehearsed" data-count="rehearsals-alone">{REHEARSED.filter((one) => one.by === "alone").length}</a>}.</p>
+      <ul id="rehearsed">
+        {REHEARSED.map((one) => (
+          <li>
+            <strong>{day(lang, one.opened)}{colon(lang)}{one.rehearsal ? words.rehearsals.numbered(one.rehearsal.number) : words.rehearsals.title}.</strong>
+            {one.rehearsal && <> {words.rehearsals.fails[one.rehearsal.fails]}</>}
+            {" "}{one.rehearsal?.seconds != null ? words.rehearsals.after(one.rehearsal.seconds) : words.rehearsals.not}
+            {one.rehearsal?.approved.includes("live-aws") && <> {words.rehearsals.approved}</>}
+            {one.run !== null && <> <a href={one.url} aria-label={`${words.rehearsals.run}${colon(lang)}${day(lang, one.opened)}, ${one.rehearsal?.number}`}>{words.rehearsals.run}</a></>}
+            {one.issue && <> <a href={one.issue}>{words.rehearsals.issue}</a></>}
+          </li>
+        ))}
+      </ul>
+      <p>{words.rehearsals.limit}</p>
+    </div>
+  </Part>
+  <Part id="undo" title={words.undo.title}>
+    <div class="prose">
+      {words.undo.text.map((text) => <p><CloudText text={text} /></p>)}
+      <p><CloudText text={words.undo.google(day(lang, showcaseUntil()))} /></p>
+      <p><a href={`${FILES}/live-aws/README.md#undo`}>live-aws/README.md</a></p>
+    </div>
+  </Part>
+  <Part id="person" title={words.person.title}>
+    <div class="prose"><ul>{words.person.list.map((one) => <li>{one}</li>)}</ul></div>
+  </Part>
+  <Part id="counted" title={words.counted.title}>
+    <div class="prose">
+      <ul>
+        {words.counted.list.map((one) => <li><CloudText text={one} /></li>)}
+        {byHand > 0 && <li data-by-hand>{words.counted.byHand(REPAIRS.issues.length, byHand)} {REPAIRS.issues.filter((issue) => issue.opener?.byHand).map((issue) => <> <a href={issue.opener!.url}>{`#${issue.number}`}</a></>)}</li>}
+      </ul>
+      <p>{words.counted.study} <a href="https://arxiv.org/abs/2506.06576">arXiv 2506.06576</a></p>
+      <ul>
+        <li><a href={`${FILES}/site/evidence/repairs.json`}>{words.counted.data}</a></li>
+        <li><a href={`${FILES}/site/scripts/import-repairs.mjs`}>{words.counted.importer}</a></li>
+        <li><a href={`${FILES}/.github/scripts/watch.py`}>{words.counted.watcher}</a></li>
+        <li><a href={to(lang, "/proof/")}>{WORDS[lang].nav.proof}</a></li>
+      </ul>
+    </div>
+  </Part>
+</Page>

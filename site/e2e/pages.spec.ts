@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { OWNER } from "../pages/src/text/owner.ts";
 import { TYPED } from "../pages/test/typed.ts";
 
-const PATHS = ["/", "/at-a-glance/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/"];
+const PATHS = ["/", "/at-a-glance/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/", "/hands-off/"];
 // /live/ asks GitHub; here it gets a recorded answer instead.
 const ANSWER = readFileSync(new URL("../pages/fixtures/github/runs-2026-12-01.json", import.meta.url), "utf8");
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
@@ -52,7 +52,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
         const { violations } = await new AxeBuilder({ page }).analyze();
         expect(violations.map((violation) => `${scheme}: ${violation.id} ${violation.nodes.map((node) => node.html).slice(0, 2)}`)).toEqual([]);
       }
-      for (const width of [320, 768, 1440]) {
+      for (const width of [320, 375, 768, 1440]) {
         await page.setViewportSize({ width, height: 800 });
         // Nothing wider than the window. The gutter kept for the scrollbar can make the page narrower than the window, never wider.
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
@@ -77,8 +77,8 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     if (path.startsWith("/fr/")) await isPrintedFrench(page);
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
-  // Eleven pages, in three languages, the file for machines and the licences of what others wrote.
-  expect(seen.size).toBe(35);
+  // Twelve pages, in three languages, the file for machines and the licences of what others wrote.
+  expect(seen.size).toBe(38);
   expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual(["/builds/third-party.txt", "/status.json"]);
 });
 
@@ -380,5 +380,26 @@ test("colours B: each cloud is named in its colour on /at-a-glance/, /proof/ and
       await page.goto(`${prefix}/live/`);
       expect(await page.locator("table.receivers .cloud-name").count()).toBeGreaterThanOrEqual(2);
     }
+  }
+});
+
+test("/hands-off/: every number above zero is a link, rehearsals stand apart, and /proof/ leads there", async ({ page }) => {
+  const file = JSON.parse(readFileSync(new URL("../evidence/repairs.json", import.meta.url), "utf8")) as { entries: { row: string }[] };
+  const rehearsals = file.entries.filter(({ row }) => row === "rehearsal").length;
+  for (const prefix of Object.values(PREFIXES)) {
+    await page.goto(`${prefix}/proof/`);
+    await page.locator(`.page-head a[href="${prefix}/hands-off/"]`).click();
+    const rows = page.locator("table.repairs tbody tr[data-row]:has(td[data-column])");
+    await expect(rows).toHaveCount(4);
+    let seen = 0;
+    for (const cell of await page.locator("table.repairs td[data-column]").all()) {
+      const number = Number(await cell.innerText());
+      await expect(cell.locator("a")).toHaveCount(number === 0 ? 0 : 1);
+      if (number > 0) await expect(cell.locator("a")).toHaveAttribute("href", /^#behind$|^https:\/\/github\.com\/oplf-svg\/cloud-labs\/(?:issues|actions\/runs)\//);
+      if ((await cell.getAttribute("data-column")) === "seen") seen += number;
+    }
+    // No rehearsal is in the table's numbers.
+    expect(seen).toBe(file.entries.length - rehearsals);
+    await expect(page.locator("#rehearsed > li")).toHaveCount(rehearsals);
   }
 });

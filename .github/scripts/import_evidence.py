@@ -5,7 +5,7 @@
   import_evidence.py propose   checks what was put aside, and opens a pull request with it, as the App oplf-svg-import
 
 The two halves run in two jobs. fetch has a token that can only read, and runs the importers, which read GitHub's public answers
-with gh. propose holds the App's token, and runs nothing of the site: it takes only the five files named here, only if each is
+with gh. propose holds the App's token, and runs nothing of the site: it takes only the six files named here, only if each is
 JSON, and writes them with GitHub's API, so that GitHub signs the commit as the App. The token is never printed or written.
 """
 
@@ -31,6 +31,7 @@ IMPORTERS = {
     "import-receivers.mjs": "site/packages/core/data/receiver-runs.json",
     "import-nights.mjs": "site/packages/core/data/nights.json",
     "import-live.mjs": "site/pages/src/live/copy.json",
+    "import-repairs.mjs": "site/evidence/repairs.json",
 }
 FILES = {pathlib.PurePath(path).name: path for path in IMPORTERS.values()}
 # Today the largest is about 80 kB. A file that grows far beyond that is no longer a diff that a person can read.
@@ -74,11 +75,11 @@ def fetch(env=os.environ, runner=run):
 
 
 def read_aside(aside):
-    """The files that fetch put aside, each checked: only the five names, plain files, JSON, and not too large."""
+    """The files that fetch put aside, each checked: only the six names, plain files, JSON, and not too large."""
     found = {}
     for path in sorted(pathlib.Path(aside).iterdir()):
         if path.name not in FILES or path.is_symlink() or not path.is_file():
-            raise Stop(f"Something was put aside that is not one of the five files: {path.name[:80]!r}")
+            raise Stop(f"Something was put aside that is not one of the six files: {path.name[:80]!r}")
         data = path.read_bytes()
         if len(data) > LARGEST:
             raise Stop(f"{path.name} is larger than {LARGEST} bytes.")
