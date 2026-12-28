@@ -443,8 +443,10 @@ class Workflows(unittest.TestCase):
         self.assertNotRegex(self.texts["repair.yml"], r"pattern:|merge-multiple:")
         self.assertEqual({name: re.findall(r"download-artifact@.*\n  with:\n    name: (.*)\n    path: (.*)", text) for name, text in whole.items() if "download-artifact" in text}, {
             "check": [("fix-1", "${{ runner.temp }}/fix")], "check-again": [("fix-2", "${{ runner.temp }}/fix")], "think-again": [("fix-1", "${{ runner.temp }}/last")],
-            "propose": [("${{ needs.check.outputs.passed == 'yes' && 'fix-1' || 'fix-2' }}", "${{ runner.temp }}/fix")],
+            "propose": [("fix-1", "${{ runner.temp }}/fix"), ("fix-2", "${{ runner.temp }}/fix")],
             "answer": [("fix-1", "${{ runner.temp }}/fix-1"), ("fix-2", "${{ runner.temp }}/fix-2")]})
+        # Of the two only the one that passed is taken.
+        self.assertEqual(re.findall(r"if: (.*)\n  uses: actions/download-artifact", whole["propose"]), ["${{ needs.check.outputs.passed == 'yes' }}", "${{ needs.check.outputs.passed != 'yes' }}"])
         # The code is the same commit for all, and the fix is the one that the thinking job wrote.
         self.assertEqual(self.texts["repair.yml"].count("ref: ${{ needs.read.outputs.commit }}"), 5)
         for name, value in (("check", "needs.think.outputs.fix"), ("check-again", "needs.think-again.outputs.fix")):
