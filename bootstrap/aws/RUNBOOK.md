@@ -69,7 +69,7 @@ for doing it by hand.
    aws iam list-open-id-connect-providers --output text | grep token.actions.githubusercontent.com
    ```
 
-6. Plan. It must end with `Plan: 157 to add, 0 to change, 0 to destroy.`
+6. Plan. It must end with `Plan: 159 to add, 0 to change, 0 to destroy.`
 
    ```bash
    terraform init -lockfile=readonly && terraform plan -out=tfplan
@@ -84,7 +84,7 @@ for doing it by hand.
    If the apply stops halfway, keep the shell open, fix the cause and repeat from `terraform plan -out=tfplan` in step
    6. What exists already is not created twice, so the number is smaller.
 
-8. Check that the state is in the bucket, then remove the local copy. The count must be 157.
+8. Check that the state is in the bucket, then remove the local copy. The count must be 159.
 
    ```bash
    terraform state list | wc -l
@@ -101,7 +101,7 @@ for doing it by hand.
 Every subject that any role in the account trusts, against the four lists in this repo:
 
 ```bash
-diff <(jq -r '.[][]' ../subjects.json ../cost.json ../live-aws.json ../dns.json ../undo.json | sort) <(aws iam list-roles --output json | jq -r '.Roles[].AssumeRolePolicyDocument.Statement | if type == "array" then .[] else . end | select(tostring | contains("token.actions.githubusercontent.com")) | .Condition.StringEquals["token.actions.githubusercontent.com:sub"] // "a role without one exact subject"' | sort) && echo "19 subjects match"
+diff <(jq -r '.[][]' ../subjects.json ../cost.json ../live-aws.json ../dns.json ../undo.json ../repair.json | sort) <(aws iam list-roles --output json | jq -r '.Roles[].AssumeRolePolicyDocument.Statement | if type == "array" then .[] else . end | select(tostring | contains("token.actions.githubusercontent.com")) | .Condition.StringEquals["token.actions.githubusercontent.com:sub"] // "a role without one exact subject"' | sort) && echo "20 subjects match"
 ```
 
 The bucket: four times `true`, `Enabled`, and `AES256`.

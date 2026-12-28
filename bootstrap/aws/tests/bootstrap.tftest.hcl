@@ -394,8 +394,8 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 19
-    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's, the undo's and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 20
+    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's, the undo's, the repair's and the 15."
   }
 }
 
@@ -467,15 +467,15 @@ run "github_secrets" {
           }
           production      = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/apply"].arn }
           nightly-destroy = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/destroy"].arn }
-        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn }, undo = { AWS_ROLE_ARN = aws_iam_role.undo.arn } } : {})
+        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn }, undo = { AWS_ROLE_ARN = aws_iam_role.undo.arn }, think = { AWS_ROLE_ARN = aws_iam_role.think.arn } } : {})
       }
     }
-    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws, dns and undo roles."
+    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws, dns, undo and think roles."
   }
 
   assert {
-    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn, aws_iam_role.undo.arn]))) == 19
-    error_message = "The comparison above needs 18 different roles."
+    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn, aws_iam_role.undo.arn, aws_iam_role.think.arn]))) == 20
+    error_message = "The comparison above needs 20 different roles."
   }
 }
 
@@ -789,6 +789,54 @@ run "undo" {
       && aws_iam_role_policy_attachment.undo_guardrails.policy_arn == aws_iam_policy.guardrails.arn
     )
     error_message = "The undo's role may read and move the receiver's pointer, and nothing else."
+  }
+}
+
+run "think" {
+  command = apply
+
+  variables {
+    think_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:think:ref:refs/heads/main"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.think.assume_role_policy).Statement[0].Condition.StringEquals == {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = var.think_subject
+        "token.actions.githubusercontent.com:ref" = "refs/heads/main"
+      }
+      && length(jsondecode(aws_iam_role.think.assume_role_policy).Statement) == 1
+      && aws_iam_role.think.path == "/github-actions/"
+      && contains(output.trusted_subjects, var.think_subject)
+      && jsondecode(file("../repair.json")) == { cloud-labs = { think = var.think_subject } }
+    )
+    error_message = "The repair's role trusts one literal subject, of cloud-labs, in the environment think, on main."
+  }
+
+  # Nobody approves its jobs, and it has no guardrails, so this is all that holds it: word for word.
+  assert {
+    condition = jsondecode(aws_iam_role_policy.think.policy) == {
+      Version = "2012-10-17"
+      Statement = [
+        { Sid = "AskOneModel", Effect = "Allow", Action = ["bedrock:InvokeModelWithResponseStream"], Resource = "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5" },
+        { Sid = "NothingElse", Effect = "Deny", NotAction = ["bedrock:InvokeModelWithResponseStream"], Resource = "*" },
+        { Sid = "NoOtherModel", Effect = "Deny", Action = "*", NotResource = "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5" },
+      ]
+    }
+    error_message = "The repair's role may ask one model in London, and nothing else."
+  }
+
+  # Every other role keeps the deny of every model, but for the costs', whose own policy denies all but one question about costs.
+  assert {
+    condition = (
+      aws_iam_role_policy.think.role == "gha-cloud-labs-think"
+      && !contains([for a in aws_iam_role_policy_attachment.ci : a.role], "gha-cloud-labs-think")
+      && !contains([for p in aws_iam_role_policy.state : p.role], "gha-cloud-labs-think")
+      && !contains(keys(aws_iam_role.ci), "cloud-labs/think")
+      && length([for s in jsondecode(aws_iam_policy.guardrails.policy).Statement : s if s.Effect == "Deny" && contains(flatten([try(s.Action, "")]), "bedrock:Invoke*") && try(s.Resource, "") == "*"]) == 1
+    )
+    error_message = "The repair's role must be no tier, and the only one of GitHub's that may call a model."
   }
 }
 

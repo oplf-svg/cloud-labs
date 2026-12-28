@@ -1,0 +1,92 @@
+"""A fix that the model wrote: a good one passes, and each way to do more than fix is refused by a sentence of its own."""
+
+import unittest
+
+import patch_rules
+
+TREE = {
+    "src/Platform.Core/Order.cs": "namespace Platform.Core;\n\npublic static class Order\n{\n    public static bool Newer(int a, int b) => a >= b;\n\n    public static int One() => 1;\n}\n",
+    "src/Platform.Core/Fault.cs": "#if FAULTS\nnamespace Platform.Core;\n#endif\n",
+    "tests/Platform.Tests/OrderTests.cs": "namespace Platform.Tests;\n\npublic class OrderTests\n{\n}\n",
+}
+TEST = "using Platform.Core;\nusing Xunit;\n\nnamespace Platform.Tests;\n\npublic class SameTests\n{\n    [Fact]\n    public void The_same_is_not_newer() => Assert.False(Order.Newer(1, 1));\n}\n"
+FIX = {"path": "src/Platform.Core/Order.cs", "find": "a >= b", "replace": "a > b"}
+NEW = {"path": "tests/Platform.Tests/SameTests.cs", "find": "", "replace": TEST}
+
+
+class Rules(unittest.TestCase):
+    def refused(self, sentence, *changes, tree=TREE):
+        found = patch_rules.problems(list(changes), tree)
+        self.assertTrue(any(sentence in one for one in found), found)
+        with self.assertRaises(patch_rules.Broken):
+            patch_rules.applied(list(changes), tree)
+
+    def test_a_good_fix_passes(self):
+        self.assertEqual(patch_rules.problems([FIX, NEW], TREE), [])
+        files = patch_rules.applied([FIX, NEW], TREE)
+        self.assertEqual(set(files), {FIX["path"], NEW["path"]})
+        self.assertIn("a > b;", files[FIX["path"]])
+        self.assertEqual(files[NEW["path"]], TEST)
+        self.assertEqual(patch_rules.test_class([FIX, NEW]), "Platform.Tests.SameTests")
+
+    def test_two_places_of_one_file(self):
+        files = patch_rules.applied([FIX, {"path": FIX["path"], "find": "One() => 1", "replace": "One() => 2"}, NEW], TREE)
+        self.assertIn("a > b;\n\n    public static int One() => 2;", files[FIX["path"]])
+
+    def test_where_it_may_write(self):
+        for path in ("Directory.Build.props", "/etc/hosts", "src/../.github/workflows/ci.yml", "src/Platform.Core/Platform.Core.csproj", "src/Platform.Core/packages.lock.json",
+                     ".github/scripts/quick.sh", "src/Platform.Core/New.cs", "src/platform.core/Order.cs", "src/Platform.Core/Order.cs\n", "tests/Platform.Tests/OrderTests.cs", "src/Platform.Core/bin/A.cs"):
+            with self.subTest(path=path):
+                self.refused("may not be changed", FIX | {"path": path}, NEW)
+        for path in ("tests/Platform.Tests/OrderTests.cs", "tests/Platform.Tests/ORDERTests.cs"):
+            self.refused("is there already", FIX, NEW | {"path": path})
+        for path in ("tests/Platform.Tests/deep/ATests.cs", "tests/Platform.Tests/Same.cs", "tests/Other/SameTests.cs", "src/Platform.Core/SameTests.cs", "../SameTests.cs"):
+            with self.subTest(path=path):
+                self.refused("A new file may only be a test", FIX, NEW | {"path": path})
+
+    def test_one_fix_and_one_new_test(self):
+        self.refused("no fix", NEW)
+        self.refused("exactly one new test", FIX)
+        self.refused("exactly one new test", FIX, NEW, {"path": "tests/Platform.Tests/MoreTests.cs", "find": "", "replace": TEST.replace("Same", "More")})
+
+    def test_the_new_file_is_a_test_of_its_name(self):
+        for text in (TEST.replace("class SameTests", "class OtherTests"), TEST.replace("namespace Platform.Tests;", "namespace Other;"), TEST.replace("[Fact]", "")):
+            self.refused("not a test class", FIX, NEW | {"replace": text})
+
+    def test_a_piece_is_there_once(self):
+        self.refused("not there exactly once", FIX | {"find": "a <= b"}, NEW)
+        self.refused("not there exactly once", FIX | {"find": "public static"}, NEW)
+        # Counted as they lie, also where they overlap.
+        self.refused("not there exactly once", FIX | {"find": "aa"}, NEW, tree=TREE | {FIX["path"]: "aaa\n"})
+        self.refused("changes nothing", FIX | {"replace": FIX["find"]}, NEW)
+        self.refused("overlap", FIX, FIX | {"find": "b) => a >= b;", "replace": "b) => a > b;"}, NEW)
+        self.refused("overlap", FIX, FIX, NEW)
+
+    def test_two_hundred_lines(self):
+        body = TEST + "// more\n" * (199 - TEST.count("\n") - 1)
+        self.assertEqual(patch_rules.problems([FIX, NEW | {"replace": body}], TREE), [])
+        self.refused("lines", FIX, NEW | {"replace": body + "// more\n"})
+        self.refused("lines", FIX, NEW | {"replace": TEST + "//" + "x" * 400})
+
+    def test_no_word_to_the_compiler(self):
+        for line in ("#pragma warning disable CA1000", "  #if DEBUG", "#nullable disable", "#line 1"):
+            self.refused("instruction to the compiler", FIX | {"replace": f"a > b;\n{line}\n"}, NEW)
+            self.refused("instruction to the compiler", FIX, NEW | {"replace": line + "\n" + TEST})
+        self.refused("instruction to the compiler", {"path": "src/Platform.Core/Fault.cs", "find": "#if FAULTS\n", "replace": ""}, NEW)
+        # Two pieces that only make one together.
+        self.refused("instruction to the compiler", FIX | {"find": "    public static int One() => 1;\n}", "replace": "#if X\n}"}, NEW)
+
+    def test_nothing_that_a_reader_would_not_see(self):
+        for odd in ("\u202e", "\u200b", "\x00", "\r", "\u2028", "\ufeff", "\ue000", "\x1b", "\ud800"):
+            with self.subTest(odd=ascii(odd)):
+                self.refused("cannot be seen", FIX | {"replace": f"a > b{odd}"}, NEW)
+                self.refused("cannot be seen", FIX, NEW | {"replace": TEST + odd})
+
+    def test_the_form(self):
+        for changes in (None, {}, [], "x", [None], [FIX, NEW] * 11, [FIX | {"mode": "755"}, NEW], [{"path": FIX["path"], "find": "a"}, NEW], [FIX | {"replace": 1}, NEW], [FIX | {"find": None}, NEW]):
+            with self.subTest(changes=str(changes)[:50]):
+                self.assertEqual(patch_rules.problems(changes, TREE), ["The changes are not of the form that they have to be."])
+
+
+if __name__ == "__main__":
+    unittest.main()
