@@ -8,7 +8,7 @@ unless all of these hold, each by two resolvers of two companies:
 - HSTS: every copy's name answers https://NAME/ with Strict-Transport-Security for at least a year (names.json). With no copy
   named yet this is red too: a look that checked nothing does not say green.
 - The front door (DNS_FRONT): the apex answers its page with 200 through Cloudflare, with HSTS for a year (which copy answered
-  is no-dangling-names' to say). Once names.json takes the balancer, each pool is healthy in every region Cloudflare's monitor
+  is no-dangling-names' to say). Once names.json takes the balancer, and while there is a front door, each pool is healthy in every region Cloudflare's monitor
   checks from, which needs the token's Load Balancing: Monitors and Pools Read on the account. A challenge of Bot Fight Mode is
   red: the look could not see. Without a front door it says so in its last line.
 
@@ -93,9 +93,10 @@ def www(domain, front, get):
     return [f"www: {why}."] if why else []
 
 
-def pools(domain, token, get):
-    """Each pool of the balancer, healthy as Cloudflare's monitor sees it in every region it checks from."""
-    if not NAMES["front"]["balancer"]:
+def pools(domain, front, token, get):
+    """Each pool of the balancer, healthy as Cloudflare's monitor sees it in every region it checks from. Without a front door
+    there is no balancer, and no pool."""
+    if not front or not NAMES["front"]["balancer"]:
         return []
     if not token:
         return ["balancer: without CLOUDFLARE_API_TOKEN the pools' health cannot be read."]
@@ -130,7 +131,7 @@ def main(env=os.environ, get=fetch, now=None):
         token = env.get("CLOUDFLARE_API_TOKEN", "")
         waiting = proving(domain, token, copies, now or datetime.datetime.now(datetime.timezone.utc), get)
         problems = dnssec(domain, get) + caa_records(domain, get, front) + hsts(domain, copies, get, waiting)
-        problems += front_door(domain, front, get) + www(domain, front, get) + pools(domain, token, get)
+        problems += front_door(domain, front, get) + www(domain, front, get) + pools(domain, front, token, get)
     except Red as red:
         print(f"daily: not checked. {red}")
         return 1

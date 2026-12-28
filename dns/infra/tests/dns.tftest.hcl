@@ -12,8 +12,10 @@ mock_provider "cloudflare" {
   }
 }
 
+# Without the balancer unless a run says otherwise, whatever names.json says: the runs that want it set it.
 variables {
-  domain = "example.com"
+  domain   = "example.com"
+  balancer = false
 }
 
 run "the_zone_is_signed_and_takes_https_only" {
@@ -321,8 +323,16 @@ run "the_balancer_tries_the_front_first_and_fails_over_to_the_other" {
     error_message = "Google's pool at its own name, as address and Host."
   }
   assert {
-    condition     = length(cloudflare_workers_script.front) == 0
-    error_message = "With the balancer, no Worker."
+    condition     = toset(keys(cloudflare_workers_script.front)) == toset(["azure", "gcp"]) && length(cloudflare_workers_route.front) == 0
+    error_message = "With the balancer the Workers stand, for a flip by hand, and none has a route."
+  }
+  assert {
+    condition     = cloudflare_load_balancer.front[0].enabled == true && alltrue([for pool in cloudflare_load_balancer_pool.front : pool.enabled == true])
+    error_message = "The balancer and its pools are said to be on, so that turning one off shows as drift."
+  }
+  assert {
+    condition     = cloudflare_load_balancer.front[0].adaptive_routing.failover_across_pools == true
+    error_message = "A copy that cannot be reached is tried at the next pool at once: each pool has one endpoint."
   }
 
   assert {
@@ -416,7 +426,7 @@ run "with_the_balancer_azure_comes_first_and_the_record_stays_at_aws" {
 
   assert {
     condition     = cloudflare_dns_record.front[0].content == "d111111abcdef8.cloudfront.net" && length(cloudflare_workers_route.front) == 0
-    error_message = "The record, which answers when the balancer is off, points only at a copy that answers for the apex, and with the balancer there is no Worker."
+    error_message = "The record, which answers when the balancer is off, points only at a copy that answers for the apex, and with the balancer no Worker has a route."
   }
   assert {
     condition     = cloudflare_load_balancer.front[0].default_pools == tolist(["pool-azure", "pool-aws", "pool-gcp"]) && cloudflare_load_balancer.front[0].fallback_pool == "pool-aws"
@@ -477,4 +487,35 @@ run "a_proof_at_www_is_refused" {
   }
 
   expect_failures = [var.proofs]
+}
+
+run "the_fallback_is_the_copy_that_answers_for_the_apex" {
+  command = plan
+
+  variables {
+    copies   = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net", gcp = "oplf-cloud-labs.web.app" }
+    front    = "aws"
+    balancer = true
+  }
+
+  override_resource {
+    target          = cloudflare_load_balancer_pool.front["aws"]
+    override_during = plan
+    values          = { id = "pool-aws" }
+  }
+  override_resource {
+    target          = cloudflare_load_balancer_pool.front["azure"]
+    override_during = plan
+    values          = { id = "pool-azure" }
+  }
+  override_resource {
+    target          = cloudflare_load_balancer_pool.front["gcp"]
+    override_during = plan
+    values          = { id = "pool-gcp" }
+  }
+
+  assert {
+    condition     = cloudflare_load_balancer.front[0].default_pools == tolist(["pool-aws", "pool-azure", "pool-gcp"]) && cloudflare_load_balancer.front[0].fallback_pool == "pool-aws"
+    error_message = "With AWS first, the fallback is AWS too, not the second pool."
+  }
 }

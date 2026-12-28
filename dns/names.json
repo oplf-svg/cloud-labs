@@ -25,7 +25,7 @@
     "apex": ["aws"],
     "why_apex": "The copies that answer for the apex itself, with their own certificate, so that the apex's record may point at them: on the free plan Cloudflare cannot change the Host or the SNI it sends (Enterprise only). Azure's static web app serves only a name it knows, by SNI and Host, and renews a custom domain's certificate only while the name resolves to it, which the apex behind Cloudflare never does; Firebase proves a name by a record at that name, which the apex's record cannot also be. So the apex's record points at AWS only.",
     "own_name": {"azure": "azure", "gcp": "gcp"},
-    "why_own_name": "A copy that does not answer for the apex is reached at its own name under the domain, which it has a certificate for: by the balancer, as address and Host; without the balancer, by its Worker (infra/worker.js), which asks it for every request to the apex. Each such copy's Worker stands while there is a front door without the balancer, and only the front's has the apex's route: so a flip, or a break-glass flip in the dashboard while AWS is down, moves only the route. On the free plan the account's Workers may run 100,000 times a day; after that, until midnight UTC, the route either answers Cloudflare's error 1027 or skips the Worker, as its mode in the dashboard says (the provider cannot set it). Nothing is billed.",
+    "why_own_name": "A copy that does not answer for the apex is reached at its own name under the domain, which it has a certificate for: by the balancer, as address and Host; without the balancer, by its Worker (infra/worker.js), which asks it for every request to the apex. Each such copy's Worker stands while there is a front door, with the balancer too, and only the front's, without the balancer, has the apex's route: so a flip, or a break-glass flip in the dashboard while AWS is down, moves only the route. On the free plan the account's Workers may run 100,000 times a day; after that, until midnight UTC, the route either answers Cloudflare's error 1027 or skips the Worker, as its mode in the dashboard says (the provider cannot set it). Nothing is billed.",
     "copy_header": "x-copy",
     "why_copy_header": "Every copy sends this header with its own name (aws, azure or gcp), and Cloudflare passes it on: how the looks and the drill tell which copy answered the apex. A missing one is red.",
     "kept": "/_astro/",
@@ -34,8 +34,8 @@
     "why_rate": "The free plan's one rate rule: counted by address in each data centre, over 10 seconds, and blocked for 10. A page of the site is far fewer requests than 100.",
     "bot_fight_mode": false,
     "why_bot_fight_mode": "Off, as decided on 7 December (the owner may still turn it on): it sets the cookie __cf_bm on visitors, where the site says it sets none, and no rule can spare our own looks from its challenges, which would make them red. A reviewed change turns it on.",
-    "balancer": false,
-    "why_balancer": "Cloudflare's load balancer is a subscription the owner takes in the dashboard (from 5 USD a month). Only once it is taken does a reviewed change set this true; the stack then makes the monitor, a pool per cloud and the balancer, which takes the apex before its record.",
+    "balancer": true,
+    "why_balancer": "Cloudflare's load balancer is a subscription the owner takes in the dashboard (from 5 USD a month). True once it is taken, by a reviewed change; the stack then makes the monitor, a pool per cloud and the balancer, which takes the apex before its record.",
     "check_regions": ["WEU"]
   }
 }

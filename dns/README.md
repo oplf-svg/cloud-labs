@@ -76,7 +76,7 @@ AWS and Azure need no exception: ACM and Azure prove the name by records of thei
 | Step | What | Who | Cost |
 |---|---|---|---|
 | 1, the free proxy | The apex, a proxied CNAME to the copy on AWS; Universal SSL on; SSL Full (strict); a cache rule; one rate rule | This stack, once DNS_FRONT names a front, on the owner's approval | Free |
-| 2, the load balancer | A monitor of `/files.txt`, a pool per cloud (three), and a balancer at the apex that sends visitors to the front copy first and, while it fails its monitor, to the next (failover: steering off, pools in order) | The owner subscribes in the dashboard; then a reviewed change sets `front.balancer` in names.json | From 5 USD a month |
+| 2, the load balancer | A monitor of `/files.txt`, a pool per cloud (three), and a balancer at the apex that sends visitors to the front copy first and, while it fails its monitor, to the next (failover: steering off, pools in order) | The owner subscribes in the dashboard; then a reviewed change sets `front.balancer` in names.json | 10 USD a month for our three, before tax ([below](#the-load-balancer)) |
 | 3, the manual flip | DNS_FRONT, `aws`, `azure` or `gcp`, by hand only. Without the balancer, `azure` and `gcp` route the apex to that copy's Worker; with it, it orders the pools | The owner changes the variable and approves one dns run; while AWS is down, the break-glass flip ([below](#while-aws-is-down)) | Free, up to 100,000 requests a day on a Worker |
 
 ### How each copy is reached
@@ -101,10 +101,11 @@ header, the SNI or the resolved name in an Origin Rule is for Enterprise plans o
     1027 or skips the Worker, so that the apex goes to AWS, as the route's mode in the dashboard says
     ([Cloudflare](https://developers.cloudflare.com/workers/platform/limits/)); the provider cannot set it, and no-dangling-names
     is red either way. A storm of crawlers while Azure or Google is the front can do that, and adds nothing to the bill;
-  - with the balancer, as the endpoint's address and Host.
-- **Not checked yet**: which SNI the balancer sends with a visitor's request to an endpoint whose Host it sets. Cloudflare's
-  docs say a monitor takes its SNI from its Host, but not what visitors' requests take, so the monitor could pass while
-  visitors sent to Azure or Google fail. Before the balancer is turned on, the owner tests it once (below).
+  - with the balancer, as the endpoint's address and Host. The Workers stand then too, with no route, for a move by hand.
+- **Which name the balancer uses towards a copy**: Cloudflare's docs, searched on 28 December 2026, do not say which SNI a
+  visitor's request gets at an endpoint whose Host we set. So it was tried that day on a spare name, one copy at a time: 12 of
+  12 requests answered 200 with the right copy and the same bytes, for each of the three
+  ([below](#the-one-off-test-before-switching-on)).
 
 ### www
 
@@ -139,10 +140,12 @@ The cache and the rate rule hold for the apex only. The copies stay reachable at
 
 - no-dangling-names, with DNS_FRONT: the apex is exactly a proxied CNAME to the AWS copy's own host; `https://oplf.dev/files.txt`
   is what the front copy serves at its cloud's own address; and its copy header (`front.copy_header`, which every copy sends
-  with its own name) names the front copy. With the balancer either copy may answer, and the look says which. An answer
+  with its own name) names the front copy, with the balancer too: another copy answering means the front is passed over. An answer
   without the header, or from Cloudflare's cache, is red. www is exactly the stack's proxied record and answers a path with a query
   with 301 to the same on the apex. The zone's Worker routes are exactly the stack's: the apex to
-  the front's Worker while Azure or Google is the front without the balancer, none otherwise. Without DNS_FRONT, any record at the apex is red.
+  the front's Worker while Azure or Google is the front without the balancer, none otherwise. With the balancer, the zone has exactly one, at the apex: on, proxied, its pools on and in
+  DNS_FRONT's order, the fallback AWS's; a balancer that is gone or off would otherwise leave AWS answering and nothing said.
+  Without DNS_FRONT, any record at the apex is red.
 - The daily look: the apex answers its page with 200 through Cloudflare, with HSTS for a year; `www` redirects as above; with the
   balancer, each pool is
   healthy in every region its monitor checks from. CAA: ours, and Cloudflare's own only while there is a front door.
@@ -164,14 +167,13 @@ serve that copy's `/files.txt`. It needs no sign-in.
 
 Nothing flips by itself: the variable, the run and the approval are a person's, and the balancer's own failover needs nobody.
 
-Before relying on Azure or Google, test each once on a spare proxied name, which answers both open questions:
+Before relying on Azure or Google by their Workers, test each once on a spare name:
 
-- the Worker: a proxied test name (`flip-test.oplf.dev`, a CNAME to the AWS copy) with a route `flip-test.oplf.dev/*` to
-  `front-door-azure` (then `front-door-gcp`); then `curl -sSD - https://flip-test.oplf.dev/files.txt` answers 200, the copy
-  header with `azure` (`gcp`) and the same bytes as `https://azure.oplf.dev/files.txt` (`gcp.`);
-- the balancer (once subscribed): the same name on a balancer with that pool only, the same answer.
-
-Then delete the test name, the route and the balancer by hand: no-dangling-names is red while they stand, as it should be.
+1. A proxied record `flip-test.oplf.dev` (a CNAME to the AWS copy) and a route `flip-test.oplf.dev/*` to `front-door-azure`
+   (then `front-door-gcp`).
+2. `curl -sSD - https://flip-test.oplf.dev/files.txt` answers 200, the copy header says `azure` (`gcp`), and the bytes are
+   those of `https://azure.oplf.dev/files.txt` (`gcp.`).
+3. Delete the record and the route by hand: no-dangling-names is red while they stand, as it should be.
 
 ### While AWS is down
 
@@ -187,8 +189,17 @@ flip needs only Cloudflare, and the Workers already stand:
 
 Until step 3 the morning's looks, which run even when AWS and the state cannot be reached, are red: until step 2 the apex is
 not answered by DNS_FRONT's copy, and until step 3 the morning's plan wants to make the route. That is the drift being said, not
-a fault. A plan that hangs past the look job's 20 minutes ends the job before the looks run; it is red then too. The Workers stand
-only while there is a front door without the balancer; with the balancer, its own failover needs nobody.
+a fault. A plan that hangs past the look job's 20 minutes ends the job before the looks run; it is red then too.
+
+With the balancer, a copy that is down is passed over without anybody. If the balancer itself is wrong (a pool that counts as
+healthy while visitors fail), or gone, only Cloudflare's dashboard is needed:
+
+- turn off the pool of the bad copy (`front-aws`, ...): visitors go to the next one; or
+- add the route `oplf.dev/*` to `front-door-azure` (or `front-door-gcp`): a Worker's route takes the request before the
+  balancer. That is how Workers work, and the drill below is where to see it here.
+
+Afterwards turn the pool on again, or delete the route: the stack never adopts a hand-made route while the balancer is on, and
+a dns run turns a pool back on. The looks are red until then.
 
 ### The choices, for security and cost
 
@@ -199,7 +210,7 @@ only while there is a front door without the balancer; with the balancer, its ow
 | Bot Fight Mode off (the owner and the lead, 7 December) | It sets `__cf_bm` where the site promises no cookie, and its challenges cannot spare our looks. The cache and the rate rule are the crawler protection | Free |
 | SSL Full (strict); our CAA unchanged | Cloudflare checks each copy's certificate | Free |
 | Universal SSL only while there is a front door | Its CAA records let four more CAs issue, wildcards too | Free |
-| Azure and Google at their own names, by a Worker or the balancer | Neither can keep a certificate for the apex behind Cloudflare | Workers free, up to 100,000 requests a day, then error 1027 or AWS until midnight UTC; balancer from 5 USD a month |
+| Azure and Google at their own names, by a Worker or the balancer | Neither can keep a certificate for the apex behind Cloudflare | Workers free, up to 100,000 requests a day, then error 1027 or AWS until midnight UTC; balancer 10 USD a month |
 
 ### What else hangs on one cloud
 
@@ -212,10 +223,111 @@ only while there is a front door without the balancer; with the balancer, its ow
 | The dns stack's state in the AWS bucket | Kept there: state elsewhere would need a second identity and store to guard, for runs that the break-glass flip makes unneeded while AWS is down | Free | Nothing |
 | The apex's record points at AWS | Only a copy that answers for the apex can be its target, and only AWS does; a Worker's route or the balancer takes every request before it | Free | Nothing |
 
-The balancer's price for three endpoints: Cloudflare's public pages say only "starting at 5 USD a month", and that DNS queries
-beyond the first 500,000 a month are billed ([Cloudflare](https://developers.cloudflare.com/billing/understand/usage-based-billing/)).
-What the base includes, and what a third endpoint costs, the dashboard shows when the owner subscribes: read it there before
-names.json takes the balancer.
+## The load balancer
+
+Taken: `front.balancer` in [names.json](names.json) is true. The steps below say how it was switched on and how to go back.
+
+### The price (read in the dashboard when subscribing, 28 December 2026)
+
+| What | USD a month, before tax |
+|---|---|
+| Base: 2 endpoints, one region, a monitor every 60 seconds | 5.00 |
+| The third endpoint | 5.00 |
+| Steering | off: 0 |
+| DNS queries | the first 500,000 included, then 0.50 for each further 500,000 |
+| **Total** | **10.00** |
+
+Cloudflare bills DNS queries to balanced names
+([billing](https://developers.cloudflare.com/billing/understand/how-charges-accrue/)). No page says that proxied requests are
+billed. Queries add:
+
+| Queries in a month | Extra | Total |
+|---|---|---|
+| Up to 500,000 (a proxied name's answer is kept for 5 minutes; one resolver that asks all month for three record types asks about 26,000 times) | 0 | 10.00 |
+| 10 million (if every visitor's request counted as one, which no page says) | 19 x 0.50 = 9.50 | 19.50 |
+| 259 million (100 a second all month, as an attack on the DNS might) | 518 x 0.50 = 259.00 | 269.00 |
+
+The rate rule does not cover DNS queries, and no page offers a cap. A usage notification mails the owner at 400,000 DNS queries
+([billing](https://developers.cloudflare.com/billing/understand/usage-based-billing/)); it warns and stops nothing. Two endpoints,
+without Google, would be 5 USD.
+
+### What it does, and what it does not
+
+- **A copy goes down**: the monitor asks each copy for `/files.txt` every 60 seconds, from Western Europe, with a 5-second limit
+  and 2 more tries. By that, a dead copy is passed over within about 75 seconds plus Cloudflare's own spreading of the news.
+  Calculated, not measured. Meanwhile a request that cannot reach the copy (521, 522, 523, 525 or 526) is tried once at the
+  next pool ([Cloudflare](https://developers.cloudflare.com/load-balancing/understand-basics/adaptive-routing/)); an error that
+  the copy itself answers, such as 503, is not.
+- **Every pool counts as down**: all requests go to the fallback, AWS, whatever its health.
+- **A pool can be healthy while visitors fail**: the monitor reads one file from one region. It does not see a broken page, a
+  fault elsewhere in the world, or a wrong SNI on visitors' requests. The retry at the next pool can then hide it from
+  visitors; no-dangling-names is red when a copy other than the front answers it.
+- **Redirects from Azure**: Azure answers a directory without its slash (`/es`) with its own full name,
+  `https://azure.oplf.dev/es/` (seen on 28 December 2026). The Worker keeps that on the apex; the balancer does not, so such a
+  visitor, when Azure answers, lands on `azure.oplf.dev`.
+- **The subscription lapses**: a disabled balancer's name is answered by its DNS records
+  ([Cloudflare](https://developers.cloudflare.com/load-balancing/load-balancers/dns-records/)), so visitors get AWS and nothing
+  fails over. What happens to a balancer that is not paid for is not written; no-dangling-names is red if it is gone or off.
+- **Google's copy goes** (it may after 14 February 2027): first a reviewed change takes `gcp` out of `front.clouds`, applied; then
+  `gcp` out of DNS_COPIES, then the site is switched off. Its pool and Worker go with that. The price
+  falls to 5 USD once the subscription has two endpoints. In the other order the stack refuses the plan, or the daily look is
+  red.
+
+### The one-off test, before switching on
+
+It answers which SNI the balancer sends. It needs the subscription, and no change in the repo.
+
+1. In the dashboard: a monitor as in [front.tf](infra/front.tf) (HTTPS, GET `/files.txt`, expect 200 and `index.html`, Host
+   `oplf.dev`), a pool `test-azure` checked from Western Europe with the one endpoint `azure.oplf.dev`, its Host header
+   `azure.oplf.dev`, and a proxied balancer `flip-test.oplf.dev` with that pool only, also as the fallback. The form starts with
+   the apex as the name: type the spare name first.
+2. `curl -sSD - https://flip-test.oplf.dev/files.txt` must answer 200 with `x-copy: azure` and the bytes of
+   `https://azure.oplf.dev/files.txt`. A 525 or 526 means the SNI is wrong: **do not switch on**.
+3. The same with `gcp` in place of `azure`.
+4. AWS, the one copy whose address (CloudFront's own name) is not its Host: a pool `test-aws` with that address and the Host header
+   `oplf.dev`, since CloudFront carries no spare name, and failover across pools on, as in front.tf. Then take the Host header
+   away, as in front.tf: the pool must stay healthy on the monitor's Host alone (the spare name then answers 525, rightly).
+5. Delete the test balancer, pools and monitor, all of them, before the change that switches on: they count against the
+   subscription's endpoints. No look sees a test balancer while the balancer is off, so look in the dashboard.
+
+Done on 28 December 2026: 12 of 12 for Azure, Google and AWS, every pool healthy, AWS's without its Host header too, and
+everything deleted after it. Without that header the spare name answered 525: CloudFront has no certificate for it, so the SNI is the
+visitor's own name, and for the apex CloudFront has one.
+
+### Switching on: the owner's steps, in order
+
+1. In the dashboard, open Load Balancing and read the price for 3 endpoints, a 60-second monitor, one region, no geo steering.
+   **Over about 10 USD a month: stop here.**
+2. Subscribe, and set the usage notification for DNS queries.
+3. Add to the token that changes: Load Balancers Edit (the zone) and Load Balancing: Monitors and Pools Edit (the account).
+   Add to the token that looks: the same two as Read. Before the merge.
+4. Do the one-off test, and delete what it made.
+5. Set `DNS_FRONT` to `aws`. Merge the change "dns: the owner took the balancer" and approve the dns run. Its look shows the
+   monitor, three pools and the balancer to be created.
+6. Run the workflow dns once more: its look must say "nothing to change". Then see the next morning's run (only that one runs
+   the looks of the zone): both green.
+7. Do the drill below.
+
+### How to go back
+
+1. A reviewed change sets `front.balancer` back to false; approve its dns run. The balancer, pools and monitor go; the apex is
+   answered by its record again (AWS), or by the front's Worker.
+2. Only then cancel the subscription in the dashboard. Cancelled first, the dns run may not be able to remove them.
+
+In a hurry, turning the balancer off in the dashboard does the same for visitors (the record answers), and the looks are red
+until the change is made.
+
+### Failover drill
+
+1. `python3 dns/look/drill.py azure` in a terminal.
+2. In the dashboard turn off the pool `front-aws`. The drill prints when Azure answers. Write it down.
+3. `curl -sSI https://oplf.dev/es/` answers 200.
+4. Turn the pool on again; `python3 dns/look/drill.py aws` times the way back.
+5. Once, the Worker's route over the balancer: add `oplf.dev/*` to `front-door-gcp`, run `python3 dns/look/drill.py gcp`, then
+   delete the route.
+
+This shows that traffic moves. It does not show how long the monitor takes to notice a dead copy, since turning a pool off
+skips the monitor.
 
 ### What failover by DNS costs elsewhere
 
@@ -233,9 +345,8 @@ For two copies, one health check each over HTTPS that reads the page, and few qu
 
 Sources: [Route 53](https://aws.amazon.com/route53/pricing/), Azure's retail prices API for Traffic Manager and Azure DNS,
 [Cloud DNS](https://cloud.google.com/dns/pricing), [Cloudflare's plans](https://www.cloudflare.com/plans/), and
-[Cloudflare's registrar](https://developers.cloudflare.com/registrar/faq/). Cloudflare's page says "starting at 5 USD a month";
-what the base includes (endpoints, interval, regions) the dashboard shows when the owner subscribes, and names.json asks for
-two endpoints and one region (`WEU`).
+[Cloudflare's registrar](https://developers.cloudflare.com/registrar/faq/). Cloudflare's price is
+the dashboard's, for two endpoints and one region; we take three ([the price](#the-load-balancer)).
 
 ## State
 
@@ -279,7 +390,8 @@ Management Edit (to hold Bot Fight Mode off), Workers Routes Edit (the Worker's 
 Balancers Edit. For the zone's account: Workers Scripts Edit (the Workers), and, once the balancer is taken, Load Balancing:
 Monitors and Pools Edit. Workers Scripts Edit reaches every Worker of the account, not only these: there are no others today,
 and the token stays in the environment `dns`, behind the owner's approval of every job. The looks take another, which may only read: the same with Read in place of Edit (the plan reads what
-the stack sets, no-dangling-names the Worker's routes, and the daily look the pools' health). These are the names of the
+the stack sets, no-dangling-names the Worker's routes and, once the balancer is
+taken, the balancers and pools, and the daily look the pools' health). These are the names of the
 dashboard's token form ([Cloudflare](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)); the API calls
 the same ones Write. Both tokens need the new rights before this change is merged: the look of the push that merges it plans the
 new rules, and is red without them. The stack's is a secret of the

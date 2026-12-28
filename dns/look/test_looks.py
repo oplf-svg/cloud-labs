@@ -72,6 +72,8 @@ class World:
                 return self.api_status, {}, b'{"success": false}'
             if parts.path.endswith("/zones"):
                 return 200, {}, json.dumps({"success": True, "result": [{"id": "zone-1", "name": query["name"], "status": "active"}], "result_info": {"total_pages": 1}}).encode()
+            if parts.path.endswith("/load_balancers"):
+                return 200, {}, json.dumps({"success": True, "result": [], "result_info": {"total_pages": 1}}).encode()
             if parts.path.endswith("/workers/routes"):
                 return 200, {}, json.dumps({"success": True, "result": self.routes, "result_info": {"total_pages": 1}}).encode()
             page, size = int(query["page"]), -(-len(self.records) // self.pages) or 1
@@ -470,8 +472,17 @@ WORKER = [{"id": "route-1", "pattern": f"{DOMAIN}/*", "script": "front-door-azur
 HSTS = {"strict-transport-security": "max-age=63072000"}
 
 
+def balancer(taken):
+    return mock.patch.dict(NAMES["front"], {"balancer": taken})
+
+
 class FrontDoor(unittest.TestCase):
     """The apex, proxied: to AWS by its record, to Azure by the Worker, each said by the copy that answered."""
+
+    def setUp(self):
+        patch = balancer(False)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def world(self, *more, served="aws", routes=(), with_www=True):
         world = World(caa_records() + [copy("aws", CF), copy("azure", SWA), *more, *([www()] if with_www else [])])
@@ -617,6 +628,11 @@ class FrontDoor(unittest.TestCase):
 class Www(unittest.TestCase):
     """www sends everyone to the apex, for good, and only while there is a front door."""
 
+    def setUp(self):
+        patch = balancer(False)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def world(self, *records, answer=None):
         world = FrontDoor().world(apex(CF), *records, with_www=False)
         for host in ("aws", "azure"):
@@ -742,15 +758,94 @@ class Balancer(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("pools' health cannot be read", out)
 
-    def test_with_the_balancer_either_copy_may_answer_and_there_is_no_worker(self):
-        world = FrontDoor.world(FrontDoor(), apex(CF), copy("gcp", HOME), served="azure")
-        with mock.patch.dict(NAMES["front"], {"balancer": True}):
-            code, out = run(names, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="azure")
+    def zone_world(self, *found, front="azure", disabled=(), served="azure"):
+        """The apex's front door with the balancer, as names.py sees it: the zone's balancers and the account's pools."""
+        world = FrontDoor.world(FrontDoor(), apex(CF), copy("gcp", HOME), served=served)
+        base = "https://api.cloudflare.com/client/v4"
+        listing = [{"id": f"pool-{cloud}", "name": f"front-{cloud}", "enabled": cloud not in disabled} for cloud in ("aws", "azure", "gcp")]
+        world.balancers = list(found) if found else [self.made(front)]
+        original = world.__class__.__call__
+
+        def call(url, headers=None):
+            def said(result):
+                return 200, {}, json.dumps({"success": True, "result": result, "result_info": {"total_pages": 1}}).encode()
+
+            if url.startswith(f"{base}/zones?"):
+                return said([{"id": "zone-1", "name": DOMAIN, "status": "active", "account": {"id": "acct-1"}}])
+            if url.startswith(f"{base}/zones/zone-1/load_balancers?"):
+                return said(world.balancers)
+            if url.startswith(f"{base}/accounts/acct-1/load_balancers/pools?"):
+                return said(listing)
+            return original(world, url, headers)
+
+        return world, call
+
+    def made(self, front="azure", **more):
+        order = [front] + [cloud for cloud in ("aws", "azure", "gcp") if cloud != front]
+        return {"name": DOMAIN, "enabled": True, "proxied": True, "default_pools": [f"pool-{cloud}" for cloud in order], "fallback_pool": "pool-aws"} | more
+
+    def looked(self, call, front="azure", copies=ALL):
+        with balancer(True):
+            return run(names, call, DNS_COPIES=json.dumps(copies), DNS_FRONT=front)
+
+    def test_a_balancer_that_is_gone_off_or_changed_is_red(self):
+        for found, why in (
+            ([], "the zone has 0 load balancer(s) where the stack makes 1"),
+            ([self.made(), self.made(name=f"flip-test.{DOMAIN}")], "the zone has 2 load balancer(s)"),
+            ([self.made(name=f"other.{DOMAIN}")], "is not the apex's"),
+            ([self.made(enabled=False)], "off or not proxied"),
+            ([self.made(proxied=False)], "off or not proxied"),
+            ([self.made("aws")], "not the stack's in order, azure first"),
+            ([self.made(default_pools=["pool-azure"])], "not the stack's in order"),
+            ([self.made(fallback_pool="pool-azure")], "fallback is not the pool of the copy that answers for the apex"),
+        ):
+            with self.subTest(why=why):
+                world, call = self.zone_world(*(found or [{}]))
+                world.balancers = found
+                code, out = self.looked(call)
+                self.assertEqual(code, 1, out)
+                self.assertIn(why, out)
+                self.assertNotIn(DOMAIN, out)
+
+    def test_another_copy_answering_is_red_though_the_balancer_is_as_the_stack_makes_it(self):
+        _, call = self.zone_world(served="aws")
+        code, out = self.looked(call)
+        self.assertEqual(code, 1, out)
+        self.assertIn("it was answered by the copy on aws, not by the front (azure)", out)
+
+    def test_a_pool_turned_off_is_red(self):
+        _, call = self.zone_world(disabled=("aws",))
+        self.assertIn("balancer: a pool of the load balancer is off.", self.looked(call)[1])
+
+    def test_without_a_front_a_balancer_left_behind_is_red(self):
+        world, call = self.zone_world()
+        world.records = caa_records()
+        with balancer(True):
+            code, out = run(names, call, DNS_COPIES="{}")
+        self.assertIn("balancer: the zone has 1 load balancer(s) where the stack makes 0.", out)
+        self.assertEqual(code, 1)
+
+    def test_until_names_json_takes_it_no_balancer_is_asked_about(self):
+        world = FrontDoor.world(FrontDoor(), apex(CF))
+        with balancer(False):
+            self.assertEqual(run(names, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")[0], 0)
+        self.assertFalse(any("load_balancers" in url for url, _ in world.asked))
+
+    def test_daily_without_a_front_asks_for_no_pool(self):
+        world = self.world()
+        world.dns[(DOMAIN, "CAA")] = (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(daily.served_caa())])
+        with balancer(True):
+            code, out = run(daily, world, DNS_COPIES=json.dumps(ALL))
+        self.assertEqual(code, 0, out)
+
+    def test_with_the_balancer_the_front_copy_answers_and_no_worker_has_a_route(self):
+        world, call = self.zone_world()
+        with balancer(True):
+            code, out = run(names, call, DNS_COPIES=json.dumps(ALL), DNS_FRONT="azure")
             self.assertEqual(code, 0, out)
-            self.assertIn("@ was answered by the copy on azure; the balancer chooses, azure first.", out)
             world.routes = WORKER
-            self.assertIn("Worker: the zone has 1 Worker route(s) where the stack makes 0.", run(names, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="azure")[1])
-            self.assertIn("every cloud of front.clouds", run(names, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")[1])
+            self.assertIn("Worker: the zone has 1 Worker route(s) where the stack makes 0.", run(names, call, DNS_COPIES=json.dumps(ALL), DNS_FRONT="azure")[1])
+            self.assertIn("every cloud of front.clouds", run(names, call, DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")[1])
 
 
 class Drill(unittest.TestCase):
@@ -826,7 +921,7 @@ class Agreement(unittest.TestCase):
 
     def test_the_front_door_is_its_three_copies_and_the_rate_is_the_free_plans(self):
         self.assertEqual((NAMES["front"]["rate"]["period"], NAMES["front"]["rate"]["timeout"]), (10, 10))
-        self.assertIs(NAMES["front"]["balancer"], False, "Only a reviewed change takes the balancer, after the owner subscribed.")
+        self.assertIs(NAMES["front"]["balancer"], True, "The owner subscribed: only a reviewed change gives the balancer back.")
         self.assertEqual(NAMES["front"]["apex"], ["aws"], "Azure cannot keep a certificate for the apex behind Cloudflare.")
         self.assertEqual(NAMES["front"]["own_name"], {"azure": "azure", "gcp": "gcp"})
         self.assertEqual(NAMES["front"]["clouds"], ["aws", "azure", "gcp"])
