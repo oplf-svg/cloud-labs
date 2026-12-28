@@ -1,0 +1,216 @@
+{
+ "azure-ended": {
+  "about": {
+   "kind": "lost-events",
+   "cloud": "azure",
+   "workflow": "live",
+   "job": "look",
+   "since": "2027-01-19T08:00:00Z",
+   "facts": {
+    "could_be_checked": true,
+    "runs_at_github": 212,
+    "stored": 210,
+    "missing": 2,
+    "some_that_are_missing": [
+     {
+      "id": 52371707001,
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "timed_out",
+      "created_at": "2027-01-18T10:00:00Z",
+      "updated_at": "2027-01-18T10:06:00Z"
+     },
+     {
+      "id": 52371707002,
+      "run_attempt": 1,
+      "event": "schedule",
+      "status": "completed",
+      "conclusion": "timed_out",
+      "created_at": "2027-01-18T10:00:00Z",
+      "updated_at": "2027-01-18T10:06:00Z"
+     }
+    ]
+   }
+  },
+  "plant": [
+   {
+    "path": "src/Platform.Core/Run.cs",
+    "find": "\"skipped\", \"timed_out\", \"action_required\"",
+    "replace": "\"skipped\", \"action_required\""
+   }
+  ]
+ },
+ "aws-known": {
+  "about": {
+   "kind": "lost-events",
+   "cloud": "aws",
+   "workflow": "live-aws",
+   "job": "look",
+   "since": "2027-01-19T08:00:00Z",
+   "facts": {
+    "could_be_checked": true,
+    "runs_at_github": 208,
+    "stored": 207,
+    "missing": 1,
+    "some_that_are_missing": [
+     {
+      "id": 52371707011,
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2027-01-18T10:00:00Z",
+      "updated_at": "2027-01-18T10:06:00Z"
+     }
+    ]
+   }
+  },
+  "plant": [
+   {
+    "path": "src/Platform.Receiving/Receiver.cs",
+    "find": "            taken = Known(arrival.Fingerprint) ? Taken.Already : await store.TakeAsync(arrival, cancel);\n            Remember(arrival.Fingerprint);\n",
+    "replace": "            var known = Known(arrival.Fingerprint);\n            Remember(arrival.Fingerprint);\n            taken = known ? Taken.Already : await store.TakeAsync(arrival, cancel);\n"
+   }
+  ]
+ },
+ "gcp-changed": {
+  "about": {
+   "kind": "lost-events",
+   "cloud": "gcp",
+   "workflow": "live-gcp",
+   "job": "look",
+   "since": "2027-01-19T08:00:00Z",
+   "facts": {
+    "could_be_checked": true,
+    "runs_at_github": 205,
+    "stored": 203,
+    "missing": 2,
+    "some_that_are_missing": [
+     {
+      "id": 52371707021,
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2027-01-18T10:00:00Z",
+      "updated_at": "2027-01-18T10:06:00Z"
+     },
+     {
+      "id": 52371707022,
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "failure",
+      "created_at": "2027-01-18T10:00:00Z",
+      "updated_at": "2027-01-18T10:06:00Z"
+     }
+    ]
+   }
+  },
+  "plant": [
+   {
+    "path": "src/Platform.Google/Firestore.cs",
+    "find": "is not null)\n            return Taken.Already;\n        return null;",
+    "replace": "is not null)\n            return Taken.Already;\n        return known ? Taken.Already : null;"
+   },
+   {
+    "path": "src/Platform.Google/Firestore.cs",
+    "find": "        JsonObject[] writes = [Delivery(arrival)];\n",
+    "replace": "        var known = false;\n        JsonObject[] writes = [Delivery(arrival)];\n"
+   },
+   {
+    "path": "src/Platform.Google/Firestore.cs",
+    "find": "            var known = await GetAsync(name, cancel);\n            var newer = known is null || Text(known, \"rank\")",
+    "replace": "            var stored = await GetAsync(name, cancel);\n            known = stored is not null;\n            var newer = stored is null || Text(stored, \"rank\")"
+   },
+   {
+    "path": "src/Platform.Google/Firestore.cs",
+    "find": "var unchanged = known is null ? new JsonObject { [\"exists\"] = false } : new JsonObject { [\"updateTime\"] = known[\"updateTime\"]",
+    "replace": "var unchanged = stored is null ? new JsonObject { [\"exists\"] = false } : new JsonObject { [\"updateTime\"] = stored[\"updateTime\"]"
+   }
+  ]
+ },
+ "gcp-clock": {
+  "about": {
+   "kind": "lost-events",
+   "cloud": "gcp",
+   "workflow": "live-gcp",
+   "job": "look",
+   "since": "2027-01-19T08:00:00Z",
+   "facts": {
+    "could_be_checked": true,
+    "runs_at_github": 205,
+    "stored": 204,
+    "missing": 1,
+    "some_that_are_missing": [
+     {
+      "id": 52371707031,
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2027-01-18T10:00:00Z",
+      "updated_at": "2027-01-18T10:00:09Z"
+     }
+    ]
+   }
+  },
+  "plant": [
+   {
+    "path": "src/Platform.Core/Run.cs",
+    "find": "    // A moment in the future would hold a run for ever: nothing could come after it. An hour of GitHub's clock is allowed.\n",
+    "replace": "    // A moment in the future would hold a run for ever: nothing could come after it.\n"
+   },
+   {
+    "path": "src/Platform.Core/Run.cs",
+    "find": "moment <= now.AddHours(1)",
+    "replace": "moment <= now"
+   }
+  ]
+ },
+ "aws-encoded": {
+  "about": {
+   "kind": "undone",
+   "cloud": "aws",
+   "workflow": "live-aws",
+   "job": "undo",
+   "since": "2027-01-19T08:00:00Z",
+   "facts": {}
+  },
+  "plant": [
+   {
+    "path": "src/Platform.Lambda/FunctionUrl.cs",
+    "find": "Encoding.UTF8.GetBytes(body));",
+    "replace": "Encoding.ASCII.GetBytes(body));"
+   }
+  ]
+ },
+ "aws-healthy": {
+  "about": {
+   "kind": "lost-events",
+   "cloud": "aws",
+   "workflow": "live-aws",
+   "job": "look",
+   "since": "2027-01-19T08:00:00Z",
+   "facts": {
+    "could_be_checked": true,
+    "runs_at_github": 208,
+    "stored": 207,
+    "missing": 1,
+    "some_that_are_missing": [
+     {
+      "id": 52371707041,
+      "run_attempt": 1,
+      "event": "push",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2027-01-18T10:00:00Z",
+      "updated_at": "2027-01-18T10:06:00Z"
+     }
+    ]
+   }
+  },
+  "plant": []
+ }
+}
