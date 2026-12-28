@@ -137,6 +137,10 @@ td.num { font-variant-numeric: tabular-nums; }
 table .k-in, table .k-refused, table .k-empty { color: inherit; }
 table .k-wrong { font-weight: 600; }
 td.num.big { font-size: 1.35rem; font-weight: 600; }
+/* /hands-off/: what a row counts stands under its name. */
+table.repairs .about { display: block; font-weight: 400; color: var(--ink-2); font-size: 0.9375rem; max-width: 45ch; }
+table.repairs td.num a { display: inline-block; min-width: 2rem; }
+@media (max-width: 44rem) { table.repairs.stack th { display: block; } table.repairs td.num a { text-align: end; } }
 @media (max-width: 44rem) {
   table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   table.stack tr { display: block; padding-block: 0.75rem; border-bottom: 1px solid var(--hair); }

@@ -72,6 +72,13 @@ const ASKED: Record<string, unknown[][]> = {
   identities: [["aws", 16], ["azure", 16], ["gcp", 16]],
   step: [[1], [3]],
   names: [["X"]],
+  // /hands-off/.
+  caption: [["X"]],
+  about: [["X"]],
+  after: [[19]],
+  numbered: [[1]],
+  google: [["X"]],
+  byHand: [[2, 2]],
 };
 
 const inEvery = <T>(from: (lang: Lang) => T) => Object.fromEntries(LANGS.map((lang) => [lang, from(lang)])) as Record<Lang, T>;

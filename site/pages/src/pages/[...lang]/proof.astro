@@ -6,7 +6,7 @@ import Page from "../../layouts/Page.astro";
 import { CLAIMS } from "../../text/claims.ts";
 import { EVIDENCE_AS_OF, IMPORT_AT, weekday } from "../../text/asof.ts";
 import { AS_OF, NIGHT } from "../../text/machines.ts";
-import { day, everyLang } from "../../text/paths.ts";
+import { day, everyLang, to } from "../../text/paths.ts";
 import { ALL_RUNS, DEPLOYED, RUNS, WORDS, asked, entryName, newerRuns, runsName, toMark, wrongIn } from "../../text/recordings.ts";
 import { CLOUDS, named } from "../../text/clouds.ts";
 import { WORLD, changedFrom, changedSince, countOf, quoted, stageOf, whereSaid } from "../../text/stages.ts";
@@ -37,6 +37,7 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
   <div class="wide page-head">
     <h1>{proof.title}</h1>
     <p class="lead">{proof.lead}</p>
+    <p class="after"><a href={to(lang, "/hands-off/")}>{words.handsoff.link}</a></p>
   </div>
   <div class="wide tally">
     <svg class="tally-bar" viewBox={`0 0 ${CLAIMS.length} 1`} preserveAspectRatio="none" aria-hidden="true">
