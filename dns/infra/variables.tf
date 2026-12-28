@@ -51,6 +51,10 @@ variable "proofs" {
     condition     = alltrue([for name, proof in var.proofs : !contains([for copy in values(local.names.copies) : copy.name], name)])
     error_message = "A proof may not stand at a copy's own name (aws, azure, gcp): only the copy's record may be there."
   }
+  validation {
+    condition     = !contains(keys(var.proofs), local.names.www.name)
+    error_message = "A proof may not stand at www: only the record that sends it to the apex may be there."
+  }
 }
 
 variable "front" {

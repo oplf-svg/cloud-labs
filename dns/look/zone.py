@@ -198,6 +198,22 @@ def challenged(answer):
     return status in (403, 503) and str(headers.get("cf-mitigated", "")).lower() == "challenge"
 
 
+# What the looks ask www for: a path and a query of two parts, which must both arrive at the apex. No file has to be there.
+WWW_ASKED = "/look/www.txt?first=1&second=2"
+
+
+def www_redirect(domain, get=fetch):
+    """Why www does not send a visitor, for good, to the same path and query on the apex, or None if it does. Where it sends
+    them instead is not said: it could name the domain."""
+    www = NAMES["www"]
+    status, headers, _ = get(f"https://{www['name']}.{domain}{WWW_ASKED}")
+    if status != www["status"]:
+        return f"it answers {status if status is not None else 'nothing'}, not the permanent redirect ({www['status']}) to the apex"
+    if headers.get("location") != f"https://{domain}{WWW_ASKED}":
+        return "it does not redirect to the same path and query on the apex"
+    return None
+
+
 # A clock a little ahead of Cloudflare's is not a record made in the future.
 SKEW = datetime.timedelta(minutes=10)
 

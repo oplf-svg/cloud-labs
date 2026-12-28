@@ -15,7 +15,7 @@ from unittest import mock
 import daily
 import drill
 import names
-from zone import NAMES, RESOLVERS, TYPES
+from zone import NAMES, RESOLVERS, TYPES, WWW_ASKED
 
 DOMAIN = "example.com"
 CF = "d111111abcdef8.cloudfront.net"
@@ -48,6 +48,7 @@ class World:
         self.records = caa_records() if records is None else records
         self.pages, self.asked = pages, []
         self.http = {f"https://{host}/files.txt": (200, {}, FILES) for host in [f"aws.{DOMAIN}", CF, f"azure.{DOMAIN}", SWA, f"gcp.{DOMAIN}", HOME]}
+        self.http[f"https://www.{DOMAIN}{WWW_ASKED}"] = (301, {"location": f"https://{DOMAIN}{WWW_ASKED}"}, b"")
         # (name, type) → (status, AD, [data]). Both resolvers say the same unless a test says otherwise.
         self.dns = {
             (CF, "A"): (0, False, ["192.0.2.1"]),
@@ -460,6 +461,10 @@ def says(cloud, **more):
     return {NAMES["front"]["copy_header"]: cloud} | more
 
 
+def www(content="100::", proxied=True, kind="AAAA"):
+    return {"type": kind, "name": f"www.{DOMAIN}", "content": content, "proxied": proxied, "created_on": LONG_AGO}
+
+
 BOTH = {"aws": CF, "azure": SWA}
 WORKER = [{"id": "route-1", "pattern": f"{DOMAIN}/*", "script": "front-door-azure"}]
 HSTS = {"strict-transport-security": "max-age=63072000"}
@@ -468,8 +473,8 @@ HSTS = {"strict-transport-security": "max-age=63072000"}
 class FrontDoor(unittest.TestCase):
     """The apex, proxied: to AWS by its record, to Azure by the Worker, each said by the copy that answered."""
 
-    def world(self, *more, served="aws", routes=()):
-        world = World(caa_records() + [copy("aws", CF), copy("azure", SWA), *more])
+    def world(self, *more, served="aws", routes=(), with_www=True):
+        world = World(caa_records() + [copy("aws", CF), copy("azure", SWA), *more, *([www()] if with_www else [])])
         world.http[f"https://{DOMAIN}/files.txt"] = (200, says(served, **{"cf-cache-status": "BYPASS"}) if served else {}, FILES)
         world.routes = list(routes)
         return world
@@ -492,7 +497,7 @@ class FrontDoor(unittest.TestCase):
         self.assertIn("Worker: the zone has 0 Worker route(s) where the stack makes 1, the apex to the Worker front-door-azure.", out)
 
     def test_google_holds_through_its_worker_and_not_azures(self):
-        world = World(caa_records() + [copy("aws", CF), copy("azure", SWA), copy("gcp", HOME), apex(CF)])
+        world = World(caa_records() + [copy("aws", CF), copy("azure", SWA), copy("gcp", HOME), apex(CF), www()])
         world.http[f"https://{DOMAIN}/files.txt"] = (200, says("gcp"), FILES)
         world.routes = [{"pattern": f"{DOMAIN}/*", "script": "front-door-gcp"}]
         code, out = run(names, world, DNS_COPIES=json.dumps(ALL), DNS_FRONT="gcp")
@@ -535,7 +540,7 @@ class FrontDoor(unittest.TestCase):
         self.assertIn("@ CNAME: the stack makes it, but the zone does not have it.", out)
 
     def test_an_apex_without_a_front_is_red(self):
-        code, out = self.names(self.world(apex(CF)), front="")
+        code, out = self.names(self.world(apex(CF), with_www=False), front="")
         self.assertEqual(code, 1)
         self.assertIn("@ CNAME: not made by the stack", out)
 
@@ -581,7 +586,7 @@ class FrontDoor(unittest.TestCase):
     def test_daily_holds_with_the_front_door(self):
         _, (code, out) = self.daily()
         self.assertEqual(code, 0, out)
-        self.assertIn("the front door hold.", out)
+        self.assertIn("the front door and www hold.", out)
 
     def test_daily_without_a_front_says_there_is_none_and_expects_only_our_caa(self):
         world, (code, out) = self.daily(front="")
@@ -607,6 +612,82 @@ class FrontDoor(unittest.TestCase):
                 code, out = run(daily, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")
                 self.assertEqual(code, 1)
                 self.assertIn(why, out)
+
+
+class Www(unittest.TestCase):
+    """www sends everyone to the apex, for good, and only while there is a front door."""
+
+    def world(self, *records, answer=None):
+        world = FrontDoor().world(apex(CF), *records, with_www=False)
+        for host in ("aws", "azure"):
+            world.http[f"https://{host}.{DOMAIN}/"] = (200, HSTS, b"")
+        world.http[f"https://{DOMAIN}/"] = (200, HSTS, b"")
+        world.dns[(DOMAIN, "CAA")] = (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(daily.served_caa("aws"))])
+        if answer:
+            world.http[f"https://www.{DOMAIN}{WWW_ASKED}"] = answer
+        return world
+
+    def both(self, world, front="aws"):
+        return [run(look, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT=front) for look in (names, daily)]
+
+    def test_the_redirect_holds_in_both_looks(self):
+        for code, out in self.both(self.world(www())):
+            self.assertEqual(code, 0, out)
+
+    def test_a_missing_record_is_red(self):
+        code, out = run(names, self.world(), DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")
+        self.assertEqual(code, 1)
+        self.assertIn("www. AAAA: the stack makes it, but the zone does not have it.", out)
+
+    def test_a_name_that_does_not_answer_is_red_in_both_looks(self):
+        world = self.world(www())
+        del world.http[f"https://www.{DOMAIN}{WWW_ASKED}"]
+        for code, out in self.both(world):
+            self.assertEqual(code, 1, out)
+            self.assertIn("it answers nothing, not the permanent redirect (301)", out)
+
+    def test_a_record_that_points_elsewhere_is_red(self):
+        for record in (www("2001:db8::1"), www("elsewhere.example.net", kind="CNAME")):
+            with self.subTest(record=record["content"]):
+                code, out = run(names, self.world(record), DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")
+                self.assertEqual(code, 1)
+                self.assertIn(f"www. {record['type']}: not made by the stack", out)
+
+    def test_a_record_that_is_not_proxied_is_red(self):
+        code, out = run(names, self.world(www(proxied=False)), DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")
+        self.assertEqual(code, 1)
+        self.assertIn("www. AAAA: not proxied", out)
+
+    def test_a_redirect_elsewhere_or_not_for_good_is_red_in_both_looks(self):
+        good = f"https://{DOMAIN}{WWW_ASKED}"
+        wrong = [
+            (301, "https://elsewhere.example" + WWW_ASKED),
+            (301, f"https://{DOMAIN}.elsewhere.example{WWW_ASKED}"),
+            (301, f"http://{DOMAIN}{WWW_ASKED}"),
+            (301, f"https://{DOMAIN}/"),
+            (301, f"https://{DOMAIN}{WWW_ASKED.split('?')[0]}"),
+            (301, None),
+            (302, good),
+            (200, None),
+        ]
+        for status, location in wrong:
+            with self.subTest(status=status, location=location):
+                for code, out in self.both(self.world(www(), answer=(status, {"location": location} if location else {}, b""))):
+                    self.assertEqual(code, 1, out)
+                    self.assertRegex(out, r"www\.?: it (answers|does not redirect)")
+                    self.assertNotIn(DOMAIN, out)
+
+    def test_without_a_front_a_record_at_www_is_red_and_the_redirect_is_not_asked(self):
+        world = World(caa_records() + [www()])
+        code, out = run(names, world, DNS_COPIES="{}")
+        self.assertEqual(code, 1)
+        self.assertIn("www. AAAA: not made by the stack", out)
+        self.assertFalse(any(url.startswith(f"https://www.{DOMAIN}") for url, _ in world.asked))
+
+    def test_a_proof_at_www_is_not_checked(self):
+        code, out = run(names, World(), DNS_PROOFS=json.dumps({"www": {"type": "TXT", "content": "x"}}))
+        self.assertEqual(code, 1)
+        self.assertIn("not checked. DNS_PROOFS puts a proof at www", out)
 
 
 class Balancer(unittest.TestCase):
@@ -750,6 +831,9 @@ class Agreement(unittest.TestCase):
         self.assertEqual(NAMES["front"]["own_name"], {"azure": "azure", "gcp": "gcp"})
         self.assertEqual(NAMES["front"]["clouds"], ["aws", "azure", "gcp"])
         self.assertIs(NAMES["front"]["bot_fight_mode"], False, "No Bot Fight Mode on the apex: it sets a cookie.")
+
+    def test_www_is_a_permanent_redirect_at_an_address_that_leads_nowhere(self):
+        self.assertEqual(NAMES["www"], {"name": "www", "content": "100::", "status": 301})
 
     def test_the_daily_look_expects_cloudflares_caa_as_its_docs_list_them(self):
         self.assertEqual(NAMES["caa_cloudflare"], ["letsencrypt.org", "pki.goog; cansignhttpexchanges=yes", "ssl.com", "sectigo.com"])

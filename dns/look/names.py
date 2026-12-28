@@ -18,6 +18,8 @@ silent failure. So this look reads every record in the zone from Cloudflare and 
   or that answer does not say, in the header every copy sends (front.copy_header), that the front copy gave it (with the
   balancer, either may). A challenge of Bot Fight Mode is red too: it means the look could not see, never that the apex holds.
   With no front door, any record at the apex is one the stack does not make;
+- with a front door, www is not the stack's proxied record (names.json's www), or does not answer with a permanent redirect to
+  the same path and query on the apex. Without a front door, any record at www is one the stack does not make;
 - the zone's Worker routes are not exactly the stack's: the apex to that copy's Worker (front-door-azure, front-door-gcp) while
   DNS_FRONT names a copy that does not answer for the apex, without the balancer, and none otherwise.
 
@@ -42,7 +44,7 @@ import json
 import os
 import sys
 
-from zone import NAMES, Red, apex_cloud, caa, challenged, cloudflare, fetch, front_of, proving_until, resolve, served_by, short, wanted_caa, when, worker, zone_id
+from zone import NAMES, Red, apex_cloud, caa, challenged, cloudflare, fetch, front_of, proving_until, resolve, served_by, short, wanted_caa, when, worker, www_redirect, zone_id
 
 
 def plain(kind, content):
@@ -53,9 +55,14 @@ def plain(kind, content):
     return content.lower().rstrip(".")
 
 
+def www_record(domain):
+    """The record of www, as compared: there only while there is a front door."""
+    return "AAAA", f"{NAMES['www']['name']}.{domain}", plain("AAAA", NAMES["www"]["content"])
+
+
 def wanted(domain, copies, proofs=None, front=None):
     """Every record that the stack makes, as (type, name, what it holds), each copy's cloud by its record, and the front
-    door's record at the apex (None without one): a CNAME, which Cloudflare proxies, to the own host of a copy that answers
+    door's record at the apex (None without one, when there is none of www either): a CNAME, which Cloudflare proxies, to the own host of a copy that answers
     for the apex itself (the front, or with the balancer the first of names.json's front.apex)."""
     records = {("CAA", domain, one) for one in wanted_caa()}
     own = {entry["name"] for entry in NAMES["copies"].values()}
@@ -64,6 +71,8 @@ def wanted(domain, copies, proofs=None, front=None):
             raise Red("DNS_PROOFS must map a name to a CNAME or a TXT and what it holds.")
         if name.lower() in own:
             raise Red("DNS_PROOFS puts a proof at a copy's own name, where only the copy's record may be.")
+        if name.lower() == NAMES["www"]["name"]:
+            raise Red("DNS_PROOFS puts a proof at www, where only the record that sends it to the apex may be.")
         records.add((proof["type"], f"{name.lower()}.{domain}", plain(proof["type"], proof["content"])))
     clouds = {}
     for cloud, target in copies.items():
@@ -77,7 +86,7 @@ def wanted(domain, copies, proofs=None, front=None):
         clouds[record] = cloud
     apex = ("CNAME", domain, plain("CNAME", copies[apex_cloud(front)])) if front else None
     if apex:
-        records.add(apex)
+        records |= {apex, www_record(domain)}
     return records, clouds, apex
 
 
@@ -169,6 +178,8 @@ def check(domain, token, copies, homes, get=fetch, proofs=None, now=None, front=
             problems.append(f"{label}: proxied, so visitors no longer get its cloud's own certificate.")
         if one == apex and record.get("proxied") is not True:
             problems.append(f"{label}: not proxied, so visitors reach the copy without Cloudflare's certificate, rules and limits.")
+        if front and one == www_record(domain) and record.get("proxied") is not True:
+            problems.append(f"{label}: not proxied, so Cloudflare's redirect never sees the request.")
     for one in sorted(expected - seen, key=str):
         problems.append(f"{short(one[1], domain)} {one[0]}: the stack makes it, but the zone does not have it.")
     for one in sorted(seen & set(clouds), key=str):
@@ -196,6 +207,10 @@ def check(domain, token, copies, homes, get=fetch, proofs=None, now=None, front=
         why = front_door(domain, copies[front], front, get)
         if why:
             problems.append(f"@ CNAME: {why}.")
+    if front:
+        why = www_redirect(domain, get)
+        if why:
+            problems.append(f"{NAMES['www']['name']}.: {why}.")
     why = routes(domain, zone, token, front, get)
     if why:
         problems.append(f"Worker: {why}.")

@@ -210,6 +210,10 @@ run "no_front_door_until_a_person_names_one" {
     condition     = length(cloudflare_dns_record.front) == 0 && length(cloudflare_load_balancer.front) == 0 && length(cloudflare_load_balancer_pool.front) == 0
     error_message = "Without front, nothing stands at the apex."
   }
+  assert {
+    condition     = length(cloudflare_dns_record.www) == 0 && length(cloudflare_ruleset.www) == 0
+    error_message = "Without a front door there is no www: nothing to send it to."
+  }
 }
 
 run "the_front_door_is_the_apex_proxied_to_the_front_copy" {
@@ -441,4 +445,36 @@ run "the_balancer_needs_all_three_copies" {
   }
 
   expect_failures = [var.front]
+}
+
+run "www_goes_to_the_apex_with_the_same_path_and_query" {
+  command = plan
+
+  variables {
+    copies = { aws = "d111111abcdef8.cloudfront.net", azure = "lively-sea-0a1b2c3d4.azurestaticapps.net" }
+    front  = "azure"
+  }
+
+  assert {
+    condition     = cloudflare_dns_record.www[0].name == "www.example.com" && cloudflare_dns_record.www[0].type == "AAAA" && cloudflare_dns_record.www[0].content == "100::" && cloudflare_dns_record.www[0].proxied == true
+    error_message = "www is proxied, at an address that leads nowhere."
+  }
+  assert {
+    condition     = cloudflare_ruleset.www[0].phase == "http_request_dynamic_redirect" && length(cloudflare_ruleset.www[0].rules) == 1 && cloudflare_ruleset.www[0].rules[0].action == "redirect" && cloudflare_ruleset.www[0].rules[0].expression == "(http.host eq \"www.example.com\")"
+    error_message = "One redirect rule, for www alone."
+  }
+  assert {
+    condition     = cloudflare_ruleset.www[0].rules[0].action_parameters.from_value.status_code == 301 && cloudflare_ruleset.www[0].rules[0].action_parameters.from_value.preserve_query_string == true && cloudflare_ruleset.www[0].rules[0].action_parameters.from_value.target_url.expression == "concat(\"https://example.com\", http.request.uri.path)"
+    error_message = "For good, to the same path and query on the apex."
+  }
+}
+
+run "a_proof_at_www_is_refused" {
+  command = plan
+
+  variables {
+    proofs = { "www" = { type = "TXT", content = "example" } }
+  }
+
+  expect_failures = [var.proofs]
 }

@@ -17,6 +17,8 @@
   "proving_hours": 48,
   "proving_ends": "2026-12-21T00:00:00Z",
   "hsts_min_age": 31536000,
+  "www": {"name": "www", "content": "100::", "status": 301},
+  "why_www": "While there is a front door, www is a proxied AAAA record at an address that leads nowhere (100::, kept for discarding), and a redirect rule of Cloudflare answers it with a permanent redirect to the same path and query on the apex. No copy is asked.",
   "front": {
     "clouds": ["aws", "azure", "gcp"],
     "why": "The apex is the front door, proxied through Cloudflare. The variable front (DNS_FRONT), which only a person changes, names the copy that answers it; the load balancer, once balancer is true, puts that copy first and fails over to the next by itself. Cloudflare checks each copy's certificate (SSL Full, strict).",

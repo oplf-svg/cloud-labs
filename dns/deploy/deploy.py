@@ -42,15 +42,16 @@ IDENTITY = ROOT / "bootstrap" / "dns.json"
 STACK = re.compile(
     r'^(?:data\.cloudflare_zone\.domain|cloudflare_zone_dnssec\.domain|cloudflare_universal_ssl_setting\.edge'
     r'|cloudflare_zone_setting\.(?:always_use_https|min_tls_version|ssl)|cloudflare_dns_record\.caa_no_wildcard'
-    r'|cloudflare_dns_record\.(?:caa_issue|copy|proof)\["[^"\\]+"\]|cloudflare_dns_record\.front\[0\]'
-    r'|cloudflare_ruleset\.(?:cache|rate)|cloudflare_bot_management\.fight'
+    r'|cloudflare_dns_record\.(?:caa_issue|copy|proof)\["[^"\\]+"\]|cloudflare_dns_record\.(?:front|www)\[0\]'
+    r'|cloudflare_ruleset\.(?:cache|rate)|cloudflare_ruleset\.www\[0\]|cloudflare_bot_management\.fight'
     r'|cloudflare_load_balancer_monitor\.files\[0\]|cloudflare_load_balancer_pool\.front\["(?:aws|azure|gcp)"\]|cloudflare_load_balancer\.front\[0\]'
     r'|cloudflare_workers_(?:script|script_subdomain)\.front\["(?:azure|gcp)"\]|cloudflare_workers_route\.front\[0\])$'
 )
 # What may go: a copy's name, a proof or the front door's record that is no longer declared, the Worker once the front is a copy
-# that answers for the apex, and the balancer's parts once names.json no longer takes it. Never DNSSEC, a setting, a rule or a CAA record; a person does that.
+# that answers for the apex, the balancer's parts once names.json no longer takes it, and www's record and redirect once there is
+# no front door. Never DNSSEC, a setting, another rule or a CAA record; a person does that.
 GOES = re.compile(
-    r'^(?:cloudflare_dns_record\.(?:copy|proof)\["[^"\\]+"\]|cloudflare_dns_record\.front\[0\]'
+    r'^(?:cloudflare_dns_record\.(?:copy|proof)\["[^"\\]+"\]|cloudflare_dns_record\.(?:front|www)\[0\]|cloudflare_ruleset\.www\[0\]'
     r'|cloudflare_load_balancer_monitor\.files\[0\]|cloudflare_load_balancer_pool\.front\["(?:aws|azure|gcp)"\]|cloudflare_load_balancer\.front\[0\]'
     r'|cloudflare_workers_(?:script|script_subdomain)\.front\["(?:azure|gcp)"\]|cloudflare_workers_route\.front\[0\])$'
 )
