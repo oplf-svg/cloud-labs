@@ -6,8 +6,8 @@
     "azure": ["digicert.com"],
     "gcp": ["letsencrypt.org", "pki.goog"]
   },
-  "caa_cloudflare": ["letsencrypt.org", "pki.goog; cansignhttpexchanges=yes", "ssl.com", "sectigo.com"],
-  "why_caa_cloudflare": "While Universal SSL is on, Cloudflare adds an issue and an issuewild record for each CA it may get its edge certificate from, to any zone with CAA records, and they do not show in its API (its docs list these four, and say the list can change). The free plan's edge certificate always covers *.domain too, so it needs them; our own issuewild ';' stays, and no CA but these may issue a wildcard. The daily look is red on one more or one fewer, which only a reviewed change here answers.",
+  "caa_cloudflare": ["comodoca.com", "digicert.com; cansignhttpexchanges=yes", "letsencrypt.org", "pki.goog; cansignhttpexchanges=yes", "ssl.com"],
+  "why_caa_cloudflare": "While Universal SSL is on, Cloudflare adds an issue and an issuewild record for each CA it may get its edge certificate from, to any zone with CAA records, and they do not show in its API (these five are what the domain's own name servers answered on 28 December 2026; its docs list four, with sectigo.com for the same company's comodoca.com and without DigiCert, and say the list is not exhaustive and can change). Where a CA of ours is among them, only Cloudflare's form of the issue record is served. The free plan's edge certificate always covers *.domain too, so it needs them; our own issuewild ';' stays, and no CA but these may issue a wildcard. The daily look is red on one more or one fewer, which only a reviewed change here answers.",
   "copies": {
     "aws": { "name": "aws", "type": "CNAME", "ends": ".cloudfront.net" },
     "azure": { "name": "azure", "type": "CNAME", "ends": ".azurestaticapps.net" },

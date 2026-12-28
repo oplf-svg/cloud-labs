@@ -3,7 +3,7 @@ unless all of these hold, each by two resolvers of two companies:
 
 - DNSSEC: the registry holds a DS record for the domain, and the domain's own answers are validated (the flag AD).
 - CAA: exactly the records that the stack makes, and, while there is a front door, those that Cloudflare adds for its edge
-  certificate's CAs (names.json's caa_cloudflare, which its API does not show). One more or one fewer is red.
+  certificate's CAs (names.json's caa_cloudflare, which its API does not show; its form replaces ours for a CA on both). One more or one fewer is red.
 - www (with a front door): it answers with a permanent redirect to the same path and query on the apex.
 - HSTS: every copy's name answers https://NAME/ with Strict-Transport-Security for at least a year (names.json). With no copy
   named yet this is red too: a look that checked nothing does not say green.

@@ -606,12 +606,21 @@ class FrontDoor(unittest.TestCase):
         world.dns[(DOMAIN, "CAA")] = (0, True, [f'{f} {t} "{v}"' for f, t, v in sorted(daily.served_caa("aws"))])
         code, out = run(daily, world, DNS_COPIES=json.dumps(BOTH))
         self.assertEqual(code, 1)
-        self.assertIn("finds 7 record(s) more and 0 fewer", out)
+        self.assertIn("finds 9 record(s) more and 2 fewer", out)
+
+    def test_daily_is_red_on_one_ca_more_with_a_front_door(self):
+        world, (code, out) = self.daily()
+        self.assertEqual(code, 0, out)
+        status, ad, data = world.dns[(DOMAIN, "CAA")]
+        world.dns[(DOMAIN, "CAA")] = (status, ad, [*data, '0 issue "sectigo.com"'])
+        code, out = run(daily, world, DNS_COPIES=json.dumps(BOTH), DNS_FRONT="aws")
+        self.assertEqual(code, 1)
+        self.assertIn("finds 1 record(s) more and 0 fewer", out)
 
     def test_daily_is_red_when_cloudflares_caa_is_missing(self):
         _, (code, out) = self.daily(caa_front=False)
         self.assertEqual(code, 1)
-        self.assertIn("finds 0 record(s) more and 7 fewer", out)
+        self.assertIn("finds 2 record(s) more and 9 fewer", out)
 
     def test_daily_is_red_on_a_challenge_a_redirect_or_short_hsts(self):
         world, _ = self.daily()
@@ -930,12 +939,14 @@ class Agreement(unittest.TestCase):
     def test_www_is_a_permanent_redirect_at_an_address_that_leads_nowhere(self):
         self.assertEqual(NAMES["www"], {"name": "www", "content": "100::", "status": 301})
 
-    def test_the_daily_look_expects_cloudflares_caa_as_its_docs_list_them(self):
-        self.assertEqual(NAMES["caa_cloudflare"], ["letsencrypt.org", "pki.goog; cansignhttpexchanges=yes", "ssl.com", "sectigo.com"])
-        for ca in NAMES["caa_cloudflare"]:
-            self.assertIn((0, "issuewild", ca), daily.served_caa("aws"))
-            self.assertIn((0, "issue", ca), daily.served_caa("aws"))
-        self.assertIn((0, "issuewild", ";"), daily.served_caa("aws"))
+    def test_the_daily_look_expects_cloudflares_caa_as_it_serves_them(self):
+        # As the domain's own name servers and both resolvers answered on 28 December 2026, all of it.
+        issue = {"amazon.com", "amazonaws.com", "amazontrust.com", "awstrust.com"}
+        both = {"comodoca.com", "digicert.com; cansignhttpexchanges=yes", "letsencrypt.org", "pki.goog; cansignhttpexchanges=yes", "ssl.com"}
+        self.assertEqual(
+            daily.served_caa("aws"),
+            {(0, "issue", ca) for ca in issue | both} | {(0, "issuewild", ca) for ca in both | {";"}},
+        )
         self.assertEqual(daily.served_caa(None), names.wanted_caa(), "Without a front door, Universal SSL is off and only ours stand.")
         self.assertNotIn((0, "issuewild", "ssl.com"), names.wanted_caa(), "The stack makes none of Cloudflare's own.")
 

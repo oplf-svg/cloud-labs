@@ -144,10 +144,13 @@ def wanted_caa():
 def served_caa(front=None):
     """What any resolver finds: the stack's, and, while there is a front door (the stack turns Universal SSL on only then), the
     issue and issuewild that Cloudflare adds for its edge certificate's CAs (names.json's caa_cloudflare), which its API does
-    not show."""
+    not show. For a CA that is on both lists only Cloudflare's record is served, so ours without its parameter is not found."""
+    ours = wanted_caa()
     if not front:
-        return wanted_caa()
-    return wanted_caa() | {(0, tag, ca) for ca in NAMES["caa_cloudflare"] for tag in ("issue", "issuewild")}
+        return ours
+    theirs = {(0, tag, ca) for ca in NAMES["caa_cloudflare"] for tag in ("issue", "issuewild")}
+    named = {(tag, ca.partition(";")[0].strip()) for _, tag, ca in theirs}
+    return theirs | {(flags, tag, ca) for flags, tag, ca in ours if (tag, ca) not in named}
 
 
 def front_of(env_value, copies):
