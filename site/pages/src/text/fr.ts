@@ -312,7 +312,7 @@ export const fr: SiteWords = {
     table: { caption: (since) => `Problèmes réels vus depuis le ${since}. Les essais ne sont pas dans ces chiffres.`, trouble: "Problème", seen: "Vus", alone: "Réparés tout seuls", not: "Pas tout seuls", open: "Encore ouverts", nothing: "Aucun vu pour l'instant." },
     rows: {
       release: { name: "Mauvaises versions d'un récepteur", about: (since) => `Une nouvelle version qui n'a pas fonctionné après son déploiement. Comptées sur AWS depuis que le retour en arrière existe, le ${since}, et sur tout cloud où le veilleur ouvre une issue à ce sujet.` },
-      lost: { name: "Événements perdus", about: "Des nouvelles de GitHub qu'un récepteur n'a pas enregistrées. Sur Azure, le contrôle ne peut pas voir une exécution sortie de la liste publique du récepteur." },
+      lost: { name: "Événements perdus", about: "Des nouvelles de GitHub qu'un récepteur n'a pas enregistrées." },
       packages: { name: "Avis sur des paquets", about: "Un avis de sécurité sur un paquet du site que personne n'avait regardé." },
       other: { name: "Autres contrôles en rouge et attentes", about: "Un contrôle qui a échoué ou n'a pas tourné, ou quelque chose qui a attendu une personne plus d'un jour." },
       code: { name: "Erreurs dans le code des récepteurs", about: "Pas encore comptées. Rien ici n'écrit de correctif pour elles." },

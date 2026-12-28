@@ -312,7 +312,7 @@ export const es: SiteWords = {
     table: { caption: (since) => `Problemas reales vistos desde el ${since}. Los ensayos no están en estas cifras.`, trouble: "Problema", seen: "Vistos", alone: "Reparados solos", not: "No solos", open: "Aún abiertos", nothing: "Todavía no se ha visto ninguno." },
     rows: {
       release: { name: "Versiones malas de un receptor", about: (since) => `Una versión nueva que no funcionó después de su despliegue. Se cuentan en AWS desde que existe la marcha atrás, el ${since}, y en cualquier nube donde el vigilante abra un issue sobre ello.` },
-      lost: { name: "Eventos perdidos", about: "Noticias de GitHub que un receptor no guardó. En Azure la comprobación no puede ver una ejecución que ya salió de la lista pública del receptor." },
+      lost: { name: "Eventos perdidos", about: "Noticias de GitHub que un receptor no guardó." },
       packages: { name: "Avisos sobre paquetes", about: "Un aviso de seguridad sobre un paquete del sitio que nadie había mirado." },
       other: { name: "Otras comprobaciones en rojo y esperas", about: "Una comprobación que falló o no corrió, o algo que esperó más de un día a una persona." },
       code: { name: "Errores en el código de los receptores", about: "Todavía no se cuentan. Nada aquí escribe un arreglo para ellos." },
