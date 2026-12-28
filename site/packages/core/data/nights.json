@@ -2,7 +2,7 @@
   "repo": "oplf-svg/cloud-labs",
   "workflow": "nightly-destroy.yml",
   "since": "2026-11-24T23:11:58Z",
-  "until": "2026-12-15T00:00:00Z",
+  "until": "2026-12-28T00:00:00Z",
   "runs": [
     {
       "number": 2,
@@ -253,6 +253,188 @@
       "number": 37,
       "attempt": 1,
       "created": "2026-12-14T20:59:17Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 38,
+      "attempt": 1,
+      "created": "2026-12-15T21:35:35Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 39,
+      "attempt": 1,
+      "created": "2026-12-16T00:26:51Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 40,
+      "attempt": 1,
+      "created": "2026-12-16T13:25:35Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 41,
+      "attempt": 1,
+      "created": "2026-12-16T15:26:29Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 42,
+      "attempt": 1,
+      "created": "2026-12-17T08:22:10Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 43,
+      "attempt": 1,
+      "created": "2026-12-17T10:59:51Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 44,
+      "attempt": 1,
+      "created": "2026-12-18T08:07:56Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 45,
+      "attempt": 1,
+      "created": "2026-12-18T10:36:29Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 46,
+      "attempt": 1,
+      "created": "2026-12-19T07:49:28Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 47,
+      "attempt": 1,
+      "created": "2026-12-19T10:06:14Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 48,
+      "attempt": 1,
+      "created": "2026-12-20T07:59:52Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 49,
+      "attempt": 1,
+      "created": "2026-12-20T10:11:59Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 50,
+      "attempt": 1,
+      "created": "2026-12-21T08:48:23Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 51,
+      "attempt": 1,
+      "created": "2026-12-21T11:54:19Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 52,
+      "attempt": 1,
+      "created": "2026-12-22T08:48:23Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 53,
+      "attempt": 1,
+      "created": "2026-12-22T11:41:45Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 54,
+      "attempt": 1,
+      "created": "2026-12-23T08:43:15Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 55,
+      "attempt": 1,
+      "created": "2026-12-23T11:33:01Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 56,
+      "attempt": 1,
+      "created": "2026-12-24T08:45:58Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 57,
+      "attempt": 1,
+      "created": "2026-12-24T11:35:37Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 58,
+      "attempt": 1,
+      "created": "2026-12-25T08:56:35Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 59,
+      "attempt": 1,
+      "created": "2026-12-25T11:35:47Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 60,
+      "attempt": 1,
+      "created": "2026-12-26T08:35:45Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 61,
+      "attempt": 1,
+      "created": "2026-12-26T11:01:19Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 62,
+      "attempt": 1,
+      "created": "2026-12-27T08:44:51Z",
+      "conclusion": "success",
+      "red": []
+    },
+    {
+      "number": 63,
+      "attempt": 1,
+      "created": "2026-12-27T11:12:23Z",
       "conclusion": "success",
       "red": []
     }
