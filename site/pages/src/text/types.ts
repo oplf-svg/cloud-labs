@@ -193,12 +193,12 @@ export interface SiteWords {
     asOf: (day: string) => string;
     table: { caption: (since: string) => string; trouble: string; seen: string; alone: string; not: string; open: string; nothing: string };
     rows: {
-      release: { name: string; about: (since: string) => string };
+      release: { name: string; about: (where: string) => string };
       lost: { name: string; about: string }; packages: { name: string; about: string }; other: { name: string; about: string }; code: { name: string; about: string }; updates: { name: string; about: string };
     };
-    behind: { title: string; none: string; kinds: Record<"release" | "lost-events" | "package-notice" | "not-arrived" | "undone" | "undo-failed" | "live-differs" | "once-broken" | "firewall-open" | "zone-wrong" | "waits-for-owner" | "did-not-run" | "unknown", string>; states: { alone: string; not: string; open: string }; open: string; issues: string; runs: string };
-    rehearsals: { title: string; lead: string; count: string; alone: string; numbered: (n: number) => string; fails: { arrival: string; deploy: string }; after: (seconds: number) => string; not: string; approved: string; run: string; issue: string; limit: string };
-    undo: { title: string; text: string[]; google: (day: string) => string };
+    behind: { title: string; none: string; kinds: Record<"release" | "lost-events" | "package-notice" | "not-arrived" | "undone" | "undo-failed" | "live-differs" | "once-broken" | "firewall-open" | "zone-wrong" | "waits-for-owner" | "did-not-run" | "unknown", string>; states: { alone: string; not: string; open: string }; open: string; issues: string; runsOn: (cloud: string) => string };
+    rehearsals: { title: string; lead: string; count: string; alone: string; numbered: (n: number, cloud: string) => string; fails: { arrival: string; deploy: string }; after: (seconds: number) => string; not: string; approved: string; run: string; issue: string; limit: string };
+    undo: { title: string; text: string[]; has: (clouds: string) => string; google: (day: string) => string };
     person: { title: string; list: string[] };
     counted: { title: string; list: string[]; byHand: (all: number, hand: number) => string; study: string; data: string; importer: string; watcher: string };
   };

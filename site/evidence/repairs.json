@@ -1,8 +1,11 @@
 {
  "repo": "oplf-svg/cloud-labs",
- "until": "2026-12-28T16:04:22Z",
+ "until": "2026-12-28T20:25:06Z",
  "watchedSince": "2026-12-24T16:55:46Z",
- "undoSince": "2026-12-25T21:47:11Z",
+ "undoSince": {
+  "aws": "2026-12-25T21:47:11Z",
+  "azure": "2026-12-28T18:31:54Z"
+ },
  "issues": [
   {
    "number": 132,
@@ -46,10 +49,28 @@
     "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/51876816015",
     "byHand": true
    }
+  },
+  {
+   "number": 157,
+   "url": "https://github.com/oplf-svg/cloud-labs/issues/157",
+   "kind": "zone-wrong",
+   "workflow": "dns",
+   "opened": "2026-12-28T19:27:38Z",
+   "closed": null,
+   "updated": "2026-12-28T19:27:38Z",
+   "person": false,
+   "runs": [
+    52363006057
+   ],
+   "opener": {
+    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/52368409981",
+    "byHand": false
+   }
   }
  ],
  "attempts": [
   {
+   "cloud": "aws",
    "run": 51852773835,
    "attempt": 1,
    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/51852773835/attempts/1",
@@ -66,6 +87,7 @@
    "againFailed": false
   },
   {
+   "cloud": "aws",
    "run": 51860868119,
    "attempt": 1,
    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/51860868119/attempts/1",
@@ -82,6 +104,7 @@
    "againFailed": false
   },
   {
+   "cloud": "aws",
    "run": 51874552094,
    "attempt": 1,
    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/51874552094/attempts/1",
@@ -103,6 +126,7 @@
    "againFailed": false
   },
   {
+   "cloud": "aws",
    "run": 51877460429,
    "attempt": 1,
    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/51877460429/attempts/1",
@@ -119,6 +143,7 @@
    "againFailed": false
   },
   {
+   "cloud": "aws",
    "run": 51995641568,
    "attempt": 1,
    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/51995641568/attempts/1",
@@ -135,6 +160,7 @@
    "againFailed": false
   },
   {
+   "cloud": "aws",
    "run": 51997007298,
    "attempt": 1,
    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/51997007298/attempts/1",
@@ -156,10 +182,84 @@
    "againFailed": false
   },
   {
+   "cloud": "aws",
    "run": 52003223815,
    "attempt": 1,
    "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/52003223815/attempts/1",
    "started": "2026-12-26T20:19:53Z",
+   "deployed": true,
+   "rehearsal": null,
+   "approved": [],
+   "failed": null,
+   "arrivalFailed": false,
+   "undone": false,
+   "undoFailed": false,
+   "undoEnded": null,
+   "confirmed": false,
+   "againFailed": false
+  },
+  {
+   "cloud": "azure",
+   "run": 52358871593,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/52358871593/attempts/1",
+   "started": "2026-12-28T18:31:57Z",
+   "deployed": true,
+   "rehearsal": null,
+   "approved": [],
+   "failed": null,
+   "arrivalFailed": false,
+   "undone": false,
+   "undoFailed": false,
+   "undoEnded": null,
+   "confirmed": false,
+   "againFailed": false
+  },
+  {
+   "cloud": "azure",
+   "run": 52371707090,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/52371707090/attempts/1",
+   "started": "2026-12-28T19:45:26Z",
+   "deployed": false,
+   "rehearsal": null,
+   "approved": [],
+   "failed": null,
+   "arrivalFailed": false,
+   "undone": false,
+   "undoFailed": false,
+   "undoEnded": null,
+   "confirmed": false,
+   "againFailed": false
+  },
+  {
+   "cloud": "azure",
+   "run": 52372882642,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/52372882642/attempts/1",
+   "started": "2026-12-28T19:52:17Z",
+   "deployed": true,
+   "rehearsal": {
+    "number": 1,
+    "fails": "arrival"
+   },
+   "approved": [
+    "live"
+   ],
+   "failed": "2026-12-28T20:06:45Z",
+   "arrivalFailed": true,
+   "undone": true,
+   "undoFailed": false,
+   "undoEnded": "2026-12-28T20:08:21Z",
+   "confirmed": true,
+   "againFailed": false
+  },
+  {
+   "cloud": "azure",
+   "run": 52377285178,
+   "attempt": 1,
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/52377285178/attempts/1",
+   "started": "2026-12-28T20:17:21Z",
    "deployed": true,
    "rehearsal": null,
    "approved": [],
@@ -176,6 +276,7 @@
   {
    "row": "other",
    "kind": "live-differs",
+   "cloud": null,
    "opened": "2026-12-24T16:56:57Z",
    "closed": "2026-12-25T15:59:32Z",
    "by": "not",
@@ -187,6 +288,7 @@
   {
    "row": "rehearsal",
    "kind": "rehearsal",
+   "cloud": "aws",
    "opened": "2026-12-26T01:14:53Z",
    "closed": "2026-12-26T01:15:12Z",
    "by": "alone",
@@ -205,6 +307,7 @@
   {
    "row": "rehearsal",
    "kind": "rehearsal",
+   "cloud": "aws",
    "opened": "2026-12-26T20:02:39Z",
    "closed": "2026-12-26T20:03:00Z",
    "by": "alone",
@@ -218,6 +321,37 @@
      "live-aws"
     ],
     "seconds": 21
+   }
+  },
+  {
+   "row": "other",
+   "kind": "zone-wrong",
+   "cloud": null,
+   "opened": "2026-12-28T19:27:38Z",
+   "closed": null,
+   "by": "open",
+   "url": "https://github.com/oplf-svg/cloud-labs/issues/157",
+   "issue": "https://github.com/oplf-svg/cloud-labs/issues/157",
+   "run": null,
+   "rehearsal": null
+  },
+  {
+   "row": "rehearsal",
+   "kind": "rehearsal",
+   "cloud": "azure",
+   "opened": "2026-12-28T20:06:45Z",
+   "closed": "2026-12-28T20:08:21Z",
+   "by": "alone",
+   "url": "https://github.com/oplf-svg/cloud-labs/actions/runs/52372882642/attempts/1",
+   "issue": null,
+   "run": 52372882642,
+   "rehearsal": {
+    "number": 1,
+    "fails": "arrival",
+    "approved": [
+     "live"
+    ],
+    "seconds": 96
    }
   }
  ]
