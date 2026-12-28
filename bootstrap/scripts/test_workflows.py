@@ -14,7 +14,7 @@ TRUSTED[2] = {"cloud-labs": TRUSTED[2]["cloud-labs"] | json.loads((ROOT / "boots
 TIERS, COSTS, LIVE = ({subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in file.values() for subject in some.values()} for file in TRUSTED)
 # The domain's identity, for its state on AWS: one environment of its own, in which a person approves every job.
 DNS = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in json.loads((ROOT / "bootstrap/dns.json").read_text()).values() for subject in some.values()}
-ENVIRONMENTS = TIERS | COSTS | LIVE | DNS | {"undo"}
+ENVIRONMENTS = TIERS | COSTS | LIVE | DNS | {"undo", "think"}
 
 # The live feed's workflows, one per cloud, are written by agents in live/deploy, live-aws/deploy and live-gcp/deploy and added by
 # the owner. Until then each proposal is held to the same rules.
@@ -26,7 +26,9 @@ PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT 
             # The watcher, which keeps one issue open for each problem, as the App oplf-svg-repair.
             "watch.yml": ROOT / ".github/proposed/watch.yml",
             # The workflow that does nothing, for the arrival test after a deploy of a receiver.
-            "probe.yml": ROOT / ".github/proposed/probe.yml"}
+            "probe.yml": ROOT / ".github/proposed/probe.yml",
+            # The repair, which asks a model for a fix when the watcher opens an issue about a receiver.
+            "repair.yml": ROOT / ".github/proposed/repair.yml"}
 # Each in the environment of its own name, and running its own folder's deploy.py.
 OWN = {"live.yml": "live", "live-aws.yml": "live-aws", "live-gcp.yml": "live-gcp"}
 # One cloud each: a job of one never holds an id of another.
@@ -124,7 +126,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "sign-in.yml", "site.yml", "watch.yml"})
+        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "repair.yml", "sign-in.yml", "site.yml", "watch.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -212,7 +214,8 @@ class Workflows(unittest.TestCase):
             with self.subTest(file):
                 starts = block(workflow["on"])
                 self.assertGreater(len(starts), 0)
-                self.assertLessEqual(set(starts), TRIGGERS)
+                # An issue can be opened by anybody. test_only_the_watcher_and_the_owner_start_a_repair holds the one that listens.
+                self.assertLessEqual(set(starts), TRIGGERS | ({"issues"} if file == "repair.yml" else set()))
                 if "push" in starts:
                     self.assertEqual(block(starts["push"])["branches"], "[main]")
                     self.assertLessEqual(set(block(starts["push"])), {"branches", "paths"})
@@ -227,6 +230,8 @@ class Workflows(unittest.TestCase):
                 continue  # Held word for word in test_a_newer_push_cancels_what_waits_and_nothing_else.
             if (file, name) in {(one, "probe") for one in CLOUD} | {(one, "probe-again") for one in UNDOING}:
                 continue  # Held word for word in test_after_a_deploy_a_real_delivery_is_waited_for.
+            if (file, name) == ("repair.yml", "read"):
+                continue  # Held in test_only_the_watcher_and_the_owner_start_a_repair.
             self.assertLessEqual(set(filter(None, job.get("permissions", "").split("\n"))), {"issues: write"} if tells else RIGHTS)
             # What another workflow would ask for cannot be seen here.
             self.assertNotIn("uses", job)
@@ -314,7 +319,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-gcp.yml": live, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 
@@ -369,7 +374,7 @@ class Workflows(unittest.TestCase):
         """The job that reads logs and asks OSV holds no key and can only read. The one with the App's key gets a token for issues alone."""
         jobs = {name: block(text) for name, text in block(self.workflows["watch.yml"]["jobs"]).items()}
         self.assertEqual(set(jobs), {"look", "tell"})
-        self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) == "watch"}, {("watch.yml", "tell")})
+        self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) == "watch"}, {("watch.yml", "tell"), ("repair.yml", "answer")})
         self.assertEqual(jobs["tell"]["environment"], "watch")
         self.assertNotIn("environment", jobs["look"])
         self.assertEqual(block(self.workflows["watch.yml"]["concurrency"]), {"group": "watch", "cancel-in-progress": "false"})
@@ -389,8 +394,69 @@ class Workflows(unittest.TestCase):
         for name in ("secrets.REPAIR_APP_PRIVATE_KEY", "steps.token.outputs.token"):
             self.assertEqual(self.texts["watch.yml"].count(name), 1, name)
         for file, text in self.texts.items():
-            if file != "watch.yml":
+            if file not in ("watch.yml", "repair.yml"):
                 self.assertNotIn("REPAIR_APP", text, file)
+
+    def test_only_the_watcher_and_the_owner_start_a_repair(self):
+        """Anybody may open an issue here. So the first job asks who it was, by number, before it does anything, and every other needs that one."""
+        workflow = self.workflows["repair.yml"]
+        jobs = {name: block(text) for name, text in block(workflow["jobs"]).items()}
+        self.assertEqual(set(jobs), {"read", "think", "check", "think-again", "check-again", "propose", "answer"})
+        starts = block(workflow["on"])
+        self.assertEqual((set(starts), block(starts["issues"])), ({"issues", "workflow_dispatch"}, {"types": "[opened]"}))
+        self.assertEqual(jobs["read"]["if"],
+            "${{ github.run_attempt == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' && github.event.sender.id == 228823995 "
+            "|| github.event_name == 'issues' && vars.REPAIR == 'on' && github.event.sender.id == 373231382 && github.event.issue.user.id == 373231382 && github.event.issue.user.type == 'Bot') }}")
+        self.assertEqual(jobs["read"]["permissions"], "actions: read\ncontents: read\nissues: read")
+        for name, job in jobs.items():
+            # A job that is started again would be paid and not be counted, so it does nothing.
+            self.assertRegex(job["if"], r"\A\$\{\{ (?:!cancelled\(\) && )?github\.run_attempt == 1 && ", name)
+            if name != "read":
+                self.assertRegex(job["needs"], r"\A(?:read|\[read, .*\])\Z", name)
+        # One after the other and none dropped, so that the tries are counted right.
+        self.assertEqual(block(workflow["concurrency"]), {"group": "repair", "cancel-in-progress": "false", "queue": "max"})
+        # Nothing of an issue but its number is written out, and that only as the name of the run.
+        self.assertEqual(set(re.findall(r"github\.event\.[a-z.]+", self.texts["repair.yml"])), {"github.event.sender.id", "github.event.issue.user.id", "github.event.issue.user.type", "github.event.issue.number"})
+        cases = json.loads((ROOT / ".github/scripts/repair_cases.json").read_text())
+        self.assertIn('options: ["", ' + ", ".join(cases) + "]", self.texts["repair.yml"])
+
+    def test_the_parts_of_a_repair_share_no_key(self):
+        jobs = {name: block(text) for name, text in block(self.workflows["repair.yml"]["jobs"]).items()}
+        whole = {name: "\n".join(job.values()) for name, job in jobs.items()}
+        self.assertEqual({name: environment(job) for name, job in jobs.items() if "environment" in job}, {"think": "think", "think-again": "think", "propose": "repair", "answer": "watch"})
+        self.assertEqual({name: set(re.findall(r"secrets\.\w+", text)) for name, text in whole.items()}, {
+            "read": set(), "check": set(), "check-again": set(), "think": {"secrets.AWS_ROLE_ARN"}, "think-again": {"secrets.AWS_ROLE_ARN"},
+            "propose": {"secrets.FIX_APP_PRIVATE_KEY"}, "answer": {"secrets.REPAIR_APP_PRIVATE_KEY"}})
+        # What runs the model's words can only read public code, and holds not even the job's token.
+        for name in ("check", "check-again"):
+            self.assertEqual(jobs[name]["permissions"], "contents: read")
+            self.assertNotRegex(whole[name], r"github\.token|GH_TOKEN|GITHUB_TOKEN|outputs\.token")
+        for name in ("propose", "answer"):
+            self.assertEqual(jobs[name]["permissions"], "contents: read")
+        self.assertEqual(sorted(re.findall(r"(?:permission-[a-z-]+|repositories|owner): \S+", whole["propose"])), ["owner: oplf-svg", "permission-contents: write", "permission-pull-requests: write", "repositories: webhook-platform"])
+        self.assertEqual(re.findall(r"permission-[a-z-]+: \S+", whole["answer"]), ["permission-issues: write"])
+        # Each job runs its own part, and only the thinking ones install something: wheels with a fingerprint.
+        packages = 'python3 -m pip install --quiet --require-hashes --no-deps --only-binary :all: --target "$RUNNER_TEMP/packages" --requirement .github/scripts/repair-requirements.txt'
+        for name, text in whole.items():
+            part = name.removesuffix("-again")
+            self.assertEqual([line for line in re.findall(r"(?m)^(?:- |  )?run: (.*)$", text) if line != "|"], [f"python3 .github/scripts/repair.py {part}"], name)
+            self.assertEqual(text.count(packages), int(part == "think"), name)
+            self.assertEqual(text.count("run: |"), int(part == "think"), name)
+            self.assertNotIn("${{", "\n".join(re.findall(r"run: (.*)", text)), name)
+        # The code is the same commit for all, and the fix is the one that the thinking job wrote.
+        self.assertEqual(self.texts["repair.yml"].count("ref: ${{ needs.read.outputs.commit }}"), 5)
+        for name, value in (("check", "needs.think.outputs.fix"), ("check-again", "needs.think-again.outputs.fix")):
+            self.assertIn(f"FIX: ${{{{ {value} }}}}", whole[name])
+        for line in re.findall(r"uses: (.*)", self.texts["repair.yml"]):
+            self.assertRegex(line, r"\Aactions/[a-z-]+@[0-9a-f]{40} # v\d+(\.\d+)*\Z")
+        for file, text in self.texts.items():
+            if file != "repair.yml":
+                self.assertNotRegex(text, r"FIX_APP|repair\.py|vars\.REPAIR\b|environment: think", file)
+
+    def test_no_workflow_keeps_anything_for_another_run(self):
+        """What runs a model's words could otherwise leave something behind in a cache that a job with a key takes out."""
+        for file, text in self.texts.items():
+            self.assertNotRegex(text, r"actions/cache|cache: |cache-dependency-path", file)
 
     def test_both_folders_of_tests_are_started(self):
         # A test cannot notice that nobody starts it, so each folder looks for the line of the other too.

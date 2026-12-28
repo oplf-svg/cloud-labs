@@ -196,6 +196,11 @@ def read(env=os.environ, now=None):
         about["facts"] = lost("\n".join(log(job["id"]) for job in jobs if job["conclusion"] == "failure"), fetch)
     elif "issue" in what and about["kind"] == "undone":
         about["facts"] = commits(history(about["workflow"]))
+    # The same code for every job after this one.
+    commit = fetch(f"/repos/{CODE}/commits/main")["sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise Stop("GitHub did not say the newest commit.")
+    say("commit", commit)
     say("asked", json.dumps(what | about))
     say("tries", count)
     print(f"{about['kind']} on {about['cloud']}: {count} tries left.")
@@ -309,10 +314,17 @@ def question(asked, files, code, before=None):
 
 def ask_bedrock(body):
     """The answer as it comes in, so that the line is never silent for long. One request, never a second: a lost answer may have been paid."""
+    # No other sign-in than the one below: none from a file, and none that the machine offers.
+    os.environ.update(AWS_CONFIG_FILE=os.devnull, AWS_SHARED_CREDENTIALS_FILE=os.devnull, AWS_EC2_METADATA_DISABLED="true")
     import boto3
     import botocore.config
-    client = boto3.client("bedrock-runtime", region_name=REGION, config=botocore.config.Config(
-        read_timeout=600, connect_timeout=30, tcp_keepalive=True, retries={"total_max_attempts": 1, "mode": "standard"}))
+    sys.path.insert(0, str(ROOT / "bootstrap/scripts"))
+    import check_sign_in
+    token = check_sign_in.github_token("sts.amazonaws.com", os.environ, check_sign_in.answer)
+    keys = boto3.client("sts", region_name=REGION).assume_role_with_web_identity(
+        RoleArn=os.environ["AWS_ROLE_ARN"], RoleSessionName="repair", WebIdentityToken=token, DurationSeconds=3600)["Credentials"]
+    client = boto3.client("bedrock-runtime", region_name=REGION, aws_access_key_id=keys["AccessKeyId"], aws_secret_access_key=keys["SecretAccessKey"], aws_session_token=keys["SessionToken"],
+                          config=botocore.config.Config(read_timeout=600, connect_timeout=30, tcp_keepalive=True, retries={"total_max_attempts": 1, "mode": "standard"}))
     answer = client.invoke_model_with_response_stream(modelId=MODEL, body=body, contentType="application/json", accept="application/json")
     for event in answer["body"]:
         yield json.loads(event["chunk"]["bytes"])

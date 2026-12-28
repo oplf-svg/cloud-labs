@@ -153,6 +153,8 @@ class Reads(Outputs):
         (self.folder / "event").write_text(json.dumps(event))
 
         def fetch(path):
+            if path == "/repos/oplf-svg/webhook-platform/commits/main":
+                return {"sha": COMMIT}
             if "/issues/" in path:
                 return found or issue()
             if "/workflows/" in path:
@@ -166,7 +168,7 @@ class Reads(Outputs):
 
     def test_lost_events(self):
         said = self.reads(opened())
-        self.assertEqual((said["tries"], said["issue"]), ("2", "170"))
+        self.assertEqual((said["tries"], said["issue"], said["commit"]), ("2", "170", COMMIT))
         facts = json.loads(said["asked"])["facts"]
         self.assertEqual((facts["runs_at_github"], facts["missing"], facts["could_be_checked"]), (210, 1, True))
         self.assertEqual(facts["some_that_are_missing"][0]["event"], "push")

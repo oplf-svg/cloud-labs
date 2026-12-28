@@ -91,7 +91,7 @@ No tier can change this trust, hand out administrator rights, touch the state st
 sign-in keys or passwords for an identity, buy commitments, accept the terms of a model or of the marketplaces of AWS and
 Azure, change a flat-rate plan of CloudFront or read billing data.
 
-Models are paid by the call. On AWS no tier can call one, and a workload only those in [models.json](models.json). On Azure
+Models are paid by the call. On AWS no tier can call one, a workload only those in [models.json](models.json), and the repair's identity one (below). On Azure
 one can only be called where somebody has set it up, no tier can do that, and `apply` may register only the twelve providers
 that are needed. On Google Cloud no pipeline can turn a service on or off. `run.sh` turns on those in
 [services.json](gcp/services.json), and none of them sells models.
@@ -147,13 +147,24 @@ environment and the same subject. It may read the app of the receiver and its ve
 one off, change the traffic, the app or a secret, or delete anything: tried on 28 December 2026, Azure refused all five. Azure
 has no condition for which version, so whoever got hold of it could also bring back an older approved one: that is the script's part.
 
+### The repair's identity
+
+`gha-cloud-labs-think` ([aws/repair.tf](aws/repair.tf)) asks a model for a fix when a receiver has an error
+([repair.py](../.github/scripts/repair.py)). It trusts only a job of cloud-labs in the environment `think`, on `main`
+([repair.json](repair.json)). It may call one model, Claude Opus 5.5 in London, in one way, and nothing else: it reads nothing of the
+account and changes nothing. It is the only identity of GitHub that may call a model, so it does not carry the guardrails, which
+deny all of them. What it could do in wrong hands is spend money. The script sends at most 2.90 USD of work at a time and
+counts what was started: 2 tries for one issue, 2 a day, 6 a month. `think` has no reviewer. Another job opens the pull request, with
+the key of an App that is only in `webhook-platform`, in the environment `repair`. By itself it works only while the owner has the
+variable `REPAIR` on `on`.
+
 ## Before the first run
 
 The environments `plan`, `production` and `nightly-destroy` must exist in all five repos first, and `cost` in
 `cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. The
 live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, with a required
-reviewer. So must `watch` and `import`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
-the clock starts their jobs, and `undo`, with none either (above). Once one of them is named in a file here, every check of the rules, and so every deploy and every stop and start of a receiver, stops until it exists. If
+reviewer. So must `watch`, `import` and `repair`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
+the clock or an issue starts their jobs, and `undo` and `think`, with none either (above). Once one of them is named in a file here, every check of the rules, and so every deploy and every stop and start of a receiver, stops until it exists. If
 a workflow names an environment that does not exist, GitHub creates it with no rules at all, from any branch. Every repo
 also needs the subject template from above, `main` must need the check `ci` from everyone, and the repos must be public:
 in a private repo of a free account, GitHub ignores the rules of an environment.
