@@ -1,7 +1,7 @@
 # The repair (.github/scripts/repair.py) asks one model for a fix when a receiver has an error. This is the only identity of GitHub that
 # may call a model: this one, in London, in this one way. It reads nothing of the account and changes nothing in it, so whoever got hold
 # of it could only spend money. How much one call may cost is the script's part, how many there are is counted from GitHub's own list of
-# runs, and the budget tells when it is more. AWS has no condition for either.
+# runs. AWS has no condition for either. The account's budget of 20 USD a month, which was made by hand, mails the owner, but late.
 # Only a job of cloud-labs in the environment think on main can use it. That environment has no reviewer, on purpose.
 
 locals {

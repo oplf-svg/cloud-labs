@@ -834,7 +834,7 @@ run "think" {
       && !contains([for a in aws_iam_role_policy_attachment.ci : a.role], "gha-cloud-labs-think")
       && !contains([for p in aws_iam_role_policy.state : p.role], "gha-cloud-labs-think")
       && !contains(keys(aws_iam_role.ci), "cloud-labs/think")
-      && length([for s in jsondecode(aws_iam_policy.guardrails.policy).Statement : s if s.Effect == "Deny" && contains(flatten([s.Action]), "bedrock:Invoke*") && s.Resource == "*"]) == 1
+      && length([for s in jsondecode(aws_iam_policy.guardrails.policy).Statement : s if s.Effect == "Deny" && contains(flatten([try(s.Action, "")]), "bedrock:Invoke*") && try(s.Resource, "") == "*"]) == 1
     )
     error_message = "The repair's role must be no tier, and the only one of GitHub's that may call a model."
   }

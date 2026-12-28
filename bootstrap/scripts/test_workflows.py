@@ -435,14 +435,16 @@ class Workflows(unittest.TestCase):
             self.assertEqual(jobs[name]["permissions"], "contents: read")
         self.assertEqual(sorted(re.findall(r"(?:permission-[a-z-]+|repositories|owner): \S+", whole["propose"])), ["owner: oplf-svg", "permission-contents: write", "permission-pull-requests: write", "repositories: webhook-platform"])
         self.assertEqual(re.findall(r"permission-[a-z-]+: \S+", whole["answer"]), ["permission-issues: write"])
-        # Each job runs its own part, and only the thinking ones install something: wheels with a fingerprint.
-        packages = 'python3 -m pip install --quiet --require-hashes --no-deps --only-binary :all: --target "$RUNNER_TEMP/packages" --requirement .github/scripts/repair-requirements.txt'
+        # Each job runs its own part. The thinking ones fetch their packages first, before anything that they were given is used.
         for name, text in whole.items():
             part = name.removesuffix("-again")
-            self.assertEqual([line for line in re.findall(r"(?m)^(?:- |  )?run: (.*)$", text) if line != "|"], [f"python3 .github/scripts/repair.py {part}"], name)
-            self.assertEqual(text.count(packages), int(part == "think"), name)
-            self.assertEqual(text.count("run: |"), int(part == "think"), name)
-            self.assertNotIn("${{", "\n".join(re.findall(r"run: (.*)", text)), name)
+            self.assertEqual(re.findall(r"run: (.*)", text), [f"python3 .github/scripts/repair.py {one}" for one in (["packages"] if part == "think" else []) + [part]], name)
+        # What was left for another job is taken by its name, into a folder of its own.
+        self.assertNotRegex(self.texts["repair.yml"], r"pattern:|merge-multiple:")
+        self.assertEqual({name: re.findall(r"download-artifact@.*\n  with:\n    name: (.*)\n    path: (.*)", text) for name, text in whole.items() if "download-artifact" in text}, {
+            "check": [("fix-1", "${{ runner.temp }}/fix")], "check-again": [("fix-2", "${{ runner.temp }}/fix")], "think-again": [("fix-1", "${{ runner.temp }}/last")],
+            "propose": [("${{ needs.check.outputs.passed == 'yes' && 'fix-1' || 'fix-2' }}", "${{ runner.temp }}/fix")],
+            "answer": [("fix-1", "${{ runner.temp }}/fix-1"), ("fix-2", "${{ runner.temp }}/fix-2")]})
         # The code is the same commit for all, and the fix is the one that the thinking job wrote.
         self.assertEqual(self.texts["repair.yml"].count("ref: ${{ needs.read.outputs.commit }}"), 5)
         for name, value in (("check", "needs.think.outputs.fix"), ("check-again", "needs.think-again.outputs.fix")):

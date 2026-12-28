@@ -7,10 +7,11 @@
    "job": "look",
    "since": "2027-01-19T08:00:00Z",
    "facts": {
-    "could_be_checked": true,
+    "the_missing_runs_are_known": true,
     "runs_at_github": 212,
-    "stored": 210,
+    "stored": 48,
     "missing": 2,
+    "not_seen_from_outside": 162,
     "some_that_are_missing": [
      {
       "id": 52371707001,
@@ -49,7 +50,7 @@
    "job": "look",
    "since": "2027-01-19T08:00:00Z",
    "facts": {
-    "could_be_checked": true,
+    "the_missing_runs_are_known": true,
     "runs_at_github": 208,
     "stored": 207,
     "missing": 1,
@@ -82,7 +83,7 @@
    "job": "look",
    "since": "2027-01-19T08:00:00Z",
    "facts": {
-    "could_be_checked": true,
+    "the_missing_runs_are_known": true,
     "runs_at_github": 205,
     "stored": 203,
     "missing": 2,
@@ -139,7 +140,7 @@
    "job": "look",
    "since": "2027-01-19T08:00:00Z",
    "facts": {
-    "could_be_checked": true,
+    "the_missing_runs_are_known": true,
     "runs_at_github": 205,
     "stored": 204,
     "missing": 1,
@@ -194,7 +195,7 @@
    "job": "look",
    "since": "2027-01-19T08:00:00Z",
    "facts": {
-    "could_be_checked": true,
+    "the_missing_runs_are_known": true,
     "runs_at_github": 208,
     "stored": 207,
     "missing": 1,
