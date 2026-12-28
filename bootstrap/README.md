@@ -8,10 +8,10 @@ reach AWS, Azure and Google Cloud with short-lived tokens and no stored keys, an
 | How to run it | `run.sh aws`, [runbook](aws/RUNBOOK.md) | `run.sh azure`, [runbook](azure/RUNBOOK.md) | `run.sh gcp`, [runbook](gcp/RUNBOOK.md) |
 | Region | `eu-west-2` | `uksouth` | `europe-west2` |
 | GitHub is trusted through | an IAM OIDC provider | a federated credential on each identity | a workload identity pool and provider |
-| Identities | 17 IAM roles | 17 managed identities | 16 exact subjects, no service accounts |
+| Identities | 17 IAM roles | 19 managed identities | 16 exact subjects, no service accounts |
 | State | S3 bucket, one prefix per repo | storage account, one container per repo | Cloud Storage bucket, one prefix per repo |
 | Kept apart from what the repos deploy by | IAM paths, denies and the bucket's own policy | a resource group of its own | a project of its own |
-| Resources created | 150 | 111 | 59 |
+| Resources created | 150 | 115 | 59 |
 
 Account, subscription and project ids are inputs at run time. None of them is in this repo. Budgets are not part of
 these stacks, except the live feed's own on AWS and Azure.
@@ -141,6 +141,11 @@ approves every job, and only `main`.
 ([undo.json](undo.json)). It may read the pointer of the one function and move it, and nothing else, so it can choose among what
 approved deploys left there and bring nothing new. That is why `undo` has no reviewer, and `github_checks.py` is red if it has
 one. It works only while the owner has the variable `UNDO` on `on`.
+
+Azure has one of its own, `id-gha-cloud-labs-undo` ([azure/undo.tf](azure/undo.tf), [undo.py](../live/deploy/undo.py)), for the same
+environment and the same subject. It may read the app of the receiver and its versions and switch an earlier one on. It cannot switch
+one off, change the traffic, the app or a secret, or delete anything: tried on 28 December 2026, Azure refused all five. Azure
+has no condition for which version, so whoever got hold of it could also bring back an older approved one: that is the script's part.
 
 ## Before the first run
 

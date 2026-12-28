@@ -74,6 +74,7 @@ class World:
         self.addresses, self.servers = list(addresses), list(servers)
         self.jobs = jobs if jobs is not None else {"job-live-migrate": list(addresses), "job-live-roles": list(addresses)}
         self.rules, self.busy = dict(rules or {}), busy
+        self.versions = [{"name": "ca-live--0000001", "properties": {"active": True, "createdTime": "2026-12-28T00:30:00+00:00"}}]
 
     def send(self, method, url, headers=None, body=None):
         self.sent.append((method, url, body))
@@ -103,6 +104,8 @@ class World:
             if found.group(1) not in self.jobs:
                 return 404, {}, b"{}"
             return 200, {}, json.dumps({"properties": {"outboundIpAddresses": self.jobs[found.group(1)]}}).encode()
+        if "/containerApps/ca-live/revisions?" in url:
+            return 200, {}, json.dumps({"value": self.versions if "ca-live" in self.apps else []}).encode()
         found = re.search(r"/containerApps/([a-z-]+)\?", url)
         if found:
             name = found.group(1)
@@ -116,7 +119,7 @@ class World:
                     app["external"] = change["configuration"]["ingress"]["external"]
                 return 202, {}, b""
             ingress = None if app["external"] is None else {"external": app["external"]}
-            return 200, {}, json.dumps({"properties": {"configuration": {"ingress": ingress}, "template": {"scale": {"minReplicas": app["min"]}}, "outboundIpAddresses": self.addresses}}).encode()
+            return 200, {}, json.dumps({"properties": {"latestRevisionName": self.versions[-1]["name"], "configuration": {"ingress": ingress}, "template": {"scale": {"minReplicas": app["min"]}}, "outboundIpAddresses": self.addresses}}).encode()
         if "/providers/Microsoft." in url and method == "GET":
             return 200, {}, json.dumps({"registrationState": "Registered"}).encode()
         return 500, {}, b""
@@ -126,6 +129,8 @@ def fine_rules(path):
     """GitHub's answers about the repo, for check_environments, and the newest commit of live/."""
     if "/commits?path=live" in path:
         return [{"sha": "c" * 40}]
+    if "/actions/workflows/live.yml/runs?" in path:
+        return {"workflow_runs": []}
     return None
 
 
@@ -823,14 +828,16 @@ class Apply(unittest.TestCase):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
         out = io.StringIO()
         with redirect_stdout(out), tempfile.NamedTemporaryFile("r+") as output, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
-                mock.patch.object(deploy, "prepare", lambda *a, **k: (deploy.Azure.__new__(deploy.Azure), terraform, plan(), "f" * 64)), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (deploy.Azure("token", ENV, world.send), terraform, plan(), "f" * 64)), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), mock.patch.object(deploy, "register", lambda *a: None), \
                 mock.patch.object(deploy, "fit_firewall", lambda azure, sleep: fitted.append(True)), \
                 mock.patch.object(deploy.Azure, "standing", lambda self: {"ca-live": (receiver is not None, 1)}), \
                 mock.patch.object(deploy, "newest_answers", lambda azure, sleep: self.waited.append(receiver)), \
                 mock.patch.object(deploy.Azure, "address", lambda self: receiver):
-            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name}, send=send or world.send, fetch=lambda path: [{"sha": "c" * 40}], sleep=lambda s: None)
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name}, send=send or world.send, fetch=lambda path: {"workflow_runs": []} if "/live.yml/runs?" in path else [{"sha": "c" * 40}], sleep=lambda s: None)
             self.said = output.read()
+        self.assertTrue(self.said.startswith("began=1\nbefore=ca-live--0000001\nafter=ca-live--0000001\n"), self.said)
+        self.said = self.said.partition("after=ca-live--0000001\n")[2]
         return code, fitted, out.getvalue()
 
     def test_only_a_receiver_that_is_on_and_right_is_said_to_be_on(self):
@@ -854,6 +861,14 @@ class Apply(unittest.TestCase):
         with self.assertRaisesRegex(deploy.Stop, "newest version did not become ready in ten minutes"):
             deploy.newest_answers(lambda *a, **k: {"properties": waits[0]}, slept.append)
         self.assertEqual(sum(slept), 600)
+
+    def test_a_deploy_waits_for_the_other_runs_before_it_does_anything(self):
+        out = io.StringIO()
+        with redirect_stdout(out), tempfile.NamedTemporaryFile("r") as output, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "after_the_other_runs", mock.Mock(side_effect=deploy.Stop("Another run is at work."))):
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name}, send=self.fail, fetch=lambda path: [{"sha": "c" * 40}], sleep=self.fail)
+        self.assertEqual(code, 1)
+        self.assertIn("Another run is at work.", out.getvalue())
 
     def test_the_firewall_is_fitted_after_an_apply(self):
         self.assertEqual(self.apply(fails=False)[:2], (0, [True]))

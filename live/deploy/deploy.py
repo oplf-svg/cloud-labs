@@ -13,6 +13,9 @@ so it prints its own words, the names of resources, and short error codes.
 """
 
 import argparse
+import base64
+import contextlib
+import datetime
 import hashlib
 import hmac
 import http.client
@@ -43,7 +46,10 @@ import shown
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live.json"
 LIVE_SUBJECTS = json.loads((LIVE.parent / "bootstrap" / "live.json").read_text())
+# undo.py's: it may read the app and its versions and switch an earlier one on, and nothing else. Nobody approves it.
+UNDO_SUBJECT = json.loads((LIVE.parent / "bootstrap" / "undo.json").read_text())[REPO]["undo"]
 GROUP = "resourceGroups/rg-cloud-labs-live"
+APP = f"{GROUP}/providers/Microsoft.App/containerApps/ca-live"
 STATE = "cloud-labs-live/live/terraform.tfstate"
 APPS = "2024-03-01"
 
@@ -203,8 +209,8 @@ class Azure:
     def __init__(self, token, env, send):
         self.key, self.env, self.send = sign_in_to_azure(token, env, send), env, send
 
-    def __call__(self, method, path, version, body=None, what="", missing=False):
-        url = f"https://management.azure.com/subscriptions/{self.env['AZURE_SUBSCRIPTION_ID']}/{path}?api-version={version}"
+    def __call__(self, method, path, version, body=None, what="", missing=False, url=None):
+        url = url or f"https://management.azure.com/subscriptions/{self.env['AZURE_SUBSCRIPTION_ID']}/{path}?api-version={version}"
         headers = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
         status, _, answered = self.send(method, url, headers, None if body is None else json.dumps(body).encode())
         if missing and status == 404:
@@ -227,6 +233,22 @@ class Azure:
         """The firewall's rules, by name: (first, last) address."""
         listed = self("GET", f"{GROUP}/{SERVER}/{server}/firewallRules", DATABASES, what="read the database's firewall").get("value") or []
         return {rule.get("name"): ((rule.get("properties") or {}).get("startIpAddress"), (rule.get("properties") or {}).get("endIpAddress")) for rule in listed}
+
+    def versions(self):
+        """The app, and what a deploy or a stop has made of it so far, oldest first. (None, []) where there is no app. Never printed."""
+        app = self("GET", APP, APPS, what="read the programs", missing=True)
+        if app is None:
+            return None, []
+        what, found, answered = "list the app's versions", [], self("GET", f"{APP}/revisions", APPS, what="list the app's versions")
+        for _ in range(20):
+            found += answered.get("value") or []
+            url = answered.get("nextLink")
+            if not url:
+                return app.get("properties") or {}, sorted(({"name": one.get("name"), **(one.get("properties") or {})} for one in found), key=lambda one: when(one.get("createdTime")))
+            if not url.startswith("https://management.azure.com/"):
+                break
+            answered = self("GET", None, None, what=what, url=url)
+        raise Stop("Azure did not give the whole list of the app's versions.")
 
     def address(self, name="ca-live"):
         """Where the program answers from the internet, or None while it is off the internet. Never printed."""
@@ -355,6 +377,223 @@ def newest_answers(azure, sleep):
     raise Stop("The newest version did not become ready in ten minutes, so the one before it may still answer. Look at its logs in Azure.")
 
 
+# Versions. The app runs one at a time ("Single"): a deploy that changes what is in it makes a new one, and once that is ready Azure
+# switches the one before off. undo.py switches that one on again, and Azure then switches the new one off (tried on 28 December 2026).
+# Azure's own record of the app still names the new one, and nobody can write into it with the undo's right. So every later change of
+# the app, also of its scale alone, would make a version from that record and bring back what was undone.
+
+VERSION = re.compile(r"ca-live--[a-z0-9]{1,40}")
+MIGRATION = re.compile(r"[0-9]{3}_.*\.sql")
+# The name of the last step of the job undo (workflow.yml), which runs only once undo.py has begun to switch.
+SWITCHED = "A version was switched"
+WORKFLOW = f"/repos/{OWNER}/{REPO}/actions/workflows/live.yml/runs"
+# GitHub lets a run wait 30 days for its approval.
+LONGEST_WAIT = datetime.timedelta(days=31)
+
+
+def when(text):
+    """A moment as Azure or GitHub writes it. Python takes no more than six digits of a second."""
+    try:
+        moment = datetime.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", str(text)).replace("Z", "+00:00"))
+    except ValueError:
+        raise Stop("A time could not be read.") from None
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+
+
+def switched_on(versions):
+    return [one["name"] for one in versions if one.get("active") is True]
+
+
+def program(template):
+    """What a version runs: its images, their settings and its files, without its scale and its name. Compared, never printed."""
+    return {name: value for name, value in (template or {}).items() if value and name not in ("scale", "revisionSuffix")}
+
+
+def told(fetch, path):
+    """GitHub's answer to a question that has one."""
+    try:
+        answer = fetch(path)
+    except Exception:
+        answer = None
+    if answer is None:
+        raise Stop("GitHub did not say what earlier runs of this workflow did. Run this again later.")
+    return answer
+
+
+def undoings(fetch, first, last):
+    """When the deploys ran, between these two moments, whose version was undone: (start, end) of each. It counts from the moment that
+    undo.py began to switch, also if it broke off after that or did not help: then the job undo runs its last step, SWITCHED. An undo
+    that is red for any other reason has changed nothing, and nothing follows from it here."""
+    found = []
+    created = f"{first - LONGEST_WAIT:%Y-%m-%d}..{last + datetime.timedelta(days=1):%Y-%m-%d}"
+    for event in ("push", "workflow_dispatch"):
+        for page in range(1, 11):
+            runs = told(fetch, f"{WORKFLOW}?branch=main&event={event}&created={created}&per_page=100&page={page}").get("workflow_runs") or []
+            for run in runs:
+                if when(run["created_at"]) > last or when(run["updated_at"]) < first:
+                    continue
+                attempts = {}
+                for job in told(fetch, f"/repos/{OWNER}/{REPO}/actions/runs/{run['id']}/jobs?filter=all&per_page=100").get("jobs") or []:
+                    attempts.setdefault(job.get("run_attempt"), {})[job.get("name")] = job
+                for jobs in attempts.values():
+                    undo, deploy = (jobs.get(name) or {} for name in ("undo", "deploy"))
+                    if any(step.get("name") == SWITCHED and step.get("conclusion") not in (None, "skipped") for step in undo.get("steps") or []):
+                        if deploy.get("started_at") and deploy.get("completed_at"):
+                            found.append((when(deploy["started_at"]), when(deploy["completed_at"])))
+            if len(runs) < 100:
+                break
+        else:
+            raise Stop("There are too many runs of this workflow to say what they did.")
+    return found
+
+
+def what_was_undone(azure, fetch):
+    """The version that an undo took back and that a change of the app would bring back, or None."""
+    app, versions = azure.versions()
+    if not versions:
+        return None
+    newest, on = app.get("latestRevisionName"), switched_on(versions)
+    # A new version that is not ready yet is on as well, so this is not taken for an undo.
+    if on and newest not in on:
+        return newest
+    # After an undo the automatic stop, or the step stop, makes a version of the same program, and the sign above is gone. It would be
+    # too if Azure itself ever switched the newest one on again. So what the runs did counts as well, for as long as no other program came.
+    same = []
+    for one in reversed(versions):
+        if program(one.get("template")) != program(versions[-1].get("template")):
+            break
+        same.append(when(one["createdTime"]))
+    if any(start <= made <= end for start, end in undoings(fetch, same[-1], same[0]) for made in same):
+        return newest
+    return None
+
+
+def not_known_yet(value):
+    if isinstance(value, dict):
+        value = list(value.values())
+    return any(map(not_known_yet, value)) if isinstance(value, list) else value is True
+
+
+def brings_another_program(plan):
+    """Whether Terraform's plan changes what the app runs. What it cannot know before the apply is no change: only the images count then."""
+    def template(part):
+        for name in ("body", "properties", "template"):
+            part = (part or {}).get(name) if part is not True else True
+        return part
+    for address, change in moves(plan or {}):
+        if address == "azapi_resource.app[0]":
+            if change["actions"] != ["update"]:
+                return True
+            before, after = (program(template(change.get(part))) for part in ("before", "after"))
+            if not_known_yet(template(change.get("after_unknown"))):
+                before, after = ([one.get("image") for one in some.get("containers") or []] for some in (before, after))
+                return bool(after) and None not in after and before != after
+            return before != after
+    return False
+
+
+def refuse_what_was_undone(azure, fetch, plan=None):
+    """Nothing goes on after an undo until main says something else. The watcher looks for these first words (.github/scripts/watch.py)."""
+    bad = what_was_undone(azure, fetch)
+    if bad is not None and not brings_another_program(plan):
+        raise Stop(f"What main says was undone: version {bad} was taken back, or that was begun, and this would bring it back or keep it. "
+                   "Merge a pull request that changes the image or the app's own settings, then approve its deploy.")
+
+
+def tables_of(commit, fetch):
+    """The files that make the tables, as webhook-platform had them at that commit: name and fingerprint of each."""
+    listed = fetch(f"/repos/{OWNER}/webhook-platform/contents/db?ref={commit}")
+    return {one["name"]: one["sha"] for one in listed or [] if one.get("type") == "file" and MIGRATION.fullmatch(one["name"])}
+
+
+def commit_of(digest, fetch, at):
+    """From which commit an image was built, by what live.json said when it was deployed."""
+    for commit in fetch(f"/repos/{OWNER}/{REPO}/commits?path=live/live.json&sha={at}&per_page=50") or []:
+        file = fetch(f"/repos/{OWNER}/{REPO}/contents/live/live.json?ref={commit['sha']}") or {}
+        try:
+            image = json.loads(base64.b64decode(file.get("content") or ""))["image"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if image and image.get("digest") == digest and re.fullmatch("[0-9a-f]{40}", str(image.get("commit"))):
+            return image["commit"]
+    return None
+
+
+def no_way_back(versions, settings, fetch, at):
+    """Why undo.py may not go back from the image of live.json to the version that answers now, or None."""
+    on = [one for one in versions if one.get("active") is True]
+    if len(on) != 1:
+        return "there is not exactly one version that answers now."
+    if ((on[0].get("template") or {}).get("scale") or {}).get("minReplicas", 0) != 1 or not settings["on"] or not settings["image"]:
+        return "the receiver is switched off now, or this switches it off."
+    images = [one.get("image") for one in (on[0].get("template") or {}).get("containers") or []]
+    if len(images) != 1 or not re.fullmatch(re.escape(IMAGE) + "@sha256:[0-9a-f]{64}", str(images[0])):
+        return "the version that answers now is not of one image of webhook-platform."
+    digest = images[0].partition("@")[2]
+    if digest != settings["image"]["digest"]:
+        try:
+            commit = commit_of(digest, fetch, at)
+            old, new = (tables_of(one, fetch) if one else {} for one in (commit, settings["image"]["commit"]))
+        except Exception:
+            old = new = {}
+        if not old or not new:
+            return "whether the two images make the same tables could not be told."
+        if old != new:
+            return "the two images do not make the same tables."
+    return None
+
+
+def say_way_back(azure, plan, settings, fetch, at):
+    """For whoever approves: whether this release could be taken back without a person. True only if it could."""
+    if not brings_another_program(plan):
+        return False
+    why = no_way_back(azure.versions()[1], settings, fetch, at)
+    print("If this release turns out to be bad, the undo can go back to the version before it." if why is None else
+          f"If this release turns out to be bad, the undo cannot take it back by itself: {why}", flush=True)
+    return why is None
+
+
+@contextlib.contextmanager
+def handed_over(azure, can_go_back, env):
+    """Around the apply, for undo.py: which version answered before, whether it may go back to it, and which one is the newest after.
+    Also after an apply that broke off."""
+    def hand(name, value):
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"{name}={value}\n")
+    on = switched_on(azure.versions()[1])
+    if len(on) == 1 and VERSION.fullmatch(on[0]):
+        hand("before", on[0])
+        if can_go_back:
+            hand("back", "yes")
+    try:
+        yield
+    finally:
+        try:
+            after = str((azure.versions()[0] or {}).get("latestRevisionName"))
+            if VERSION.fullmatch(after):
+                hand("after", after)
+        except Exception:
+            print("Which version this deploy made could not be read, so the undo will not touch it.")
+
+
+# How long a deploy waits for another run, and how often it looks.
+OTHER_TRIES, OTHER_PAUSE = 11, 30
+
+
+def after_the_other_runs(env, fetch, sleep):
+    """Another run may still be testing what it deployed, and undo it. Azure has nothing by which a change could be refused because
+    another one came first, so this deploy waits, and before anything is locked."""
+    for left in reversed(range(OTHER_TRIES)):
+        # Waiting for its approval, a run has not begun to deploy. Between two jobs it is at work too, though none of them is.
+        runs = [run for status in ("in_progress", "queued") for run in told(fetch, f"{WORKFLOW}?branch=main&status={status}&per_page=100").get("workflow_runs") or []
+                if run.get("event") != "schedule" and run["id"] != int(env["GITHUB_RUN_ID"])]
+        if not any(job.get("name") in ("deploy", "switch") and (job.get("status") == "in_progress" or job.get("conclusion") not in (None, "skipped")) for run in runs for job in told(fetch, f"/repos/{OWNER}/{REPO}/actions/runs/{run['id']}/jobs?per_page=100").get("jobs") or []):
+            return
+        if left:
+            sleep(OTHER_PAUSE)
+    raise Stop("Another run of this workflow is still at work, and may take back what it deployed. When it is over, run all jobs of this one again.")
+
+
 # The receiver, asked as a stranger. The lines are read by site/scripts/import-receivers.mjs: change their words only with it.
 
 HOOK = "/hooks/github-cloud-labs"
@@ -432,6 +671,13 @@ def judged(found, status, result):
     return result if said == {"result": result} else f"HTTP {status}, another answer"
 
 
+# What is asked: in words, signed or not, and the answer that is right.
+ASKED = [
+    ("a delivery with a wrong signature", True, 401, "refused"),
+    ("a delivery without a signature", False, 400, "malformed"),
+]
+
+
 def ask_as_stranger(base, send, sleep, key=None):
     """Sends a wrongly signed and an unsigned delivery, prints a line for each, and stops after both if either was let in.
     The key is made here and thrown away, so the deploy holds no secret and never sends a delivery that the receiver could take."""
@@ -439,11 +685,7 @@ def ask_as_stranger(base, send, sleep, key=None):
         print("The receiver is off, so it was not asked as a stranger.", flush=True)
         return
     key = key if key is not None else os.urandom(32)
-    asked = [
-        ("a delivery with a wrong signature", True, 401, "refused"),
-        ("a delivery without a signature", False, 400, "malformed"),
-    ]
-    found = [(what, wanted, judged(final_answer(base + HOOK, delivery(signed, key), send, sleep), status, wanted)) for what, signed, status, wanted in asked]
+    found = [(what, wanted, judged(final_answer(base + HOOK, delivery(signed, key), send, sleep), status, wanted)) for what, signed, status, wanted in ASKED]
     print("The receiver, asked as a stranger:")
     for what, wanted, got in found:
         print(f"ok   {what}: {got}" if got == wanted else f"FAIL {what}: {got}, should be {wanted}", flush=True)
@@ -592,7 +834,7 @@ def changes(plan):
     return lines or ["nothing to change"]
 
 
-def prepare(token, env, run, send, work, settings, lock):
+def prepare(token, env, run, send, work, settings, lock, fetch=get):
     azure = Azure(token, env, send)
     own = {
         "PATH": env["PATH"],
@@ -614,6 +856,7 @@ def prepare(token, env, run, send, work, settings, lock):
     plan = terraform.plan(lock, subscription_id=env["AZURE_SUBSCRIPTION_ID"], tenant_id=env["AZURE_TENANT_ID"])
     for name, state in azure.standing().items():
         print(f"{name} now: {describe(state)}")
+    refuse_what_was_undone(azure, fetch, plan)
     state = firewall_state(azure)
     print("The database's firewall: " + {"none": "no database yet", "fits": "Azure's services only", "differs": "not Azure's services only; the deploy puts it right"}[state])
     print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
@@ -679,7 +922,7 @@ def morning(env, run, send, fetch, work, settings, sleep):
 
     def as_main_says():
         check_image(settings["image"], env, run, work)
-        _, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, send, work, settings, lock=False)
+        _, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, send, work, settings, lock=False, fetch=fetch)
         # Also red when it was switched off.
         if any(moves(plan)):
             raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
@@ -700,6 +943,10 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
     parser.add_argument("step", choices=SUBJECT)
     args = parser.parse_args(argv)
     try:
+        if args.step == "apply":
+            # First of all: a person has approved it, and this attempt of the run has begun. Without this word there is no undo.
+            with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write(f"began={env['GITHUB_RUN_ATTEMPT']}\n")
         settings = read_settings()
         if args.step != "look":
             # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
@@ -719,19 +966,25 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 stopped = morning(env, run, send, fetch, pathlib.Path(work), settings, sleep)
             print("\n".join(stopped), end="\n" if stopped else "", flush=True)
             return 1 if stopped else 0
+        if args.step == "apply":
+            after_the_other_runs(env, fetch, sleep)
         token = sign_in_with_github(args.step, env, send)
 
         with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
             work = pathlib.Path(work)
             if args.step in ("stop", "start"):
                 azure = Azure(token, env, send)
+                if args.step == "start":
+                    # It changes the scale, and so makes a version of what Azure's record names. The step stop asks nobody: it only takes away.
+                    refuse_what_was_undone(azure, fetch)
                 switch(azure, OFF if args.step == "stop" else ON, sleep)
                 if args.step == "start":
                     # Also puts the firewall right, if someone changed it while the app was off.
                     fit_firewall(azure, sleep)
                 return 0
             check_image(settings["image"], env, run, work)
-            azure, terraform, plan, mark = prepare(token, env, run, send, work, settings, lock=args.step == "apply")
+            azure, terraform, plan, mark = prepare(token, env, run, send, work, settings, lock=args.step == "apply", fetch=fetch)
+            can_go_back = say_way_back(azure, plan, settings, fetch, env["GITHUB_SHA"])
             if args.step == "look":
                 # The claim once, as the job in Azure counted it: red if its newest run failed or is too old.
                 look_at_once(azure)
@@ -743,7 +996,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
             register(azure, sleep)
             try:
-                terraform.apply()
+                with handed_over(azure, can_go_back, env):
+                    terraform.apply()
             except Stop:
                 # Also when the apply broke off: the jobs find the database's firewall right.
                 try:

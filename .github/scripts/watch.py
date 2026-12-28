@@ -84,7 +84,7 @@ KINDS = {
                     "After a deploy, a workflow that does nothing is started, and its news has to reach the receiver. It did not, or that could not be "
                     "told. The run's log says which, and whether the new version should stay. While undo is on, the job undo of the same run says what it did. It is over when a later deploy passes the test."),
     "undone": ("{workflow}: a bad release was undone, and main still names it",
-               "The deploy brought a version that did not work, and the pointer went back to the one before. Nothing is deployed until a pull "
+               "The deploy brought a version that did not work, and the one before was put back in its place, or should have been. Nothing is deployed until a pull "
                "request changes the image or the settings. The run's log names both versions."),
     "rehearsal": ("{workflow}: a rehearsal of the undo, no real failure ({job})",
                   "`live-aws/live-aws.json` orders a rehearsal: the arrival test or the deploy is told to fail, and the undo has to go back to the version before. It is "

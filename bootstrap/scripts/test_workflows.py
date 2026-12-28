@@ -74,8 +74,8 @@ ARRIVED = {
     "steps": CHECKOUT + "- run: python3 bootstrap/scripts/arrived.py wait ",
 }
 
-# The one job that changes something in a cloud and that nobody approves. Its identity can only move the AWS receiver's pointer
-# (bootstrap/aws/undo.tf). Word for word: after a deploy of the same run, only while the owner has UNDO on, never by the clock.
+# The one kind of job that changes something in a cloud and that nobody approves. Its identity can only move the AWS receiver's pointer
+# (bootstrap/aws/undo.tf), or switch an earlier version of the Azure receiver on (bootstrap/azure/undo.tf). Word for word: after a deploy of the same run, only while the owner has UNDO on, never by the clock.
 UNDO = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in json.loads((ROOT / "bootstrap/undo.json").read_text()).values() for subject in some.values()}
 UNDOES = {
     "undo": {
@@ -95,6 +95,16 @@ UNDOES = {
     "arrived-again": ARRIVED | {"needs": "probe-again", "if": "${{ !cancelled() && needs.probe-again.result == 'success' }}",
                                 "env": "PROBE_RUN: ${{ needs.probe-again.outputs.number }}", "steps": CHECKOUT + "- run: python3 bootstrap/scripts/arrived.py again aws"},
 }
+UNDOING = {"live-aws.yml": UNDOES, "live.yml": UNDOES | {
+    "undo": UNDOES["undo"] | {
+        "env": "AFTER: ${{ needs.deploy.outputs.after }}\nARRIVED: ${{ needs.arrived.result }}\nAZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}\n"
+               "AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}\nAZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}\nBACK: ${{ needs.deploy.outputs.back }}\n"
+               "BEFORE: ${{ needs.deploy.outputs.before }}\nDEPLOY: ${{ needs.deploy.result }}\nPROBE_RUN: ${{ needs.probe.outputs.number }}\nUNDO: ${{ vars.UNDO }}",
+        "steps": CHECKOUT + "- id: undo\n  run: python3 live/deploy/undo.py\n"
+                 "- name: A version was switched\n  if: ${{ always() && steps.undo.outputs.switched == 'yes' }}\n  run: python3 live/deploy/undo.py switched",
+    },
+    "arrived-again": UNDOES["arrived-again"] | {"steps": CHECKOUT + "- run: python3 bootstrap/scripts/arrived.py again azure"},
+}}
 
 
 def block(text):
@@ -215,7 +225,7 @@ class Workflows(unittest.TestCase):
             tells = (file, name) == ("nightly-destroy.yml", "tell")
             if (file, name) in {(one, "supersede") for one in DEPLOYS}:
                 continue  # Held word for word in test_a_newer_push_cancels_what_waits_and_nothing_else.
-            if (file, name) in {(one, "probe") for one in CLOUD} | {("live-aws.yml", "probe-again")}:
+            if (file, name) in {(one, "probe") for one in CLOUD} | {(one, "probe-again") for one in UNDOING}:
                 continue  # Held word for word in test_after_a_deploy_a_real_delivery_is_waited_for.
             self.assertLessEqual(set(filter(None, job.get("permissions", "").split("\n"))), {"issues: write"} if tells else RIGHTS)
             # What another workflow would ask for cannot be seen here.
@@ -234,7 +244,7 @@ class Workflows(unittest.TestCase):
                 # identity, no secret, no concurrency group, and one step after the checkout.
                 self.assertEqual(jobs["supersede"], SUPERSEDE)
                 self.assertNotIn("needs", jobs["supersede"])
-                self.assertEqual(self.texts[file].count("actions: write"), 1 + (file in CLOUD) + (file == "live-aws.yml"))
+                self.assertEqual(self.texts[file].count("actions: write"), 1 + (file in CLOUD) + (file in UNDOING))
                 self.assertEqual(self.texts[file].count("superseded.py cancel"), 1)
                 # Every job that deploys checks first, right after the checkout and before anything else; a job that a person
                 # starts (stop, start) never does, so that a merge never stops it.
@@ -276,18 +286,19 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(jobs["probe"], PROBE)
                 self.assertEqual(jobs["arrived"], ARRIVED | {"steps": ARRIVED["steps"] + CLOUD[file]})
                 # The word that starts it is the deploy's own, from the step that asked the receiver.
-                began = "began: ${{ steps.apply.outputs.began }}\n" if file == "live-aws.yml" else ""
-                self.assertEqual(jobs["deploy"]["outputs"], began + "receiver: ${{ steps.apply.outputs.receiver }}")
-                self.assertEqual(self.texts[file].count("arrived.py"), 4 if file == "live-aws.yml" else 2)
+                began = {"live-aws.yml": ("began",), "live.yml": ("after", "back", "before", "began")}.get(file, ())
+                self.assertEqual(jobs["deploy"]["outputs"], "\n".join(f"{name}: ${{{{ steps.apply.outputs.{name} }}}}" for name in (*began, "receiver")))
+                self.assertEqual(self.texts[file].count("arrived.py"), 4 if file in UNDOING else 2)
 
     def test_only_the_undo_goes_without_an_approval(self):
         self.assertEqual(UNDO, {"undo"})
-        self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) in UNDO}, {("live-aws.yml", "undo")})
-        jobs = {name: block(text) for name, text in block(self.workflows["live-aws.yml"]["jobs"]).items()}
-        for name, job in UNDOES.items():
-            self.assertEqual(jobs[name], job)
+        self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) in UNDO}, {(file, "undo") for file in UNDOING})
+        for file, undoes in UNDOING.items():
+            jobs = {name: block(text) for name, text in block(self.workflows[file]["jobs"]).items()}
+            for name, job in undoes.items():
+                self.assertEqual(jobs[name], job)
         for file, text in self.texts.items():
-            self.assertEqual(("undo.py" in text, "vars.UNDO" in text), (file == "live-aws.yml",) * 2, file)
+            self.assertEqual(("undo.py" in text, "vars.UNDO" in text), (file in UNDOING,) * 2, file)
 
     def test_the_probe_does_nothing(self):
         self.assertEqual(self.texts["probe.yml"], 'name: probe\n\non:\n  workflow_dispatch:\n\npermissions: {}\n\njobs:\n  nothing:\n'
@@ -303,7 +314,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live, "live-aws.yml": live | {"undo"}, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-gcp.yml": live, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 

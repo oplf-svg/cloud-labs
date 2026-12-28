@@ -57,7 +57,7 @@ def azure():
                 },
                 "production": {"AZURE_CLIENT_ID": guid(next(numbers))},
                 "nightly-destroy": {"AZURE_CLIENT_ID": guid(next(numbers))},
-                **({"cost": {"AZURE_CLIENT_ID": guid(next(numbers))}, "live": {"AZURE_CLIENT_ID": guid(next(numbers))}} if repo == "cloud-labs" else {}),
+                **({"cost": {"AZURE_CLIENT_ID": guid(next(numbers))}, "live": {"AZURE_CLIENT_ID": guid(next(numbers))}, "undo": {"AZURE_CLIENT_ID": guid(next(numbers))}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -140,7 +140,7 @@ class Load(unittest.TestCase):
         self.load(aws())
         self.assertEqual(len(self.gh.stored), 34)
         self.load(azure())
-        self.assertEqual(len(self.gh.stored), 32)
+        self.assertEqual(len(self.gh.stored), 33)
         self.load(gcp())
         self.assertEqual(len(self.gh.stored), 26)
 
@@ -155,6 +155,8 @@ class Load(unittest.TestCase):
         self.load(azure())
         self.assertEqual([key for key in self.gh.stored if key[1].startswith("live")], [("oplf-svg/cloud-labs", "live", "AZURE_CLIENT_ID")])
         self.assertIn("  live             live     AZURE_CLIENT_ID (only in cloud-labs)\n", self.out)
+        # The undo's, which can switch an earlier version of the receiver on. The environment has one of each of two clouds.
+        self.assertEqual([key for key in self.gh.stored if key[1] == "undo"], [("oplf-svg/cloud-labs", "undo", "AZURE_CLIENT_ID")])
         self.load(aws())
         self.assertEqual([key for key in self.gh.stored if key[1].startswith("live")], [("oplf-svg/cloud-labs", "live-aws", "AWS_ROLE_ARN")])
         self.assertIn("  live-aws         live-aws AWS_ROLE_ARN (only in cloud-labs)\n", self.out)

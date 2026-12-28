@@ -123,7 +123,28 @@ Red with "the new version should not stay" means that GitHub's message reached a
 changed the receiver, put the image in `live.json` back with a pull request, and approve its deploy; if not, look at the webhook and
 its secret. Any other red does not show for sure that the new version is at fault, and says why. To test again, start the job `probe`
 again, not `arrived` alone. The step `start` is not followed by this test: only the next morning's look sees what is missing then.
-Nothing is undone by itself. An older image knows only the tables of its own time: look at webhook-platform's migrations in between first.
+
+### Undo
+
+While the variable `UNDO` is `on`, the job `undo` ([undo.py](deploy/undo.py)) follows every deploy, and no person approves it. If the
+new version answers strangers wrongly three times in a row, or if GitHub's message about a run reached another receiver and not this
+one, while this run's own had still arrived here, it switches the version that answered before this deploy on again. Azure then
+switches the new one off, and the arrival test runs once more. In doubt it does nothing, and the red job is for a person. Its identity
+can switch an earlier version on and nothing else ([undo.tf](../bootstrap/azure/undo.tf)).
+
+It goes back only where that is safe. An older image knows only the tables of its own time, so the look and the deploy compare the files
+in webhook-platform that make them, at the commits of both images, and say before anybody approves "the undo can go back to the version
+before it", or why not. If not, a bad release leaves the undo red and the version where it is.
+
+Azure's own record of the app still names the undone version, and any later change of the app, also of its scale, would bring that one
+back. So after an undo every look, every deploy and the step `start` stop with "What main says was undone", until a pull request
+changes the image or the app's own settings. The step `stop` always works, and so does the automatic one: both take the receiver off the
+internet, and it stays off until that pull request is deployed. An undo that broke off after it began to switch counts the same; one
+that is red and changed nothing blocks nothing. What was undone
+is read from what Azure has switched on and from what the jobs of this workflow did, so if GitHub does not answer, a deploy stops too.
+
+A deploy first waits up to five minutes for another run that has deployed and is still at work. If that one takes longer, the deploy stops, and all its
+jobs are run again. Not tried on the real receiver yet: the parts were, on a throw-away app, on 28 December 2026.
 
 The address that starts the Logic App carries a signature. Whoever has it can only switch the API off. It is in the state and in
 the action group, which this repo's identities that look and deploy can read, and nobody else's.

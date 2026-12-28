@@ -49,6 +49,20 @@ override_resource {
 }
 
 override_resource {
+  target = azurerm_user_assigned_identity.undo
+  values = {
+    id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-github-bootstrap/providers/Microsoft.ManagedIdentity/userAssignedIdentities/undo"
+    principal_id = "00000000-0000-0000-0000-000000000019"
+    client_id    = "00000000-0000-0000-0000-00000000001a"
+  }
+}
+
+override_resource {
+  target = azurerm_role_definition.undo
+  values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-00000000001b" }
+}
+
+override_resource {
   target = azurerm_user_assigned_identity.live_stop
   values = {
     id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
@@ -363,8 +377,8 @@ run "cost" {
 
   # Nothing else may hold the cost role or stand in its place.
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 17
-    error_message = "cost.json holds one subject, and the subscription trusts that one, the live feed's and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 18
+    error_message = "cost.json holds one subject, and the subscription trusts that one, the live feed's, the undo's and the 15."
   }
 }
 
@@ -424,15 +438,15 @@ run "github_secrets" {
           }
           production      = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.ci["${repo}/apply"].client_id }
           nightly-destroy = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.ci["${repo}/destroy"].client_id }
-        }, repo == "cloud-labs" ? { cost = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.cost.client_id }, live = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.live.client_id } } : {})
+        }, repo == "cloud-labs" ? { cost = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.cost.client_id }, live = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.live.client_id }, undo = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.undo.client_id } } : {})
       }
     }
-    error_message = "Each environment must get its own identity, other jobs the plan identity, and only cloud-labs the cost and live identities."
+    error_message = "Each environment must get its own identity, other jobs the plan identity, and only cloud-labs the cost, live and undo identities."
   }
 
   assert {
-    condition     = length(distinct(concat([for identity in azurerm_user_assigned_identity.ci : identity.client_id], [azurerm_user_assigned_identity.cost.client_id, azurerm_user_assigned_identity.live.client_id]))) == 17
-    error_message = "The comparison above needs 17 different identities."
+    condition     = length(distinct(concat([for identity in azurerm_user_assigned_identity.ci : identity.client_id], [azurerm_user_assigned_identity.cost.client_id, azurerm_user_assigned_identity.live.client_id, azurerm_user_assigned_identity.undo.client_id]))) == 18
+    error_message = "The comparison above needs 18 different identities."
   }
 }
 
@@ -517,5 +531,42 @@ run "rejects_wildcard_extras" {
   variables {
     plan_extra    = ["Microsoft.Web/*"]
     destroy_extra = ["Microsoft.Authorization/roleAssignments/write"]
+  }
+}
+
+# The one identity that changes something here and that nobody approves.
+run "undo" {
+  command = apply
+
+  assert {
+    condition = (
+      azurerm_federated_identity_credential.undo.subject == "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:undo:ref:refs/heads/main"
+      && azurerm_federated_identity_credential.undo.user_assigned_identity_id == azurerm_user_assigned_identity.undo.id
+      && azurerm_user_assigned_identity.undo.resource_group_name == "rg-github-bootstrap"
+      && jsondecode(file("../undo.json")) == { cloud-labs = { undo = azurerm_federated_identity_credential.undo.subject } }
+      && contains(output.trusted_subjects, azurerm_federated_identity_credential.undo.subject)
+    )
+    error_message = "The undo's identity trusts one literal subject, and lies where no deploy can hand it on."
+  }
+
+  # Word for word: with the right to switch a version off, or to write, it could do more than go back.
+  assert {
+    condition = (
+      toset(azurerm_role_definition.undo.permissions[0].actions) == toset(["Microsoft.App/containerApps/read", "Microsoft.App/containerApps/revisions/read", "Microsoft.App/containerApps/revisions/activate/action"])
+      && azurerm_role_definition.undo.assignable_scopes == tolist([azurerm_resource_group.live.id])
+      && azurerm_role_assignment.undo.scope == azurerm_resource_group.live.id
+      && azurerm_role_assignment.undo.role_definition_id == azurerm_role_definition.undo.role_definition_resource_id
+      && azurerm_role_assignment.undo.principal_id == azurerm_user_assigned_identity.undo.principal_id
+    )
+    error_message = "The undo may read the app and its versions and switch an earlier one on, in the live feed's group, and nothing else."
+  }
+
+  assert {
+    condition = length([
+      for a in concat(values(azurerm_role_assignment.plan), values(azurerm_role_assignment.apply), values(azurerm_role_assignment.apply_grants), values(azurerm_role_assignment.apply_register), values(azurerm_role_assignment.apply_extra), values(azurerm_role_assignment.destroy), values(azurerm_role_assignment.state),
+      [azurerm_role_assignment.census, azurerm_role_assignment.cost, azurerm_role_assignment.live, azurerm_role_assignment.live_grants, azurerm_role_assignment.live_register, azurerm_role_assignment.live_state, azurerm_role_assignment.live_look, azurerm_role_assignment.live_look_state, azurerm_role_assignment.live_stop]) :
+      a if a.principal_id == azurerm_user_assigned_identity.undo.principal_id || a.role_definition_id == azurerm_role_definition.undo.role_definition_resource_id
+    ]) == 0
+    error_message = "The undo's identity has its own role and no other, and nobody else has that role."
   }
 }
