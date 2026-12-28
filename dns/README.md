@@ -3,7 +3,7 @@
 The owner's domain, `oplf.dev`, is registered with Cloudflare's registrar, and its zone is on Cloudflare's DNS. This folder holds
 what is in the zone and two looks at it. The domain stands in [names.json](names.json) and as the stack's default; a test keeps
 the two the same. The copies are at `aws.`, `azure.` and `gcp.oplf.dev`; the front door is the apex, `oplf.dev`, proxied through
-Cloudflare to one of them ([below](#the-front-door)).
+Cloudflare to one of them ([below](#the-front-door)). `www.oplf.dev` sends everyone to the apex ([below](#www)).
 
 The stack is applied by the workflow dns ([.github/workflows/dns.yml](../.github/workflows/dns.yml)): after a push to `main`
 that changes `dns/`, or a run started by hand, the apply waits for the owner's approval, and each day the look runs alone.
@@ -16,10 +16,11 @@ which the owner copies there unchanged. The front door is made only while the re
 |---|---|
 | DNSSEC | On. The registrar is Cloudflare's own, so it puts the DS record at the registry by itself |
 | Always HTTPS, TLS 1.2 at least, SSL Full (strict) | Zone settings. They hold only for what Cloudflare itself serves, the proxied apex: from Cloudflare to a copy only over HTTPS, to a certificate valid for the apex. For each copy's own name it is its own cloud's settings that count (see the site's deploys) |
-| Cloudflare's own certificate (Universal SSL) | On only while there is a front door, for the proxied apex; on the free plan it covers the apex and `*.oplf.dev`. While it is on, Cloudflare adds CAA records for its own CAs, wildcards too, that do not show in its API: names.json lists them (`caa_cloudflare`) |
+| Cloudflare's own certificate (Universal SSL) | On only while there is a front door, for the proxied apex and `www`; on the free plan it covers the apex and `*.oplf.dev`. While it is on, Cloudflare adds CAA records for its own CAs, wildcards too, that do not show in its API: names.json lists them (`caa_cloudflare`) |
 | Proofs | The records that a cloud asks for to prove the name is the owner's, at first and at each renewal: ACM's CNAME under `aws.`, Azure's TXT at `_dnsauth.azure.`, the TXT of a certificate's challenge (the variable `proofs`). Never at a copy's own name |
 | CAA | Only the CAs that the three clouds' own certificates come from may issue for the domain and every name under it, and none may issue a wildcard. While there is a front door, Cloudflare's own CAs may issue too, wildcards included: [names.json](names.json) |
 | The front door | The apex, proxied: a CNAME to the copy on AWS once DNS_FRONT names a front; a cache rule, the free plan's one rate rule, Bot Fight Mode (off until the owner decides); and, once names.json takes it, Cloudflare's load balancer (below) |
+| `www.` | With a front door only: a proxied AAAA record at `100::`, which leads nowhere, and one redirect rule ([below](#www)) |
 | `aws.`, `azure.`, `gcp.` | A name for each copy of the site, made only once the copy answers for it (the variable `copies`), but for `gcp.`, whose record is Firebase's proof (below). Not proxied, so each cloud serves its own certificate |
 
 | CAA | For | Source |
@@ -105,9 +106,19 @@ header, the SNI or the resolved name in an Origin Rule is for Enterprise plans o
   docs say a monitor takes its SNI from its Host, but not what visitors' requests take, so the monitor could pass while
   visitors sent to Azure or Google fail. Before the balancer is turned on, the owner tests it once (below).
 
+### www
+
+`https://www.oplf.dev/any/path?any=query` answers with a permanent redirect (301) to `https://oplf.dev/any/path?any=query`,
+whichever copy is the front. Cloudflare answers it itself and asks no copy: a redirect rule of the free plan, one of 10
+([Cloudflare](https://developers.cloudflare.com/rules/url-forwarding/)). The record only brings the request there: proxied, at
+`100::`, an address kept for discarding, so nobody can claim it. Cloudflare's own certificate covers it (the apex and
+`*.oplf.dev`, [Cloudflare](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/)). A plain
+`http://www.` ends at the same place. Free. It stands only while DNS_FRONT names a front. It needs one new right on each token,
+Single Redirect ([below](#the-token)).
+
 ### The rules
 
-They hold for the apex only. The copies stay reachable at their own names and their clouds' hosts, under their clouds' rules.
+The cache and the rate rule hold for the apex only. The copies stay reachable at their own names and their clouds' hosts, under their clouds' rules.
 
 - **Cache**: Cloudflare keeps nothing at the apex but the build's hashed files under `/_astro/` (`front.kept`), whose names
   change with their content. On the free plan it keeps an answer 2 hours at least
@@ -129,9 +140,11 @@ They hold for the apex only. The copies stay reachable at their own names and th
 - no-dangling-names, with DNS_FRONT: the apex is exactly a proxied CNAME to the AWS copy's own host; `https://oplf.dev/files.txt`
   is what the front copy serves at its cloud's own address; and its copy header (`front.copy_header`, which every copy sends
   with its own name) names the front copy. With the balancer either copy may answer, and the look says which. An answer
-  without the header, or from Cloudflare's cache, is red. The zone's Worker routes are exactly the stack's: the apex to
+  without the header, or from Cloudflare's cache, is red. www is exactly the stack's proxied record and answers a path with a query
+  with 301 to the same on the apex. The zone's Worker routes are exactly the stack's: the apex to
   the front's Worker while Azure or Google is the front without the balancer, none otherwise. Without DNS_FRONT, any record at the apex is red.
-- The daily look: the apex answers its page with 200 through Cloudflare, with HSTS for a year; with the balancer, each pool is
+- The daily look: the apex answers its page with 200 through Cloudflare, with HSTS for a year; `www` redirects as above; with the
+  balancer, each pool is
   healthy in every region its monitor checks from. CAA: ours, and Cloudflare's own only while there is a front door.
 
 ### The manual flip, as a drill
@@ -260,7 +273,8 @@ name.
 ## The token
 
 Cloudflare's token for the stack may only do this. For this one zone: Zone Read, DNS Edit (records and DNSSEC), Zone Settings
-Edit (always HTTPS, TLS, SSL), SSL and Certificates Edit (Universal SSL), Cache Rules Edit, Zone WAF Edit (the rate rule), Bot
+Edit (always HTTPS, TLS, SSL), SSL and Certificates Edit (Universal SSL), Cache Rules Edit, Zone WAF Edit (the rate rule), Single
+Redirect Edit (the redirect of www), Bot
 Management Edit (to hold Bot Fight Mode off), Workers Routes Edit (the Worker's route) and, once the balancer is taken, Load
 Balancers Edit. For the zone's account: Workers Scripts Edit (the Workers), and, once the balancer is taken, Load Balancing:
 Monitors and Pools Edit. Workers Scripts Edit reaches every Worker of the account, not only these: there are no others today,

@@ -312,7 +312,7 @@ export const en: SiteWords = {
     table: { caption: (since) => `Real troubles seen since ${since}. Rehearsals are not in these numbers.`, trouble: "Trouble", seen: "Seen", alone: "Repaired by itself", not: "Not by itself", open: "Still open", nothing: "Nothing seen yet." },
     rows: {
       release: { name: "Bad releases of a receiver", about: (since) => `A new version that did not work after its deploy. Counted on AWS since the undo went in, ${since}, and on any cloud where the watcher opens an issue about it.` },
-      lost: { name: "Lost events", about: "News from GitHub that a receiver did not store. On Azure the check cannot see a run that has dropped off the receiver's public list." },
+      lost: { name: "Lost events", about: "News from GitHub that a receiver did not store." },
       packages: { name: "Package notices", about: "A security notice about a package of the site that nobody had looked at." },
       other: { name: "Other red checks and waits", about: "A check that failed or did not run, or something that waited more than a day for a person." },
       code: { name: "Errors in the receivers' code", about: "Not counted yet. Nothing here writes a fix for them." },

@@ -1,9 +1,10 @@
 """The domain's daily look, as any visitor's resolver and browser see it, and of Cloudflare's only when a record was made. Red
-unless all three hold, each by two resolvers of two companies:
+unless all of these hold, each by two resolvers of two companies:
 
 - DNSSEC: the registry holds a DS record for the domain, and the domain's own answers are validated (the flag AD).
 - CAA: exactly the records that the stack makes, and, while there is a front door, those that Cloudflare adds for its edge
   certificate's CAs (names.json's caa_cloudflare, which its API does not show). One more or one fewer is red.
+- www (with a front door): it answers with a permanent redirect to the same path and query on the apex.
 - HSTS: every copy's name answers https://NAME/ with Strict-Transport-Security for at least a year (names.json). With no copy
   named yet this is red too: a look that checked nothing does not say green.
 - The front door (DNS_FRONT): the apex answers its page with 200 through Cloudflare, with HSTS for a year (which copy answered
@@ -23,7 +24,7 @@ import os
 import re
 import sys
 
-from zone import NAMES, Red, caa, challenged, cloudflare, cloudflare_one, fetch, front_of, proving, resolve, served_caa, when, zone
+from zone import NAMES, Red, caa, challenged, cloudflare, cloudflare_one, fetch, front_of, proving, resolve, served_caa, when, www_redirect, zone
 
 
 def dnssec(domain, get):
@@ -86,6 +87,12 @@ def front_door(domain, front, get):
     return []
 
 
+def www(domain, front, get):
+    """www, which there is only with a front door."""
+    why = www_redirect(domain, get) if front else None
+    return [f"www: {why}."] if why else []
+
+
 def pools(domain, token, get):
     """Each pool of the balancer, healthy as Cloudflare's monitor sees it in every region it checks from."""
     if not NAMES["front"]["balancer"]:
@@ -123,13 +130,13 @@ def main(env=os.environ, get=fetch, now=None):
         token = env.get("CLOUDFLARE_API_TOKEN", "")
         waiting = proving(domain, token, copies, now or datetime.datetime.now(datetime.timezone.utc), get)
         problems = dnssec(domain, get) + caa_records(domain, get, front) + hsts(domain, copies, get, waiting)
-        problems += front_door(domain, front, get) + pools(domain, token, get)
+        problems += front_door(domain, front, get) + www(domain, front, get) + pools(domain, token, get)
     except Red as red:
         print(f"daily: not checked. {red}")
         return 1
     for problem in problems:
         print(f"daily: {problem}")
-    checked = "DNSSEC, CAA, HSTS and the front door" if front else "DNSSEC, CAA and HSTS (there is no front door)"
+    checked = "DNSSEC, CAA, HSTS, the front door and www" if front else "DNSSEC, CAA and HSTS (there is no front door)"
     print(f"daily: {checked} {'hold' if not problems else 'do not all hold'}.")
     return 1 if problems else 0
 

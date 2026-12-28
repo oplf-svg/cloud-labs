@@ -241,6 +241,15 @@ class Changes(unittest.TestCase):
         ]})
         self.assertEqual(len(lines), 9)
 
+    def test_www_comes_and_goes_with_the_front_door(self):
+        for action in ("create", "delete"):
+            with self.subTest(action=action):
+                lines = deploy.changes({"resource_changes": [change("cloudflare_dns_record.www[0]", action), change("cloudflare_ruleset.www[0]", action)]})
+                self.assertEqual(lines, [f"{action} cloudflare_dns_record.www[0]", f"{action} cloudflare_ruleset.www[0]"])
+        for address in ("cloudflare_dns_record.www[1]", "cloudflare_ruleset.www", "cloudflare_ruleset.other[0]"):
+            with self.subTest(address=address), self.assertRaises(deploy.Stop):
+                deploy.changes({"resource_changes": [change(address, "create")]})
+
     def test_an_import_stops(self):
         imported = change("cloudflare_dns_record.caa_no_wildcard", "no-op")
         imported["change"]["importing"] = {"id": "x"}
