@@ -5,7 +5,9 @@ import Page from "../../layouts/Page.astro";
 import { showcaseUntil } from "../../pictures/pictures.ts";
 import { day, everyLang, to } from "../../text/paths.ts";
 import { WORDS } from "../../text/recordings.ts";
-import { COUNTED, REHEARSED, REPAIRS, ROWS_SHOWN, cellsOf } from "../../text/repairs.ts";
+import { COUNTED, REHEARSED, REPAIRS, ROWS_SHOWN, UNDOS, cellsOf, nameOf } from "../../text/repairs.ts";
+import { named } from "../../text/clouds.ts";
+import { names } from "../../text/stage.ts";
 import type { Lang } from "../../text/types.ts";
 import { colon } from "../../text/typeset.ts";
 
@@ -14,6 +16,8 @@ const { lang } = Astro.props as { lang: Lang };
 const words = WORDS[lang].handsoff;
 const COLUMNS = ["seen", "alone", "not", "open"] as const;
 const byHand = REPAIRS.issues.filter((issue) => issue.opener?.byHand).length;
+const CLOUDS = Object.keys(UNDOS) as (keyof typeof UNDOS)[];
+const since = names(CLOUDS, CLOUDS.map((id) => ({ id, name: `${nameOf(id)} (${day(lang, REPAIRS.undoSince[id])})`, counts: true })), lang);
 const FILES = "https://github.com/oplf-svg/cloud-labs/blob/main";
 ---
 
@@ -35,7 +39,7 @@ const FILES = "https://github.com/oplf-svg/cloud-labs/blob/main";
           const name = words.rows[row].name;
           return (
             <tr data-row={row}>
-              <th scope="row">{name}<span class="about">{row === "release" ? words.rows.release.about(day(lang, REPAIRS.undoSince)) : words.rows[row].about}</span>{cells.seen.length === 0 && <span class="about">{words.table.nothing}</span>}</th>
+              <th scope="row">{name}<span class="about">{row === "release" ? words.rows.release.about(since) : words.rows[row].about}</span>{cells.seen.length === 0 && <span class="about">{words.table.nothing}</span>}</th>
               {COLUMNS.map((column) => (
                 <td class="num big" data-label={words.table[column]} data-column={column}>
                   {cells[column].length === 0 ? "0" : <a href={cells[column].length === 1 ? cells[column][0]!.url : "#behind"} aria-label={`${cells[column].length}${colon(lang)}${name}, ${words.table[column]}`}>{cells[column].length}</a>}
@@ -63,7 +67,7 @@ const FILES = "https://github.com/oplf-svg/cloud-labs/blob/main";
         </ul>
       )}
       <p><a href="https://github.com/oplf-svg/cloud-labs/issues?q=is%3Aissue+author%3Aapp%2Foplf-svg-repair">{words.behind.issues}</a></p>
-      <p><a href="https://github.com/oplf-svg/cloud-labs/actions/workflows/live-aws.yml">{words.behind.runs}</a></p>
+      {CLOUDS.map((cloud) => <p><a href={`https://github.com/oplf-svg/cloud-labs/actions/workflows/${UNDOS[cloud]}.yml`}>{words.behind.runsOn(nameOf(cloud))}</a></p>)}
     </div>
   </Part>
   <Part id="rehearsals" title={words.rehearsals.title}>
@@ -73,11 +77,11 @@ const FILES = "https://github.com/oplf-svg/cloud-labs/blob/main";
       <ul id="rehearsed">
         {REHEARSED.map((one) => (
           <li>
-            <strong>{day(lang, one.opened)}{colon(lang)}{one.rehearsal ? words.rehearsals.numbered(one.rehearsal.number) : words.rehearsals.title}.</strong>
+            <strong>{day(lang, one.opened)}{colon(lang)}<CloudText text={one.rehearsal && one.cloud ? words.rehearsals.numbered(one.rehearsal.number, nameOf(one.cloud)) : words.rehearsals.title} />.</strong>
             {one.rehearsal && <> {words.rehearsals.fails[one.rehearsal.fails]}</>}
             {" "}{one.rehearsal?.seconds != null ? words.rehearsals.after(one.rehearsal.seconds) : words.rehearsals.not}
-            {one.rehearsal?.approved.includes("live-aws") && <> {words.rehearsals.approved}</>}
-            {one.run !== null && <> <a href={one.url} aria-label={`${words.rehearsals.run}${colon(lang)}${day(lang, one.opened)}, ${one.rehearsal?.number}`}>{words.rehearsals.run}</a></>}
+            {one.cloud && one.rehearsal?.approved.includes(UNDOS[one.cloud]) && <> {words.rehearsals.approved}</>}
+            {one.run !== null && <> <a href={one.url} aria-label={`${words.rehearsals.run}${colon(lang)}${day(lang, one.opened)}, ${one.cloud ? nameOf(one.cloud) : ""} ${one.rehearsal?.number}`}>{words.rehearsals.run}</a></>}
             {one.issue && <> <a href={one.issue}>{words.rehearsals.issue}</a></>}
           </li>
         ))}
@@ -87,9 +91,10 @@ const FILES = "https://github.com/oplf-svg/cloud-labs/blob/main";
   </Part>
   <Part id="undo" title={words.undo.title}>
     <div class="prose">
+      <p><CloudText text={words.undo.has(named(CLOUDS, lang))} /></p>
       {words.undo.text.map((text) => <p><CloudText text={text} /></p>)}
       <p><CloudText text={words.undo.google(day(lang, showcaseUntil()))} /></p>
-      <p><a href={`${FILES}/live-aws/README.md#undo`}>live-aws/README.md</a></p>
+      {CLOUDS.map((cloud) => <p><a href={`${FILES}/${UNDOS[cloud]}/README.md#undo`}>{`${UNDOS[cloud]}/README.md`}</a></p>)}
     </div>
   </Part>
   <Part id="person" title={words.person.title}>

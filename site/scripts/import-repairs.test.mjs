@@ -14,12 +14,12 @@ const issue = (number, kind, extra = {}) => ({
   ...extra,
 });
 const run = (id, extra = {}) => ({ id, event: "push", head_branch: "main", status: "completed", run_attempt: 1, created_at: "2026-12-26T01:00:00Z", run_started_at: "2026-12-26T01:00:00Z", head_sha: "b".repeat(40), ...extra });
-const job = (name, conclusion = "success", at = "2026-12-26T01:10:00Z") => ({ name, conclusion, completed_at: at, steps: conclusion === "skipped" ? [] : [{}] });
+const job = (name, conclusion = "success", at = "2026-12-26T01:10:00Z") => ({ name, conclusion, completed_at: at, steps: ["skipped", "cancelled"].includes(conclusion) ? [] : [{}] });
 const GREEN = [job("deploy"), job("arrived"), job("undo"), job("probe-again", "skipped"), job("arrived-again", "skipped")];
 const UNDONE = [job("deploy"), job("arrived", "failure", "2026-12-26T01:14:00Z"), job("undo", "success", "2026-12-26T01:14:19Z"), job("probe-again"), job("arrived-again")];
 
 /** GitHub's public API, as far as the importer asks it. */
-function stand({ issues = [], timelines = {}, runs = [], jobs = {}, rehearsal, approvals = [{ state: "approved", environments: [{ name: "live-aws" }], user: PERSON }], watch = [] } = {}) {
+function stand({ issues = [], timelines = {}, runs = [], azure = [], jobs = {}, rehearsal, approvals = [{ state: "approved", environments: [{ name: "live-aws" }], user: PERSON }], watch = [] } = {}) {
   const asked = [];
   const ask = async (path) => {
     asked.push(path);
@@ -28,9 +28,10 @@ function stand({ issues = [], timelines = {}, runs = [], jobs = {}, rehearsal, a
     if (number) return timelines[number[1]] ?? [{ event: "closed", actor: APP }];
     if (path.startsWith("/actions/workflows/watch.yml/")) return { workflow_runs: watch };
     if (path.startsWith("/actions/workflows/live-aws.yml/")) return { workflow_runs: path.endsWith("page=1") ? runs : [] };
+    if (path.startsWith("/actions/workflows/live.yml/")) return { workflow_runs: path.endsWith("page=1") ? azure : [] };
     const attempt = /^\/actions\/runs\/(\d+)\/attempts\/\d+\/jobs/.exec(path);
     if (attempt) return { jobs: jobs[attempt[1]] ?? GREEN };
-    if (path.startsWith("/contents/live-aws/live-aws.json?")) return { content: Buffer.from(JSON.stringify({ image: { digest: DIGEST }, rehearsal })).toString("base64") };
+    if (/^\/contents\/(?:live-aws\/live-aws|live\/live)\.json\?/.test(path)) return { content: Buffer.from(JSON.stringify({ image: { digest: DIGEST }, rehearsal })).toString("base64") };
     if (path.endsWith("/approvals")) return approvals;
     throw new Error(`not asked for in a test: ${path}`);
   };
@@ -42,7 +43,7 @@ describe("the importer of what was put right", () => {
     const other = issue(2, "lost-events", { user: { ...PERSON, login: "oplf-svg-repair[bot]" } });
     const file = await collect(stand({ issues: [issue(1, "lost-events"), other, issue(3, "lost-events", { pull_request: {} })] }), undefined, NOW);
     expect(file.issues.map(({ number }) => number)).toEqual([1]);
-    expect(file.entries).toEqual([{ row: "lost", kind: "lost-events", opened: "2026-12-26T01:00:00Z", closed: "2026-12-26T02:00:00Z", by: "not", url: `${HOME}/issues/1`, issue: `${HOME}/issues/1`, run: null, rehearsal: null }]);
+    expect(file.entries).toEqual([{ row: "lost", kind: "lost-events", opened: "2026-12-26T01:00:00Z", closed: "2026-12-26T02:00:00Z", by: "not", url: `${HOME}/issues/1`, issue: `${HOME}/issues/1`, run: null, cloud: null, rehearsal: null }]);
     expect(file.until).toBe("2026-12-28T00:00:00Z");
   });
 
@@ -75,6 +76,22 @@ describe("the importer of what was put right", () => {
     expect(made.entries).toHaveLength(1);
   });
 
+  it("counts the undo on Azure as well, from its own file and only since it went in", async () => {
+    const later = { created_at: "2026-12-28T19:00:00Z", run_started_at: "2026-12-28T19:00:00Z" };
+    const ask = stand({ azure: [run(950, later), run(949, { created_at: "2026-12-28T18:00:00Z" })], jobs: { 950: UNDONE }, rehearsal: { number: 1, digest: DIGEST }, approvals: [{ state: "approved", environments: [{ name: "live" }], user: PERSON }] });
+    const file = await collect(ask, undefined, NOW);
+    expect(file.entries).toMatchObject([{ row: "rehearsal", cloud: "azure", by: "alone", run: 950, rehearsal: { number: 1, approved: ["live"], seconds: 19 } }]);
+    expect(file.entries).toHaveLength(1);
+    expect(ask.asked.filter((path) => path.startsWith("/contents/"))).toEqual([`/contents/live/live.json?ref=${"b".repeat(40)}`]);
+  });
+
+  it("does not take an issue about one cloud for the undo on the other", async () => {
+    const about = issue(1, "undone", { of: 999, created_at: "2026-12-29T03:00:00Z", body: `<!-- watch undone|live|look|0 since 2026-12-29T01:00:00Z said 2026-12-29 -->\nWords.\n\n- ${HOME}/actions/runs/999\n` });
+    const later = { created_at: "2026-12-28T19:00:00Z", run_started_at: "2026-12-28T19:00:00Z" };
+    const file = await collect(stand({ runs: [run(900)], azure: [run(950, later)], jobs: { 900: UNDONE, 950: UNDONE }, issues: [about] }), undefined, NOW);
+    expect(file.entries.map(({ cloud, issue: told }) => [cloud, told])).toEqual([["aws", `${HOME}/issues/1`], ["azure", `${HOME}/issues/1`]].map(([cloud, told]) => [cloud, cloud === "azure" ? told : null]));
+  });
+
   it("keeps a run on file that GitHub no longer lists", async () => {
     const first = await collect(stand({ runs: [run(900)], jobs: { 900: UNDONE } }), undefined, NOW);
     expect((await collect(stand(), first, NOW)).entries).toEqual(first.entries);
@@ -84,6 +101,15 @@ describe("the importer of what was put right", () => {
     expect((await collect(stand({ runs: [run(900)] }), undefined, NOW)).entries).toEqual([]);
     const failed = [job("deploy", "failure"), job("undo", "failure"), job("probe-again", "skipped")];
     expect((await collect(stand({ runs: [run(900)], jobs: { 900: failed } }), undefined, NOW)).entries).toMatchObject([{ row: "release", by: "not" }]);
+  });
+
+  it("counts nothing for a run that was cancelled while it waited for a person", async () => {
+    const cancelled = ["deploy", "probe", "arrived", "undo", "probe-again", "arrived-again"].map((name) => job(name, "cancelled"));
+    for (const where of ["runs", "azure"]) {
+      const file = await collect(stand({ [where]: [run(900, { created_at: "2026-12-28T19:00:00Z" })], jobs: { 900: cancelled } }), undefined, NOW);
+      expect(file.attempts).toMatchObject([{ deployed: false, undone: false, undoFailed: false }]);
+      expect(file.entries).toEqual([]);
+    }
   });
 
   it("tells a rehearsal by the file in the run's own commit, and counts it apart", async () => {

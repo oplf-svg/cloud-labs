@@ -311,7 +311,7 @@ export const es: SiteWords = {
     asOf: (day) => `Cifras al ${day}, leídas de las respuestas públicas de GitHub. Toda cifra mayor que cero es un enlace.`,
     table: { caption: (since) => `Problemas reales vistos desde el ${since}. Los ensayos no están en estas cifras.`, trouble: "Problema", seen: "Vistos", alone: "Reparados solos", not: "No solos", open: "Aún abiertos", nothing: "Todavía no se ha visto ninguno." },
     rows: {
-      release: { name: "Versiones malas de un receptor", about: (since) => `Una versión nueva que no funcionó después de su despliegue. Se cuentan en AWS desde que existe la marcha atrás, el ${since}, y en cualquier nube donde el vigilante abra un issue sobre ello.` },
+      release: { name: "Versiones malas de un receptor", about: (where) => `Una versión nueva que no funcionó después de su despliegue. Se cuentan donde un receptor tiene marcha atrás, desde el día en que se puso: ${where}. Se cuentan también en cualquier nube donde el vigilante abra un issue sobre ello.` },
       lost: { name: "Eventos perdidos", about: "Noticias de GitHub que un receptor no guardó." },
       packages: { name: "Avisos sobre paquetes", about: "Un aviso de seguridad sobre un paquete del sitio que nadie había mirado." },
       other: { name: "Otras comprobaciones en rojo y esperas", about: "Una comprobación que falló o no corrió, o algo que esperó más de un día a una persona." },
@@ -322,20 +322,20 @@ export const es: SiteWords = {
       title: "Detrás de las cifras",
       none: "Todavía no hay nada real que listar.",
       kinds: {
-        release: "Una versión del receptor de AWS", "lost-events": "Se perdieron eventos, o no se pudo comprobar", "package-notice": "Un aviso de seguridad nuevo sobre un paquete", "not-arrived": "Lo que envía GitHub no llegó después de un despliegue", undone: "Se deshizo una versión mala, y el código aún la nombra", "undo-failed": "La marcha atrás no funcionó",
+        release: "Una versión de un receptor", "lost-events": "Se perdieron eventos, o no se pudo comprobar", "package-notice": "Un aviso de seguridad nuevo sobre un paquete", "not-arrived": "Lo que envía GitHub no llegó después de un despliegue", undone: "Se deshizo una versión mala, y el código aún la nombra", "undo-failed": "La marcha atrás no funcionó",
         "live-differs": "Lo publicado no era lo que decía el código", "once-broken": "Una entrega no se contó exactamente una vez", "firewall-open": "El firewall de una base de datos dejaba pasar demasiado", "zone-wrong": "Una comprobación del dominio no se cumplió", "waits-for-owner": "Algo esperaba al propietario", "did-not-run": "Una comprobación no corrió a tiempo", unknown: "Una ejecución en rojo que el vigilante no conoce",
       },
       states: { alone: "reparado solo", not: "no reparado solo", open: "aún abierto" },
       open: "Abrir en GitHub",
       issues: "Todos los issues que ha abierto el vigilante",
-      runs: "Las ejecuciones del despliegue en AWS, en GitHub",
+      runsOn: (cloud) => `Las ejecuciones del despliegue en ${cloud}, en GitHub`,
     },
     rehearsals: {
       title: "Ensayos, contados aparte",
       lead: "Un ensayo lo ordena una persona, con un fallo inventado, para ver si la marcha atrás funciona. No es un fallo real, y no está en ninguna cifra de arriba.",
-      count: "Ensayos de la marcha atrás en AWS",
+      count: "Ensayos de la marcha atrás",
       alone: "Deshechos solos",
-      numbered: (n) => `Ensayo ${n}`,
+      numbered: (n, cloud) => `Ensayo ${n} en ${cloud}`,
       fails: { arrival: "Se ordenó que fallara la prueba de llegada. Tarda diez minutos en fallar, y la versión nueva respondió todo ese tiempo.", deploy: "Se ordenó que fallara el despliegue." },
       after: (seconds) => `La marcha atrás volvió a poner la versión anterior, y había terminado ${seconds} segundos después del fallo. No se pidió ninguna aprobación para la marcha atrás.`,
       not: "No consta que la marcha atrás lo hiciera sola.",
@@ -346,11 +346,12 @@ export const es: SiteWords = {
     undo: {
       title: "Cómo se deshace una versión mala",
       text: [
-        "Después de cada despliegue del receptor en AWS, la ejecución comprueba la versión nueva. Pregunta al receptor como lo haría un extraño, e inicia un workflow diminuto para ver que llega la noticia que GitHub envía sobre él.",
-        "Si los extraños reciben una respuesta errónea tres veces seguidas, o las noticias de GitHub llegaban a este receptor justo antes del despliegue y después solo llegan al de otra nube, AWS vuelve a la versión que respondía antes de este despliegue. Ninguna persona aprueba ese paso.",
-        "En caso de duda no hace nada. En cualquier caso la ejecución queda en rojo, y después una persona tiene que corregir el código.",
-        "Funciona mientras el propietario la tiene encendida. Ningún otro receptor tiene marcha atrás.",
+        "Después de cada despliegue de un receptor que tiene marcha atrás, la ejecución comprueba la versión nueva. Pregunta al receptor como lo haría un extraño, e inicia un workflow diminuto para ver que llega la noticia que GitHub envía sobre él.",
+        "Si los extraños reciben una respuesta errónea tres veces seguidas, o las noticias de GitHub llegaban a este receptor justo antes del despliegue y después solo llegan al de otra nube, se vuelve a poner la versión que respondía antes de este despliegue. Ninguna persona aprueba ese paso.",
+        "En Azure solo vuelve atrás si las dos versiones trabajan con las mismas tablas de la base de datos. En caso de duda no hace nada. En cualquier caso la ejecución queda en rojo, y después una persona tiene que corregir el código.",
+        "Funciona mientras el propietario la tiene encendida. El receptor de Google no tiene marcha atrás.",
       ],
+      has: (clouds) => `Receptores con marcha atrás hoy: ${clouds}.`,
       google: (day) => `El receptor de Google se borra a más tardar el ${day}. Desde entonces hay una nube menos.`,
     },
     person: {
@@ -367,7 +368,7 @@ export const es: SiteWords = {
     counted: {
       title: "Cómo se cuenta",
       list: [
-        "Los problemas salen de los issues que abre el vigilante, como una app propia, y, para la marcha atrás, de las ejecuciones del despliegue en AWS. Cualquiera puede leerlos.",
+        "Los problemas salen de los issues que abre el vigilante, como una app propia, y, para la marcha atrás, de las ejecuciones que despliegan un receptor con marcha atrás. Cualquiera puede leerlos.",
         "Reparado solo significa que un paso del software lo corrigió, que nadie aprobó ese paso y que ninguna persona hizo nada en su issue. Hoy solo la marcha atrás puede hacerlo.",
         "No solo significa que no consta ninguna reparación hecha por el software. No dice quién lo terminó, ni si alguien lo hizo.",
         "Un ensayo se distingue por el archivo que lo ordena, tal como estaba en el código de esa ejecución.",

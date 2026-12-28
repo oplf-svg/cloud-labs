@@ -311,7 +311,7 @@ export const fr: SiteWords = {
     asOf: (day) => `Chiffres au ${day}, lus dans les réponses publiques de GitHub. Tout chiffre au-dessus de zéro est un lien.`,
     table: { caption: (since) => `Problèmes réels vus depuis le ${since}. Les essais ne sont pas dans ces chiffres.`, trouble: "Problème", seen: "Vus", alone: "Réparés tout seuls", not: "Pas tout seuls", open: "Encore ouverts", nothing: "Aucun vu pour l'instant." },
     rows: {
-      release: { name: "Mauvaises versions d'un récepteur", about: (since) => `Une nouvelle version qui n'a pas fonctionné après son déploiement. Comptées sur AWS depuis que le retour en arrière existe, le ${since}, et sur tout cloud où le veilleur ouvre une issue à ce sujet.` },
+      release: { name: "Mauvaises versions d'un récepteur", about: (where) => `Une nouvelle version qui n'a pas fonctionné après son déploiement. Comptées là où un récepteur a un retour en arrière, depuis le jour où il a été ajouté : ${where}. Comptées aussi sur tout cloud où le veilleur ouvre une issue à ce sujet.` },
       lost: { name: "Événements perdus", about: "Des nouvelles de GitHub qu'un récepteur n'a pas enregistrées." },
       packages: { name: "Avis sur des paquets", about: "Un avis de sécurité sur un paquet du site que personne n'avait regardé." },
       other: { name: "Autres contrôles en rouge et attentes", about: "Un contrôle qui a échoué ou n'a pas tourné, ou quelque chose qui a attendu une personne plus d'un jour." },
@@ -322,20 +322,20 @@ export const fr: SiteWords = {
       title: "Derrière les chiffres",
       none: "Rien de réel à lister pour l'instant.",
       kinds: {
-        release: "Une version du récepteur sur AWS", "lost-events": "Des événements perdus, ou un contrôle impossible", "package-notice": "Un nouvel avis de sécurité sur un paquet", "not-arrived": "Ce qu'envoie GitHub n'est pas arrivé après un déploiement", undone: "Une mauvaise version a été annulée, et le code la nomme encore", "undo-failed": "Le retour en arrière n'a pas fonctionné",
+        release: "Une version d'un récepteur", "lost-events": "Des événements perdus, ou un contrôle impossible", "package-notice": "Un nouvel avis de sécurité sur un paquet", "not-arrived": "Ce qu'envoie GitHub n'est pas arrivé après un déploiement", undone: "Une mauvaise version a été annulée, et le code la nomme encore", "undo-failed": "Le retour en arrière n'a pas fonctionné",
         "live-differs": "Ce qui était en ligne n'était pas ce que disait le code", "once-broken": "Une livraison n'a pas été comptée exactement une fois", "firewall-open": "Le pare-feu d'une base de données laissait trop passer", "zone-wrong": "Un contrôle du domaine n'a pas tenu", "waits-for-owner": "Quelque chose attendait le propriétaire", "did-not-run": "Un contrôle n'a pas tourné à temps", unknown: "Une exécution en rouge que le veilleur ne connaît pas",
       },
       states: { alone: "réparé tout seul", not: "pas réparé tout seul", open: "encore ouvert" },
       open: "Ouvrir sur GitHub",
       issues: "Toutes les issues que le veilleur a ouvertes",
-      runs: "Les exécutions du déploiement sur AWS, sur GitHub",
+      runsOn: (cloud) => `Les exécutions du déploiement sur ${cloud}, sur GitHub`,
     },
     rehearsals: {
       title: "Les essais, comptés à part",
       lead: "Un essai est ordonné par une personne, avec une panne inventée, pour voir si le retour en arrière fonctionne. Ce n'est pas une vraie panne, et il n'est dans aucun chiffre ci-dessus.",
-      count: "Essais du retour en arrière sur AWS",
+      count: "Essais du retour en arrière",
       alone: "Annulés tout seuls",
-      numbered: (n) => `Essai ${n}`,
+      numbered: (n, cloud) => `Essai ${n} sur ${cloud}`,
       fails: { arrival: "Le test d'arrivée devait échouer, sur ordre. Il met dix minutes à échouer, et la nouvelle version a répondu tout ce temps.", deploy: "Le déploiement devait échouer, sur ordre." },
       after: (seconds) => `Le retour en arrière a remis la version précédente, et avait fini ${seconds} secondes après l'échec. Aucune approbation n'a été demandée pour le retour en arrière.`,
       not: "Rien ne montre que le retour en arrière l'ait fait tout seul.",
@@ -346,11 +346,12 @@ export const fr: SiteWords = {
     undo: {
       title: "Comment une mauvaise version est annulée",
       text: [
-        "Après chaque déploiement du récepteur sur AWS, l'exécution contrôle la nouvelle version. Elle interroge le récepteur comme le ferait un inconnu, et lance un tout petit workflow pour voir que la nouvelle que GitHub envoie à son sujet arrive.",
-        "Si des inconnus reçoivent une mauvaise réponse trois fois de suite, ou si les nouvelles de GitHub arrivaient à ce récepteur juste avant le déploiement et n'arrivent ensuite qu'à celui d'un autre cloud, AWS revient à la version qui répondait avant ce déploiement. Aucune personne n'approuve cette étape.",
-        "En cas de doute, il ne fait rien. Dans les deux cas l'exécution reste en rouge, et une personne doit ensuite corriger le code.",
-        "Il fonctionne tant que le propriétaire l'a activé. Aucun autre récepteur n'a de retour en arrière.",
+        "Après chaque déploiement d'un récepteur qui a un retour en arrière, l'exécution contrôle la nouvelle version. Elle interroge le récepteur comme le ferait un inconnu, et lance un tout petit workflow pour voir que la nouvelle que GitHub envoie à son sujet arrive.",
+        "Si des inconnus reçoivent une mauvaise réponse trois fois de suite, ou si les nouvelles de GitHub arrivaient à ce récepteur juste avant le déploiement et n'arrivent ensuite qu'à celui d'un autre cloud, la version qui répondait avant ce déploiement est remise. Aucune personne n'approuve cette étape.",
+        "Sur Azure, il ne revient en arrière que si les deux versions travaillent avec les mêmes tables de la base de données. En cas de doute, il ne fait rien. Dans les deux cas l'exécution reste en rouge, et une personne doit ensuite corriger le code.",
+        "Il fonctionne tant que le propriétaire l'a activé. Le récepteur sur Google n'a pas de retour en arrière.",
       ],
+      has: (clouds) => `Récepteurs avec retour en arrière aujourd'hui : ${clouds}.`,
       google: (day) => `Le récepteur sur Google est supprimé au plus tard le ${day}. Ensuite il y a un cloud de moins.`,
     },
     person: {
@@ -367,7 +368,7 @@ export const fr: SiteWords = {
     counted: {
       title: "Comment c'est compté",
       list: [
-        "Les problèmes viennent des issues que le veilleur ouvre, en tant qu'app à part, et, pour le retour en arrière, des exécutions du déploiement sur AWS. Tout le monde peut les lire.",
+        "Les problèmes viennent des issues que le veilleur ouvre, en tant qu'app à part, et, pour le retour en arrière, des exécutions qui déploient un récepteur avec retour en arrière. Tout le monde peut les lire.",
         "Réparé tout seul signifie qu'une étape du logiciel l'a corrigé, que personne n'a approuvé cette étape et qu'aucune personne n'a rien fait sur son issue. Aujourd'hui, seul le retour en arrière le peut.",
         "Pas tout seul signifie qu'aucune réparation faite par le logiciel n'est établie. Cela ne dit pas qui y a mis fin, ni si quelqu'un l'a fait.",
         "Un essai se reconnaît au fichier qui l'ordonne, tel qu'il était dans le code de cette exécution.",

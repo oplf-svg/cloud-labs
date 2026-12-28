@@ -144,7 +144,8 @@ that is red and changed nothing blocks nothing. What was undone
 is read from what Azure has switched on and from what the jobs of this workflow did, so if GitHub does not answer, a deploy stops too.
 
 A deploy first waits up to five minutes for another run that has deployed and is still at work. If that one takes longer, the deploy stops, and all its
-jobs are run again. Not tried on the real receiver yet: the parts were, on a throw-away app, on 28 December 2026.
+jobs are run again. Rehearsed on the real receiver on 28 December 2026: the undo switched the version before on again by itself
+([run](https://github.com/oplf-svg/cloud-labs/actions/runs/52372882642)), and the next deploy went on from there.
 
 A rehearsal is a pull request that does nothing but add one more name to `live.json`, with the next number and the digest that `image`
 has there:

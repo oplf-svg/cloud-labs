@@ -75,9 +75,11 @@ const ASKED: Record<string, unknown[][]> = {
   // /hands-off/.
   caption: [["X"]],
   about: [["X"]],
+  runsOn: [["X"]],
   after: [[19]],
-  numbered: [[1]],
+  numbered: [[1, "X"]],
   google: [["X"]],
+  has: [["X"]],
   byHand: [[2, 2]],
 };
 

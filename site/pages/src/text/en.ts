@@ -311,7 +311,7 @@ export const en: SiteWords = {
     asOf: (day) => `Numbers as of ${day}, read from GitHub's public answers. Every number above zero is a link.`,
     table: { caption: (since) => `Real troubles seen since ${since}. Rehearsals are not in these numbers.`, trouble: "Trouble", seen: "Seen", alone: "Repaired by itself", not: "Not by itself", open: "Still open", nothing: "Nothing seen yet." },
     rows: {
-      release: { name: "Bad releases of a receiver", about: (since) => `A new version that did not work after its deploy. Counted on AWS since the undo went in, ${since}, and on any cloud where the watcher opens an issue about it.` },
+      release: { name: "Bad releases of a receiver", about: (where) => `A new version that did not work after its deploy. Counted where a receiver has an undo, since the day it went in: ${where}. Counted as well on any cloud where the watcher opens an issue about it.` },
       lost: { name: "Lost events", about: "News from GitHub that a receiver did not store." },
       packages: { name: "Package notices", about: "A security notice about a package of the site that nobody had looked at." },
       other: { name: "Other red checks and waits", about: "A check that failed or did not run, or something that waited more than a day for a person." },
@@ -322,20 +322,20 @@ export const en: SiteWords = {
       title: "Behind the numbers",
       none: "Nothing real to list yet.",
       kinds: {
-        release: "A release of the AWS receiver", "lost-events": "Events were lost, or could not be checked", "package-notice": "A new security notice about a package", "not-arrived": "What GitHub sends did not arrive after a deploy", undone: "A bad release was undone, and the code still names it", "undo-failed": "Going back did not work",
+        release: "A release of a receiver", "lost-events": "Events were lost, or could not be checked", "package-notice": "A new security notice about a package", "not-arrived": "What GitHub sends did not arrive after a deploy", undone: "A bad release was undone, and the code still names it", "undo-failed": "Going back did not work",
         "live-differs": "What was live was not what the code said", "once-broken": "A delivery was not counted exactly once", "firewall-open": "A database's firewall let in too much", "zone-wrong": "A check of the domain did not hold", "waits-for-owner": "Something waited for the owner", "did-not-run": "A check did not run in time", unknown: "A red run that the watcher does not know",
       },
       states: { alone: "repaired by itself", not: "not repaired by itself", open: "still open" },
       open: "Open on GitHub",
       issues: "All the issues the watcher has opened",
-      runs: "The runs of the AWS deploy on GitHub",
+      runsOn: (cloud) => `The runs of the deploy on ${cloud}, on GitHub`,
     },
     rehearsals: {
       title: "Rehearsals, counted apart",
       lead: "A rehearsal is ordered by a person, with a fault that is made up, to see whether the undo works. It is not a real failure, and it is in no number above.",
-      count: "Rehearsals of the undo on AWS",
+      count: "Rehearsals of the undo",
       alone: "Taken back by itself",
-      numbered: (n) => `Rehearsal ${n}`,
+      numbered: (n, cloud) => `Rehearsal ${n} on ${cloud}`,
       fails: { arrival: "The arrival test was told to fail. It takes ten minutes to fail, and the new version answered all that time.", deploy: "The deploy was told to fail." },
       after: (seconds) => `The undo put the earlier version back, and had finished ${seconds} seconds after the failure. No approval was asked for the undo.`,
       not: "The undo is not shown to have done this by itself.",
@@ -346,11 +346,12 @@ export const en: SiteWords = {
     undo: {
       title: "How a bad release is taken back",
       text: [
-        "After each deploy of the receiver on AWS, the run checks the new version. It asks the receiver as a stranger would, and it starts a tiny workflow to see that GitHub's news of it arrives.",
-        "If strangers get a wrong answer three times in a row, or GitHub's news reached this receiver just before the deploy and afterwards reaches only another cloud's, AWS goes back to the version that answered before this deploy. No person approves that step.",
-        "In doubt it does nothing. Either way the run stays red, and a person then has to put the code right.",
-        "It works while the owner has it switched on. No other receiver has an undo.",
+        "After each deploy of a receiver that has an undo, the run checks the new version. It asks the receiver as a stranger would, and it starts a tiny workflow to see that GitHub's news of it arrives.",
+        "If strangers get a wrong answer three times in a row, or GitHub's news reached this receiver just before the deploy and afterwards reaches only another cloud's, the version that answered before this deploy is put back. No person approves that step.",
+        "On Azure it goes back only if both versions work with the same database tables. In doubt it does nothing. Either way the run stays red, and a person then has to put the code right.",
+        "It works while the owner has it switched on. Google's receiver has no undo.",
       ],
+      has: (clouds) => `Receivers with an undo today: ${clouds}.`,
       google: (day) => `Google's receiver is deleted by ${day}. From then on there is one cloud fewer.`,
     },
     person: {
@@ -367,7 +368,7 @@ export const en: SiteWords = {
     counted: {
       title: "How this is counted",
       list: [
-        "Troubles come from the issues that the watcher opens, as an app of its own, and, for the undo, from the runs of the AWS deploy. Anybody can read them.",
+        "Troubles come from the issues that the watcher opens, as an app of its own, and, for the undo, from the runs that deploy a receiver with an undo. Anybody can read them.",
         "Repaired by itself means that a step of the software put it right, that nobody approved that step, and that no person did anything on its issue. Today only the undo can do that.",
         "Not by itself means that no repair by the software is shown. It does not say who ended it, or whether anybody did.",
         "A rehearsal is told apart by the file that orders it, as it stood in the code of that run.",
