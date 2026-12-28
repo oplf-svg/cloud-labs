@@ -170,7 +170,7 @@ def front_of(env_value, copies):
 
 
 def worker(front):
-    """Whether the stack puts the Worker on the apex: a front that does not answer for the apex, without the balancer."""
+    """Whether the stack puts a Worker's route on the apex: a front that does not answer for the apex, without the balancer."""
     return bool(front) and not NAMES["front"]["balancer"] and front not in NAMES["front"]["apex"]
 
 

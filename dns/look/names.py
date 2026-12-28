@@ -16,12 +16,15 @@ silent failure. So this look reads every record in the zone from Cloudflare and 
 - the front door (DNS_FRONT, the stack's variable `front`) is not a proxied CNAME at the apex to the own host of the copy that
   answers for the apex (names.json's front.apex); or the apex does not serve the front copy's /files.txt through Cloudflare;
   or that answer does not say, in the header every copy sends (front.copy_header), that the front copy gave it (with the
-  balancer, either may). A challenge of Bot Fight Mode is red too: it means the look could not see, never that the apex holds.
+  balancer too: another copy answering means the front copy is being passed over). A challenge of Bot Fight Mode is red too: it means the look could not see, never that the apex holds.
   With no front door, any record at the apex is one the stack does not make;
 - with a front door, www is not the stack's proxied record (names.json's www), or does not answer with a permanent redirect to
   the same path and query on the apex. Without a front door, any record at www is one the stack does not make;
 - the zone's Worker routes are not exactly the stack's: the apex to that copy's Worker (front-door-azure, front-door-gcp) while
-  DNS_FRONT names a copy that does not answer for the apex, without the balancer, and none otherwise.
+  DNS_FRONT names a copy that does not answer for the apex, without the balancer, and none otherwise;
+- once names.json takes the balancer, the zone's load balancers are not exactly the stack's: with a front door one, at the
+  apex, on and proxied, its pools on and in DNS_FRONT's order and the fallback the apex copy's; without, none. A balancer that
+  is gone or off leaves the apex answering from its record, so nothing else would say that failover is gone.
 
 One exception, and it is said on every run: a copy whose record is also its cloud's proof that the name is the owner's
 (Google's: Firebase gives the name a certificate only once the CNAME at the site's web.app host is there) may not answer yet,
@@ -29,8 +32,8 @@ while it points at that home (names.json) and for at most proving_hours after Cl
 be found by both resolvers, and the copy must answer at its home; a name that answers with something else is red at once. After
 the window it is red like any other.
 
-It needs a token that may only read the zone (Zone Read, DNS Read and Workers Routes Read for this zone alone), never the one
-that changes it.
+It needs a token that may only read the zone (Zone Read, DNS Read and Workers Routes Read for this zone alone; with the
+balancer, Load Balancers Read, and Load Balancing: Monitors and Pools Read on the account), never the one that changes it.
 
     CLOUDFLARE_API_TOKEN=…  DNS_COPIES='{"aws": "d….cloudfront.net", "gcp": "….web.app"}'  python3 names.py
 
@@ -44,7 +47,7 @@ import json
 import os
 import sys
 
-from zone import NAMES, Red, apex_cloud, caa, challenged, cloudflare, fetch, front_of, proving_until, resolve, served_by, short, wanted_caa, when, worker, www_redirect, zone_id
+from zone import NAMES, Red, apex_cloud, caa, challenged, cloudflare, fetch, front_of, proving_until, resolve, served_by, short, wanted_caa, when, worker, www_redirect, zone, zone_id
 
 
 def plain(kind, content):
@@ -120,7 +123,7 @@ def answers_as_ours(name, home, get):
 
 def front_door(domain, target, cloud, get):
     """Why the apex does not serve the front copy's /files.txt through Cloudflare, said by that copy itself, or None if it does.
-    With the balancer, the copy that answered is said, and may be the other one."""
+    With the balancer too: another copy answering means the front copy is passed over, which failover would otherwise hide."""
     there = get(f"https://{domain}/files.txt")
     own = get(f"https://{target}/files.txt")
     if challenged(there):
@@ -135,9 +138,7 @@ def front_door(domain, target, cloud, get):
     header = NAMES["front"]["copy_header"]
     if said is None:
         return f"its /files.txt does not say which copy answered ({header}), or came from Cloudflare's cache"
-    if NAMES["front"]["balancer"]:
-        print(f"no-dangling-names: @ was answered by the copy on {said}; the balancer chooses, {cloud} first.")
-    elif said != cloud:
+    if said != cloud:
         return f"it was answered by the copy on {said}, not by the front ({cloud})"
     return None
 
@@ -153,12 +154,42 @@ def routes(domain, zone, token, front, get):
     return None
 
 
+def balancers(domain, token, front, get):
+    """Why the zone's load balancers are not exactly the stack's, or None. Nothing is asked until names.json takes one."""
+    if not NAMES["front"]["balancer"]:
+        return None
+    mine = zone(domain, token, get)
+    found = cloudflare(f"/zones/{mine['id']}/load_balancers", token, get)
+    if len(found) != (1 if front else 0):
+        return f"the zone has {len(found)} load balancer(s) where the stack makes {1 if front else 0}"
+    if not front:
+        return None
+    one = found[0]
+    if str(one.get("name", "")).lower().rstrip(".") != domain:
+        return "the load balancer is not the apex's"
+    if one.get("enabled") is not True or one.get("proxied") is not True:
+        return "the apex's load balancer is off or not proxied, so visitors get the record and nothing fails over"
+    account = (mine.get("account") or {}).get("id")
+    if not account:
+        raise Red("Cloudflare does not say which account the zone is in.")
+    pools = {pool.get("id"): pool for pool in cloudflare(f"/accounts/{account}/load_balancers/pools", token, get)}
+    order = [front] + [cloud for cloud in NAMES["front"]["clouds"] if cloud != front]
+    used = [pools.get(pool) or {} for pool in one.get("default_pools") or []]
+    if [pool.get("name") for pool in used] != [f"front-{cloud}" for cloud in order]:
+        return f"the load balancer's pools are not the stack's in order, {front} first"
+    if (pools.get(one.get("fallback_pool")) or {}).get("name") != f"front-{apex_cloud(front)}":
+        return "the load balancer's fallback is not the pool of the copy that answers for the apex"
+    if not all(pool.get("enabled") is True for pool in used):
+        return "a pool of the load balancer is off"
+    return None
+
+
 def check(domain, token, copies, homes, get=fetch, proofs=None, now=None, front=None):
     """Every problem, one line each, without a secret and without the domain. Red where nothing could be read. A copy that
     is proving is printed here, and is not a problem."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    zone = zone_id(domain, token, get)
-    records = cloudflare(f"/zones/{zone}/dns_records", token, get)
+    zone_of = zone_id(domain, token, get)
+    records = cloudflare(f"/zones/{zone_of}/dns_records", token, get)
     expected, clouds, apex = wanted(domain, copies, proofs, front)
     problems, seen, made, waiting = [], set(), {}, []
     kinds = {}
@@ -211,7 +242,10 @@ def check(domain, token, copies, homes, get=fetch, proofs=None, now=None, front=
         why = www_redirect(domain, get)
         if why:
             problems.append(f"{NAMES['www']['name']}.: {why}.")
-    why = routes(domain, zone, token, front, get)
+    why = balancers(domain, token, front, get)
+    if why:
+        problems.append(f"balancer: {why}.")
+    why = routes(domain, zone_of, token, front, get)
     if why:
         problems.append(f"Worker: {why}.")
     print("no-dangling-names: the zone holds " + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items(), key=str)) or "no record") + ".")

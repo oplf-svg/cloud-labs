@@ -4,8 +4,9 @@
 # flip. The apex's record points only at a copy that answers for the apex itself (names.json's front.apex: AWS). Every other
 # copy (Azure, Google) has a Worker that asks it at its own name, and the front's Worker has the apex's route. All of them
 # stand, so that a flip, even one made by hand in the dashboard while AWS is down, moves only the route. Once the owner has
-# taken Cloudflare's load balancer and names.json says balancer, the balancer takes the apex before the record and no Worker is
-# made: it sends visitors to the front copy first, and to the others in order while it fails its monitor.
+# taken Cloudflare's load balancer and names.json says balancer, the balancer takes the apex before the record and no Worker
+# has a route: it sends visitors to the front copy first, and to the others in order while it fails its monitor. The Workers
+# stand all the same, so that a person can still move the apex by hand if the balancer is wrong, gone or not paid for.
 
 locals {
   front    = local.names.front
@@ -14,8 +15,8 @@ locals {
   order = var.front == "" ? [] : concat([var.front], [for cloud in local.front.clouds : cloud if cloud != var.front])
   # The record's target: the front copy if it answers for the apex, else the first that does (only with the balancer).
   apex = var.front == "" ? "" : (contains(local.front.apex, var.front) ? var.front : local.front.apex[0])
-  # Without the balancer: a Worker for each copy that does not answer for the apex and has a name; the route for the front's.
-  workers = var.front != "" && !local.balanced ? toset([for cloud in keys(local.front.own_name) : cloud if contains(keys(var.copies), cloud)]) : toset([])
+  # A Worker for each copy that does not answer for the apex and has a name; without the balancer, the route for the front's.
+  workers = var.front != "" ? toset([for cloud in keys(local.front.own_name) : cloud if contains(keys(var.copies), cloud)]) : toset([])
   route   = var.front != "" && !local.balanced && !contains(local.front.apex, var.front)
 }
 
@@ -139,20 +140,35 @@ resource "cloudflare_load_balancer_pool" "front" {
   name          = "front-${each.key}"
   monitor       = cloudflare_load_balancer_monitor.files[0].id
   check_regions = local.front.check_regions
+  # Said, so that a pool turned off in the dashboard shows as drift.
+  enabled = true
   origins = [{
     name    = each.key
     address = contains(local.front.apex, each.key) ? var.copies[each.key] : "${local.front.own_name[each.key]}.${var.domain}"
     header  = contains(local.front.apex, each.key) ? null : { host = ["${local.front.own_name[each.key]}.${var.domain}"] }
     enabled = true
   }]
+  # A pool that goes (a cloud taken out of front.clouds) goes only after the balancer no longer names it.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "cloudflare_load_balancer" "front" {
-  count           = local.balanced ? 1 : 0
-  zone_id         = local.zone
-  name            = var.domain
-  proxied         = true
+  count   = local.balanced ? 1 : 0
+  zone_id = local.zone
+  name    = var.domain
+  proxied = true
+  # Said, so that a balancer turned off in the dashboard shows as drift.
+  enabled         = true
   steering_policy = "off"
   default_pools   = [for cloud in local.order : cloudflare_load_balancer_pool.front[cloud].id]
-  fallback_pool   = cloudflare_load_balancer_pool.front[local.order[1]].id
+  # Used when every pool counts as down, whatever its health: the copy that answers for the apex itself, which needs no other
+  # Host or name than the visitor's.
+  fallback_pool = cloudflare_load_balancer_pool.front[local.apex].id
+  # A request that cannot reach a copy at all (Cloudflare's 521, 522, 523, 525 or 526) is tried once at the next pool, without
+  # waiting for the monitor.
+  adaptive_routing = {
+    failover_across_pools = true
+  }
 }
