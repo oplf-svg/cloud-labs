@@ -22,12 +22,12 @@ REPOS = list(json.loads((BOOTSTRAP / "subjects.json").read_text()))
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
 LIVE = {}
 # The domain's identity (dns.json) is kept the same way: an environment of its own, on AWS, for its state.
-# So is the one that may take a release of the AWS receiver back (undo.json).
+# So is the one that may take a release of a receiver back (undo.json), on AWS and on Azure.
 for _file in ("live.json", "live-aws.json", "live-gcp.json", "dns.json", "undo.json"):
     for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
         LIVE.setdefault(_repo, {}).update(_names)
-# Each environment of the live feed belongs to one cloud, and is given only there.
-LIVE_CLOUD = {"live": "azure", "live-aws": "aws", "live-gcp": "gcp", "dns": "aws", "undo": "aws"}
+# Each environment of the live feed belongs to one cloud, and is given only there. The undo's has an identity on two.
+LIVE_CLOUDS = {"live": {"azure"}, "live-aws": {"aws"}, "live-gcp": {"gcp"}, "dns": {"aws"}, "undo": {"aws", "azure"}}
 
 # Where a secret goes, and whose identity a job gets there. The environment plan has no secrets of its own,
 # so its jobs get those of the repo.
@@ -36,7 +36,7 @@ TIERS = {"repository": "plan", "production": "apply", "nightly-destroy": "destro
 
 def scopes_of(repo, cloud):
     """Every place in this repo. One repo has an environment for its identity that reads costs, and on Azure one for the live feed."""
-    return TIERS | {name: name for name in COST.get(repo, {})} | {name: name for name in LIVE.get(repo, {}) if LIVE_CLOUD[name] == cloud}
+    return TIERS | {name: name for name in COST.get(repo, {})} | {name: name for name in LIVE.get(repo, {}) if cloud in LIVE_CLOUDS[name]}
 
 
 GUID = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
@@ -193,7 +193,7 @@ def main(argv=None, stdin=sys.stdin, run=gh, ask=confirm):
         names = sorted(names_in(cloud, scope, None))
         if names:
             print(f"  {scope:16} {tier:8} {', '.join(names)}")
-    for repo, others in [*COST.items(), *((repo, [name for name in names if LIVE_CLOUD[name] == cloud]) for repo, names in LIVE.items())]:
+    for repo, others in [*COST.items(), *((repo, [name for name in names if cloud in LIVE_CLOUDS[name]]) for repo, names in LIVE.items())]:
         for scope in others:
             print(f"  {scope:16} {scope:8} {', '.join(sorted(names_in(cloud, scope, repo)))} (only in {repo})")
         # The site's deploy of that repo also gets the site's project of the Google showcase, and its night the receiver's.

@@ -18,10 +18,10 @@ set -euo pipefail
 
 cloud=${1:-}
 # expected: what a first run creates. live: the file that names this cloud's identity of the live feed, if it has one. extra: the
-# files of other identities of cloud-labs on this cloud, if there are any (on AWS the domain's, for its state, and the undo's).
+# files of other identities of cloud-labs on this cloud, if there are any (on AWS the domain's, for its state, and on AWS and Azure the undo's).
 case "$cloud" in
   aws) expected=157 live=live-aws.json extra="dns.json undo.json" ;;
-  azure) expected=111 live=live.json extra="" ;;
+  azure) expected=115 live=live.json extra="undo.json" ;;
   gcp) expected=104 live=live-gcp.json extra="" ;;
   *)
     echo "usage: run.sh aws | azure | gcp" >&2
