@@ -230,3 +230,51 @@ resource "azapi_resource" "once" {
 
   depends_on = [azapi_resource.administrator]
 }
+
+# Lost events, which once cannot see: a delivery that never got into the database. webhook-platform's program lost asks GitHub's
+# public list, without a token, which runs of this repo finished, and looks for each in the database, as id-live-look, which may
+# only read a few columns. It fails when one is missing and also when it could not tell. Every morning at 07:12 UTC: at most five
+# minutes, so it has ended before the look (live/deploy/workflow.yml), which only reads its runs. A job of its own: a lost event
+# must not turn once red, because the look before a deploy reads once. The accepted losses are read from main at each run, so
+# accepting one needs no deploy. Seconds a day, so it costs nothing worth counting.
+resource "azapi_resource" "lost" {
+  count = length(local.apps)
+
+  type      = "Microsoft.App/jobs@2024-03-01"
+  name      = "job-live-lost"
+  parent_id = local.group
+  location  = local.region
+  tags      = local.tags
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azapi_resource.identity["look"].id]
+  }
+
+  body = {
+    properties = {
+      environmentId = azapi_resource.environment.id
+      configuration = {
+        triggerType           = "Schedule"
+        replicaTimeout        = 300
+        replicaRetryLimit     = 0
+        scheduleTriggerConfig = { cronExpression = "12 7 * * *", parallelism = 1, replicaCompletionCount = 1 }
+      }
+      template = {
+        containers = [{
+          name      = "lost"
+          image     = local.apps.one
+          command   = ["/usr/bin/dotnet"]
+          args      = ["/app/worker/Platform.Worker.dll", "lost"]
+          resources = local.size
+          env = concat(local.signs_in.look, [
+            { name = "PLATFORM_LIVE_REPOSITORY", value = "oplf-svg/cloud-labs" },
+            { name = "PLATFORM_LOST_ACCEPTED", value = "https://raw.githubusercontent.com/oplf-svg/cloud-labs/main/bootstrap/accepted-losses.json" },
+          ])
+        }]
+      }
+    }
+  }
+
+  depends_on = [azapi_resource.administrator]
+}

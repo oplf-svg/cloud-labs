@@ -67,6 +67,7 @@ STACK = {
     "azapi_resource.feeds",
     "azapi_resource.errors[0]",
     "azapi_resource.logs",
+    "azapi_resource.lost[0]",
     "azapi_resource.mail[0]",
     "azapi_resource.migrate[0]",
     "azapi_resource.once[0]",
@@ -84,7 +85,7 @@ STACK = {
 # What holds no data and no address that someone else knows, and so may be made again.
 REMADE = {
     "azapi_resource.action_group", "azapi_resource.alert", "azapi_resource.app", "azapi_resource.environment_logs", "azapi_resource.errors",
-    "azapi_resource.mail", "azapi_resource.migrate", "azapi_resource.once", "azapi_resource.roles", "azapi_resource.stop", "azapi_resource.stop_failed",
+    "azapi_resource.lost", "azapi_resource.mail", "azapi_resource.migrate", "azapi_resource.once", "azapi_resource.roles", "azapi_resource.stop", "azapi_resource.stop_failed",
     "azapi_resource.stop_gone", "azapi_resource_action.callback",
 }
 
@@ -624,6 +625,11 @@ def look_at_once(azure):
     once.check(azure, GROUP, APPS)
 
 
+def look_at_lost(azure):
+    """Lost events, as the job beside the database compared them (once.py): all of its runs, where shown.py sees the 50 newest."""
+    once.looked_for_lost(azure, GROUP, APPS)
+
+
 def register(azure, sleep):
     missing = azure.unregistered()
     for name in missing:
@@ -667,6 +673,10 @@ def morning(env, run, send, fetch, work, settings, sleep):
             return
         lost.check("azure", stored, REPO, fetch, safe=(Stop, shown.Unread))
 
+    def compared():
+        if settings["image"] is not None:
+            look_at_lost(azure)
+
     def as_main_says():
         check_image(settings["image"], env, run, work)
         _, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, send, work, settings, lock=False)
@@ -679,7 +689,7 @@ def morning(env, run, send, fetch, work, settings, sleep):
             raise Stop("The database's firewall is not Azure's services only: run the workflow live, step start.")
 
     # The claim once is as the job in Azure counted it: red if its newest run failed or is too old.
-    stopped = lost.every((events, lambda: look_at_once(azure), as_main_says, firewall), (Stop, Unusable, once.Broken))
+    stopped = lost.every((events, compared, lambda: look_at_once(azure), as_main_says, firewall), (Stop, Unusable, once.Broken))
     if not stopped:
         print("What is live is what main says, and the database's firewall is its one rule.")
     return stopped

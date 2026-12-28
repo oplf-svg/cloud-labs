@@ -14,6 +14,7 @@ when GitHub sends. So everything here is kept apart from the night, and held in 
 | `ca-live` | One app, one replica, one container: webhook-platform's API (`POST /hooks/github-cloud-labs`, `GET /live.json`, the only port on the internet, HTTPS only), which runs the worker (one row per run) in the same process (`PLATFORM_WORKER=inside`). A worker that breaks stops the process, and Azure starts it again | 0.25 vCPU and 0.5 GiB, the smallest Azure takes (it refuses 0.125 for a container) |
 | `job-live-migrate` | webhook-platform's migration, by hand | the same, while it runs |
 | `job-live-roles` | webhook-platform's program `roles`, from the same image: as the server's Entra administrator it makes the roles and the database, as the migration the app's rights. By hand | the same, while it runs |
+| `job-live-once`, `job-live-lost` | webhook-platform's programs `once` and `lost`, from the same image, each morning (below: how it is watched) | the same, while it runs |
 | `psql-live-…` | PostgreSQL 18, B1ms, 32 GB. Microsoft Entra ID only, no password. Reached over the internet with TLS; its firewall holds one rule, Azure's own for "any Azure service", kept so by `deploy.py` (below: what that opens) | Azure's free year |
 | `kv-live-…` | Key Vault, roles only. Only `feeds-json`, made empty, which the owner writes over | |
 | `log-live` | Logs, at most 0.1 GB a day, kept 30 days | |
@@ -80,7 +81,8 @@ puts the firewall right again. GitHub does not send again what failed in the mea
 Every look also reads the claim `once` ([deploy/once.py](deploy/once.py)). The database takes only Azure's own addresses, so a
 runner of GitHub's cannot ask it, and its firewall is not opened for that. Instead the job `job-live-once` counts beside it every
 morning at 07:08 UTC, 15 minutes before the look: webhook-platform's own program, signed in with an Entra token as the role
-`id-live-look`, which may only read `inbox (feed, state, body)` and `runs (repository, run_id, seen)` (the job `roles` makes it).
+`id-live-look`, which may only read `inbox (feed, state, body)` and `runs (repository, run_id, attempt, status, seen)` (the job
+`roles` makes it).
 For each run it counts the worker's `seen` against the done deliveries of GitHub's feeds about it, writes `runs checked N,
 seen==stored N, mismatches N` to its log in Azure, and fails on any mismatch. The look only reads the job's runs: red when the
 newest one that ended did not succeed, or is older than 26 hours, and also when there is no job or no run of it that ended
@@ -95,7 +97,15 @@ and more than an hour ago, and looks for each in the list that the receiver show
 Every check of the morning is made, also after a red one, and each reason has its line.
 
 The list holds the 50 newest runs, and none of a fork's pull request. A run that it would not show is `not seen`: not red, and never
-called stored. A runner cannot read the database itself; a full count beside it, as for `once`, needs a new image and is not built yet.
+called stored. A runner cannot read the database itself, so the whole comparison runs beside it, as for `once`: the job
+`job-live-lost` runs webhook-platform's program `lost` every morning at 07:12 UTC, as `id-live-look`. It asks GitHub the same
+question as `lost.py`, by the same rules, reads `accepted-losses.json` from `main` at each run, and looks for each run in the table
+itself, a fork's too. It writes `lost: runs at GitHub N, stored N, missing N` and the numbers of the missing runs to its log in
+Azure, and fails when one is missing or when it could not tell. The look that the clock starts reads only whether its newest run
+succeeded, and is red if not, if that run is older than 26 hours, or if there is none. So a red look does not say which of the two
+it was, or which runs: the job's log in Azure does, and no issue keeps their numbers. The look before a deploy does not read this
+job. It asks GitHub without a token, which answers 60 questions an hour for one address, and Azure's addresses are shared: a
+morning may be red only because GitHub refused.
 
 **When a run is missing:** find it by its number under Actions, and look at why its delivery failed (the repository's settings,
 Webhooks, Recent deliveries). GitHub does not send it again by itself, and keeps the button "Redeliver" for 3 days. Later, start the
@@ -104,6 +114,7 @@ is possible, a pull request adds `{"run": …, "attempt": …, "why": "…"}` to
 [bootstrap/accepted-losses.json](../bootstrap/accepted-losses.json).
 Until one of the three, each morning is red, for as long as the list would show the run: after 50 newer ones it is only `not seen`.
 While the receiver is off the internet each morning is red too, because nobody can tell.
+A run that only `job-live-lost` misses keeps the look red for 30 days after it ended, or until one of the three.
 
 After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look whether what GitHub really sends still gets in
 ([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to
@@ -212,6 +223,9 @@ itself. This stack uses none of those. The first bill shows whether that holds.
    `job-live-roles` also makes the role `id-live-look` and gives it its columns, for `job-live-once`, which then counts every
    morning by itself. Where the live feed was there before that job (December 2026): after the apply that makes it,
    `job-live-roles` → Run now once; then `job-live-once` → Run now, and its log in Azure shows the three numbers.
+   The job `job-live-lost` came later (December 2026), with an image that has the program `lost`: after the apply that makes it,
+   `job-live-roles` → Run now once (it gives `id-live-look` two more columns); then `job-live-lost` → Run now, and its log shows
+   the line `lost:`. Before that the job fails, and the next look is red. No migration is needed.
 9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge and approve. Open `/live.json`
    a few times. Within minutes the API is off the internet and the mail is there. Then a pull request back to 50000; merge and
    approve, which also puts it back.
