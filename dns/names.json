@@ -34,8 +34,8 @@
     "why_rate": "The free plan's one rate rule: counted by address in each data centre, over 10 seconds, and blocked for 10. A page of the site is far fewer requests than 100.",
     "bot_fight_mode": false,
     "why_bot_fight_mode": "Off, as decided on 7 December (the owner may still turn it on): it sets the cookie __cf_bm on visitors, where the site says it sets none, and no rule can spare our own looks from its challenges, which would make them red. A reviewed change turns it on.",
-    "balancer": false,
-    "why_balancer": "Cloudflare's load balancer is a subscription the owner takes in the dashboard (from 5 USD a month). Only once it is taken does a reviewed change set this true; the stack then makes the monitor, a pool per cloud and the balancer, which takes the apex before its record.",
+    "balancer": true,
+    "why_balancer": "Cloudflare's load balancer is a subscription the owner takes in the dashboard (from 5 USD a month). True once it is taken, by a reviewed change; the stack then makes the monitor, a pool per cloud and the balancer, which takes the apex before its record.",
     "check_regions": ["WEU"]
   }
 }

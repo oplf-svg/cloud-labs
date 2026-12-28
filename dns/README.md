@@ -227,7 +227,7 @@ a dns run turns a pool back on. The looks are red until then.
 
 ## The load balancer
 
-Coded, and off (`front.balancer` in [names.json](names.json)).
+Taken: `front.balancer` in [names.json](names.json) is true. The steps below say how it was switched on and how to go back.
 
 ### The price (public pages, read 28 December 2026)
 

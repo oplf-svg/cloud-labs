@@ -921,7 +921,7 @@ class Agreement(unittest.TestCase):
 
     def test_the_front_door_is_its_three_copies_and_the_rate_is_the_free_plans(self):
         self.assertEqual((NAMES["front"]["rate"]["period"], NAMES["front"]["rate"]["timeout"]), (10, 10))
-        self.assertIs(NAMES["front"]["balancer"], False, "Only a reviewed change takes the balancer, after the owner subscribed.")
+        self.assertIs(NAMES["front"]["balancer"], True, "The owner subscribed: only a reviewed change gives the balancer back.")
         self.assertEqual(NAMES["front"]["apex"], ["aws"], "Azure cannot keep a certificate for the apex behind Cloudflare.")
         self.assertEqual(NAMES["front"]["own_name"], {"azure": "azure", "gcp": "gcp"})
         self.assertEqual(NAMES["front"]["clouds"], ["aws", "azure", "gcp"])
