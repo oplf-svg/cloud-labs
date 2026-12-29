@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Looks at what is wrong in cloud-labs, and keeps one GitHub issue open for each problem. watch.yml runs it, twice a day.
+"""Looks at what is wrong in cloud-labs, and keeps one GitHub issue open for each problem. watch.yml runs it, twice a day. It also
+looks at what went to main in webhook-platform, from here, so that whoever can write there cannot switch that off.
 
   watch.py look   reads GitHub's own answers, and puts the problems aside for the next job
   watch.py tell   opens, renews and closes the issues, as the App oplf-svg-repair
@@ -39,6 +40,9 @@ WAITED = datetime.timedelta(hours=24)
 RUNS, NEW, PAGES = 10, 10, 10
 # How many of the newest commits of main are looked at each time. That is some days of work, so a run that was missed misses nothing.
 COMMITS = 50
+# Beside this repository, the ones whose main is looked at too, and from which commit on: what is older was
+# merged in other ways, and would be an alarm for ever. No date, since whoever writes a commit can write any.
+OTHERS = {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"}
 
 # What our own scripts print when a check is red, from the start of a line, and what kind of problem that is.
 SENTENCES = (
@@ -297,16 +301,32 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
     return {"problems": found, "green": green, "looked": looked}
 
 
-def merges(fetch, now, sleep=time.sleep):
-    """The newest commits of main that the owner did not say yes to. There is no exception: no software may merge by itself yet, and a
-    pull request that the owner opened needs the yes of somebody else, so that is worth a look, too. What is on main can also change
-    this very file. So it tells of a key that was used, and is no wall: the rules of main are."""
-    base, found = f"/repos/{REPO}", []
+def everywhere(fetch, now, sleep=time.sleep):
+    """(problems, green checks) of main here and in the others. One of the others that cannot be read hides nothing of the rest."""
+    found, green = merges(fetch, now, sleep=sleep), []
+    for other in OTHERS:
+        job = f"merges of {other}"
+        try:
+            found += merges(fetch, now, other, sleep)
+            green.append(["watch", job])
+        except Exception as reason:
+            # Its kind only: the reason itself could quote an answer.
+            print(f"{other} could not be read: {type(reason).__name__}.")
+            found.append(problem("unknown", "watch", job, written(now)))
+    return found, green
+
+
+def merges(fetch, now, other="", sleep=time.sleep):
+    """The newest commits of main, here or in one of the others, that the owner did not say yes to. There is no exception: no
+    software may merge by itself yet, and a pull request that the owner opened needs the yes of somebody else, so that is worth a
+    look, too. What is on main here can also change this very file. So it tells of a key that was used, and is no wall: the rules of main are."""
+    repo, found = place(other), []
+    base = f"/repos/{repo}"
 
     def brought(sha):
         """The pull requests whose merge this commit is."""
         return [one for one in fetch(f"{base}/commits/{sha}/pulls?per_page=100") if one["merged_at"] and one["merge_commit_sha"] == sha and one["base"]["ref"] == "main"
-                and one["base"]["repo"]["full_name"] == REPO]
+                and one["base"]["repo"]["full_name"] == repo]
 
     # In the order of the branch, not by a date: whoever writes a commit can write any date.
     commits = fetch(f"{base}/commits?sha=main&per_page={COMMITS}")
@@ -314,25 +334,35 @@ def merges(fetch, now, sleep=time.sleep):
         raise Stop("GitHub named no commit of main.")
     if not all(re.fullmatch(r"[0-9a-f]{40}", one["sha"]) for one in commits):
         raise Stop("GitHub named a commit that is none.")
+    # If that commit is gone, somebody wrote the history anew, and all of it is looked at.
+    names = [one["sha"] for one in commits]
+    if OTHERS.get(other) in names:
+        commits = commits[:names.index(OTHERS[other])]
     pulls = {one["sha"]: brought(one["sha"]) for one in commits}
     if not all(pulls.values()):
         sleep(30)  # GitHub may need a moment to know what a new commit came from.
         pulls |= {sha: brought(sha) for sha, some in pulls.items() if not some}
     for one in commits:
         # A squash has one parent. What else somebody put together may hold more than the pull request that it names.
-        if len(one["parents"]) == 1 and any(agreed(fetch, pull) for pull in pulls[one["sha"]]):
+        if len(one["parents"]) == 1 and any(agreed(fetch, repo, pull) for pull in pulls[one["sha"]]):
             continue
         pull = next(iter(pulls[one["sha"]]), None)
         # Without a pull request, only the commit itself says when it was, and it can say anything.
-        found.append(problem("not-approved", "", one["sha"][:12], written(moment(pull["merged_at"]) if pull else now), pull=pull["number"] if pull else 0))
+        found.append(problem("not-approved", other, one["sha"][:12], written(moment(pull["merged_at"]) if pull else now), pull=pull["number"] if pull else 0))
+    # So that no alarm and no look do not read the same.
+    print(f"{repo}: {len(commits)} commits of main looked at, {len(found)} without the owner's yes.")
     return found
 
 
-def agreed(fetch, pull):
+def place(other):
+    return f"{OWNER}/{other}" if other else REPO
+
+
+def agreed(fetch, repo, pull):
     """Whether the owner's last word about a merged pull request is a yes to exactly the commit that was merged."""
     said = []
     for page in range(1, PAGES + 1):
-        some = fetch(f"/repos/{REPO}/pulls/{pull['number']}/reviews?per_page=100&page={page}")
+        some = fetch(f"/repos/{repo}/pulls/{pull['number']}/reviews?per_page=100&page={page}")
         said += [one for one in some if (one["user"] or {}).get("login") == OWNER and one["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
         if len(some) < 100:
             return bool(said) and said[-1]["state"] == "APPROVED" and said[-1]["commit_id"] == pull["head"]["sha"]
@@ -405,7 +435,9 @@ def look(env=os.environ):
     now = datetime.datetime.now(datetime.timezone.utc)
     found = problems(fetch, log, packages, now)
     # First, so that a flood of other problems does not push them out of the issues that one run may open.
-    found["problems"] = merges(fetch, now) + found["problems"]
+    unapproved, green = everywhere(fetch, now)
+    found["problems"] = unapproved + found["problems"]
+    found["green"] += green
     checked(found)
     aside = pathlib.Path(env["RUNNER_TEMP"]) / "watch"
     aside.mkdir(parents=True, exist_ok=True)
@@ -427,7 +459,7 @@ def checked(found):
             right = right and set(one) == {"kind", "workflow", "job", "since", "runs", "also", "pull", "young"} and type(one["young"]) is bool and one["kind"] in KINDS \
                 and re.fullmatch(NAME, one["workflow"]) and re.fullmatch(JOB, one["job"]) and written(moment(one["since"])) == one["since"] \
                 and len(one["runs"]) <= RUNS and all(type(run) is int and run > 0 for run in one["runs"]) \
-                and set(one["also"]) <= set(KINDS) and type(one["pull"]) is int and one["pull"] >= 0
+                and (one["kind"] != "not-approved" or one["workflow"] in ("", *OTHERS)) and set(one["also"]) <= set(KINDS) and type(one["pull"]) is int and one["pull"] >= 0
     except (AttributeError, KeyError, TypeError, ValueError, Stop):
         right = False
     if not right:
@@ -437,6 +469,8 @@ def checked(found):
 
 def title(one):
     what = f"Pull request {one['pull']}" if one["pull"] else "A commit" if one["kind"] == "not-approved" else f"A run of {one['workflow']}"
+    if one["kind"] == "not-approved" and one["workflow"]:
+        what += f" of {one['workflow']}"
     return KINDS[one["kind"]][0].format(workflow=one["workflow"], job=one["job"] or "the run", what=what)
 
 
@@ -448,11 +482,12 @@ MARK = re.compile(rf"\A<!-- watch ((?:{'|'.join(KINDS)})\|{NAME}\|{JOB}\|\d+) si
 
 
 def body(one, since, said):
+    repo = place(one["workflow"]) if one["kind"] == "not-approved" else REPO
     lines = [f"<!-- watch {key(one)} since {since} said {said} -->", KINDS[one["kind"]][1], "", f"First seen: {since}" + (" or earlier" if len(one["runs"]) == RUNS else "")]
     if one["pull"]:
-        lines += ["", f"https://github.com/{REPO}/pull/{one['pull']}"]
+        lines += ["", f"https://github.com/{repo}/pull/{one['pull']}"]
     if one["kind"] == "not-approved":
-        lines += ["", f"https://github.com/{REPO}/commit/{one['job']}"]
+        lines += ["", f"https://github.com/{repo}/commit/{one['job']}"]
     if one["runs"]:
         more = f" ({RUNS} or more in a row)" if len(one["runs"]) == RUNS else ""
         lines += ["", f"Runs, newest first{more}:", ""] + [f"- https://github.com/{REPO}/actions/runs/{run}" for run in one["runs"]]
