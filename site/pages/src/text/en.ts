@@ -251,7 +251,7 @@ export const en: SiteWords = {
       stays: "stays at night (stacks.json)", destroyed: "destroyed at night (stacks.json)", unlisted: "not in stacks.json", byHand: "applied by hand with bootstrap/scripts/run.sh, not by a pipeline; not in stacks.json",
       trust: (branch) => `Who may sign in as these identities, as github_checks.py holds GitHub to: only from ${branch}`,
       tier: (tier, environment, approved) => `${tier}: from GitHub's environment ${environment}${approved ? ", after an approval" : ""}`,
-      money: "The budgets that this code declares are on these maps. The AWS account's own budget is not: it was made by hand, not by this code.",
+      money: "The budgets that this code declares are on these maps. A budget made by hand in a cloud's console is not.",
       limits: "What a map drawn from code cannot show: whatever exists in a cloud without being declared here. The night run, when GitHub's scheduler starts it, looks for Terraform state that nobody declared, and checks where the rights of the identity that deletes end:",
       table: { summary: (cloud) => `${cloud}, as a table`, resource: "Resource", stack: "Stack", kind: "Kind", settings: "Settings", part: "Part of" },
       actor: { visitor: "Visitor", github: "GitHub Actions", owner: "Required reviewer" },
