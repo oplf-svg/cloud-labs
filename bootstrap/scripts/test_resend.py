@@ -391,6 +391,20 @@ class Teller(unittest.TestCase):
         self.check(told.append, {}, could=lambda run: False)
         self.assertEqual(told, [])
 
+    def test_a_real_loss_brings_no_accepted_unseen_or_stored_run_with_it(self):
+        def run(number):
+            return {"id": number, "run_attempt": 1, "status": "completed", "conclusion": "success", "updated_at": ago(hours=20), "created_at": ago(hours=21),
+                    "head_repository": {"full_name": "oplf-svg/cloud-labs"}}
+
+        file = pathlib.Path(tempfile.mkdtemp()) / "accepted-losses.json"
+        file.write_text(json.dumps({"aws": {"since": "2026-12-17T00:00:00Z", "accepted": [{"run": 43, "attempt": 1, "why": "It was sent to a receiver that was off."}]}}))
+        told, runs = [], [run(41), run(42), run(43), run(44)]
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(lost.Lost, "not in the store: 41[.]"):
+            lost.check("aws", lambda: ({44: (1, "completed")}, lambda one: one["run"] != 42), "cloud-labs",
+                       lambda path: {"total_count": 4, "workflow_runs": runs} if "2027-01-19" in path or "..2027-01-20" in path else {"total_count": 0, "workflow_runs": []},
+                       now=NOW, file=file, tell=told.append)
+        self.assertEqual(told, [[(41, 1)]])
+
     def test_a_telling_that_fails_hides_nothing(self):
         def fails(missing):
             raise OSError("no file")
