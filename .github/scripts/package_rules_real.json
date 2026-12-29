@@ -1,0 +1,919 @@
+{
+ "before": {
+  "site/package.json": "{\n  \"name\": \"site\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"workspaces\": [\n    \"packages/*\",\n    \"pages\"\n  ],\n  \"engines\": {\n    \"node\": \">=24\"\n  },\n  \"scripts\": {\n    \"build:recorders\": \"npm run build -w recorder-react && npm run build -w recorder-angular && node scripts/collect-builds.mjs\",\n    \"build\": \"npm run build:recorders && npm run build -w pages\",\n    \"dev\": \"npm run build:recorders && npm run dev -w pages\",\n    \"preview\": \"npm run preview -w pages\",\n    \"check\": \"npm run check -w pages\",\n    \"test\": \"vitest run\",\n    \"e2e\": \"playwright test\"\n  },\n  \"devDependencies\": {\n    \"@axe-core/playwright\": \"4.14.0\",\n    \"@playwright/test\": \"1.65.1\",\n    \"@types/node\": \"24.19.2\",\n    \"typescript\": \"5.9.3\",\n    \"vitest\": \"4.1.12\"\n  }\n}\n",
+  "site/package-lock.json": "{\n \"name\": \"site\",\n \"lockfileVersion\": 3,\n \"requires\": true,\n \"packages\": {\n  \"\": {\n   \"name\": \"site\",\n   \"workspaces\": [\n    \"packages/*\",\n    \"pages\"\n   ],\n   \"devDependencies\": {\n    \"@axe-core/playwright\": \"4.14.0\",\n    \"@playwright/test\": \"1.65.1\",\n    \"@types/node\": \"24.19.2\",\n    \"typescript\": \"5.9.3\",\n    \"vitest\": \"4.1.12\"\n   },\n   \"engines\": {\n    \"node\": \">=24\"\n   }\n  },\n  \"node_modules/css-select\": {\n   \"version\": \"6.0.0\",\n   \"resolved\": \"https://registry.npmjs.org/css-select/-/css-select-6.0.0.tgz\",\n   \"integrity\": \"sha512-rZZVSLle8v0+EY8QAkDWrKhpgt6SA5OtHsgBnsj6ZaLb5dmDVOWUDtQitd9ydxxvEjhewNudS6eTVU7uOyzvXw==\",\n   \"license\": \"BSD-2-Clause\",\n   \"dependencies\": {\n    \"boolbase\": \"^1.0.0\",\n    \"css-what\": \"^7.0.0\",\n    \"domhandler\": \"^5.0.3\",\n    \"domutils\": \"^3.2.2\",\n    \"nth-check\": \"^2.1.1\"\n   },\n   \"funding\": {\n    \"url\": \"https://github.com/sponsors/fb55\"\n   }\n  },\n  \"node_modules/css-what\": {\n   \"version\": \"7.0.0\",\n   \"resolved\": \"https://registry.npmjs.org/css-what/-/css-what-7.0.0.tgz\",\n   \"integrity\": \"sha512-wD5oz5xibMOPHzy13CyGmogB3phdvcDaB5t0W/Nr5Z2O/agcB8YwOz6e2Lsp10pNDzBoDO9nVa3RGs/2BttpHQ==\",\n   \"license\": \"BSD-2-Clause\",\n   \"engines\": {\n    \"node\": \">= 6\"\n   },\n   \"funding\": {\n    \"url\": \"https://github.com/sponsors/fb55\"\n   }\n  },\n  \"node_modules/debug\": {\n   \"version\": \"4.4.3\",\n   \"resolved\": \"https://registry.npmjs.org/debug/-/debug-4.4.3.tgz\",\n   \"integrity\": \"sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==\",\n   \"dev\": true,\n   \"license\": \"MIT\",\n   \"dependencies\": {\n    \"ms\": \"^2.1.3\"\n   },\n   \"engines\": {\n    \"node\": \">=6.0\"\n   },\n   \"peerDependenciesMeta\": {\n    \"supports-color\": {\n     \"optional\": true\n    }\n   }\n  },\n  \"node_modules/semver\": {\n   \"version\": \"7.7.4\",\n   \"resolved\": \"https://registry.npmjs.org/semver/-/semver-7.7.4.tgz\",\n   \"integrity\": \"sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA==\",\n   \"dev\": true,\n   \"license\": \"ISC\",\n   \"bin\": {\n    \"semver\": \"bin/semver.js\"\n   },\n   \"engines\": {\n    \"node\": \">=10\"\n   }\n  }\n }\n}"
+ },
+ "after": {
+  "site/package.json": "{\n  \"name\": \"site\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"workspaces\": [\n    \"packages/*\",\n    \"pages\"\n  ],\n  \"engines\": {\n    \"node\": \">=24\"\n  },\n  \"scripts\": {\n    \"build:recorders\": \"npm run build -w recorder-react && npm run build -w recorder-angular && node scripts/collect-builds.mjs\",\n    \"build\": \"npm run build:recorders && npm run build -w pages\",\n    \"dev\": \"npm run build:recorders && npm run dev -w pages\",\n    \"preview\": \"npm run preview -w pages\",\n    \"check\": \"npm run check -w pages\",\n    \"test\": \"vitest run\",\n    \"e2e\": \"playwright test\"\n  },\n  \"devDependencies\": {\n    \"@axe-core/playwright\": \"4.14.0\",\n    \"@playwright/test\": \"1.65.1\",\n    \"@types/node\": \"24.19.2\",\n    \"typescript\": \"5.9.3\",\n    \"vitest\": \"4.1.12\"\n  },\n  \"overrides\": {\n    \"css-what\": \"8.1.0\",\n    \"semver@7.7.4\": \"7.8.6\"\n  }\n}\n",
+  "site/package-lock.json": "{\n \"name\": \"site\",\n \"lockfileVersion\": 3,\n \"requires\": true,\n \"packages\": {\n  \"\": {\n   \"name\": \"site\",\n   \"workspaces\": [\n    \"packages/*\",\n    \"pages\"\n   ],\n   \"devDependencies\": {\n    \"@axe-core/playwright\": \"4.14.0\",\n    \"@playwright/test\": \"1.65.1\",\n    \"@types/node\": \"24.19.2\",\n    \"typescript\": \"5.9.3\",\n    \"vitest\": \"4.1.12\"\n   },\n   \"engines\": {\n    \"node\": \">=24\"\n   }\n  },\n  \"node_modules/css-select\": {\n   \"version\": \"6.0.0\",\n   \"resolved\": \"https://registry.npmjs.org/css-select/-/css-select-6.0.0.tgz\",\n   \"integrity\": \"sha512-rZZVSLle8v0+EY8QAkDWrKhpgt6SA5OtHsgBnsj6ZaLb5dmDVOWUDtQitd9ydxxvEjhewNudS6eTVU7uOyzvXw==\",\n   \"license\": \"BSD-2-Clause\",\n   \"dependencies\": {\n    \"boolbase\": \"^1.0.0\",\n    \"css-what\": \"^7.0.0\",\n    \"domhandler\": \"^5.0.3\",\n    \"domutils\": \"^3.2.2\",\n    \"nth-check\": \"^2.1.1\"\n   },\n   \"funding\": {\n    \"url\": \"https://github.com/sponsors/fb55\"\n   }\n  },\n  \"node_modules/css-what\": {\n   \"version\": \"8.1.0\",\n   \"resolved\": \"https://registry.npmjs.org/css-what/-/css-what-8.1.0.tgz\",\n   \"integrity\": \"sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ==\",\n   \"license\": \"BSD-2-Clause\",\n   \"engines\": {\n    \"node\": \">=20.19.0\"\n   },\n   \"funding\": {\n    \"type\": \"github\",\n    \"url\": \"https://github.com/sponsors/fb55\"\n   }\n  },\n  \"node_modules/debug\": {\n   \"version\": \"4.4.3\",\n   \"resolved\": \"https://registry.npmjs.org/debug/-/debug-4.4.3.tgz\",\n   \"integrity\": \"sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==\",\n   \"dev\": true,\n   \"license\": \"MIT\",\n   \"dependencies\": {\n    \"ms\": \"^2.1.3\"\n   },\n   \"engines\": {\n    \"node\": \">=6.0\"\n   },\n   \"peerDependenciesMeta\": {\n    \"supports-color\": {\n     \"optional\": true\n    }\n   }\n  },\n  \"node_modules/semver\": {\n   \"version\": \"7.8.6\",\n   \"resolved\": \"https://registry.npmjs.org/semver/-/semver-7.8.6.tgz\",\n   \"integrity\": \"sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==\",\n   \"dev\": true,\n   \"license\": \"ISC\",\n   \"bin\": {\n    \"semver\": \"bin/semver.js\"\n   },\n   \"engines\": {\n    \"node\": \">=10\"\n   }\n  }\n }\n}"
+ },
+ "registry": {
+  "css-what": {
+   "name": "css-what",
+   "time": {
+    "7.0.0": "2025-06-29T15:25:05.238Z",
+    "8.0.0": "2026-03-17T13:26:46.966Z",
+    "8.1.0": "2026-12-02T01:40:01.683Z"
+   },
+   "versions": {
+    "7.0.0": {
+     "scripts": {
+      "lint": "npm run lint:tsc && npm run lint:es && npm run lint:prettier",
+      "test": "npm run test:vi && npm run lint",
+      "format": "npm run format:es && npm run format:prettier",
+      "lint:es": "eslint src",
+      "test:vi": "vitest run",
+      "lint:tsc": "tsc --noEmit",
+      "prettier": "prettier '**/*.{ts,md,json,yml}'",
+      "format:es": "npm run lint:es -- --fix",
+      "lint:prettier": "npm run prettier -- --check",
+      "prepublishOnly": "tshy",
+      "format:prettier": "npm run prettier -- --write"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/css-what/-/css-what-7.0.0.tgz",
+      "integrity": "sha512-wD5oz5xibMOPHzy13CyGmogB3phdvcDaB5t0W/Nr5Z2O/agcB8YwOz6e2Lsp10pNDzBoDO9nVa3RGs/2BttpHQ=="
+     }
+    },
+    "8.0.0": {
+     "scripts": {
+      "lint": "npm run lint:tsc && npm run lint:es && npm run lint:biome",
+      "test": "npm run test:vi && npm run lint",
+      "build": "tsc",
+      "format": "npm run format:es && npm run format:biome",
+      "lint:es": "eslint src",
+      "test:vi": "vitest run",
+      "lint:tsc": "tsc --noEmit",
+      "format:es": "npm run lint:es -- --fix",
+      "lint:biome": "biome check .",
+      "format:biome": "biome check --write .",
+      "prepublishOnly": "npm run build"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/css-what/-/css-what-8.0.0.tgz",
+      "integrity": "sha512-DH0Bqq3DNp5tdOReuNyAA+Ev4Y2GS5FMbZpeTLP6C4CDi0h5nL0BmUPChXw3o/qbHLDWHl49sbNqQVY7bMSDdw=="
+     }
+    },
+    "8.1.0": {
+     "scripts": {
+      "lint": "npm run lint:es && npm run lint:ts && npm run lint:biome",
+      "test": "npm run test:vi && npm run lint",
+      "build": "tsc",
+      "format": "npm run format:es && npm run format:biome",
+      "lint:es": "eslint src",
+      "lint:ts": "tsc --noEmit -p tsconfig.eslint.json",
+      "test:vi": "vitest run",
+      "format:es": "npm run lint:es -- --fix",
+      "lint:biome": "biome check .",
+      "format:biome": "biome check --write .",
+      "prepublishOnly": "npm run build"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/css-what/-/css-what-8.1.0.tgz",
+      "integrity": "sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ=="
+     },
+     "license": "BSD-2-Clause",
+     "engines": {
+      "node": ">=20.19.0"
+     },
+     "funding": {
+      "url": "https://github.com/sponsors/fb55",
+      "type": "github"
+     }
+    }
+   }
+  },
+  "semver": {
+   "name": "semver",
+   "time": {
+    "7.0.0": "2019-12-14T19:36:54.748Z",
+    "7.1.0": "2019-12-17T01:28:48.900Z",
+    "7.1.1": "2019-12-17T16:56:29.010Z",
+    "7.1.2": "2020-01-31T01:29:45.224Z",
+    "7.1.3": "2020-02-11T21:54:05.273Z",
+    "7.2.0": "2020-04-06T23:36:09.707Z",
+    "7.2.1": "2020-04-06T23:37:44.278Z",
+    "7.2.2": "2020-04-10T16:01:16.989Z",
+    "7.2.3": "2020-04-13T18:31:33.110Z",
+    "7.3.0": "2020-04-14T01:08:44.962Z",
+    "7.3.1": "2020-04-14T16:56:08.021Z",
+    "7.3.2": "2020-04-14T17:43:28.451Z",
+    "7.3.3": "2020-12-01T19:30:05.865Z",
+    "7.3.4": "2020-12-01T20:15:13.977Z",
+    "7.3.5": "2021-03-23T01:37:52.803Z",
+    "7.3.6": "2022-04-06T16:35:25.625Z",
+    "7.3.7": "2022-04-12T17:26:24.970Z",
+    "7.3.8": "2022-10-04T19:40:47.960Z",
+    "7.4.0": "2023-04-10T21:57:46.268Z",
+    "7.5.0": "2023-04-17T17:22:56.540Z",
+    "7.5.1": "2023-05-12T16:39:41.720Z",
+    "7.5.2": "2023-06-15T20:26:11.975Z",
+    "7.5.3": "2023-06-22T21:53:19.774Z",
+    "7.5.4": "2023-07-07T21:10:32.589Z",
+    "7.6.0": "2024-02-05T17:06:51.520Z",
+    "7.6.1": "2024-05-07T16:02:28.840Z",
+    "7.6.2": "2024-05-09T16:02:50.012Z",
+    "7.6.3": "2024-07-16T22:27:19.119Z",
+    "7.7.0": "2025-01-29T17:14:41.608Z",
+    "7.7.1": "2025-02-03T21:46:12.515Z",
+    "7.7.2": "2025-05-12T17:02:28.372Z",
+    "7.7.3": "2025-10-07T18:00:51.643Z",
+    "7.7.4": "2026-02-05T17:23:11.131Z",
+    "7.8.0": "2026-05-08T20:31:22.678Z",
+    "7.8.1": "2026-05-21T18:28:15.649Z",
+    "7.8.2": "2026-06-04T15:21:18.269Z",
+    "7.8.3": "2026-06-08T15:31:41.168Z",
+    "7.8.4": "2026-06-09T23:50:03.612Z",
+    "7.8.5": "2026-06-19T18:32:48.972Z",
+    "7.8.6": "2026-11-02T17:05:43.359Z"
+   },
+   "versions": {
+    "7.0.0": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.0.0.tgz",
+      "integrity": "sha512-+GB6zVA9LWh6zovYQLALHwv5rb2PHGlJi3lfiqIHxR0uuwCgefcOJc59v9fv1w8GbStwxuuqqAjI9NMAOOgq1A=="
+     }
+    },
+    "7.1.0": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.1.0.tgz",
+      "integrity": "sha512-4P8Vc43MxQL6UKqSiEnf0jZNYx545R9W1HwXP6p65paPp86AUJiafZ8XG81hAbcldKMCUIbeykUTVYG19LB7Cw=="
+     }
+    },
+    "7.1.1": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.1.1.tgz",
+      "integrity": "sha512-WfuG+fl6eh3eZ2qAf6goB7nhiCd7NPXhmyFxigB/TOkQyeLP8w8GsVehvtGNtnNmyboz4TgeK40B1Kbql/8c5A=="
+     }
+    },
+    "7.1.2": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.1.2.tgz",
+      "integrity": "sha512-BJs9T/H8sEVHbeigqzIEo57Iu/3DG6c4QoqTfbQB3BPA4zgzAomh/Fk9E7QtjWQ8mx2dgA9YCfSF4y9k9bHNpQ=="
+     }
+    },
+    "7.1.3": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.1.3.tgz",
+      "integrity": "sha512-ekM0zfiA9SCBlsKa2X1hxyxiI4L3B6EbVJkkdgQXnSEEaHlGdvyodMruTiulSRWMMB4NeIuYNMC9rTKTz97GxA=="
+     }
+    },
+    "7.2.0": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.2.0.tgz",
+      "integrity": "sha512-VOQxUCRgttu7mxuvAgselSlok1XoOXju6XSJdTBo8+8RsvnPwKXEZtZVKvzlNigT1mXH2fDupcT8oX8Vw1Vm2w=="
+     }
+    },
+    "7.2.1": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.2.1.tgz",
+      "integrity": "sha512-aHhm1pD02jXXkyIpq25qBZjr3CQgg8KST8uX0OWXch3xE6jw+1bfbWnCjzMwojsTquroUmKFHNzU6x26mEiRxw=="
+     }
+    },
+    "7.2.2": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.2.2.tgz",
+      "integrity": "sha512-Zo84u6o2PebMSK3zjJ6Zp5wi8VnQZnEaCP13Ul/lt1ANsLACxnJxq4EEm1PY94/por1Hm9+7xpIswdS5AkieMA=="
+     }
+    },
+    "7.2.3": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.2.3.tgz",
+      "integrity": "sha512-utbW9Z7ZxVvwiIWkdOMLOR9G/NFXh2aRucghkVrEMJWuC++r3lCkBC3LwqBinyHzGMAJxY5tn6VakZGHObq5ig=="
+     }
+    },
+    "7.3.0": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.0.tgz",
+      "integrity": "sha512-uyvgU/igkrMgNHwLgXvlpD9jEADbJhB0+JXSywoO47JgJ6c16iau9F9cjtc/E5o0PoqRYTiTIAPRKaYe84z6eQ=="
+     }
+    },
+    "7.3.1": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.1.tgz",
+      "integrity": "sha512-r7sBEClKDfDFhPQfIk2D+EF74SS1j4uyfto50/KWQRzQj8IeKD7wqLbwkqb33289rtqQZoKzID5WOavkJ63DGg=="
+     }
+    },
+    "7.3.2": {
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.2.tgz",
+      "integrity": "sha512-OrOb32TeeambH6UrhtShmF7CRDqhL6/5XpPNp2DuRH6+9QLw/orhp72j87v8Qa1ScDkvrrBNpZcDejAirJmfXQ=="
+     }
+    },
+    "7.3.3": {
+     "dependencies": {
+      "lru-cache": "^4.1.5"
+     },
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.3.tgz",
+      "integrity": "sha512-kBGrn+sE2tyi6f4c9aFrrYRSTTF5yNOEVRBCdpcgykFp3jt2ZGlBwzIwWER9J9HZnQa9IF1TrR8Xy2UU+eaUhQ=="
+     }
+    },
+    "7.3.4": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.4.tgz",
+      "integrity": "sha512-tCfb2WLjqFAtXn4KEdxIhalnRtoKFN7nAwj0B3ZXCbQloV2tq5eDbcTmT68JJD3nRJq24/XgxtQKFIpQdtvmVw=="
+     }
+    },
+    "7.3.5": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "snap": "tap",
+      "test": "tap",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.5.tgz",
+      "integrity": "sha512-PoeGJYh8HK4BTO/a9Tf6ZG3veo/A7ZVsYrSA6J8ny9nb3B1VrpkuN+z9OE5wfE5p6H4LchYZsegiQgbJD94ZFQ=="
+     }
+    },
+    "7.3.6": {
+     "dependencies": {
+      "lru-cache": "^7.4.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish",
+      "prepublishOnly": "git push origin --follow-tags",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.6.tgz",
+      "integrity": "sha512-HZWqcgwLsjaX1HBD31msI/rXktuIhS+lWvdE4kN9z+8IVT4Itc7vqU2WvYsyD6/sjYCt4dEKH/m1M3dwI9CC5w=="
+     }
+    },
+    "7.3.7": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "preversion": "npm test",
+      "postpublish": "git push origin --follow-tags",
+      "postversion": "npm publish",
+      "prepublishOnly": "git push origin --follow-tags",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.7.tgz",
+      "integrity": "sha512-QlYTucUYOews+WeEujDoEGziz4K6c47V/Bd+LjSSYcA94p+DmINdf7ncaUinThfvZyu13lN9OY1XDxt8C0Tw0g=="
+     }
+    },
+    "7.3.8": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.3.8.tgz",
+      "integrity": "sha512-NB1ctGL5rlHrPJtFDVIVzTyQylMLu9N9VICA6HSFJo8MCGVTMW6gfpicwKmmK/dAjTOrqu5l63JJOpDSrAis3A=="
+     }
+    },
+    "7.4.0": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.4.0.tgz",
+      "integrity": "sha512-RgOxM8Mw+7Zus0+zcLEUn8+JfoLpj/huFTItQy2hsM4khuC1HYRDp0cU482Ewn/Fcy6bCjufD8vAj7voC66KQw=="
+     }
+    },
+    "7.5.0": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.0.tgz",
+      "integrity": "sha512-+XC0AD/R7Q2mPSRuy2Id0+CGTZ98+8f+KvwirxOKIEyid+XSx6HbC63p+O4IndTHuX5Z+JxQ0TghCkO5Cg/2HA=="
+     }
+    },
+    "7.5.1": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.1.tgz",
+      "integrity": "sha512-Wvss5ivl8TMRZXXESstBA4uR5iXgEN/VC5/sOcuXdVLzcdkz4HWetIoRfG5gb5X+ij/G9rw9YoGn3QoQ8OCSpw=="
+     }
+    },
+    "7.5.2": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.2.tgz",
+      "integrity": "sha512-SoftuTROv/cRjCze/scjGyiDtcUyxw1rgYQSZY7XTmtR5hX+dm76iDbTH8TkLPHCQmlbQVSSbNZCPM2hb0knnQ=="
+     }
+    },
+    "7.5.3": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.3.tgz",
+      "integrity": "sha512-QBlUtyVk/5EeHbi7X0fw6liDZc7BBmEaSYn01fMU1OUYbf6GPsbTtd8WmnqbI20SeycoHSeiybkE/q1Q+qlThQ=="
+     }
+    },
+    "7.5.4": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.js\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.4.tgz",
+      "integrity": "sha512-1bCSESV6Pv+i21Hvpxp3Dx+pSD8lIPt8uVjRrxAUt/nbswYc+tK6Y2btiULjd4+fnq15PX+nqQDC7Oft7WkwcA=="
+     }
+    },
+    "7.6.0": {
+     "dependencies": {
+      "lru-cache": "^6.0.0"
+     },
+     "scripts": {
+      "lint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.6.0.tgz",
+      "integrity": "sha512-EnwXhrlwXMk9gKu5/flx5sv/an57AkRplG3hTK68W7FRDN+k+OWBj65M7719OkA82XLBxrcX0KSHj+X5COhOVg=="
+     }
+    },
+    "7.6.1": {
+     "scripts": {
+      "lint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.6.1.tgz",
+      "integrity": "sha512-f/vbBsu+fOiYt+lmwZV0rVwJScl46HppnOA1ZvIuBWKOTlllpyJ3bfVax76/OrhCH38dyxoDIA8K7uB963IYgA=="
+     }
+    },
+    "7.6.2": {
+     "scripts": {
+      "lint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.6.2.tgz",
+      "integrity": "sha512-FNAIBWCx9qcRhoHcgcJ0gvU7SN1lYU2ZXuSfl04bSC5OpvDHFyJCjdNHomPXxjQlCBU67YW64PzY7/VIEH7F2w=="
+     }
+    },
+    "7.6.3": {
+     "scripts": {
+      "lint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "snap": "tap",
+      "test": "tap",
+      "lintfix": "npm run lint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.6.3.tgz",
+      "integrity": "sha512-oVekP1cKtI+CTDvHWYFUcMtsK/00wmAEfyqKfNdARm8u1wNVhSgaX7A8d4UuIlUI5e84iEwOhs7ZPYRmzU9U6A=="
+     }
+    },
+    "7.7.0": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.7.0.tgz",
+      "integrity": "sha512-DrfFnPzblFmNrIZzg5RzHegbiRWg7KMR7btwi2yjHwx06zsUbO5g613sVwEV7FTwmzJu+Io0lJe2GJ3LxqpvBQ=="
+     }
+    },
+    "7.7.1": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.7.1.tgz",
+      "integrity": "sha512-hlq8tAfn0m/61p4BVRcPzIGr6LKiMwo4VM6dGi6pt4qcRkmNzTcWq6eCEjEh+qXjkMDvPlOFFSGwQjoEa6gyMA=="
+     }
+    },
+    "7.7.2": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.7.2.tgz",
+      "integrity": "sha512-RF0Fw+rO5AMf9MAyaRXI4AV0Ulj5lMHqVxxdSgiVbixSCXoEmmX/jk0CuJw4+3SqroYO9VoUh+HcuJivvtJemA=="
+     }
+    },
+    "7.7.3": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.7.3.tgz",
+      "integrity": "sha512-SdsKMrI9TdgjdweUSR9MweHA4EJ8YxHn8DFaDisvhVlUOe4BF1tLD7GAj0lIqWVl+dPb/rExr0Btby5loQm20Q=="
+     }
+    },
+    "7.7.4": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.7.4.tgz",
+      "integrity": "sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA=="
+     }
+    },
+    "7.8.0": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.0.tgz",
+      "integrity": "sha512-AcM7dV/5ul4EekoQ29Agm5vri8JNqRyj39o0qpX6vDF2GZrtutZl5RwgD1XnZjiTAfncsJhMI48QQH3sN87YNA=="
+     }
+    },
+    "7.8.1": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.1.tgz",
+      "integrity": "sha512-rkVq3IXh+4FDGch+KwzX3aV9W3kO54GyEgpvBzSyctDA6Xtd7RJQV1xmXbeQp5v7+VzLOfVqiutSE6GICgPFvg=="
+     }
+    },
+    "7.8.2": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.2.tgz",
+      "integrity": "sha512-c8jsqUZm3omBOI66G90z1Dyw5z622G8oLG+omfsHBJf3CWQTlOcwOjvOG6wtiNfW6anKm/eA39LMwMtMez2TiQ=="
+     }
+    },
+    "7.8.3": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.3.tgz",
+      "integrity": "sha512-wnilbGyMxzbY7dNOl7jpKbLSjcfeweJWU5j4+u5qW+6/wuGD9KzIGOyZnQVSBM9E7DtWaaH3CyHkppYrKYoxwg=="
+     }
+    },
+    "7.8.4": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.4.tgz",
+      "integrity": "sha512-rUCObTnP32Q08R2uuIrt7r9PlEonuTmtuXYcW6s5kjdlj3xbnwe+21yXptAUYcMAABLkYYTtnmzb3w3EDZfueA=="
+     }
+    },
+    "7.8.5": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.5.tgz",
+      "integrity": "sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA=="
+     }
+    },
+    "7.8.6": {
+     "scripts": {
+      "lint": "npm run eslint",
+      "snap": "tap",
+      "test": "tap",
+      "eslint": "eslint \"**/*.{js,cjs,ts,mjs,jsx,tsx}\"",
+      "lintfix": "npm run eslint -- --fix",
+      "postlint": "template-oss-check",
+      "posttest": "npm run lint",
+      "template-oss-apply": "template-oss-apply --force"
+     },
+     "dist": {
+      "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
+      "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="
+     },
+     "license": "ISC",
+     "engines": {
+      "node": ">=10"
+     }
+    }
+   }
+  }
+ },
+ "notices": {
+  "css-what 7.0.0": [
+   "GHSA-2xp8-p559-r942",
+   "GHSA-4x64-245j-54h4",
+   "GHSA-9j36-46c5-8qff"
+  ],
+  "css-what 8.0.0": [
+   "GHSA-2xp8-p559-r942",
+   "GHSA-4x64-245j-54h4",
+   "GHSA-9j36-46c5-8qff"
+  ],
+  "css-what 8.1.0": [],
+  "semver 7.0.0": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.1.0": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.1.1": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.1.2": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.1.3": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.2.0": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.2.1": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.2.2": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.2.3": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.0": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.1": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.2": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.3": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.4": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.5": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.6": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.7": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.3.8": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.4.0": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.5.0": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.5.1": [
+   "GHSA-c2qf-rxjj-qqgw",
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.5.2": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.5.3": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.5.4": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.6.0": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.6.1": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.6.2": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.6.3": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.7.0": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.7.1": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.7.2": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.7.3": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.7.4": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.8.0": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.8.1": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.8.2": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.8.3": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.8.4": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.8.5": [
+   "GHSA-rfgr-cjwv-66j6"
+  ],
+  "semver 7.8.6": []
+ }
+}
