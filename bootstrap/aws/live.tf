@@ -72,11 +72,13 @@ locals {
   }
 
   # A subscription filter for the whole account would get every line of the receiver's logs. It is a policy of the account, so
-  # no stack may set one.
+  # no stack may set one. And a run of a stop's runbook has only a number for a name: so no pipeline, and no role that one makes,
+  # cancels or answers any run. The short forms are ssm:SendAutomationSignal and ssm:StopAutomationExecution alone; the boundary has
+  # no room for the long ones.
   live_aws_no_account_logs = {
     Sid      = "NoAccountWideLogs"
     Effect   = "Deny"
-    Action   = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"]
+    Action   = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:SendA*", "ssm:Stop*"]
     Resource = "*"
   }
 

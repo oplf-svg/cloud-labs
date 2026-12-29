@@ -62,6 +62,10 @@ class ArenaApart(unittest.TestCase):
             self.assertNotIn(action, role)
 
     def test_a_round_is_never_changed_and_only_two_may_add_one(self):
+        # No other setting of the bucket, such as one that lets objects run out. The policy as a whole: bootstrap.tftest.hcl.
+        self.assertEqual(re.findall(r'resource "(aws_s3_\w+)" "arena_results"', self.rights), ["aws_s3_bucket", "aws_s3_bucket_public_access_block", "aws_s3_bucket_versioning", "aws_s3_bucket_policy"])
+        self.assertEqual(self.rights.count('resource "aws_s3_'), 4)
+        self.assertEqual(self.rights.count("bucket = aws_s3_bucket.arena_results.bucket"), 3)
         self.assertRegex(self.statement("NoWritingOver"), r'Effect = "Deny" Principal = "\*" Action = "s3:PutObject" .*Null = \{ "s3:if-none-match" = "true" \}')
         self.assertRegex(self.statement("NoTakingAway"), r'Effect = "Deny" Principal = "\*" Action = \["s3:DeleteObject", "s3:DeleteObjectVersion"\] Resource = "[^"]+/\*" \}')
         self.assertRegex(self.statement("OnlyTheTwoThatPublish"), r'Effect = "Deny" .*ArnNotEquals = \{ "aws:PrincipalArn" = \[local\.arena_roles\.judge, local\.arena_roles\.reset\] \}')
@@ -74,8 +78,13 @@ class ArenaApart(unittest.TestCase):
         self.assertIn('StringEquals = { "lambda:Principal" = "*" } Bool = { "lambda:InvokedViaFunctionUrl" = "true" }', self.statement("OnlyThroughThePublicAddresses"))
         self.assertIn('"lambda:Principal" = "events.amazonaws.com"', self.statement("OnlyTheClockStartsTheReset"))
 
-    def test_nobody_else_stops_the_stop(self):
-        self.assertRegex(self.statement("NoStoppingTheStop"), r'Effect = "Deny" .*"ssm:StopAutomationExecution"\] Resource = "\*"')
+    def test_no_pipeline_and_no_role_of_one_stops_the_stop(self):
+        # In the deny that the boundary of every role that a stack makes has too, and that the pipelines' own roles have.
+        live = read("bootstrap/aws/live.tf")
+        deny = re.search(r"live_aws_no_account_logs = \{(.*?)\n  \}", live, re.S).group(1)
+        self.assertRegex(deny, r'Effect   = "Deny"\n    Action   = \[.*"ssm:SendA\*", "ssm:Stop\*"\]\n    Resource = "\*"')
+        self.assertEqual(live.count("local.live_aws_no_account_logs,"), 2)
+        self.assertIn("aws_iam_policy.live_aws_apart.arn", re.search(r'"arena_live_apart" \{(.*?)\n\}', self.rights, re.S).group(1))
 
     def test_every_part_is_under_the_boundary_and_the_deploy_trusts_one_subject(self):
         part = re.search(r'resource "aws_iam_role" "arena_part" \{(.*?)\n\}', self.rights, re.S).group(1)

@@ -624,7 +624,7 @@ run "live_aws" {
         !anytrue([for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
       ])
       && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoReachAround"]) == { Sid = "NoReachAround", Effect = "Deny", Action = ["events:UpdateEventBus", "ssm:GetParametersByPath"], Resource = ["arn:aws:events:eu-west-2:111122223333:event-bus/default", "arn:aws:ssm:eu-west-2:111122223333:parameter/", "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver"] }
-      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoAccountWideLogs"]) == { Sid = "NoAccountWideLogs", Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" }
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoAccountWideLogs"]) == { Sid = "NoAccountWideLogs", Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:SendA*", "ssm:Stop*"], Resource = "*" }
       && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoMappingToIt"]) == {
         Sid       = "NoMappingToIt"
         Effect    = "Deny"
@@ -692,7 +692,7 @@ run "live_aws" {
         Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
       }
       && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = "events:UpdateEventBus", Resource = "arn:aws:events:eu-west-2:111122223333:event-bus/default" })
-      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:SendA*", "ssm:Stop*"], Resource = "*" })
       && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
         Effect    = "Deny"
         Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
@@ -1101,10 +1101,18 @@ run "arena" {
       && aws_s3_bucket_public_access_block.arena_results.block_public_policy
       && aws_s3_bucket_public_access_block.arena_results.ignore_public_acls
       && aws_s3_bucket_public_access_block.arena_results.restrict_public_buckets
-      && [for s in jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement : s.Sid if s.Effect == "Deny" && s.Principal == "*"] == ["NoWritingOver", "NoTakingAway", "OnlyTheTwoThatPublish", "PipelinesCannotChangeTheBucket", "NotThroughAnAccessPoint", "TlsOnly"]
-      && length(jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement) == 6
-      && one([for s in jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement : s.Condition if s.Sid == "OnlyTheTwoThatPublish"]) == { ArnNotEquals = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/arena-judge", "arn:aws:iam::111122223333:role/workload/arena-reset"] } }
-      && one([for s in jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement : s.Condition if s.Sid == "PipelinesCannotChangeTheBucket"]) == { ArnLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/github-actions/*", "arn:aws:iam::111122223333:role/workload/arena-*"] } }
+      && aws_s3_bucket_policy.arena_results.bucket == "arena-results-0a1b2c3d"
+      && jsonencode(jsondecode(aws_s3_bucket_policy.arena_results.policy)) == jsonencode({
+        Version = "2012-10-17"
+        Statement = [
+          { Sid = "NoWritingOver", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "arn:aws:s3:::arena-results-0a1b2c3d/*", Condition = { Null = { "s3:if-none-match" = "true" }, Bool = { "s3:ObjectCreationOperation" = "true" } } },
+          { Sid = "NoTakingAway", Effect = "Deny", Principal = "*", Action = ["s3:DeleteObject", "s3:DeleteObjectVersion"], Resource = "arn:aws:s3:::arena-results-0a1b2c3d/*" },
+          { Sid = "OnlyTheTwoThatPublish", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "arn:aws:s3:::arena-results-0a1b2c3d/*", Condition = { ArnNotEquals = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/arena-judge", "arn:aws:iam::111122223333:role/workload/arena-reset"] } } },
+          { Sid = "PipelinesCannotChangeTheBucket", Effect = "Deny", Principal = "*", NotAction = ["s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:ListBucket"], Resource = "arn:aws:s3:::arena-results-0a1b2c3d", Condition = { ArnLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/github-actions/*", "arn:aws:iam::111122223333:role/workload/arena-*"] } } },
+          { Sid = "NotThroughAnAccessPoint", Effect = "Deny", Principal = "*", Action = "s3:*", Resource = ["arn:aws:s3:::arena-results-0a1b2c3d", "arn:aws:s3:::arena-results-0a1b2c3d/*"], Condition = { Null = { "s3:DataAccessPointArn" = "false" } } },
+          { Sid = "TlsOnly", Effect = "Deny", Principal = "*", Action = "s3:*", Resource = ["arn:aws:s3:::arena-results-0a1b2c3d", "arn:aws:s3:::arena-results-0a1b2c3d/*"], Condition = { Bool = { "aws:SecureTransport" = "false" } } },
+        ]
+      })
     )
     error_message = "A round's result could be changed, taken away or written by someone else."
   }

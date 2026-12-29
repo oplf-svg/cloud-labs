@@ -536,13 +536,6 @@ resource "aws_iam_policy" "arena_apart" {
         Condition = { StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = "*:parameter/arena/*" } }
       },
       {
-        # A run of the stop has no name of its own, only a number. No pipeline stops or answers any run of a runbook.
-        Sid      = "NoStoppingTheStop"
-        Effect   = "Deny"
-        Action   = ["ssm:SendAutomationSignal", "ssm:StopAutomationExecution"]
-        Resource = "*"
-      },
-      {
         Sid       = "NoMappingToTheArena"
         Effect    = "Deny"
         Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
