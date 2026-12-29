@@ -171,6 +171,8 @@ class Contained(unittest.TestCase):
         self.assertEqual(call[-3:], packages_try.BUILD)
         self.assertEqual(packages_try.BUILD[2], 'test "$(ls /sys/class/net)" = lo && exec npm run build')
         self.assertEqual((more["stdout"], more["stderr"]), (subprocess.DEVNULL, subprocess.DEVNULL))
+        # A package that never ends its build is stopped.
+        self.assertEqual(more["timeout"], packages_try.MINUTES * 60)
 
     def test_what_has_a_network_runs_no_code_of_a_package(self):
         self.assertIn("--network bridge", " ".join(self.call(packages_try.CI, True)[0]))

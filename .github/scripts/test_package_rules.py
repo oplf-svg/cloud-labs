@@ -334,6 +334,29 @@ class Rules(unittest.TestCase):
         self.update.registry["css-what"] = {}
         self.refused("not of the form")
 
+    def test_a_file_that_is_not_an_object(self):
+        # The same in both, so that no line of it differs: the rest of the update would pass.
+        for text in ("[]", '""', "[1]"):
+            self.update = Update()
+            self.update.before[FILE] = self.update.after[FILE] = text
+            self.refused("A file is not an object")
+
+    def test_nothing_is_not_null(self):
+        for compare in (package_rules.same, package_rules.in_order):
+            self.assertFalse(compare(package_rules.GONE, None))
+            self.assertFalse(compare(None, package_rules.GONE))
+
+    def test_a_package_that_moves_is_said_to_move(self):
+        self.update.lock["node_modules/css-select/node_modules/css-what"] = self.update.lock.pop(WHAT)
+        self.refused("comes, goes or moves")
+
+    def test_the_lock_may_not_ask_for_less_than_before(self):
+        for files in (self.update.before, self.update.after):
+            files[LOCK]["packages"][""].setdefault("devDependencies", {})["kept"] = "1.0.0"
+        self.assertEqual(self.update.broken(), [])
+        del self.update.lock[""]["devDependencies"]["kept"]
+        self.refused("our own files do not ask for")
+
     def test_a_name_that_stands_twice(self):
         # Two programs may read such a file differently: one the first, one the last.
         self.update.after[FILE] = json.dumps(self.update.after[FILE])[:-1] + ', "type": "module"}'

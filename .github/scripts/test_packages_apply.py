@@ -72,6 +72,16 @@ class Apply(unittest.TestCase):
             raise Broken("npm could not write the lock.")
         self.refused([CSS], "could not write", install=fails)
 
+    def test_whatever_goes_wrong_puts_everything_back(self):
+        # npm may hang, not be there, or be stopped by a person.
+        for problem in (OSError, TimeoutError, ValueError, KeyboardInterrupt):
+            def fails(site, problem=problem):
+                raise problem
+            with self.subTest(problem=problem.__name__):
+                with self.assertRaises(problem):
+                    self.apply([CSS], install=fails)
+                self.assertEqual(self.files(), self.before)
+
     def test_npm_may_not_touch_a_file_that_is_not_part_of_the_update(self):
         def other(site):
             path = site / "pages/package.json"
