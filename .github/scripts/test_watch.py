@@ -536,15 +536,16 @@ HEAD = "b" * 40
 class Merges(unittest.TestCase):
     """Whatever is on main had the owner's yes to exactly that, or there is an issue."""
 
-    def look(self, reviews=(), pull=(), base=(), pulls=None, commits=("a" * 40,), before=0, parents=1, late=False):
+    def look(self, reviews=(), pull=(), base=(), pulls=None, commits=("a" * 40,), before=0, parents=1, late=False, other=""):
         """One commit of main, from one pull request with these reviews: (who, state, of which commit)."""
         made = {"number": 7, "user": AGENT, "merged_at": ago(5), "merge_commit_sha": "a" * 40, "head": {"sha": HEAD},
-                "base": {"ref": "main", "repo": {"full_name": watch.REPO}} | dict(base)} | dict(pull)
+                "base": {"ref": "main", "repo": {"full_name": watch.place(other)}} | dict(base)} | dict(pull)
         listed = [{"user": AGENT, "state": "COMMENTED", "commit_id": HEAD}] * before + [{"user": who, "state": state, "commit_id": sha} for who, state, sha in reviews]
 
         asked = []
 
         def fetch(path):
+            self.assertTrue(path.startswith(f"/repos/{watch.place(other)}/"), path)
             if "/commits?" in path:
                 self.assertIn(f"sha=main&per_page={watch.COMMITS}", path)
                 return [{"sha": sha, "parents": [{}] * parents} for sha in commits]
@@ -555,7 +556,10 @@ class Merges(unittest.TestCase):
             asked.append(path)
             return [] if late and len(asked) == 1 else [made] if pulls is None else pulls
         self.slept = []
-        found = watch.merges(fetch, NOW, self.slept.append)
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            found = watch.merges(fetch, NOW, other, self.slept.append)
+        self.said = said.getvalue()
+        self.assertEqual({one["workflow"] for one in found} - {other}, set())
         watch.checked({"problems": found, "green": [], "looked": []})
         self.since = [one["since"] for one in found]
         return [(one["kind"], one["job"], one["pull"]) for one in found]
@@ -631,12 +635,68 @@ class Merges(unittest.TestCase):
             told([one], issues)
             self.assertEqual(len(issues.issues), 4)
 
-    def test_the_look_puts_them_before_all_others(self):
+    def test_the_other_repository_is_looked_at_from_its_first_commit_on(self):
+        yes, other, start = [(OWNER, "APPROVED", HEAD)], "webhook-platform", watch.OTHERS["webhook-platform"]
+        old = ("e" * 40, "f" * 40)
+        self.assertEqual(self.look(yes, commits=("a" * 40, start, *old), other=other), [])
+        self.assertEqual(self.said, "oplf-svg/webhook-platform: 1 commits of main looked at, 0 without the owner's yes.\n")
+        self.assertEqual(self.look(commits=("a" * 40, start, *old), other=other), self.ALARM)
+        self.assertEqual(self.look(yes, commits=("a" * 40, "d" * 40, start, *old), other=other), [("not-approved", "d" * 12, 0)])
+        self.assertEqual(self.look(yes, commits=("a" * 40, start), parents=2, other=other), self.ALARM)
+        self.assertEqual(self.look(yes, commits=(start, *old), other=other), [])
+
+    def test_a_history_written_anew_is_looked_at_as_a_whole(self):
+        old = ("e" * 40, "f" * 40)
+        self.assertEqual(len(self.look([(OWNER, "APPROVED", HEAD)], commits=("a" * 40, *old), other="webhook-platform")), 2)
+        # Here nothing is left out, whatever the others' first commit is.
+        self.assertEqual(len(self.look([(OWNER, "APPROVED", HEAD)], commits=("a" * 40, watch.OTHERS["webhook-platform"], *old))), 3)
+
+    def test_a_pull_request_of_this_repository_is_no_yes_for_the_other(self):
+        self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], base={"repo": {"full_name": watch.REPO}}, other="webhook-platform"), [("not-approved", "a" * 12, 0)])
+
+    def test_one_that_cannot_be_read_hides_nothing_of_the_rest(self):
+        there = watch.problem("not-approved", "webhook-platform", "b" * 12, ago(4))
+        job = "merges of webhook-platform"
+        for answer, wanted, green in ((watch.Stop("secret"), watch.problem("unknown", "watch", job, ago(0)), []), (KeyError("secret"), watch.problem("unknown", "watch", job, ago(0)), []),
+                                      ([there], there, [["watch", job]])):
+            with self.subTest(answer=answer), unittest.mock.patch.object(watch, "merges", side_effect=[answer]), contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(watch.elsewhere(None, NOW), ([wanted], green))
+                self.assertNotIn("secret", said.getvalue())
+        issues = Issues()
+        told([wanted := watch.problem("unknown", "watch", job, ago(0))], issues)
+        told([], issues, green=[["watch", job]])
+        self.assertEqual((wanted["kind"], issues.issues[1]["state"]), ("unknown", "closed"))
+
+    def test_the_same_number_in_both_repositories_is_two_issues(self):
+        issues, commit = Issues(), "a" * 12
+        told([watch.problem("not-approved", other, commit, ago(5), pull=7) for other in ("", "webhook-platform")], issues)
+        here, there = issues.issues.values()
+        self.assertEqual((here["title"], there["title"]), (f"Pull request 7 went to main without your yes ({commit})", f"Pull request 7 of webhook-platform went to main without your yes ({commit})"))
+        for issue, repo in ((here, "cloud-labs"), (there, "webhook-platform")):
+            self.assertIn(f"\nhttps://github.com/oplf-svg/{repo}/pull/7\n\nhttps://github.com/oplf-svg/{repo}/commit/{commit}\n", issue["body"])
+        self.assertEqual(watch.title(watch.problem("not-approved", "webhook-platform", commit, ago(5))), f"A commit of webhook-platform went to main without your yes ({commit})")
+
+    def test_it_is_the_other_repository_that_is_read_there(self):
+        self.assertEqual(watch.OTHERS, {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"})
+        asked = []
+
+        def fetch(path):
+            asked.append(path)
+            return [{"sha": "a" * 40, "parents": [{}]}] if "/commits?" in path else []
+        with contextlib.redirect_stdout(io.StringIO()):
+            (found,), green = watch.elsewhere(fetch, NOW, lambda _: None)
+        self.assertEqual((found["kind"], found["workflow"], green), ("not-approved", "webhook-platform", [["watch", "merges of webhook-platform"]]))
+        self.assertEqual({path.split("/commits")[0] for path in asked}, {"/repos/oplf-svg/webhook-platform"})
+
+    def test_the_look_puts_them_before_all_others_and_the_other_repository_last(self):
+        there = watch.problem("not-approved", "webhook-platform", "b" * 12, ago(5))
         alarm, other = watch.problem("not-approved", "", "a" * 12, ago(5)), watch.problem("did-not-run", "site", since=ago(5))
-        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(watch, "merges", return_value=[alarm]), contextlib.redirect_stdout(io.StringIO()), \
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(watch, "elsewhere", return_value=([there], [["watch", "x"]])), \
+                unittest.mock.patch.object(watch, "merges", return_value=[alarm]), contextlib.redirect_stdout(io.StringIO()), \
                 unittest.mock.patch.object(watch, "problems", return_value={"problems": [other], "green": [], "looked": []}):
             watch.look({"GH_TOKEN": "x", "RUNNER_TEMP": folder})
-            self.assertEqual(json.loads(pathlib.Path(folder, "watch", watch.FILE).read_text())["problems"], [alarm, other])
+            put = json.loads(pathlib.Path(folder, "watch", watch.FILE).read_text())
+            self.assertEqual((put["problems"], put["green"]), ([alarm, other, there], [["watch", "x"]]))
 
 
 class Between(unittest.TestCase):
@@ -648,7 +708,7 @@ class Between(unittest.TestCase):
         one = good["problems"][0]
         for wrong in ([], None, good | {"more": 1}, good | {"looked": ["all"]}, good | {"green": [["site"]]}, good | {"green": [["site", "<b>"]]},
                       *(good | {"problems": [one | part]} for part in (
-                          {"kind": "other"}, {"kind": None}, {"workflow": "a b"}, {"workflow": "x\n"}, {"job": "a -->"}, {"job": "@someone"}, {"job": "a|b"}, {"job": 5}, {"since": "today"},
+                          {"kind": "other"}, {"kind": None}, {"kind": "not-approved"}, {"kind": "not-approved", "workflow": "k8s-platform-lab"}, {"workflow": "a b"}, {"workflow": "x\n"}, {"job": "a -->"}, {"job": "@someone"}, {"job": "a|b"}, {"job": 5}, {"since": "today"},
                           {"runs": ["5"]}, {"runs": [True]}, {"runs": [0]}, {"runs": list(range(1, 12))}, {"also": ["text"]}, {"pull": "1"}, {"pull": -1}, {"text": "x"}, {"young": 1}, {"since": "2027-01-20T09:00:00.5Z"}))):
             with self.subTest(wrong=wrong), self.assertRaises(watch.Stop):
                 watch.checked(wrong)
