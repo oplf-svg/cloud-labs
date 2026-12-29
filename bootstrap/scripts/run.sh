@@ -20,7 +20,7 @@ cloud=${1:-}
 # expected: what a first run creates. live: the file that names this cloud's identity of the live feed, if it has one. extra: the
 # files of other identities of cloud-labs on this cloud, if there are any (on AWS the domain's, for its state, on AWS and Azure the undo's, and on AWS the repair's and the arena's).
 case "$cloud" in
-  aws) expected=200 live=live-aws.json extra="dns.json undo.json repair.json arena.json" ;;
+  aws) expected=204 live=live-aws.json extra="dns.json undo.json repair.json arena.json" ;;
   azure) expected=115 live=live.json extra="undo.json" ;;
   gcp) expected=104 live=live-gcp.json extra="" ;;
   *)

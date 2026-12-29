@@ -89,9 +89,11 @@ class Stack(unittest.TestCase):
         for setting, value in re.findall(r'^ +(ARENA_[A-Z]+) += "([^"$]+)"$', MAIN, re.M):
             if setting in common.FORMS:
                 self.assertRegex(value, rf"\A(?:{common.FORMS[setting]})\Z", setting)
-        prefix = re.search(r'bucket_prefix = "([^"]+)"', MAIN).group(1)
-        # AWS adds 26 characters.
-        self.assertRegex(prefix + "0" * 26, common.FORMS["ARENA_BUCKET"])
+        # The bootstrap gives its two buckets the same digits; deploy.py says the name (test_deploy.py), and the parts have to take it.
+        bootstrap = "".join((INFRA.parents[1] / "bootstrap" / "aws" / name).read_text(encoding="utf-8") for name in ("arena.tf", "state.tf"))
+        names = re.findall(r'^  bucket +=\s+"([a-z-]+)\$\{random_id\.suffix\.hex\}"$', bootstrap, re.M)
+        self.assertEqual(sorted(names), ["arena-results-", "tfstate-"])
+        self.assertRegex("arena-results-0a1b2c3d", rf"\A(?:{common.FORMS['ARENA_BUCKET']})\Z")
         self.assertIn('secret = "/arena/signing"', MAIN)
 
     def test_the_copies_are_the_same_everywhere(self):

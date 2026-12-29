@@ -18,7 +18,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(222);
+    expect(RESOURCES.length).toBe(239);
     // What no cloud's blueprint draws: the domain's zone on Cloudflare, all of it, and nothing else.
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).map(key).toSorted()).toEqual(RESOURCES.filter((one) => one.stack === "dns/infra").map(key).toSorted());
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).length).toBe(21);
@@ -166,6 +166,9 @@ describe("A3, what lives on each cloud", () => {
     // Read by a person from the .tf files on main 8bfb012, and those that PR 25 brings (bfe7791).
     const parts = RESOURCES.filter((one) => one.parent).map((one) => `${one.stack}/${one.type}.${one.name} < ${one.parent}`).toSorted();
     expect(parts).toEqual([
+      "bootstrap/aws/aws_iam_role_policy.arena < aws_iam_role.arena",
+      "bootstrap/aws/aws_iam_role_policy.arena_look < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy.arena_part < aws_iam_role.arena_part",
       "bootstrap/aws/aws_iam_role_policy.cost < aws_iam_role.cost",
       "bootstrap/aws/aws_iam_role_policy.dns < aws_iam_role.dns",
       "bootstrap/aws/aws_iam_role_policy.dns_look < aws_iam_role.ci",
@@ -175,6 +178,9 @@ describe("A3, what lives on each cloud", () => {
       "bootstrap/aws/aws_iam_role_policy.state < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy.think < aws_iam_role.think",
       "bootstrap/aws/aws_iam_role_policy.undo < aws_iam_role.undo",
+      "bootstrap/aws/aws_iam_role_policy_attachment.arena_apart < aws_iam_role.ci",
+      "bootstrap/aws/aws_iam_role_policy_attachment.arena_guardrails < aws_iam_role.arena",
+      "bootstrap/aws/aws_iam_role_policy_attachment.arena_live_apart < aws_iam_role.arena",
       "bootstrap/aws/aws_iam_role_policy_attachment.ci < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy_attachment.dns_guardrails < aws_iam_role.dns",
       "bootstrap/aws/aws_iam_role_policy_attachment.live_aws_apart < aws_iam_role.ci",
@@ -183,10 +189,14 @@ describe("A3, what lives on each cloud", () => {
       "bootstrap/aws/aws_iam_role_policy_attachment.undo_guardrails < aws_iam_role.undo",
       "bootstrap/aws/aws_s3_bucket_lifecycle_configuration.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_ownership_controls.state < aws_s3_bucket.state",
+      "bootstrap/aws/aws_s3_bucket_policy.arena_results < aws_s3_bucket.arena_results",
       "bootstrap/aws/aws_s3_bucket_policy.state < aws_s3_bucket.state",
+      "bootstrap/aws/aws_s3_bucket_public_access_block.arena_results < aws_s3_bucket.arena_results",
       "bootstrap/aws/aws_s3_bucket_public_access_block.state < aws_s3_bucket.state",
       "bootstrap/aws/aws_s3_bucket_server_side_encryption_configuration.state < aws_s3_bucket.state",
+      "bootstrap/aws/aws_s3_bucket_versioning.arena_results < aws_s3_bucket.arena_results",
       "bootstrap/aws/aws_s3_bucket_versioning.state < aws_s3_bucket.state",
+      "bootstrap/aws/aws_sns_topic_policy.arena_mail < aws_sns_topic.arena_mail",
       "bootstrap/aws/aws_sns_topic_policy.live_aws_mail < aws_sns_topic.live_aws_mail",
       "bootstrap/azure/azurerm_federated_identity_credential.ci < azurerm_user_assigned_identity.ci",
       "bootstrap/azure/azurerm_federated_identity_credential.cost < azurerm_user_assigned_identity.cost",

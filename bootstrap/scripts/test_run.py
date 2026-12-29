@@ -14,7 +14,7 @@ import time
 import unittest
 
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"aws": 200, "azure": 115, "gcp": 104}
+EXPECTED = {"aws": 204, "azure": 115, "gcp": 104}
 SUBJECTS = [s for file in ("subjects.json", "cost.json") for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()]
 # Each cloud also trusts its own identity of the live feed, from a file of its own; Google Cloud has none.
 # The live feed's identity of each cloud, on AWS also the domain's (dns.json), which keeps its state there, on AWS and Azure the undo's, and on AWS the repair's and the arena's.

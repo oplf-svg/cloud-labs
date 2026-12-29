@@ -35,7 +35,8 @@ locals {
   address = try(trimsuffix(aws_lambda_function_url.target["one"].function_url, "/"), "")
 
   secret = "/arena/signing"
-  bucket = try(aws_s3_bucket.results["one"].bucket, "")
+  # The bootstrap makes the bucket and its rules (bootstrap/aws/arena.tf): whoever deploys this may change neither.
+  bucket = var.results_bucket
   good   = try(aws_lambda_function.target["one"].version, "")
   commit = try(local.arena.image.commit, "")
 
@@ -214,75 +215,6 @@ resource "aws_dynamodb_table" "moments" {
     max_read_request_units  = 100
     max_write_request_units = 50
   }
-}
-
-# The results, each written once. AWS adds its own digits to the name: it is unique, and says nothing of the account.
-resource "aws_s3_bucket" "results" {
-  for_each = local.one
-
-  bucket_prefix = "arena-results-"
-}
-
-resource "aws_s3_bucket_public_access_block" "results" {
-  for_each = local.one
-
-  bucket                  = aws_s3_bucket.results[each.key].id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_versioning" "results" {
-  for_each = local.one
-
-  bucket = aws_s3_bucket.results[each.key].id
-
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-# A result can be written where none is, and never over one or away: a write has to say "only if nothing is there" (judge.py does).
-# AWS's own form for this, "Enforce conditional writes on Amazon S3 buckets".
-resource "aws_s3_bucket_policy" "results" {
-  for_each = local.one
-
-  bucket = aws_s3_bucket.results[each.key].id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Sid       = "NoWritingOver"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:PutObject"
-        Resource  = "${aws_s3_bucket.results[each.key].arn}/rounds/*"
-        Condition = {
-          Null = { "s3:if-none-match" = "true" }
-          Bool = { "s3:ObjectCreationOperation" = "true" }
-        }
-      },
-      {
-        Sid       = "NoTakingAway"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-        Resource  = "${aws_s3_bucket.results[each.key].arn}/rounds/*"
-      },
-      {
-        Sid       = "OnlyEncryptedOnTheWay"
-        Effect    = "Deny"
-        Principal = "*"
-        Action    = "s3:*"
-        Resource  = [aws_s3_bucket.results[each.key].arn, "${aws_s3_bucket.results[each.key].arn}/*"]
-        Condition = { Bool = { "aws:SecureTransport" = "false" } }
-      },
-    ]
-  })
-
-  depends_on = [aws_s3_bucket_public_access_block.results]
 }
 
 resource "aws_cloudwatch_log_group" "function" {

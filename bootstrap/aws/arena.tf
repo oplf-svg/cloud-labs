@@ -8,7 +8,8 @@
 locals {
   arena_subject = jsondecode(file("${path.module}/../arena.json"))["cloud-labs"]["arena"]
 
-  # Everything that the arena consists of, by name. arena/infra makes exactly these; the roles, the topic and the parameter are not its.
+  # Everything that the arena consists of, by name. arena/infra makes these, but for the bucket, the roles, the topic
+  # and the parameter, which are not its.
   arena_arns = {
     function   = ["arn:aws:lambda:${local.live_aws}:function:arena-*"]
     table      = ["arn:aws:dynamodb:${local.live_aws}:table/arena-*"]
@@ -22,6 +23,8 @@ locals {
     topics     = ["arn:aws:sns:${local.live_aws}:arena-*"]
   }
   arena_all = flatten(values(local.arena_arns))
+
+  arena_bucket_and_all = [local.arena_arns.results[0], "${local.arena_arns.results[0]}/*"]
 
   # The same, as short as it goes, for the boundary of the roles that pipelines make: it has no room for more (live.tf). IAM's "*"
   # also matches "/", so a table's indexes and a bucket's objects are in. "*/arena*" without the dash is for the parameter
@@ -284,15 +287,25 @@ resource "aws_iam_role_policy" "arena" {
         Resource = local.arena_arns.function
       },
       {
-        # The two public addresses, only to anyone. AWS has no condition that would hold the second permission of each to calls
-        # through the address (Service Authorization Reference): that is checked by every look, statement by statement (deploy.py).
-        Sid      = "OnlyThePublicAddresses"
+        # A public address needs two permissions. This is the first: to call the address. A request without the kind of sign-in,
+        # which is every other permission, does not match.
+        Sid       = "OnlyThePublicAddresses"
+        Effect    = "Allow"
+        Action    = ["lambda:AddPermission"]
+        Resource  = [local.arena_functions.door, local.arena_functions.target, "${local.arena_functions.target}:*"]
+        Condition = { StringEquals = { "lambda:Principal" = "*", "lambda:FunctionUrlAuthType" = "NONE" } }
+      },
+      {
+        # And the second: to run the function through its address, and in no other way. AWS lists this condition for AddPermission
+        # in one table and leaves it out in another (Service Authorization Reference). Should it not count, the first deploy is
+        # refused here, and nothing is open.
+        Sid      = "OnlyThroughThePublicAddresses"
         Effect   = "Allow"
         Action   = ["lambda:AddPermission"]
         Resource = [local.arena_functions.door, local.arena_functions.target, "${local.arena_functions.target}:*"]
         Condition = {
-          StringEquals                = { "lambda:Principal" = "*" }
-          "ForAllValues:StringEquals" = { "lambda:FunctionUrlAuthType" = ["NONE"] }
+          StringEquals = { "lambda:Principal" = "*" }
+          Bool         = { "lambda:InvokedViaFunctionUrl" = "true" }
         }
       },
       {
@@ -340,22 +353,12 @@ resource "aws_iam_role_policy" "arena" {
         Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["now"] } }
       },
       {
-        # The bucket and its settings. No s3:Get*: in an S3 ARN "*" also matches "/", so it would read the results.
-        Sid    = "TheBucketOfResults"
-        Effect = "Allow"
-        Action = [
-          "s3:CreateBucket", "s3:GetAccelerateConfiguration", "s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration",
-          "s3:GetReplicationConfiguration", "s3:ListBucket", "s3:ListTagsForResource", "s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock",
-          "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:TagResource", "s3:UntagResource",
-        ]
-        Resource = local.arena_arns.results
-      },
-      {
-        # It may write the bucket's policy, and so could let itself in. This holds against that.
+        # The bucket of results and its rules are the owner's (below). The deploy has no right on it, and this holds against one
+        # that comes from elsewhere.
         Sid      = "NeverTheResults"
         Effect   = "Deny"
-        Action   = ["s3:DeleteObject*", "s3:GetObject*", "s3:PutObject*"]
-        Resource = "arn:aws:s3:::arena-results-*/*"
+        Action   = "s3:*"
+        Resource = local.arena_bucket_and_all
       },
       {
         Sid      = "TheLogs"
@@ -533,6 +536,13 @@ resource "aws_iam_policy" "arena_apart" {
         Condition = { StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = "*:parameter/arena/*" } }
       },
       {
+        # A run of the stop has no name of its own, only a number. No pipeline stops or answers any run of a runbook.
+        Sid      = "NoStoppingTheStop"
+        Effect   = "Deny"
+        Action   = ["ssm:SendAutomationSignal", "ssm:StopAutomationExecution"]
+        Resource = "*"
+      },
+      {
         Sid       = "NoMappingToTheArena"
         Effect    = "Deny"
         Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
@@ -548,6 +558,105 @@ resource "aws_iam_role_policy_attachment" "arena_apart" {
 
   role       = aws_iam_role.ci[each.key].name
   policy_arn = aws_iam_policy.arena_apart.arn
+}
+
+# The results, each written once. The bucket is made here and not by the arena's own stack: whoever may write a bucket's rules may
+# also take them off, and the deploy is not to be trusted with that.
+resource "aws_s3_bucket" "arena_results" {
+  bucket        = "arena-results-${random_id.suffix.hex}"
+  force_destroy = var.allow_state_deletion
+  tags          = { stack = "arena" }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "arena_results" {
+  bucket = aws_s3_bucket.arena_results.bucket
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "arena_results" {
+  bucket = aws_s3_bucket.arena_results.bucket
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+locals {
+  arena_results_arn = "arn:aws:s3:::arena-results-${random_id.suffix.hex}"
+}
+
+# A result can be written where none is, and never over one or away: a write has to say "only if nothing is there" (judge.py does).
+# AWS's own form for this, "Enforce conditional writes on Amazon S3 buckets".
+resource "aws_s3_bucket_policy" "arena_results" {
+  bucket = aws_s3_bucket.arena_results.bucket
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "NoWritingOver"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${local.arena_results_arn}/*"
+        Condition = {
+          Null = { "s3:if-none-match" = "true" }
+          Bool = { "s3:ObjectCreationOperation" = "true" }
+        }
+      },
+      {
+        Sid       = "NoTakingAway"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+        Resource  = "${local.arena_results_arn}/*"
+      },
+      {
+        Sid       = "OnlyTheTwoThatPublish"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${local.arena_results_arn}/*"
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = [local.arena_roles.judge, local.arena_roles.reset] } }
+      },
+      {
+        # As the state's bucket (state.tf), and for the arena's own roles too.
+        Sid       = "PipelinesCannotChangeTheBucket"
+        Effect    = "Deny"
+        Principal = "*"
+        NotAction = ["s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:ListBucket"]
+        Resource  = local.arena_results_arn
+        Condition = { ArnLike = { "aws:PrincipalArn" = concat([local.ci_roles], local.arena_arns.roles) } }
+      },
+      {
+        # An access point has a name of its own, which no deny by the bucket's name would hold.
+        Sid       = "NotThroughAnAccessPoint"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [local.arena_results_arn, "${local.arena_results_arn}/*"]
+        Condition = { Null = { "s3:DataAccessPointArn" = "false" } }
+      },
+      {
+        Sid       = "TlsOnly"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource  = [local.arena_results_arn, "${local.arena_results_arn}/*"]
+        Condition = { Bool = { "aws:SecureTransport" = "false" } }
+      },
+    ]
+  })
+
+  depends_on = [aws_s3_bucket_public_access_block.arena_results]
 }
 
 # The stop's mails, as live.tf: the owner subscribes by hand, so that no address is in this repo or its state.

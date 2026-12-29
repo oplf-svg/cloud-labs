@@ -1047,6 +1047,16 @@ run "arena" {
       && one([for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Condition if s.Sid == "HoldTheArena"]) == { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["now"] } }
       && !anytrue(flatten([for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : [for a in flatten([s.Action]) : contains(["dynamodb:DeleteTable", "s3:DeleteBucket", "s3:DeleteBucketPolicy", "s3:Get*", "lambda:DeleteFunction", "iam:*"], a)] if s.Effect == "Allow"]))
       && length(jsonencode(jsondecode(aws_iam_role_policy.arena.policy))) <= 10240
+      && [for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : [s.Effect, s.Action, s.Resource] if anytrue([for r in flatten([s.Resource]) : strcontains(r, "arena-results")])] == [["Deny", "s3:*", ["arn:aws:s3:::arena-results-*", "arn:aws:s3:::arena-results-*/*"]]]
+      && { for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Sid => s.Condition if contains(flatten([s.Action]), "lambda:AddPermission") } == {
+        OnlyThePublicAddresses        = { StringEquals = { "lambda:Principal" = "*", "lambda:FunctionUrlAuthType" = "NONE" } }
+        OnlyThroughThePublicAddresses = { StringEquals = { "lambda:Principal" = "*" }, Bool = { "lambda:InvokedViaFunctionUrl" = "true" } }
+        OnlyTheClockStartsTheReset    = { StringEquals = { "lambda:Principal" = "events.amazonaws.com" } }
+      }
+      && { for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Sid => s.Condition.StringEquals["iam:PassedToService"] if contains(flatten([s.Action]), "iam:PassRole") } == {
+        PassTheFunctionsTheirRoles = "lambda.amazonaws.com"
+        PassTheRuleItsRole         = "events.amazonaws.com"
+      }
     )
     error_message = "The arena's role acts on arena names, calls only the door, holds only the item now, and deletes no table, bucket or function."
   }
@@ -1080,6 +1090,23 @@ run "arena" {
       && toset([for k, p in aws_iam_role_policy.arena_part : k if strcontains(p.policy, "ssm:GetParameter")]) == toset(["round", "reset", "target"])
     )
     error_message = "The arena's roles reach only the arena, and only the three that sign read the secret."
+  }
+
+  # The results: added by two roles, never changed or taken away, under rules that no pipeline may touch.
+  assert {
+    condition = (
+      aws_s3_bucket.arena_results.bucket == "arena-results-0a1b2c3d"
+      && aws_s3_bucket_versioning.arena_results.versioning_configuration[0].status == "Enabled"
+      && aws_s3_bucket_public_access_block.arena_results.block_public_acls
+      && aws_s3_bucket_public_access_block.arena_results.block_public_policy
+      && aws_s3_bucket_public_access_block.arena_results.ignore_public_acls
+      && aws_s3_bucket_public_access_block.arena_results.restrict_public_buckets
+      && [for s in jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement : s.Sid if s.Effect == "Deny" && s.Principal == "*"] == ["NoWritingOver", "NoTakingAway", "OnlyTheTwoThatPublish", "PipelinesCannotChangeTheBucket", "NotThroughAnAccessPoint", "TlsOnly"]
+      && length(jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement) == 6
+      && one([for s in jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement : s.Condition if s.Sid == "OnlyTheTwoThatPublish"]) == { ArnNotEquals = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/arena-judge", "arn:aws:iam::111122223333:role/workload/arena-reset"] } }
+      && one([for s in jsondecode(aws_s3_bucket_policy.arena_results.policy).Statement : s.Condition if s.Sid == "PipelinesCannotChangeTheBucket"]) == { ArnLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/github-actions/*", "arn:aws:iam::111122223333:role/workload/arena-*"] } }
+    )
+    error_message = "A round's result could be changed, taken away or written by someone else."
   }
 
   # What a role allows, its boundary allows too: else the arena would fail at run time.
