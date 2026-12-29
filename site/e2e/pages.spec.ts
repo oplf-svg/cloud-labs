@@ -3,10 +3,13 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { OWNER } from "../pages/src/text/owner.ts";
 import { TYPED } from "../pages/test/typed.ts";
+import { isEasyToUse } from "../scripts/ease.ts";
 
 /** The real rounds of the arena, newest first. Its page is there only if there is one. */
 const ROUNDS = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse();
-const PATHS = ["/", "/at-a-glance/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/", "/hands-off/", ...(ROUNDS.length > 0 ? ["/arena/"] : [])];
+/** The notes that were built. Their text cannot be imported here: it reads JSON the way only the build does. */
+const NOTES = readdirSync(new URL("../pages/dist/notes/", import.meta.url), { withFileTypes: true }).filter((one) => one.isDirectory()).map(({ name }) => `/notes/${name}/`);
+const PATHS = ["/", "/at-a-glance/", "/proof/", "/notes/", ...NOTES, "/how/", "/live/", "/who/", "/hands-off/", ...(ROUNDS.length > 0 ? ["/arena/"] : [])];
 // /live/ asks GitHub; here it gets a recorded answer instead.
 const ANSWER = readFileSync(new URL("../pages/fixtures/github/runs-2026-12-01.json", import.meta.url), "utf8");
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
@@ -36,6 +39,24 @@ async function isPrintedFrench(page: Page): Promise<void> {
   expect(texts.filter((text) => TYPED.test(text))).toEqual([]);
 }
 
+async function noViolations(page: Page): Promise<void> {
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // The dark page is the same page in other colours, so only those are looked at again.
+    const axe = new AxeBuilder({ page });
+    const { violations } = await (scheme === "light" ? axe : axe.withRules(["color-contrast", "link-in-text-block"])).analyze();
+    expect(violations.map((violation) => `${scheme}: ${violation.id} ${violation.nodes.map((node) => node.html).slice(0, 2)}`)).toEqual([]);
+  }
+}
+
+/** Nothing wider than the window. The gutter kept for the scrollbar can make the page narrower than the window, never wider. */
+async function nothingTooWide(page: Page): Promise<void> {
+  for (const width of [320, 375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
+  }
+}
+
 for (const [lang, prefix] of Object.entries(PREFIXES)) {
   for (const path of PATHS) {
     test(`${prefix}${path}`, async ({ page }) => {
@@ -49,20 +70,23 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await expect(page.locator(`link[rel=alternate]`)).toHaveCount(3);
       await saysWhose(page, prefix);
-      for (const scheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme: scheme });
-        const { violations } = await new AxeBuilder({ page }).analyze();
-        expect(violations.map((violation) => `${scheme}: ${violation.id} ${violation.nodes.map((node) => node.html).slice(0, 2)}`)).toEqual([]);
-      }
-      for (const width of [320, 375, 768, 1440]) {
-        await page.setViewportSize({ width, height: 800 });
-        // Nothing wider than the window. The gutter kept for the scrollbar can make the page narrower than the window, never wider.
-        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
-      }
+      await nothingTooWide(page);
+      await isEasyToUse(page);
+      // Then with every door open: what is closed is not seen by these two. All that shows before still does.
+      const doors = await page.evaluate(() => { const all = [...document.querySelectorAll("details")]; for (const door of all) door.open = true; return all.length; });
+      // /proof/ has 15,000 elements behind its doors, and that takes a while.
+      if (doors > 0) { test.slow(); await nothingTooWide(page); }
+      await noViolations(page);
       expect(problems).toEqual([]);
     });
   }
 }
+
+test("the page for an address that is not there is as easy to use", async ({ page }) => {
+  await page.goto("/404.html");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await isEasyToUse(page);
+});
 
 test("every link inside the site leads somewhere", async ({ page, request }) => {
   const seen = new Set<string>();

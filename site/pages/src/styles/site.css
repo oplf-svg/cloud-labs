@@ -66,6 +66,8 @@ code { font-family: var(--mono); font-size: 0.94em; overflow-wrap: anywhere; }
 table.receivers { width: auto; margin-top: 0.5rem; }
 table.receivers th, table.receivers td { padding: 0.2rem 1.5rem 0.2rem 0; text-align: start; }
 .wide { max-width: 76rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
+/* In the column of body, auto margins alone would let the header and the footer shrink to what they hold. */
+body > .wide { width: 100%; }
 .skip { position: absolute; left: -999px; top: 0; z-index: 2; background: var(--ink); color: var(--paper); padding: 0.75rem 1rem; }
 .skip:focus { left: 0; }
 .lead { font-size: 1.1875rem; color: var(--ink-2); }
@@ -77,10 +79,10 @@ table.receivers th, table.receivers td { padding: 0.2rem 1.5rem 0.2rem 0; text-a
 .top .whose p a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--ink); }
 .top .home { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; font-weight: 600; text-decoration: none; }
 .top .home svg { width: 2.25rem; height: 1.25rem; fill: none; stroke: var(--pen-red); stroke-width: 2; stroke-linejoin: round; }
-.top ul { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0; padding: 0; list-style: none; }
-.top li a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration-color: transparent; }
+/* The room between two links belongs to them, so that a finger hits also a short word. */
+.top ul { display: flex; flex-wrap: wrap; margin: 0 -0.625rem; padding: 0; list-style: none; }
+.top li a { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; padding-inline: 0.625rem; text-decoration-color: transparent; }
 .top li a:hover, .top li a[aria-current] { text-decoration-color: var(--pen-blue); }
-.top .languages { gap: 0 0.9rem; }
 
 .hero { padding-block: clamp(2rem, 6vw, 4.5rem) 0; }
 .hero h1 { font-size: clamp(2.7rem, 8.6vw, 6.4rem); line-height: 0.98; letter-spacing: -0.035em; }
@@ -222,10 +224,17 @@ details.older > details { margin-left: 1.25rem; }
 .page-head { padding-block: clamp(2rem, 5vw, 3.5rem) clamp(1.5rem, 4vw, 2.5rem); }
 .page-head h1 { font-size: clamp(2.2rem, 5.5vw, 3.8rem); letter-spacing: -0.03em; }
 .page-head .lead { margin-top: 0.9rem; }
+.contents { margin-top: 1.5rem; }
+.contents p { font-weight: 600; }
+.contents ul { columns: 18rem; column-gap: 1.5rem; margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.contents li { break-inside: avoid; }
+.contents a { display: flex; align-items: center; min-height: 2.75rem; }
 .prose > * + * { margin-top: 1rem; }
 .prose h2 { font-size: 1.35rem; margin-top: 2.25rem; }
 .prose ul { margin-bottom: 0; padding-inline-start: 1.2rem; max-width: 65ch; }
 .prose li + li { margin-top: 0.4rem; }
+/* A link that is all there is in its line is hit 24 pixels high. It is padded, not made larger, so nothing moves. */
+:where(main p, main li, main td, main dd) > a { padding-block: 0.2rem; }
 .after { margin-top: 1rem; }
 .before { margin-bottom: 1rem; }
 .prose > .far, .far { margin-top: 2.5rem; }
@@ -241,7 +250,8 @@ table.narrow { max-width: 40rem; }
 #runs { padding-block: 1rem 2rem; }
 .group .status { font-size: 1rem; }
 .part > .body > h2 + .prose { margin-top: 0.9rem; }
-.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; padding-block: 2rem 3rem; margin-top: 2rem; border-top: 1px solid var(--hair); color: var(--ink-2); font-size: 0.9375rem; }
+.foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 2rem; padding-block: 2rem 3rem; margin-top: 2rem; border-top: 1px solid var(--hair); color: var(--ink-2); font-size: 0.9375rem; }
+.foot a { padding-block: 0.25rem; }
 
 /* /live/: a colour is never the only sign, the words say it too. */
 .live { display: grid; gap: 2.5rem; padding-bottom: 3rem; }

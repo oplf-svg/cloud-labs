@@ -3,6 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { ARENA } from "../pages/src/text/arena.ts";
 import { TYPED } from "../pages/test/typed.ts";
+import { isEasyToUse } from "../scripts/ease.ts";
 
 // The page about the arena, with the made-up rounds of the tests (pages/fixtures/arena).
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
@@ -54,6 +55,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES) as [keyof typeof PREFIXES,
         expect(texts.filter((text) => TYPED.test(text))).toEqual([]);
       }
     }
+    await isEasyToUse(page);
     expect(problems).toEqual([]);
   });
 }

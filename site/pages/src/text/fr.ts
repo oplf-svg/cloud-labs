@@ -136,6 +136,8 @@ export const fr: SiteWords = {
   how: {
     title: "Comment c'est fait",
     lead: "La façon de construire fait partie de ce qui est montré.",
+    contents: "Sur cette page",
+    behind: { table: "le tableau et les fichiers dont vient ce dessin", links: "les liens numérotés et le code de chacun" },
     keys: {
       title: "Personne ne détient les clés",
       text: ["GitHub se connecte à chaque cloud avec un jeton de courte durée. Aucun mot de passe ni aucune clé de cloud n'est stocké dans GitHub. Chaque projet a ses propres identités sur chaque cloud, une par type de tâche."],
