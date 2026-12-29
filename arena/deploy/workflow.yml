@@ -120,7 +120,7 @@ jobs:
   switch:
     if: ${{ github.event_name == 'workflow_dispatch' && (inputs.step == 'stop' || inputs.step == 'start') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: arena
     permissions:
       actions: read

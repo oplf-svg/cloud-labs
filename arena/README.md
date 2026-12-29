@@ -33,12 +33,19 @@ start). A round sends at most
 [arena.json](arena.json) names webhook-platform's image. `on` there only says whether visitors may start a round.
 
 [deploy/deploy.py](deploy/deploy.py) has the steps of live-aws (look, apply, stop, start). A deploy first takes the arena for itself, so
-no round is under way, and waits at the end until the reset has tried it. The broken version for the second attack is published before
+no round is under way, and waits at the end until the reset has tried it. Before anything is made, it checks that the account has
+room for the reserved copies. The broken version for the second attack is published before
 the good one.
 
 **The stop** has to win against the parts that may set the receiver's copies: the healer and the reset, which give them back, and the
 round, which holds the same right. So it takes the copies of the reset, the healer and the round first, then those of the door and the
-receiver, waits 210 seconds until whatever still ran is gone, and sets the receiver to 0 once more.
+receiver, waits 210 seconds until whatever still ran is gone, and sets the receiver to 0 once more. A switch-off that fails is tried
+three times.
+
+**A stop always wins.** A deploy that finds a part switched off since it looked applies nothing more and does not arm the automatic
+stop again. One that comes during the last apply has not reached what Terraform set after it, so the deploy takes everything off
+again, and so it does if an apply fails while a part is off. `start` watches for longer than a stop takes, and takes everything off again if it sees one. One case cannot be told from
+the copies: a second stop during a deploy that was itself switching a stopped arena on, before its first apply.
 
 **The owner's rounds** are the step `rounds`: one attack up to five times, or all five once. While `on` is false nobody else plays, and
 the owner has the visitors' 20 of the day as well as the own 5.

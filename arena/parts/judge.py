@@ -119,14 +119,15 @@ def publish(world, given, now, told, steps):
     moments = common.all_of(world.dynamo.query, TableName=given["ARENA_MOMENTS"], KeyConditionExpression="pk = :pk", ExpressionAttributeValues=common.packed({":pk": round_}))
     everything = {"round": round_, "attack": now["attack"], "by": now["by"], "image": given["ARENA_IMAGE"], "verdict": told, "steps": steps,
                   "healer": [common.unpacked(item) for item in moments], "fingerprints": [messages.delivery_key(messages.body(round_, number))[2:] for number in messages.NUMBERS]}
-    place = {"Bucket": given["ARENA_BUCKET"], "Key": f"rounds/{round_}.json"}
+    place, image = {"Bucket": given["ARENA_BUCKET"], "Key": f"rounds/{round_}.json"}, given["ARENA_IMAGE"]
     try:
         world.bucket.put_object(**place, Body=json.dumps(everything, sort_keys=True).encode(), ContentType="application/json", IfNoneMatch="*")
     except Exception as problem:
         # Somebody was here before, or only the answer was lost. If nothing can be read either, this raises, and there is no verdict yet.
         common.say("error", f"the result could not be written ({type(problem).__name__}): reading what stands there")
-        told = json.loads(world.bucket.get_object(**place)["Body"].read())["verdict"]
-    Rounds(world.dynamo, given["ARENA_ROUNDS"]).judge(round_, now["attack"], now["by"], given["ARENA_IMAGE"], told)
+        stands = json.loads(world.bucket.get_object(**place)["Body"].read())
+        told, image = stands["verdict"], stands["image"]
+    Rounds(world.dynamo, given["ARENA_ROUNDS"]).judge(round_, now["attack"], now["by"], image, told)
     return told
 
 

@@ -19,11 +19,24 @@ import test_rounds
 from rounds import FREE, RUNNING, STARTING, STUCK, UNJUDGED, Rounds
 
 
+def ticking(world):
+    """Sleeps, and AWS's clock starts the reset once a minute meanwhile."""
+    def sleep(seconds):
+        world.run()
+        minute = world.now() // 60
+        world.sleep(seconds)
+        if world.now() // 60 != minute:
+            world.clock()
+    return sleep
+
+
 def cli(world):
     """The few commands of AWS's that deploy.py gives here, handed to the world: nothing of the rules is made up."""
 
     def aws(service, what, *rest, missing=None):
         flags = {name: rest[place + 1] for place, name in enumerate(rest) if name.startswith("--") and name != "--consistent-read"}
+        if what == "get-function":
+            return {"Concurrency": {"ReservedConcurrentExecutions": world.copies}}
         if what == "invoke":
             answer = door.handler(json.loads(flags["--payload"]), None, world, world.given)
             pathlib.Path(rest[-1]).write_text(json.dumps(answer))
@@ -129,6 +142,32 @@ class Held(Case):
                 self.assertEqual(self.rounds(world).now()["state"], FREE)
 
 
+class AJudgeThatDied(Case):
+    """It had taken the round and written nothing. All that it would have counted is still there."""
+
+    def lost(self):
+        world = self.world(healer=False)
+        world.clock()
+        world.dead = {"arena-judge"}
+        name = world.start("record")[1]["round"]
+        self.quietly(world.run)
+        self.assertTrue(self.rounds(world).judging(name, world.now()))
+        world.sleep(self.rounds(world).now()["lease"] - world.now() + 1)
+        return world, name
+
+    def test_a_deploy_waits_until_the_clocks_reset_has_judged_it(self):
+        world, name = self.lost()
+        self.quietly(lambda: deploy.hold(cli(world), ticking(world), world.now))
+        self.assertEqual(self.rounds(world).verdict(name)["result"], "won")
+
+    def test_where_no_reset_runs_a_deploy_takes_it_in_the_end(self):
+        world, name = self.lost()
+        lease, came = self.rounds(world).now()["lease"], world.now()
+        until = self.quietly(lambda: deploy.hold(cli(world), world.sleep, world.now))[0]
+        self.assertGreaterEqual(world.now(), lease + common.RESET_LEASE)
+        self.assertEqual(self.rounds(world).now()["lease"], until)
+
+
 class Routed:
     """The table of rounds in DynamoDB's local version, the others in the stand-in."""
 
@@ -170,14 +209,7 @@ class TheOwnersRounds(Case):
         world.clock()
         prepare(world)
 
-        def sleep(seconds):
-            # What was started runs, the time passes, and AWS's clock starts the reset once a minute.
-            world.run()
-            minute = world.now() // 60
-            world.sleep(seconds)
-            if world.now() // 60 != minute:
-                world.clock()
-
+        sleep = ticking(world)
         said = io.StringIO()
         stopped = None
         with redirect_stdout(said):

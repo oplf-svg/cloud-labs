@@ -46,6 +46,23 @@ class Stack(unittest.TestCase):
         self.assertGreater(waited(), longest)
         self.assertGreater(deploy.WAIT_FOR_THE_RUNNING, longest)
 
+    def test_the_runbook_sets_no_copy_and_tries_each_step_three_times(self):
+        self.assertEqual(re.findall(r"ReservedConcurrentExecutions = ([0-9]+)", STOP), ["0", "0"])
+        last = STOP[STOP.index('"off_target_again"'):].split("\n      }")[0]
+        for step in (block(STOP, "off = [for name in local.stopped"), last):
+            self.assertRegex(step, r"(?m)^ +maxAttempts += 3$")
+        self.assertRegex(block(STOP, "off = [for name in local.stopped"), r'(?m)^ +onFailure += "Continue"$')
+
+    def test_the_stop_starts_when_calls_are_too_many(self):
+        requests = block(STOP, 'resource "aws_cloudwatch_metric_alarm" "requests"')
+        self.assertRegex(requests, r'namespace += "AWS/Lambda"\n +metric_name += "Invocations"')
+        self.assertRegex(requests, r'alarm_actions += \[local.mail\]')
+        rule = block(STOP, 'resource "aws_cloudwatch_event_rule" "stop"')
+        self.assertIn('detail        = { state = { value = ["ALARM"] } }', rule)
+        target = block(STOP, 'resource "aws_cloudwatch_event_target" "stop"')
+        self.assertIn('role_arn = "${local.role}start-stop"', target)
+        self.assertIn('input    = jsonencode({ AutomationAssumeRole = ["${local.role}stop"] })', target)
+
     def test_each_timeout_is_its_lease_minus_ten_seconds(self):
         leases = {"round": common.ROUND_LEASE, "judge": common.JUDGE_LEASE, "reset": common.RESET_LEASE}
         self.assertEqual({name: numbers(name)["timeout"] for name in leases}, {name: lease - 10 for name, lease in leases.items()})

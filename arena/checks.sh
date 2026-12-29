@@ -13,6 +13,7 @@ fi
 python3 -m unittest discover --start-directory parts
 python3 parts/wrong.py
 python3 -m unittest discover --start-directory deploy
+python3 deploy/wrong.py
 
 (
   cd infra

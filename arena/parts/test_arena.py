@@ -99,6 +99,42 @@ class Rounds_(Case):
             world.sleep(300)
 
 
+class ANewImage(Case):
+    """It has not lost anything yet: an older one's losses stay the older one's."""
+
+    NEW = "1" * 40
+
+    def deployed_again(self, world):
+        world.given = world.given | {"ARENA_IMAGE": self.NEW}
+        now = world.dynamo.tables["arena-rounds"]["now", "now"]
+        now.update(common.packed({"state": STUCK, "lease": 0}))
+        world.sleep(60)
+        world.clock()
+        self.assertEqual(self.now(world)["state"], FREE)
+
+    def test_the_last_rounds_loss_is_not_the_new_ones(self):
+        world = self.world(healer=False)
+        name, _ = self.play(world, "record")
+        self.deployed_again(world)
+        self.assertEqual(self.rounds(world).of(f"again#{self.NEW}"), [])
+        self.assertEqual(self.rounds(world).verdict(name)["image"], GIVEN["ARENA_IMAGE"])
+
+    def test_nor_is_one_that_only_the_file_holds(self):
+        world = self.world(healer=False)
+        write = world.dynamo.transact_write_items
+        world.dynamo.transact_write_items = lambda **_: (_ for _ in ()).throw(TimeoutError())
+        name = world.start("record")[1]["round"]
+        with self.assertRaises(TimeoutError):
+            world.run()
+        world.dynamo.transact_write_items = write
+        self.assertIn(f"rounds/{name}.json", world.files)
+        world.sleep(120)
+        world.given = world.given | {"ARENA_IMAGE": self.NEW}
+        world.clock()
+        self.assertEqual((self.rounds(world).verdict(name)["result"], self.rounds(world).verdict(name)["image"]), (WON, GIVEN["ARENA_IMAGE"]))
+        self.assertEqual(self.rounds(world).of(f"again#{self.NEW}"), [])
+
+
 class WhenAPartDies(Case):
     def test_whatever_dies_the_clock_puts_everything_back_and_nobody_says_survived(self):
         for dead, state, lease in (("arena-round", STARTING, 60), ("arena-judge", RUNNING, 210), ("arena-healer", RUNNING, 210)):

@@ -22,10 +22,11 @@ locals {
   off = [for name in local.stopped : {
     name   = "off_${name}"
     action = "aws:executeAwsApi"
-    # One that fails does not keep the others on, and the run still ends as failed, which mails.
-    onFailure  = "Continue"
-    isCritical = true
-    inputs     = { Service = "lambda", Api = "PutFunctionConcurrency", FunctionName = "arena-${name}", ReservedConcurrentExecutions = 0 }
+    # One that fails is tried three times. It does not keep the others on, and the run still ends as failed, which mails.
+    maxAttempts = 3
+    onFailure   = "Continue"
+    isCritical  = true
+    inputs      = { Service = "lambda", Api = "PutFunctionConcurrency", FunctionName = "arena-${name}", ReservedConcurrentExecutions = 0 }
   }]
 }
 
@@ -67,10 +68,11 @@ resource "aws_ssm_document" "stop" {
         inputs     = { Duration = "PT3M30S" }
       },
       {
-        name       = "off_target_again"
-        action     = "aws:executeAwsApi"
-        isCritical = true
-        inputs     = { Service = "lambda", Api = "PutFunctionConcurrency", FunctionName = "arena-target", ReservedConcurrentExecutions = 0 }
+        name        = "off_target_again"
+        action      = "aws:executeAwsApi"
+        maxAttempts = 3
+        isCritical  = true
+        inputs      = { Service = "lambda", Api = "PutFunctionConcurrency", FunctionName = "arena-target", ReservedConcurrentExecutions = 0 }
       },
     ])
   })

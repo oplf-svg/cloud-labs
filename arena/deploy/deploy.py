@@ -4,7 +4,7 @@
   deploy.py look     says what would change, and changes nothing
   deploy.py apply    does that if it is still the same
   deploy.py stop     no copy for any part that could run the arena or bring it back, as the automatic stop does
-  deploy.py start    gives the copies back, and arms the automatic stop again
+  deploy.py start    gives the copies back, and arms the automatic stop again (a stop always wins)
   deploy.py rounds --attack off --times 3    plays the owner's rounds, one after the other, and says what came of each
 
 The same steps and refusals as live-aws/deploy/deploy.py, whose code it uses where that does not name the live receiver. It
@@ -90,6 +90,11 @@ NOWHERE = "arena-records-none"
 ROUNDS_TABLE = "arena-rounds"
 NOW = {"pk": {"S": "now"}, "sk": {"S": "now"}}
 HELD = 3600  # Seconds. Longer than a deploy; if one dies, the arena comes back by itself after this.
+# As the runbook does (arena/infra/stop.tf): a switch-off that fails is tried three times, a few seconds apart.
+TRIES, BETWEEN = 3, 5
+# AWS keeps this many of the account's copies unreserved, and refuses what would leave fewer.
+MUST_STAY_UNRESERVED = 100
+RESERVED = "reserved_concurrent_executions"
 
 DOOR = "arena-door"
 MOST_IN_A_RUN = 5
@@ -103,6 +108,8 @@ RESULTS = {"survived": "survived", "won": "THE ATTACK WON: this round was lost",
 ONE = '["one"]'
 TARGET_ADDRESS = f"aws_lambda_function.target{ONE}"
 ALIAS_ADDRESS = f"aws_lambda_alias.target{ONE}"
+FUNCTION_ADDRESSES = {TARGET_ADDRESS: TARGET, f"aws_lambda_function.healer{ONE}": "arena-healer",
+                      **{f'aws_lambda_function.part["{name}"]': f"arena-{name}" for name in ("door", "round", "judge", "reset")}}
 # Terraform's -target takes what the receiver depends on as whole resources, so on the first deploy all the log groups come with
 # it. They are empty.
 BROKEN_ALONE = {TARGET_ADDRESS, *(f'aws_cloudwatch_log_group.function["{name}"]' for name in ("door", "round", "judge", "reset", "target", "healer"))}
@@ -324,6 +331,15 @@ def as_looked_at(looked, now):
     the versions and in what the first step did to the receiver."""
     seen = dict(live.moves(looked))
     for address, change in live.moves(now):
+        # A plan that starts from other copies than the one that was looked at would set them against whoever changed them. Only
+        # the receiver's may differ: the first step left them as declared.
+        if address in FUNCTION_ADDRESSES and change["actions"] != ["create"]:
+            stands, first = (change.get("before") or {}).get(RESERVED), seen.get(address)
+            wanted = COPIES[FUNCTION_ADDRESSES[address]]
+            if address != TARGET_ADDRESS and first is not None:
+                wanted = (first.get("before") or {}).get(RESERVED)
+            if stands != wanted:
+                raise Stop(f"{address} has other copies now than when it was looked at. Run all jobs again.")
         if address in (TARGET_ADDRESS, ALIAS_ADDRESS) and change["actions"] in (["create"], ["update"]):
             continue
         first = seen.get(address)
@@ -418,13 +434,20 @@ def change_round(aws, update, condition, values, names):
     return found is not None
 
 
-def hold(aws, sleep, clock, tries=60):
+def hold(aws, sleep, clock, tries=90):
     """Takes the arena for this deploy: nobody can start a round, and the reset leaves it alone until the time is over. Gives the
     end of that time, or None where there is no arena yet."""
     for _ in range(tries):
-        if the_round(aws) is None:
+        found = the_round(aws)
+        if found is None:
             return None
         moment = int(clock())
+        # A judge that died leaves all that it would have counted. The clock's reset counts it, so it is given the time for that;
+        # a deploy that took the round now would have it written down as not judged. Where the reset has no copy (after a stop),
+        # nothing comes, and after its time the deploy takes the round all the same.
+        if found[0] == "judging" and moment < found[1] + common.RESET_LEASE:
+            sleep(10)
+            continue
         values = {":stuck": {"S": "stuck"}, ":free": {"S": "free"}, ":until": {"N": str(moment + HELD)}, ":now": {"N": str(moment)}}
         if change_round(aws, "SET #state = :stuck, #lease = :until", "#state = :free OR #state = :stuck OR #lease <= :now", values, {"#state": "state", "#lease": "lease"}):
             print("The arena is held for this deploy: no round starts.")
@@ -577,20 +600,55 @@ def put(aws, function, copies, sleep, tries=20):
     raise Stop(f"AWS has not done it for {function} yet. Run this step again.")
 
 
+def stopped_meanwhile(aws, off):
+    """Those that are at 0 now and were not when this deploy looked: a stop came. off: the names that were."""
+    return [function for function in STOPPED if function not in off and standing(aws, function) == 0]
+
+
+def refuse_if_stopped(aws, off):
+    stopped = stopped_meanwhile(aws, off)
+    if stopped:
+        raise Stop(f"The arena was stopped while this deploy ran ({', '.join(stopped)} at 0). Nothing more is applied, and the "
+                   "automatic stop is not armed again. A stop always wins. Once the arena may be on, run the step start, or deploy again.")
+
+
+def taken_off(aws, function, sleep, tries=20):
+    try:
+        put(aws, function, 0, sleep, tries)
+    except Exception as problem:
+        # Whatever it is, the others and the last switch-off still have to happen. Not the problem itself, which could quote a command.
+        print(problem if isinstance(problem, Stop) else f"{function}: {type(problem).__name__}", flush=True)
+        return False
+    return True
+
+
 def switch_off(aws, sleep):
-    failed = []
-    for function in STOPPED:
-        # One that fails does not keep the others on.
-        try:
-            put(aws, function, 0, sleep)
-        except Stop as problem:
-            print(problem)
-            failed.append(function)
+    # All of them once, before any is tried again: one that fails does not keep the others on.
+    failed = [function for function in STOPPED if not taken_off(aws, function, sleep)]
+    for _ in range(TRIES - 1):
+        if failed:
+            sleep(BETWEEN)
+            # AWS was told often enough to look: a short look after each try.
+            failed = [function for function in failed if not taken_off(aws, function, sleep, tries=2)]
     print(f"Waiting {WAIT_FOR_THE_RUNNING} seconds: a round, a healer or a reset that runs already could set the receiver's copies.", flush=True)
     sleep(WAIT_FOR_THE_RUNNING)
-    put(aws, TARGET, 0, sleep)
+    for attempt in range(TRIES):
+        if attempt:
+            sleep(BETWEEN)
+        if taken_off(aws, TARGET, sleep, tries=2 if attempt else 20):
+            failed = [function for function in failed if function != TARGET]
+            break
+    else:
+        failed += [TARGET] if TARGET not in failed else []
     if failed:
         raise Stop(f"NOT off: {', '.join(failed)}. Run this step again.")
+
+
+def a_stop_wins(aws, sleep, step):
+    """Some of what start or a deploy gave back may be what a stop had just taken: so everything goes off again."""
+    print(f"A stop came while {step} ran. A stop always wins: everything goes off again.", flush=True)
+    switch_off(aws, sleep)
+    raise Stop(f"The arena was stopped while {step} ran, and it is off. A stop always wins.")
 
 
 def calls(aws, function, seconds, moment):
@@ -621,17 +679,47 @@ def rearm(aws):
 
 
 def start(aws, settings, sleep, clock):
+    """Gives the copies back and arms the automatic stop. A stop always wins: after its own switches, start watches for longer
+    than a stop takes, and if one of the copies is 0 again it takes everything off and ends red."""
     there = standing(aws, TARGET) is not None
     if there:
         quiet_enough(aws, settings, clock())
     for function in STARTED:
-        put(aws, function, COPIES[function], sleep)
-    if there:
-        # After the switch: an alarm that turns now finds the arena on, and stops it.
-        rearm(aws)
-        sleep(90)
-        if any(standing(aws, function) != COPIES[function] for function in STARTED):
-            raise Stop("It is not on: the automatic stop took it off again, or AWS has not done it yet. Look at the mails.")
+        try:
+            put(aws, function, COPIES[function], sleep)
+        except Stop:
+            if there and standing(aws, function) == 0:
+                a_stop_wins(aws, sleep, "start")
+            raise
+    if not there:
+        return
+    # After the switch: an alarm that turns now finds the arena on, and stops it.
+    rearm(aws)
+    # A stop's last switch-off comes WAIT_FOR_THE_RUNNING after its first, so this looks a little longer than that.
+    for _ in range(WAIT_FOR_THE_RUNNING // 10 + 3):
+        sleep(10)
+        found = [standing(aws, function) for function in STARTED]
+        if 0 in found:
+            a_stop_wins(aws, sleep, "start")
+        if found != [COPIES[function] for function in STARTED]:
+            raise Stop("It is not on as it should be. Look at what changed it, and run this step again.")
+
+
+def room_for_the_copies(aws, plan):
+    """AWS refuses reserved copies that would leave the account fewer than 100 unreserved. A first create that fails so leaves a
+    function that every later plan wants to replace, which a deploy never does. So it is asked before anything is made."""
+    more = 0
+    for address, change in live.moves(plan):
+        if address in FUNCTION_ADDRESSES:
+            before, after = ((change.get(part) or {}).get(RESERVED) for part in ("before", "after"))
+            more += max(0, max(0, after or 0) - max(0, before or 0))
+    if not more:
+        return
+    free = aws("lambda", "get-account-settings")["AccountLimit"]["UnreservedConcurrentExecutions"]
+    print(f"The account has {free} copies that nobody has reserved; this reserves {more} more.")
+    if free - more < MUST_STAY_UNRESERVED:
+        raise Stop(f"AWS would refuse that: at least {MUST_STAY_UNRESERVED} have to stay unreserved. Nothing is made. Raise the account's "
+                   "limit of Lambda's concurrent executions first.")
 
 
 def someone_hears_the_mails(aws, account):
@@ -678,7 +766,9 @@ class Looked:
         packages = {f"{key}_package": path for key, path in self.zipped.items()}
         return self.terraform.plan(self.lock, name, account_id=self.account, **packages, **more)
 
-    def apply(self):
+    def apply(self, off):
+        """off: who was at 0 when this deploy looked. Anybody else at 0 has been stopped since, and then nothing more is applied."""
+        refuse_if_stopped(self.aws, off)
         if not self.need:
             self.terraform.apply("good.tfplan")
         else:
@@ -689,6 +779,8 @@ class Looked:
             print(f"The broken version is number {number}.")
             second = self.plan("second.tfplan", release="good", broken_version=number)
             show("Now everything:", changes(second))
+            # The first step switched the receiver on, if it was off.
+            refuse_if_stopped(self.aws, off - {TARGET})
             as_looked_at(self.good, second)
             self.terraform.apply("second.tfplan")
         if self.zipped and behind(self.aws):
@@ -710,6 +802,7 @@ def prepare(token, env, run, work, settings, lock):
 
 def look_at(aws, terraform, zipped, settings, env, lock):
     looked = Looked(aws, terraform, zipped, settings, env, lock)
+    room_for_the_copies(aws, looked.good)
     for function in COPIES:
         found = standing(aws, function)
         if found is not None and found != COPIES[function]:
@@ -723,14 +816,33 @@ def deploy(token, env, run, work, settings, sleep, clock):
     aws, terraform, zipped = prepare(token, env, run, work, settings, lock=True)
     held = hold(aws, sleep, clock)
     try:
+        # Before the plans: a stop that comes while they are made has to count as a new one.
+        off = {function for function in STOPPED if standing(aws, function) == 0}
         looked = look_at(aws, terraform, zipped, settings, env, lock=True)
         if not hmac.compare_digest(looked.mark, env["FINGERPRINT"]):
+            refuse_if_stopped(aws, off)
             raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
         # A deploy switches on what a stop took off: the same wait as for a start.
         if any(standing(aws, function) == 0 for function in PUBLIC):
             quiet_enough(aws, settings, clock())
-        looked.apply()
+        try:
+            looked.apply(off)
+        except Exception:
+            # Half of it may be on and half off. Given back like that, a reset that is on would bring the receiver back.
+            if zipped and stopped_meanwhile(aws, set()):
+                print("This deploy did not end well, and a part of the arena is off: so all of it goes off.", flush=True)
+                switch_off(aws, sleep)
+            raise
         if zipped:
+            # Everything is on now, so any 0 is a stop's. AWS may take a moment to say what the apply did.
+            for _ in range(6):
+                if not stopped_meanwhile(aws, set()):
+                    break
+                sleep(5)
+            # A stop that came during the apply has not reached what Terraform set after it. So off it all goes, before the arena
+            # is given back to the reset, which would bring the receiver back.
+            if stopped_meanwhile(aws, set()):
+                a_stop_wins(aws, sleep, "the deploy")
             rearm(aws)
     finally:
         # Also after a failure: the reset then puts back what stands, and tries it.

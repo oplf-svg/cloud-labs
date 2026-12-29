@@ -142,6 +142,31 @@ run "with_an_image" {
     )
     error_message = "The stop takes the round, the healer and the reset first, waits for those that run, and sets the receiver to 0 again."
   }
+
+  assert {
+    condition = (
+      alltrue([for s in slice(jsondecode(aws_ssm_document.stop["one"].content).mainSteps, 0, 5) : s.onFailure == "Continue" && s.maxAttempts == 3 && s.inputs.ReservedConcurrentExecutions == 0])
+      && jsondecode(aws_ssm_document.stop["one"].content).mainSteps[6].maxAttempts == 3
+      && jsondecode(aws_ssm_document.stop["one"].content).mainSteps[6].inputs.ReservedConcurrentExecutions == 0
+    )
+    error_message = "Each switch-off sets no copy and is tried three times, and one that fails does not end the run."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.stop["one"].role_arn == "arn:aws:iam::111122223333:role/workload/arena-start-stop"
+      && jsondecode(aws_cloudwatch_event_target.stop["one"].input) == { AutomationAssumeRole = ["arn:aws:iam::111122223333:role/workload/arena-stop"] }
+      && jsondecode(aws_cloudwatch_event_rule.stop["one"].event_pattern).detail.state.value == ["ALARM"]
+    )
+    error_message = "An alarm that turns to ALARM starts the runbook, as arena-start-stop, which hands it arena-stop."
+  }
+
+  assert {
+    condition = alltrue([for a in aws_cloudwatch_metric_alarm.requests :
+      a.namespace == "AWS/Lambda" && a.metric_name == "Invocations" && a.statistic == "Sum" && a.alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:arena-mail"])
+    ])
+    error_message = "The alarms count calls, and mail."
+  }
 }
 
 run "the_broken_version" {
