@@ -11,29 +11,69 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 COPIES = {"dns": set(), "live": {"azure"}, "live-aws": {"aws"}, "live-gcp": {"gcp"}, "site": {"aws", "azure"}}
 SUBSCRIPTION = "11111111-2222-3333-4444-555555555555"
 ACCOUNT = "123456789012"
-# What a code of AWS or Azure looks like, at the end of the pattern that finds one.
-CODE = r"((?:[A-Z][a-z]+){2,7})\b"
+# What the copies are allowed to differ in: the words one error line has, and where AWS and Azure put a code.
+WORDS = r"""Error: ((?:[A-Za-z][A-Za-z'-]*,? ?){1,10})"""
+AZURE = r'''(?:(?<![A-Za-z])(?:Code[=:] ?|"code": ?)"|ERROR CODE: |with error: |unexpected status [0-9]{3} )'''
+AWS = r"(?:api error |error occurred \(|operation error [A-Za-z0-9 ]{1,40}: |(?:RequestID|HostID): [^\s,]+, )"
+STATUSES = 'status = "CANCELLED|UNKNOWN|INVALID_ARGUMENT|DEADLINE_EXCEEDED|NOT_FOUND|ALREADY_EXISTS|PERMISSION_DENIED|UNAUTHENTICATED|RESOURCE_EXHAUSTED|FAILED_PRECONDITION|ABORTED|OUT_OF_RANGE|UNIMPLEMENTED|INTERNAL|UNAVAILABLE|DATA_LOSS"'
+GOOGLE = r'''codes = dict.fromkeys(one or other for one, other in re.findall(rf'"reason": ?"([A-Z][A-Z_]{{5,40}})"|\b({status})\b', flat))'''
+
+
+def sources():
+    found = {}
+    for path in sorted(ROOT.glob("*/deploy/*.py")):
+        source = path.read_text(encoding="utf-8")
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.FunctionDef) and node.name == "harmless":
+                found[path.parts[-3]] = ast.get_source_segment(source, node)
+    return found
 
 
 def copies():
-    found = {}
-    for path in sorted(ROOT.glob("*/deploy/*.py")):
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if isinstance(node, ast.FunctionDef) and node.name == "harmless":
-                found[path.parts[-3]] = node
-    return found
+    return {name: ast.parse(source).body[0] for name, source in sources().items()}
+
+
+def changed(statement, old, new):
+    assert old in statement, f"live no longer has {old!r}: change it here, and see that every copy follows"
+    return statement.replace(old, new)
+
+
+def behind(found):
+    """The copies that are not live's, statement for statement, but for the differences named here."""
+    node = ast.parse(found["live"]).body[0]
+    live = [ast.get_source_segment(found["live"], one) for one in node.body[1:]]
+    if len(live) != 6:
+        return ["live"]
+    text, words, flat, codes, http, end = live
+    assert WORDS in words, f"live no longer has {WORDS!r}: change it here, and see that every copy follows"
+    site_words = changed(WORDS, "[A-Za-z][A-Za-z'-]*", "(?:S3|[A-Za-z][A-Za-z'-]*)")
+    reason = changed(changed(WORDS, "Error: ", "Reason: "), "{1,10}", "{1,12}")
+    expected = {
+        # No codes.
+        "dns": [text, words, "return [line[:160] for line in list(words)[:4]]"],
+        "live": live,
+        "live-aws": [text, words, flat, changed(codes, AZURE, AWS), http, end],
+        # Google's codes and statuses.
+        "live-gcp": [text, words, flat, STATUSES, GOOGLE, changed(http, "StatusCode[:=] ?|RESPONSE ", "Error |code[:=] ?"), end],
+        # Its upload client's "Reason:", S3, both clouds' codes, and only the one spelling of StatusCode.
+        "site": [text,
+                 f'''found = re.findall(r"{site_words}|{reason}", text)''',
+                 '''words = dict.fromkeys((error or reason).strip(" ,") for error, reason in found)''',
+                 flat, changed(codes, AZURE, f"(?:{AWS}|{AZURE})"), changed(http, "StatusCode[:=] ?", "StatusCode: "), end],
+    }
+    names = []
+    for name, source in found.items():
+        function = ast.parse(source).body[0]
+        same = [ast.dump(ast.parse(one).body[0]) for one in expected.get(name, [])]
+        if [ast.dump(one) for one in function.body[1:]] != same or ast.dump(function.args) != ast.dump(node.args):
+            names.append(name)
+    return names
 
 
 def said(node, error):
     names = {"re": re}
     exec(compile(ast.Module([node], []), "harmless", "exec"), names)
     return names["harmless"](error)
-
-
-def pattern(node, name):
-    """The first pattern in what `name` is made from."""
-    value = next(one.value for one in node.body if isinstance(one, ast.Assign) and one.targets[0].id == name)
-    return next(call.args[0].value for call in ast.walk(value) if isinstance(call, ast.Call) and getattr(call.func, "attr", "") == "findall")
 
 
 # The cloud, the error, what every copy says of it, and what the copies for that cloud say besides. The names are made up.
@@ -106,30 +146,25 @@ class Harmless(unittest.TestCase):
             with self.subTest(copy=name):
                 self.assertEqual([len(line) for line in said(node, error)], [160] * 4)
 
-    def test_the_copies_end_alike(self):
-        """How many lines and codes, and how long. dns has no codes."""
-        ends = {name: ast.dump(node.body[-1]) for name, node in copies().items() if name != "dns"}
-        for name, end in ends.items():
-            with self.subTest(copy=name):
-                self.assertEqual(end, ends["live"])
+    def test_the_copies_are_alike(self):
+        """Every statement after the docstring, so a new rule, a loop or a `|=` that only one copy gets shows here."""
+        self.assertEqual(behind(sources()), [])
 
-    def test_the_site_reads_as_the_others_do(self):
-        found = copies()
-        words = pattern(found["dns"], "words").replace("[A-Za-z][A-Za-z'-]*", "(?:S3|[A-Za-z][A-Za-z'-]*)")
-        self.assertEqual(pattern(found["site"], "found").split("|Reason: ")[0], words)
-        for name in ("live", "live-aws"):
-            with self.subTest(copy=name):
-                anchor = pattern(found[name], "codes").removesuffix(CODE)
-                self.assertNotEqual(anchor, pattern(found[name], "codes"))
-                self.assertIn(anchor, pattern(found["site"], "codes"))
-
-    def test_the_words_are_found_alike(self):
-        """An error of a form that no line above has: a rule that only one copy gets for its words shows here."""
-        found = {name: [ast.dump(one) for one in node.body if isinstance(one, ast.Assign) and one.targets[0].id in ("text", "words")]
-                 for name, node in copies().items() if name != "site"}
-        for name, statements in found.items():
-            with self.subTest(copy=name):
-                self.assertEqual(statements, found["dns"])
+    def test_a_copy_that_falls_behind_is_seen(self):
+        found = sources()
+        flat, end = "    flat = re.sub", "    return [line"
+        more = '    words |= dict.fromkeys(re.findall(r"record ([a-z]+)", text))\n'
+        for name, old, new in (
+                ("site", "    found = ", '    text = re.sub(r"zone [^\\n]*", "zone", text)\n    found = '),
+                ("dns", end, '    for one in [w for w in words if w.startswith("zone ")]:\n        del words[one]\n' + end),
+                ("dns", end, more + end),
+                ("live", flat, more + flat),
+                ("live", "([1-5][0-9]{2})", "([0-9a-f-]{3,40})"),
+                ("live-gcp", "[A-Z_]{{5,40}}", "[A-Za-z_]{{5,40}}"),
+                ("site", "{1,10})", "{1,11})")):
+            with self.subTest(copy=name, new=new):
+                self.assertIn(old, found[name])
+                self.assertNotEqual(behind(found | {name: found[name].replace(old, new, 1)}), [])
 
 
 if __name__ == "__main__":
