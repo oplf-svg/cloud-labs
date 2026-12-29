@@ -131,10 +131,11 @@ class Refused(Stop):
 def harmless(text):
     """What a tool said about an error: the words before any detail, codes and statuses. Nothing that could be an id or a name."""
     text = re.sub(r"\x1b\[[0-9;]*m", "", text)
-    words = dict.fromkeys(found.strip(" ,") for found in re.findall(r"(?:Error|Reason): ((?:[A-Za-z][A-Za-z'-]*,? ?){1,12})", text))
-    codes = dict.fromkeys(re.findall(r"\b(?:[A-Z][a-z]+){2,7}\b", text))
+    words = dict.fromkeys(found.strip(" ,") for found in re.findall(r"Error: ((?:[A-Za-z][A-Za-z'-]*,? ?){1,10})", text))
+    flat = re.sub(r"[\s│╷╵]+", " ", text)  # Terraform breaks a long line.
+    codes = dict.fromkeys(re.findall(r'(?:(?<![A-Za-z])(?:Code[=:] ?|"code": ?)"|ERROR CODE: |with error: |unexpected status [0-9]{3} )((?:[A-Z][a-z]+){2,7})\b', flat))
     codes |= dict.fromkeys(f"HTTP {status}" for status in re.findall(r"(?:StatusCode[:=] ?|RESPONSE |HTTP )([1-5][0-9]{2})\b", text))
-    return [line[:200] for line in (*list(words)[:4], ", ".join(list(codes)[:8])) if line]
+    return [line[:160] for line in (*list(words)[:4], ", ".join(list(codes)[:8])) if line]
 
 
 def call(run, command, env, **options):
