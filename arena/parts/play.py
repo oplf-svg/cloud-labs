@@ -22,7 +22,8 @@ class Play:
         self.secret = world.secret(given["ARENA_SECRET"])
         self.waiting = collections.deque()
         self.accepted = {}
-        self.requests = self.steps = self.unwritten = 0
+        self.requests = self.steps = self.unwritten = self.due = 0
+        self.struck = False
 
     def write(self, kind, **more):
         self.steps += 1
@@ -39,7 +40,7 @@ class Play:
 
     def ready(self):
         """Whether everything is as it has to be before second 0. This also wakes the receiver, which takes longer the first time."""
-        functions, target = self.world.functions, self.given["ARENA_TARGET"]
+        functions, target, came = self.world.functions, self.given["ARENA_TARGET"], self.world.now()
         for _ in range(3):
             status, _body = self.world.ask("GET", f"{self.given['ARENA_ADDRESS']}/live.json", wait=5)
             if status == 200:
@@ -50,6 +51,8 @@ class Play:
             "copies": functions.get_function_concurrency(FunctionName=target).get("ReservedConcurrentExecutions") == int(self.given["ARENA_COPIES"]),
             "version": functions.get_alias(FunctionName=target, Name=self.given["ARENA_ALIAS"])["FunctionVersion"] == self.given["ARENA_GOOD"],
             "empty": not any(common.all_of(self.world.dynamo.scan, TableName=self.given[name]) for name in ("ARENA_RECORDS", "ARENA_COPY")),
+            # Last, because it looks at how long all of this took. A healer that starts later could outlive this round.
+            "in_time": self.world.now() - came < common.PREPARE,
         }
 
     def go(self):
@@ -61,10 +64,13 @@ class Play:
         healed = self.world.heal(self.given["ARENA_HEALER"], self.round)
         start = self.world.now()
         self.write("begin")
-        for second in range(common.END + 1):
+        # By the clock and not by counting: whoever is slow to answer must not make the round longer, or its outage look shorter.
+        second = 0
+        while second <= common.END:
+            self.second(second)
+            second = max(second + 1, int(self.world.now() - start))
             if (early := start + second - self.world.now()) > 0:
                 self.world.sleep(early)
-            self.second(second)
         try:
             noted = healed()
         except Exception as problem:
@@ -76,12 +82,13 @@ class Play:
         return True
 
     def second(self, second):
-        if second % 2 == 0 and second <= common.LAST_MESSAGE:
-            self.waiting.extend([second // 2] * (10 if self.attack == "ten" else 1))
-        taken, refused = [], 0
+        while self.due * 2 <= min(second, common.LAST_MESSAGE):
+            self.waiting.extend([self.due] * (10 if self.attack == "ten" else 1))
+            self.due += 1
+        taken, refused, came = [], 0, self.world.now()
         # The oldest first. As long as that one is not taken, no other is tried: so an outage costs one request a second, and not one
         # for each message that waits.
-        while self.waiting and len(taken) < MOST_A_SECOND and self.requests < common.MOST_REQUESTS:
+        while self.waiting and len(taken) < MOST_A_SECOND and self.requests < common.MOST_REQUESTS and self.world.now() - came < 1:
             number = self.waiting[0]
             sent = messages.body(self.round, number)
             if self.send(number, sent, messages.sign(self.secret, sent)) not in (200, 202):
@@ -91,7 +98,8 @@ class Play:
             taken.append(number)
             self.accepted.setdefault(number, self.world.now())
         self.write("second", second=second, taken=taken, refused=refused, waiting=len(self.waiting))
-        if second == common.ATTACK:
+        if second >= common.ATTACK and not self.struck:
+            self.struck = True
             self.strike()
 
     def strike(self):
@@ -122,7 +130,8 @@ class Play:
 
     def _forged(self):
         answers = [self.send(number, *messages.forged(self.round, number, self.secret)) for number in messages.FORGED]
-        return {"landed": all(status in (200, 202, 400, 401) for status in answers), "refused": sum(status in (400, 401) for status in answers)}
+        refused, accepted = (sum(status in some for status in answers) for some in ((400, 401), (200, 202)))
+        return {"landed": refused + accepted == len(answers), "refused": refused, "accepted": accepted}
 
     def _ten(self):
         return {"landed": True}  # Every message of this round is sent ten times. The judge counts them.
@@ -133,6 +142,10 @@ def handler(event, _context=None, world=None, given=None):
     round_, attack = event["round"], event["attack"]
     if not common.ROUND.fullmatch(round_) or attack not in common.ATTACKS:
         raise ValueError("not a round")
+    # AWS may start this a second time, or long after the place was given to somebody else.
+    if not Rounds(world.dynamo, given["ARENA_ROUNDS"]).play(round_, attack, world.now()):
+        common.say("error", "this round has begun already, or it is too late for it: nothing done")
+        return
     if Play(world, given, round_, attack).go():
         # Only now: the healer has ended, so the judge counts what stays, and nothing writes after the reset.
         world.begin(given["ARENA_JUDGE"], {"round": round_})

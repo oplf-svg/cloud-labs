@@ -5,6 +5,7 @@ this one cannot be kinder than AWS. What the receiver stores is compared with wh
 """
 
 import copy
+import io
 import json
 import re
 
@@ -210,6 +211,11 @@ class World:
         if Key in self.files:
             raise Refused("PreconditionFailed")
         self.files[Key] = json.loads(Body)
+
+    def get_object(self, Bucket, Key):
+        if Key not in self.files:
+            raise Refused("AccessDenied")  # AWS says no more to whoever may not list.
+        return {"Body": io.BytesIO(json.dumps(self.files[Key]).encode())}
 
     # The healer: the rules of webhook-platform's own, in short. It is told the round's name alone.
     def heal(self, function, round_):

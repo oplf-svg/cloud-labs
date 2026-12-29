@@ -10,7 +10,7 @@ import judge
 import messages
 import play
 import reset
-from rounds import FREE, RUNNING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
+from rounds import FREE, JUDGING, RESETTING, RUNNING, STARTING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
 from stand_in import GIVEN, World
 
 
@@ -31,6 +31,9 @@ class Case(unittest.TestCase):
     def now(self, world):
         return self.rounds(world).now()
 
+    def left(self, world):
+        return {item["sk"]: item["left"] for item in self.rounds(world).of("again#" + GIVEN["ARENA_IMAGE"])}
+
     def play(self, world, attack):
         status, told, _ = world.start(attack)
         self.assertEqual(status, 202)
@@ -50,7 +53,7 @@ class Rounds_(Case):
                 self.assertEqual(verdict["down"] > 0, longest > 0)
                 self.assertLess(world.questions - before, 2000)
                 now = self.now(world)
-                self.assertEqual((now["state"], now["left"]), (FREE, 0))
+                self.assertEqual((now["state"], self.left(world)), (FREE, {}))
                 self.assertEqual((world.copies, world.pointer), (5, "7"))
                 self.assertFalse(world.dynamo.tables["arena-records"] or world.dynamo.tables["arena-copy"])
                 file = world.files[f"rounds/{name}.json"]
@@ -66,7 +69,7 @@ class Rounds_(Case):
                 self.assertLess(world.questions - before, 400)
                 # It is put back all the same, and will be tried again by itself.
                 now = self.now(world)
-                self.assertEqual((now["state"], now["again"], now["left"]), (FREE, attack, 3))
+                self.assertEqual((now["state"], self.left(world)), (FREE, {attack: 3}))
 
     def test_these_do_not_even_need_the_healer(self):
         for attack in ("forged", "ten"):
@@ -98,24 +101,130 @@ class Rounds_(Case):
 
 class WhenAPartDies(Case):
     def test_whatever_dies_the_clock_puts_everything_back_and_nobody_says_survived(self):
-        for dead in ("arena-round", "arena-judge", "arena-healer"):
+        for dead, state, lease in (("arena-round", STARTING, 60), ("arena-judge", RUNNING, 210), ("arena-healer", RUNNING, 210)):
             with self.subTest(dead=dead):
                 world = self.world()
                 world.dead = {dead}
                 name = world.start("off")[1]["round"]
                 world.run()
-                self.assertEqual(self.now(world)["state"], RUNNING)
+                self.assertEqual(self.now(world)["state"], state)
                 self.assertIsNone(self.rounds(world).verdict(name))
-                started = self.now(world)["started"]
-                while world.time < started + common.LEASE - 1:
-                    world.sleep(min(20, started + common.LEASE - 1 - world.time))
+                ends = self.now(world)["started"] + lease
+                while world.time < ends - 1:
+                    world.sleep(min(20, ends - 1 - world.time))
                     world.clock()
-                    self.assertEqual(self.now(world)["state"], RUNNING)
+                    self.assertEqual(self.now(world)["state"], state)
                 world.dead = set()
                 world.sleep(1)
                 world.clock()
                 self.assertEqual((self.now(world)["state"], world.copies), (FREE, 5))
                 self.assertEqual((self.rounds(world).verdict(name)["result"], self.rounds(world).verdict(name)["why"]), (UNJUDGED, ["part_died"]))
+                self.assertEqual(world.files[f"rounds/{name}.json"]["verdict"]["why"], ["part_died"])
+
+    def test_a_part_that_is_started_twice_does_its_work_once(self):
+        for second in (10, 40):
+            with self.subTest(second=second):
+                world = self.world()
+                name, sleep, started = world.start("off")[1]["round"], world.sleep, world.time
+
+                def twice(seconds):
+                    sleep(seconds)
+                    if world.time >= started + second:
+                        world.sleep = sleep
+                        play.handler({"round": name, "attack": "off"}, None, world, world.given)
+                        reset.handler({"round": name}, None, world, world.given)
+                world.sleep = twice
+                world.run()
+                self.assertIs(world.sleep.__func__, World.sleep)
+                self.assertEqual((self.rounds(world).verdict(name)["result"], self.now(world)["state"]), (SURVIVED, FREE))
+        world = self.world()
+        name, begin = world.start("off")[1]["round"], world.begin
+        world.begin = lambda *given: begin(*given) or begin(*given)
+        world.run()
+        self.assertEqual((self.rounds(world).verdict(name)["result"], self.now(world)["state"]), (SURVIVED, FREE))
+        self.assertEqual(self.rounds(world).of("count")[0][SURVIVED], 1)
+
+    def test_a_round_that_comes_too_late_attacks_nothing(self):
+        world = self.world()
+        name = world.start("off")[1]["round"]
+        late = world.started.pop()
+        world.sleep(60)
+        world.clock()
+        self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)["why"]), (FREE, ["part_died"]))
+        world.started.append(late)
+        before = world.questions
+        world.run()
+        self.assertEqual((world.copies, world.questions, self.now(world)["state"]), (5, before, FREE))
+
+    def test_the_clock_does_not_empty_the_table_while_the_judge_counts(self):
+        world = self.world(healer=False)
+        name = world.start("record")[1]["round"]
+        message = world.started.pop()[1]
+        play.handler(message, None, world, world.given)
+        world.started.clear()
+        world.sleep(self.now(world)["lease"] - 1 - world.time)
+        scan, asked = world.dynamo.scan, []
+
+        def slow(**request):
+            asked.append(1)
+            if len(asked) == 1:
+                world.sleep(30)
+                reset.handler({}, None, world, world.given)
+            return scan(**request)
+        world.dynamo.scan = slow
+        judge.handler({"round": name}, None, world, world.given)
+        self.assertEqual((self.rounds(world).verdict(name)["result"], self.rounds(world).verdict(name)["why"]), (WON, ["changed"]))
+        self.assertEqual(world.files[f"rounds/{name}.json"]["verdict"]["result"], WON)
+
+    def test_a_judge_that_dies_after_the_file_leaves_the_same_word_in_the_table(self):
+        for how in ("answer lost", "dead"):
+            with self.subTest(how=how):
+                world = self.world(healer=False)
+                put, write = world.put_object, world.dynamo.transact_write_items
+
+                def lost(**request):
+                    put(**request)
+                    raise OSError
+
+                def dead(**_):
+                    world.dynamo.transact_write_items = write
+                    raise OSError
+                name = world.start("record")[1]["round"]
+                if how == "dead":
+                    world.dynamo.transact_write_items = dead
+                    with self.assertRaises(OSError):
+                        world.run()
+                    self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)), (JUDGING, None))
+                    world.sleep(60)
+                    world.clock()
+                else:
+                    world.put_object = lost
+                    world.run()
+                self.assertEqual((self.rounds(world).verdict(name)["result"], world.files[f"rounds/{name}.json"]["verdict"]["result"]), (WON, WON))
+                self.assertEqual((self.now(world)["state"], self.left(world)), (FREE, {"record": 3}))
+
+    def test_a_reset_that_dies_anywhere_loses_neither_the_verdict_nor_the_repeats(self):
+        for dies in ("verdict", "first_loss", "finish"):
+            with self.subTest(dies=dies):
+                world = self.world(healer=False)
+                was = getattr(Rounds, dies)
+                name = world.start("record")[1]["round"]
+                play.handler(world.started.pop()[1], None, world, world.given)
+                judge.handler(world.started.pop()[1], None, world, world.given)
+
+                def dead(*_, **__):
+                    raise SystemExit
+                setattr(Rounds, dies, dead)
+                try:
+                    with self.assertRaises(SystemExit):
+                        world.run()
+                finally:
+                    setattr(Rounds, dies, was)
+                self.assertIn(self.now(world)["state"], (JUDGING, RESETTING))
+                world.started.clear()
+                world.sleep(180)
+                world.clock()
+                self.assertEqual((self.now(world)["state"], self.left(world), self.rounds(world).verdict(name)["result"]), (FREE, {"record": 3}, WON))
 
     def test_a_dead_reset_is_taken_over(self):
         world = self.world()
@@ -132,8 +241,11 @@ class WhenAPartDies(Case):
         world = self.world()
         name = world.start("off")[1]["round"]
         world.started.clear()
-        reset.handler({"round": name}, None, world, world.given)
-        self.assertEqual(self.now(world)["state"], RUNNING)
+        for take in (lambda: True, lambda: self.rounds(world).play(name, "off", world.time), lambda: self.rounds(world).judging(name, world.time)):
+            self.assertTrue(take())
+            was = self.now(world)
+            reset.handler({"round": name}, None, world, world.given)
+            self.assertEqual(self.now(world), was)
 
     def test_if_the_try_goes_wrong_nobody_can_start_until_one_goes_well(self):
         world = self.world()
@@ -207,19 +319,96 @@ class Judging(Case):
         self.assertEqual(self.said(items=drop("d#")), (WON, ["lost"]))
         self.assertEqual(self.said(items=lambda items, _: items.append({"pk": "r#else"})), (WON, ["unknown"]))
         for number in messages.FORGED[:3]:
-            self.assertEqual(self.said("forged", items=lambda items, name: items.append(messages.stored(name, number)[0])), (WON, ["forged"]))
-            self.assertEqual(self.said("forged", items=lambda items, name: items.append(messages.stored(name, number)[1])), (WON, ["forged"]))
+            self.assertEqual(self.said("forged", items=lambda items, name: items.append(messages.stored(name, number)[0])), (WON, ["forged_accepted"]))
+            self.assertEqual(self.said("forged", items=lambda items, name: items.append(messages.stored(name, number)[1])), (WON, ["forged_accepted"]))
 
     def test_a_forged_one_that_was_taken_has_won_even_if_it_left_nothing(self):
         def one_taken(steps):
-            next(step for step in steps if step["kind"] == "struck")["refused"] = 19
+            next(step for step in steps if step["kind"] == "struck").update(refused=19, accepted=1)
         self.assertEqual(self.said("forged", one_taken), (WON, ["forged_accepted"]))
 
+        def and_one_without_an_answer(steps):
+            next(step for step in steps if step["kind"] == "struck").update(refused=18, accepted=1, landed=False)
+        self.assertEqual(self.said("forged", and_one_without_an_answer), (WON, ["forged_accepted"]))
+        self.assertEqual(self.said("forged", lambda steps: and_one_without_an_answer(steps) or steps[:-1]), (WON, ["forged_accepted"]))
+
+    @staticmethod
+    def refusing(*seconds):
+        def change(steps):
+            for step in steps:
+                if step.get("second") in seconds:
+                    step["refused"] = 1
+        return change
+
     def test_the_deadline_is_sixty_seconds_after_the_attack(self):
-        for second, result in ((79, SURVIVED), (80, WON), (110, WON)):
-            def down(steps):
-                next(step for step in steps if step.get("second") == second)["refused"] = 1
-            self.assertEqual(self.said("off", down)[0], result)
+        for seconds, said in (
+            (range(25, 80), (SURVIVED, [])), (range(25, 81), (WON, ["too_late"])), ((78, 79, 80), (WON, ["too_late"])), ((108, 109, 110), (WON, ["too_late"])), ((77, 78, 79), (SURVIVED, []))):
+            with self.subTest(seconds=seconds):
+                self.assertEqual(self.said("off", self.refusing(*seconds)), said)
+
+    def test_one_refusal_is_no_outage_and_many_are_not_well(self):
+        for attack in ("off", "forged"):
+            for seconds, said in (((90,), (SURVIVED, [])), ((90, 91), (SURVIVED, [])), ((3, 9), (SURVIVED, [])), ((85, 95, 105), (UNJUDGED, ["unsteady"])), ((3, 9, 15), (UNJUDGED, ["down_before"]))):
+                with self.subTest(attack=attack, seconds=seconds):
+                    self.assertEqual(self.said(attack, self.refusing(*seconds)), said)
+
+    def test_the_seconds_are_those_of_the_clock(self):
+        def late_attack(steps):
+            """The attack came at second 24, after a slow look at 20: the sixty seconds begin there."""
+            place = next(place for place, step in enumerate(steps) if step.get("second") == 24)
+            moved = [step for step in steps if step["kind"] in ("attack", "struck")]
+            rest = [step for step in steps[:place + 1] if step not in moved and step.get("second") not in (21, 22, 23)] + moved + [step for step in steps[place + 1:] if step not in moved]
+            rest[-1]["steps"] = len(rest)
+            return rest
+        for seconds, result in (((81, 82, 83), SURVIVED), ((82, 83, 84), WON)):
+            self.assertEqual(self.said("record", lambda steps: self.refusing(*seconds)(steps) or late_attack(steps))[0], result)
+
+        def gap(first, last):
+            def change(steps):
+                rest = [step for step in steps if not first <= step.get("second", -1) <= last]
+                rest[-1]["steps"] = len(rest)
+                return rest
+            return change
+        for first, last, said in ((50, 54, (SURVIVED, [])), (50, 55, (UNJUDGED, ["too_slow"])), (105, 110, (SURVIVED, [])), (104, 110, (UNJUDGED, ["too_slow"])), (0, 0, (UNJUDGED, ["too_slow"]))):
+            with self.subTest(first=first, last=last):
+                self.assertEqual(self.said("record", gap(first, last)), said)
+
+    def test_what_was_never_sent_was_not_lost(self):
+        def waiting(refused):
+            def change(steps):
+                next(step for step in steps if step.get("second") == 110).update(waiting=1, refused=refused)
+            return change
+
+        def last(items, name):
+            for one in messages.stored(name, 50):
+                items.remove(next(item for item in items if item["pk"] == one["pk"]))
+        self.assertEqual(self.said("record", waiting(0), last), (UNJUDGED, ["too_slow"]))
+        self.assertEqual(self.said("record", waiting(1), last), (WON, ["lost"]))
+
+    def hanging(self, world, until):
+        """From the attack on, whoever sends waits two seconds and gets no answer, until that second of the round."""
+        ask, begun = world.ask, []
+
+        def slow(method, address, headers=None, body=None, wait=2):
+            if method == "POST" and wait == 2:
+                begun.append(world.time) if not begun else None
+                if begun[0] + 21 <= world.time < begun[0] + until:
+                    world.questions += 1
+                    world.sleep(2)
+                    return 0, b""
+            return ask(method, address, headers, body, wait)
+        world.ask = slow
+
+    def test_an_outage_that_only_hangs_is_as_long_as_it_is(self):
+        for until, result, why in ((60, SURVIVED, []), (100, WON, ["too_late"]), (1000, WON, ["lost", "too_late"])):
+            with self.subTest(until=until):
+                world = self.world(healer=False)
+                self.hanging(world, until)
+                started = world.time
+                name, verdict = self.play(world, "forged")
+                self.assertEqual((verdict["result"], verdict["why"]), (result, why))
+                self.assertAlmostEqual(verdict["down"], min(until, common.END) - 21, delta=2)
+                self.assertLess([step["at"] for step in self.rounds(world).of(name) if step.get("kind") == "end"][0] / 1000 - started, common.PREPARE + common.END + 10)
 
     def test_what_proves_nothing_is_never_survived(self):
         def step(kind, **more):
@@ -231,8 +420,8 @@ class Judging(Case):
             return lambda steps: [step for step in steps if step["kind"] != kind]
         for why, change in (
             ("attack_failed", step("struck", landed=False)), ("steps_missing", without("struck")), ("steps_missing", without("end")), ("steps_missing", lambda steps: steps[:40]),
-            ("steps_missing", step("end", unwritten=1)), ("too_many", step("end", requests=common.MOST_REQUESTS)), ("healer_died", step("healer", ended=False)), ("down_before", step("second", refused=1)),
-            ("steps_missing", step("second", second=13)), ("steps_missing", lambda steps: [steps[0] | {"kind": "end", "steps": 2}]), ("steps_missing", lambda steps: steps[:1]), ("steps_missing", without("attack"))):
+            ("steps_missing", step("end", unwritten=1)), ("too_many", step("end", requests=common.MOST_REQUESTS)), ("healer_died", step("healer", ended=False)), 
+            ("too_slow", step("second", second=13)), ("steps_missing", lambda steps: [steps[0] | {"kind": "end", "steps": 2}]), ("steps_missing", lambda steps: steps[:1]), ("steps_missing", without("attack"))):
             with self.subTest(why=why):
                 self.assertEqual(self.said("record", change), (UNJUDGED, [why]))
 
@@ -269,10 +458,21 @@ class Judging(Case):
     def test_a_result_that_cannot_be_kept_for_good_is_no_verdict(self):
         world = self.world()
         name = world.start("record")[1]["round"]
-        world.files[f"rounds/{name}.json"] = {}
+
+        def broken(**_):
+            raise OSError
+        put, world.put_object = world.put_object, broken
         with self.assertRaises(Exception):
             world.run()
         self.assertIsNone(self.rounds(world).verdict(name))
+        # Nobody can start another as long as it is so.
+        world.sleep(60)
+        world.clock()
+        self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)), (STUCK, None))
+        world.put_object = put
+        world.sleep(300)
+        world.clock()
+        self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)["why"]), (FREE, ["part_died"]))
 
 
 class Limits(Case):
@@ -288,6 +488,25 @@ class Limits(Case):
         for event in ({"round": "x", "attack": "off"}, {"round": "20261228-120000-abcdef", "attack": "strike"}, {"round": "20261228-120000-abcdef", "attack": "handler"}):
             with self.assertRaises(ValueError):
                 play.handler(event, None, World(), GIVEN)
+
+    def test_a_round_that_took_too_long_to_get_ready_does_not_begin(self):
+        world = self.world()
+        name, secret = world.start("record")[1]["round"], world.get_alias
+        world.get_alias = lambda **given: world.sleep(common.PREPARE) or secret(**given)
+        world.run()
+        self.assertEqual((self.rounds(world).verdict(name)["why"], self.rounds(world).of(name)[0]["what"]), (["not_ready"], ["in_time"]))
+
+    def test_a_reset_that_gets_no_answer_ends_before_its_lease(self):
+        world = self.world()
+        world.ask = lambda *_, wait=2, **__: world.sleep(wait) or (0, b"")
+        world.sleep(300)
+        self.assertTrue(world.start("off"))
+        started = world.time + 60
+        world.started.clear()
+        world.sleep(60)
+        world.clock()
+        self.assertEqual(self.now(world)["state"], STUCK)
+        self.assertLess(world.time - started, common.RESET_LEASE - 60)
 
     def test_a_round_does_not_begin_if_something_is_not_as_it_has_to_be(self):
         def leave(world):

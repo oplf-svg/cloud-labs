@@ -3,6 +3,7 @@
 Nothing here is imported from AWS before it is used, so the tests run without it.
 """
 
+import http.client
 import json
 import os
 import re
@@ -13,10 +14,16 @@ import urllib.request
 ATTACKS = ("off", "broken", "record", "forged", "ten")
 ROUND = re.compile(r"[0-9]{8}-[0-9]{6}-[a-z0-9]{6}")
 
-# The seconds of a round. The healer looks for as long as the round lasts; the lease is longer than all parts together can take, so
-# that nothing of a round is alive any more when it ends.
-ATTACK, DEADLINE, LAST_MESSAGE, END, LEASE, APART = 20, 80, 100, 110, 180, 300
+# The seconds of a round. The healer looks for as long as the round lasts.
+ATTACK, DEADLINE, LAST_MESSAGE, END, APART = 20, 80, 100, 110, 300
 VISITORS, OWNERS, AGAIN = 20, 5, 3
+OUTAGE = 3  # So many refusals in a row are an outage. The healer does nothing before that either.
+SLOWEST = 6  # If two looks lie further apart than this, nobody can say what was between them.
+
+# How long each part has the arena for itself. AWS ends each ten seconds before that, so when a lease is over nothing of it is alive. The
+# healer too: it starts within PREPARE seconds of the round's lease, and is ended after 140.
+START_LEASE, ROUND_LEASE, JUDGE_LEASE, RESET_LEASE = 60, 210, 60, 180
+PREPARE = 30
 MOST_REQUESTS = 1500  # With the healer's and the reset's, a round stays under 2,000.
 
 # Every name that a part may use on AWS. A setting that points elsewhere ends the start; the rights say the same.
@@ -159,7 +166,7 @@ class World:
         except urllib.error.HTTPError as answer:
             with answer:
                 return answer.code, b""
-        except (OSError, ValueError, urllib.error.URLError):
+        except (OSError, ValueError, http.client.HTTPException):
             return 0, b""
 
     def begin(self, function, message):

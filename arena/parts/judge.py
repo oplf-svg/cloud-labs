@@ -9,9 +9,15 @@ import json
 
 import common
 import messages
-from rounds import RUNNING, SURVIVED, UNJUDGED, WON, Rounds
+from rounds import SURVIVED, UNJUDGED, WON, Rounds
 
 NAMES = ("ARENA_ROUNDS", "ARENA_RECORDS", "ARENA_MOMENTS", "ARENA_BUCKET", "ARENA_IMAGE", "ARENA_RESET")
+
+
+def attacked(steps):
+    """The second in which the attack came."""
+    at = [step["kind"] for step in steps].index("attack")
+    return next(step["second"] for step in reversed(steps[:at]) if step["kind"] == "second")
 
 
 def foul(attack, steps):
@@ -25,18 +31,44 @@ def foul(attack, steps):
     if steps[-1]["requests"] >= common.MOST_REQUESTS:
         return "too_many"
     seconds = [step for step in steps if step["kind"] == "second"]
-    if [step["second"] for step in seconds] != list(range(common.END + 1)):
+    looks = [step["second"] for step in seconds]
+    if not looks or kinds.count("attack") != 1 or kinds.index("attack") < kinds.index("second"):
         return "steps_missing"
+    if looks[0] != 0 or looks[-1] < common.END - common.SLOWEST or any(not 0 < after - before <= common.SLOWEST for before, after in zip(looks, looks[1:])):
+        return "too_slow"
+    if seconds[-1]["waiting"] and not seconds[-1]["refused"]:
+        return "too_slow"  # Nobody refused what still waits. It was never sent.
     if not all(step["ended"] for step in steps if step["kind"] == "healer") or "healer" not in kinds:
         return "healer_died"
-    if any(step["refused"] for step in seconds if step["second"] <= common.ATTACK):
+    before, after = ([step for step in seconds if (step["second"] <= attacked(steps)) == early] for early in (True, False))
+    if sum(step["refused"] for step in before) >= common.OUTAGE:
         return "down_before"
     struck = [step for step in steps if step["kind"] == "struck"]
     if len(struck) != 1 or not struck[0]["landed"]:
         return "attack_failed"
-    if attack in ("off", "broken") and not any(step["refused"] for step in seconds):
+    if attack in ("off", "broken") and not any(step["refused"] for step in after):
         return "attack_failed"  # AWS took it, and nobody ever noticed anything.
+    late = [step for step in after if step["second"] >= attacked(steps) + common.DEADLINE - common.ATTACK]
+    if sum(step["refused"] for step in late) >= common.OUTAGE and not too_late(steps):
+        return "unsteady"  # Here and there a refusal, never three in a row: no outage, and not well either.
     return None
+
+
+def too_late(steps):
+    """Whether an outage reached the deadline. One refusal is none: a second copy that wakes up is enough for that."""
+    row, deadline = 0, attacked(steps) + common.DEADLINE - common.ATTACK
+    for step in steps:
+        if step["kind"] == "second":
+            row = row + 1 if step["refused"] else 0
+            if row >= common.OUTAGE and step["second"] >= deadline:
+                return True
+    return False
+
+
+def down(seconds):
+    """For how many seconds messages were refused: from each refusal to the next look."""
+    ends = [step["second"] for step in seconds[1:]] + [common.END + 1]
+    return sum(end - step["second"] for step, end in zip(seconds, ends) if step["refused"])
 
 
 def count(round_, items):
@@ -63,16 +95,16 @@ def count(round_, items):
 
 def verdict(round_, attack, steps, items):
     seconds = [step for step in steps if step["kind"] == "second"]
-    refused = [step["second"] for step in seconds if step["refused"]]
     wrong, stored = count(round_, items)
-    told = {"why": [], "down": refused[-1] - refused[0] + 1 if refused else 0, "sent": len(messages.NUMBERS), "stored": stored, "wrong": wrong}
+    told = {"why": [], "down": down(seconds), "sent": len(messages.NUMBERS), "stored": stored, "wrong": wrong}
+    # Whatever else went wrong with this round: a forged message that was accepted is an attack that won.
+    if wrong["forged"] or any(step.get("accepted") for step in steps):
+        return {"result": WON} | told | {"why": ["forged_accepted"]}
     if why := foul(attack, steps):
         return {"result": UNJUDGED} | told | {"why": [why]}
     told["why"] = [name for name, number in wrong.items() if number]
-    if any(second >= common.DEADLINE for second in refused):
+    if too_late(steps):
         told["why"].append("too_late")
-    if attack == "forged" and next(step for step in steps if step["kind"] == "struck")["refused"] != len(messages.FORGED):
-        told["why"].append("forged_accepted")
     if told["why"]:
         return {"result": WON} | told
     if attack == "ten" and sum(len(step["taken"]) for step in seconds) != 10 * len(messages.NUMBERS):
@@ -80,22 +112,37 @@ def verdict(round_, attack, steps, items):
     return {"result": SURVIVED} | told
 
 
+def publish(world, given, now, told, steps):
+    """Writes what came of a round, first where nobody can write over it, the owner's pipelines neither, and then into the table. If something
+    stands there already, that counts: so the two can never say different things, whoever died in between."""
+    round_ = now["round"]
+    moments = common.all_of(world.dynamo.query, TableName=given["ARENA_MOMENTS"], KeyConditionExpression="pk = :pk", ExpressionAttributeValues=common.packed({":pk": round_}))
+    everything = {"round": round_, "attack": now["attack"], "by": now["by"], "image": given["ARENA_IMAGE"], "verdict": told, "steps": steps,
+                  "healer": [common.unpacked(item) for item in moments], "fingerprints": [messages.delivery_key(messages.body(round_, number))[2:] for number in messages.NUMBERS]}
+    place = {"Bucket": given["ARENA_BUCKET"], "Key": f"rounds/{round_}.json"}
+    try:
+        world.bucket.put_object(**place, Body=json.dumps(everything, sort_keys=True).encode(), ContentType="application/json", IfNoneMatch="*")
+    except Exception as problem:
+        # Somebody was here before, or only the answer was lost. If nothing can be read either, this raises, and there is no verdict yet.
+        common.say("error", f"the result could not be written ({type(problem).__name__}): reading what stands there")
+        told = json.loads(world.bucket.get_object(**place)["Body"].read())["verdict"]
+    Rounds(world.dynamo, given["ARENA_ROUNDS"]).judge(round_, now["attack"], now["by"], given["ARENA_IMAGE"], told)
+    return told
+
+
+def steps_of(rounds, round_):
+    return [step for step in rounds.of(round_) if step["sk"].startswith("s#")]
+
+
 def handler(event, _context=None, world=None, given=None):
     world, given = world or common.World(), given or common.settings(*NAMES)
     rounds, round_ = Rounds(world.dynamo, given["ARENA_ROUNDS"]), event["round"]
-    now = rounds.now()
-    if not now or now["round"] != round_ or now["state"] != RUNNING:
-        common.say("error", "this round does not run any more: not judged")
+    # Taken before anything is counted, so that nobody empties the table meanwhile.
+    if not rounds.judging(round_, world.now()):
+        common.say("error", "this round does not run any more, or is judged already: nothing done")
         return
-    steps = [step for step in rounds.of(round_) if step["sk"].startswith("s#")]
+    now, steps = rounds.now(), steps_of(rounds, round_)
     items = [common.unpacked(item) for item in common.all_of(world.dynamo.scan, TableName=given["ARENA_RECORDS"])]
-    told = verdict(round_, now["attack"], steps, items)
-    moments = common.all_of(world.dynamo.query, TableName=given["ARENA_MOMENTS"], KeyConditionExpression="pk = :pk", ExpressionAttributeValues=common.packed({":pk": round_}))
-    # First where nobody can write over it, the owner's pipelines neither. If that fails there is no verdict, and the clock's reset says
-    # that nobody could judge.
-    everything = {"round": round_, "attack": now["attack"], "by": now["by"], "image": given["ARENA_IMAGE"], "verdict": told, "steps": steps,
-                  "healer": [common.unpacked(item) for item in moments], "fingerprints": [messages.delivery_key(messages.body(round_, number))[2:] for number in messages.NUMBERS]}
-    world.bucket.put_object(Bucket=given["ARENA_BUCKET"], Key=f"rounds/{round_}.json", Body=json.dumps(everything, sort_keys=True).encode(), ContentType="application/json", IfNoneMatch="*")
-    rounds.judge(round_, now["attack"], now["by"], given["ARENA_IMAGE"], told)
+    told = publish(world, given, now, verdict(round_, now["attack"], steps, items), steps)
     common.say("info", f"{round_}: {told['result']}")
     world.begin(given["ARENA_RESET"], {"round": round_})

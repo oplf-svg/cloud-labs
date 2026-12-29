@@ -1,3 +1,4 @@
+import http.client
 import json
 import pathlib
 import unittest
@@ -42,6 +43,18 @@ class Messages(unittest.TestCase):
         given = messages.headers(ROUND, 1, None)
         self.assertRegex(given["x-github-delivery"], r"\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}\Z")
         self.assertNotIn("x-hub-signature-256", given)
+
+
+class Asking(unittest.TestCase):
+    def test_no_answer_and_half_an_answer_are_the_same(self):
+        for problem in (http.client.IncompleteRead(b""), http.client.BadStatusLine(""), TimeoutError(), ConnectionResetError()):
+            with self.subTest(problem=type(problem).__name__):
+                world = common.World()
+
+                def broken(*_, problem=problem, **__):
+                    raise problem
+                world._web.open = broken
+                self.assertEqual(world.ask("GET", "https://example.org/"), (0, b""))
 
 
 class Settings(unittest.TestCase):

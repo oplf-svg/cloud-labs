@@ -14,12 +14,17 @@ and tests that play whole rounds without a cloud.
 The attacks: switch the server off, release a broken version, change a stored record, forge messages, send everything ten times.
 
 **Three verdicts.** Survived, won by the attack, or could not be judged. If a step is missing, a part died or the attack did not land, it is the
-third, and never the first.
+third, and never the first. One refused message is no outage: it takes three in a row, which is also when the healer begins. A forged
+message that is accepted has won, whatever else went wrong.
+
+**Who may do what, and when.** A round is starting, running, judging, resetting. Each part takes it from the one before with one conditional
+write, for a fixed time, and AWS ends the part before that time is over. So a part that AWS starts twice, or late, does nothing. The result
+goes first to a file that nobody can write over, and the table says what the file says.
 
 **Limits.** One round at a time, five minutes from start to start, 20 a day for all visitors together and 5 for the owner. A round sends at most
 1,500 requests of its own, and fewer than 2,000 with the healer's and the reset's.
 
-**When an attack wins,** it is tried three times more by itself, once for each version of the platform.
+**When an attack wins,** it is tried three times more by itself, once for each attack and version of the platform.
 
 The tests: `bash checks.sh`. In CI the rules of the table also run against DynamoDB's own local version, and [wrong.py](parts/wrong.py) makes
 one mistake after the other in a copy, each of which the tests have to notice.

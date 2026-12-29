@@ -12,7 +12,7 @@ import urllib.request
 
 import common
 import stand_in
-from rounds import FREE, RESETTING, RUNNING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
+from rounds import FREE, JUDGING, RESETTING, RUNNING, STARTING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
 
 NOON = calendar.timegm((2026, 12, 28, 12, 0, 0))
 IMAGE = "a" * 40
@@ -31,7 +31,7 @@ class Rules:
         """As after a reset that went well."""
         was = self.rounds.now()
         self.assertTrue(self.rounds.take_for_reset(was["round"], was["state"], was["lease"], now))
-        self.assertTrue(self.rounds.finish(was["round"], int(now) + common.LEASE, True))
+        self.assertTrue(self.rounds.finish(was["round"], int(now) + common.RESET_LEASE, True))
 
     def test_nobody_can_start_before_the_first_reset_went_well(self):
         self.assertEqual(self.rounds.now()["state"], STUCK)
@@ -51,7 +51,7 @@ class Rules:
         self.assertIsNone(self.rounds.start("record", "visitor", NOON))
         self.assertIsNone(self.rounds.start("record", "owner", NOON + 1000))
         now = self.rounds.now()
-        self.assertEqual((now["state"], now["round"], now["attack"], now["by"], now["lease"], now["visitors"]), (RUNNING, name, "off", "visitor", int(NOON) + 180, 1))
+        self.assertEqual((now["state"], now["round"], now["attack"], now["by"], now["lease"], now["visitors"]), (STARTING, name, "off", "visitor", int(NOON) + 60, 1))
 
     def test_five_minutes_from_start_to_start(self):
         self.free()
@@ -88,30 +88,56 @@ class Rules:
         self.free()
         self.assertIsNone(self.rounds.start("off", "again", NOON))
         name = self.rounds.start("off", "visitor", NOON)
-        self.assertTrue(self.rounds.take_for_reset(name, RUNNING, int(NOON) + 180, NOON + 130))
-        self.assertTrue(self.rounds.finish(name, int(NOON) + 310, True, again="off"))
-        self.assertIsNone(self.rounds.start("record", "again", NOON + 300))
-        for time_ in range(1, 4):
-            self.assertTrue(self.rounds.start("off", "again", NOON + 300 * time_))
+        self.free(NOON + 130)
+        self.assertTrue(self.rounds.first_loss("off", IMAGE))
+        self.assertIsNone(self.rounds.start("record", "again", NOON + 300, IMAGE))
+        self.assertIsNone(self.rounds.start("off", "again", NOON + 300, "b" * 40))
+        # Too soon: then none of them is used up.
+        self.assertIsNone(self.rounds.start("off", "again", NOON + 299, IMAGE))
+        for time_, left in ((1, 2), (2, 1), (3, 0)):
+            self.assertTrue(self.rounds.start("off", "again", NOON + 300 * time_, IMAGE))
+            self.assertEqual([(one["sk"], one["left"]) for one in self.rounds.of(f"again#{IMAGE}")], [("off", left)])
             self.free(NOON + 300 * time_ + 130)
-        self.assertIsNone(self.rounds.start("off", "again", NOON + 1200))
-        self.assertEqual((self.rounds.now()["visitors"], self.rounds.now()["left"]), (4, 0))
+        self.assertIsNone(self.rounds.start("off", "again", NOON + 1200, IMAGE))
+        self.assertEqual(self.rounds.now()["visitors"], 4)
+        # Losing again brings no new ones.
+        self.assertFalse(self.rounds.first_loss("off", IMAGE))
+        self.assertIsNone(self.rounds.start("off", "again", NOON + 1200, IMAGE))
+
+    def test_each_part_takes_the_round_once_and_only_in_time(self):
+        self.free()
+        name = self.rounds.start("off", "visitor", NOON)
+        self.assertFalse(self.rounds.judging(name, NOON))
+        self.assertFalse(self.rounds.play(name, "record", NOON))
+        self.assertFalse(self.rounds.play("20261228-000000-aaaaaa", "off", NOON))
+        self.assertFalse(self.rounds.play(name, "off", NOON + 60))
+        self.assertTrue(self.rounds.play(name, "off", NOON + 59))
+        self.assertFalse(self.rounds.play(name, "off", NOON + 59))
+        self.assertEqual((self.rounds.now()["state"], self.rounds.now()["lease"]), (RUNNING, NOON + 59 + 210))
+        self.assertFalse(self.rounds.judging("20261228-000000-aaaaaa", NOON + 100))
+        self.assertFalse(self.rounds.judging(name, NOON + 269))
+        self.assertTrue(self.rounds.judging(name, NOON + 268))
+        self.assertFalse(self.rounds.judging(name, NOON + 268))
+        self.assertEqual((self.rounds.now()["state"], self.rounds.now()["lease"]), (JUDGING, NOON + 268 + 60))
+        # What the clock saw before the judge took it is not there any more.
+        self.assertFalse(self.rounds.take_for_reset(name, RUNNING, NOON + 269, NOON + 270))
+        self.assertTrue(self.rounds.take_for_reset(name, JUDGING, NOON + 328, NOON + 270))
 
     def test_only_one_reset_and_only_of_what_it_saw(self):
         self.free()
         name = self.rounds.start("off", "visitor", NOON)
-        lease = int(NOON) + 180
-        self.assertFalse(self.rounds.take_for_reset("20261228-000000-aaaaaa", RUNNING, lease, NOON))
-        self.assertFalse(self.rounds.take_for_reset(name, RUNNING, lease - 1, NOON))
-        self.assertTrue(self.rounds.take_for_reset(name, RUNNING, lease, NOON + 1))
-        self.assertFalse(self.rounds.take_for_reset(name, RUNNING, lease, NOON + 2))
+        lease = int(NOON) + 60
+        self.assertFalse(self.rounds.take_for_reset("20261228-000000-aaaaaa", STARTING, lease, NOON))
+        self.assertFalse(self.rounds.take_for_reset(name, STARTING, lease - 1, NOON))
+        self.assertTrue(self.rounds.take_for_reset(name, STARTING, lease, NOON + 1))
+        self.assertFalse(self.rounds.take_for_reset(name, STARTING, lease, NOON + 2))
         self.assertFalse(self.rounds.finish(name, lease, True))
         self.assertEqual(self.rounds.now()["state"], RESETTING)
 
     def test_after_a_bad_try_it_is_stuck_and_tried_again_later(self):
         self.free()
         name = self.rounds.start("off", "visitor", NOON)
-        self.rounds.take_for_reset(name, RUNNING, int(NOON) + 180, NOON)
+        self.rounds.take_for_reset(name, STARTING, int(NOON) + 60, NOON)
         self.assertTrue(self.rounds.finish(name, int(NOON) + 180, False, now=NOON))
         self.assertEqual((self.rounds.now()["state"], self.rounds.now()["lease"]), (STUCK, int(NOON) + 300))
         self.assertIsNone(self.rounds.start("off", "visitor", NOON + 1000))

@@ -7,11 +7,13 @@ The judge starts it after each round, and AWS's clock every minute. The clock's 
 import json
 
 import common
+import judge
 import messages
-from rounds import FREE, RUNNING, UNJUDGED, WON, Rounds
+from rounds import FREE, JUDGING, UNJUDGED, WON, Rounds
 
-NAMES = ("ARENA_ROUNDS", "ARENA_RECORDS", "ARENA_COPY", "ARENA_TARGET", "ARENA_ALIAS", "ARENA_ADDRESS", "ARENA_SECRET", "ARENA_GOOD", "ARENA_COPIES", "ARENA_IMAGE", "ARENA_ON", "ARENA_PLAY")
-TRIES = 20
+NAMES = ("ARENA_ROUNDS", "ARENA_RECORDS", "ARENA_COPY", "ARENA_TARGET", "ARENA_ALIAS", "ARENA_ADDRESS", "ARENA_SECRET", "ARENA_GOOD", "ARENA_COPIES", "ARENA_IMAGE", "ARENA_ON", "ARENA_PLAY",
+         "ARENA_MOMENTS", "ARENA_BUCKET")
+TRY = 90  # Seconds, from the start of the reset. AWS takes a few to follow.
 
 
 def empty(world, table):
@@ -21,7 +23,7 @@ def empty(world, table):
 
 def put_back(world, given, round_):
     """The known state comes from the settings, not from what was found. True if the receiver then takes a message and keeps it."""
-    functions, target = world.functions, given["ARENA_TARGET"]
+    functions, target, came = world.functions, given["ARENA_TARGET"], world.now()
     functions.update_alias(FunctionName=target, Name=given["ARENA_ALIAS"], FunctionVersion=given["ARENA_GOOD"])
     functions.put_function_concurrency(FunctionName=target, ReservedConcurrentExecutions=int(given["ARENA_COPIES"]))
     # The copy too: what is left in it would be "restored" into the next round.
@@ -33,7 +35,7 @@ def put_back(world, given, round_):
     sent = messages.body(name, messages.TRIAL)
     signature = messages.sign(world.secret(given["ARENA_SECRET"]), sent)
     well = False
-    for _ in range(TRIES):  # AWS takes a few seconds to follow.
+    while world.now() - came < TRY:
         status, _body = world.ask("POST", f"{given['ARENA_ADDRESS']}/hooks/{messages.FEED}", messages.headers(name, messages.TRIAL, signature), sent, wait=5)
         if status in (200, 202) and world.ask("GET", f"{given['ARENA_ADDRESS']}/live.json", wait=5)[0] == 200:
             well = True
@@ -57,25 +59,31 @@ def handler(event, _context=None, world=None, given=None):
         now = rounds.now()
     round_, state = now["round"], now["state"]
     called = event.get("round")
-    if called is not None and (called != round_ or state != RUNNING or rounds.verdict(round_) is None):
+    if called is not None and (called != round_ or state != JUDGING or rounds.verdict(round_) is None):
         return  # Not the round that runs, or nobody has judged it: then it may still be alive.
     if state == FREE:
-        if now["left"] > 0 and now["next"] <= time and given["ARENA_ON"] == "yes" and (name := rounds.start(now["again"], "again", time)):
-            world.begin(given["ARENA_PLAY"], {"round": name, "attack": now["again"]})
+        if now["next"] <= time and given["ARENA_ON"] == "yes":
+            for one in rounds.of(f"again#{given['ARENA_IMAGE']}"):
+                if one["left"] > 0:
+                    if name := rounds.start(one["sk"], "again", time, given["ARENA_IMAGE"]):
+                        world.begin(given["ARENA_PLAY"], {"round": name, "attack": one["sk"]})
+                    return
         return
     if called is None and time < now["lease"]:
         return  # Somebody is at it.
     if not rounds.take_for_reset(round_, state, now["lease"], time):
         return
-    lease = int(time) + common.LEASE
-    if state == RUNNING and called is None:
-        rounds.judge(round_, now["attack"], now["by"], given["ARENA_IMAGE"], {"result": UNJUDGED, "why": ["part_died"], "down": 0, "sent": 0, "stored": 0})
+    lease = int(time) + common.RESET_LEASE
     try:
+        if round_ != "none":
+            # Whoever died, and whenever: a round that was started has a verdict in the end, and one that was lost is tried again.
+            told = rounds.verdict(round_) or judge.publish(
+                world, given, now, {"result": UNJUDGED, "why": ["part_died"], "down": 0, "sent": 0, "stored": 0}, judge.steps_of(rounds, round_))
+            if told["result"] == WON:
+                rounds.first_loss(now["attack"], given["ARENA_IMAGE"])
         well = put_back(world, given, round_)
     except Exception as problem:
         common.say("error", f"the reset failed ({type(problem).__name__})")
         well = False
-    told = rounds.verdict(round_) if round_ != "none" else None
-    again = now["attack"] if told and told["result"] == WON and rounds.first_loss(now["attack"], given["ARENA_IMAGE"]) else None
-    rounds.finish(round_, lease, well, again, world.now())
+    rounds.finish(round_, lease, well, world.now())
     common.say("info" if well else "error", json.dumps({"round": round_, "well": well}))
