@@ -145,3 +145,23 @@ resource "aws_cloudwatch_event_target" "stop_failed" {
   rule = aws_cloudwatch_event_rule.stop_failed[each.key].name
   arn  = local.mail
 }
+
+# An arena that stays stuck must not be silent either: nobody can start a round, and nothing else says so. The reset ends in an error
+# when its try went wrong, and tries again after five minutes. One error is not mailed, because the next try may put it right. Two in
+# a quarter of an hour are, and so is a reset that dies twice. It cannot see a reset that is never started.
+resource "aws_cloudwatch_metric_alarm" "stuck" {
+  for_each = local.one
+
+  alarm_name          = "arena-stuck"
+  alarm_description   = "arena-reset failed twice in 15 minutes: nobody can start a round of the arena. It goes on trying. See its logs."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  dimensions          = { FunctionName = "arena-reset" }
+  statistic           = "Sum"
+  period              = 900
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [local.mail]
+}

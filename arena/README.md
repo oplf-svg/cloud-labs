@@ -55,6 +55,10 @@ again, and so it does if an apply fails while a part is off. `start` watches for
 a stopped arena on watches in the same way, because Terraform may have written over such a stop. If it fails, the arena goes back to off. While a part is off and the reset is on,
 the arena is never given back to the reset: it stays held, for an hour at most, and the run says to stop it again.
 
+**An arena that stays stuck** sends a mail. After each round the reset puts everything back and tries it. If that goes wrong nobody can
+start a round, and it tries again after five minutes. The second failure within a quarter of an hour mails. A reset that is never
+started mails nobody.
+
 **The owner's rounds** are the step `rounds`: one attack up to five times, or all five once. While `on` is false nobody else plays, and
 the owner has the visitors' 20 of the day as well as the own 5.
 

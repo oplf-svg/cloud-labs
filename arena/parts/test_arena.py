@@ -448,6 +448,41 @@ class WhenAPartDies(Case):
         world.clock()
         self.assertEqual(self.now(world)["state"], FREE)
 
+    def test_while_it_stays_stuck_two_errors_fall_into_a_quarter_of_an_hour(self):
+        """That is what the alarm arena-stuck mails on."""
+        world = self.world()
+        ask, world.ask = world.ask, lambda *_, wait=2, **__: world.sleep(wait) or (0, b"")  # The slowest way to fail.
+        world.start("off")
+        world.run()
+        self.assertEqual(len(world.errors), 1)
+        while len(world.errors) < 4:
+            world.sleep(60)
+            world.clock()
+            self.assertEqual(self.now(world)["state"], STUCK)
+        self.assertTrue(all(after - before < 900 / 2 + 60 for before, after in zip(world.errors, world.errors[1:])), world.errors)
+        world.ask = ask
+        for _ in range(20):
+            world.sleep(60)
+            world.clock()
+        self.assertEqual((len(world.errors), self.now(world)["state"]), (4, FREE))
+
+    def test_one_failure_that_the_next_try_repairs_and_a_held_arena_are_no_second_error(self):
+        world = self.world()
+        ask, world.ask = world.ask, lambda *_, **__: (503, b"")
+        world.start("off")
+        world.run()
+        world.ask = ask
+        for _ in range(15):
+            world.sleep(60)
+            world.clock()
+        self.assertEqual((len(world.errors), self.now(world)["state"]), (1, FREE))
+        # As a deploy holds it.
+        world.dynamo.tables["arena-rounds"]["now", "now"].update(common.packed({"state": STUCK, "lease": int(world.now()) + 3000}))
+        for _ in range(40):
+            world.sleep(60)
+            world.clock()
+        self.assertEqual((len(world.errors), self.now(world)["state"]), (1, STUCK))
+
     def test_a_record_that_somebody_still_writes_keeps_it_closed(self):
         world = self.world()
         sleep = world.sleep

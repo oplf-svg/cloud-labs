@@ -139,7 +139,8 @@ STACK = (
         "aws_dynamodb_table.rounds", "aws_dynamodb_table.records", "aws_dynamodb_table.copy", "aws_dynamodb_table.moments",
         "aws_cloudwatch_event_rule.clock", "aws_cloudwatch_event_target.clock",
         "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_rule.stop_failed",
-        "aws_cloudwatch_event_target.stop_failed", "aws_cloudwatch_metric_alarm.stop_failed", "aws_ssm_document.stop",
+        "aws_cloudwatch_event_target.stop_failed", "aws_cloudwatch_metric_alarm.stop_failed", "aws_cloudwatch_metric_alarm.stuck",
+        "aws_ssm_document.stop",
     )
 )
 
@@ -147,7 +148,7 @@ STACK = (
 # the pointer.
 REMADE = {
     "aws_cloudwatch_event_rule.clock", "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_rule.stop_failed", "aws_cloudwatch_event_target.clock",
-    "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_target.stop_failed", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed",
+    "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_target.stop_failed", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed", "aws_cloudwatch_metric_alarm.stuck",
     "aws_lambda_function_event_invoke_config.once", "aws_lambda_permission.clock", "aws_lambda_permission.door_through_url", "aws_lambda_permission.door_url",
     "aws_lambda_permission.target_through_url", "aws_lambda_permission.target_url", "aws_ssm_document.stop",
 }

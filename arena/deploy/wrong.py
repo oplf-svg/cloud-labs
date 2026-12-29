@@ -50,6 +50,8 @@ WRONG = {
     "the runbook's last step sets five copies": ("infra/stop.tf", "FunctionName = \"arena-target\", ReservedConcurrentExecutions = 0", "FunctionName = \"arena-target\", ReservedConcurrentExecutions = 5"),
     "the runbook tries once": ("infra/stop.tf", "    maxAttempts = 3\n    onFailure", "    maxAttempts = 1\n    onFailure"),
     "the rule listens for OK": ("infra/stop.tf", "state = { value = [\"ALARM\"] }", "state = { value = [\"OK\"] }"),
+    "a stuck arena mails at the third error": ("infra/stop.tf", "threshold           = 1\n", "threshold           = 2\n"),
+    "a stuck arena mails nobody": ("infra/stop.tf", "threshold           = 1\n  comparison_operator = \"GreaterThanThreshold\"\n  treat_missing_data  = \"notBreaching\"\n  alarm_actions       = [local.mail]", "threshold           = 1\n  comparison_operator = \"GreaterThanThreshold\"\n  treat_missing_data  = \"notBreaching\"\n  alarm_actions       = []"),
     "the alarms count errors": ("infra/stop.tf", "metric_name         = \"Invocations\"", "metric_name         = \"Errors\""),
 }
 

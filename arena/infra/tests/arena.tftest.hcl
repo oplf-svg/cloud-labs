@@ -46,7 +46,7 @@ run "before_there_is_an_image_there_is_nothing" {
       length(aws_lambda_function.target) + length(aws_lambda_function.healer) + length(aws_lambda_function.part) + length(aws_lambda_alias.target)
       + length(aws_lambda_function_url.target) + length(aws_lambda_function_url.door) + length(aws_dynamodb_table.rounds) + length(aws_dynamodb_table.records)
       + length(aws_dynamodb_table.copy) + length(aws_dynamodb_table.moments) + length(aws_cloudwatch_log_group.function)
-      + length(aws_cloudwatch_metric_alarm.requests) + length(aws_ssm_document.stop) + length(aws_cloudwatch_event_rule.clock)
+      + length(aws_cloudwatch_metric_alarm.requests) + length(aws_cloudwatch_metric_alarm.stuck) + length(aws_ssm_document.stop) + length(aws_cloudwatch_event_rule.clock)
       + length(aws_lambda_function_event_invoke_config.once)
     ) == 0
     error_message = "Without an image there is nothing."
@@ -158,6 +158,16 @@ run "with_an_image" {
       a.namespace == "AWS/Lambda" && a.metric_name == "Invocations" && a.statistic == "Sum" && a.alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:arena-mail"])
     ])
     error_message = "The alarms count calls, and mail."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.stuck["one"].namespace == "AWS/Lambda" && aws_cloudwatch_metric_alarm.stuck["one"].metric_name == "Errors"
+      && aws_cloudwatch_metric_alarm.stuck["one"].dimensions == tomap({ FunctionName = "arena-reset" })
+      && aws_cloudwatch_metric_alarm.stuck["one"].period == 900 && aws_cloudwatch_metric_alarm.stuck["one"].threshold == 1
+      && aws_cloudwatch_metric_alarm.stuck["one"].alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:arena-mail"])
+    )
+    error_message = "Two errors of the reset in a quarter of an hour mail."
   }
 }
 
