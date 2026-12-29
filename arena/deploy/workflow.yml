@@ -5,8 +5,7 @@ name: arena
 # for that approval too, and so does rounds, which plays the owner's rounds one after the other. What the steps do stands in
 # arena/deploy/deploy.py, because agents may not change a workflow file. This is
 # arena/deploy/workflow.yml, which the owner copies to .github/workflows/arena.yml unchanged, once the bootstrap has made the
-# arena's roles and bootstrap/arena.json. No test holds it to the pipelines' rules yet: bootstrap/scripts/test_workflows.py has to
-# learn its name first.
+# arena's roles. bootstrap/scripts/test_workflows.py holds it to the pipelines' rules.
 on:
   push:
     branches: [main]
