@@ -78,6 +78,11 @@ SAID = {
     "Stopped. Whether events were lost could not be checked: GitHub named no run at all.": "lost-events",
     "Stopped. once does not hold: runs checked 1, seen==stored 0, mismatches 1.": "once-broken",
     "Stopped. once was not counted: there is no job job-live-once.": "once-broken",
+    "Stopped. once was not counted: there is no table yet.": "once-broken",
+    "Stopped. once was not counted: the table holds no run.": "once-broken",
+    "Stopped. once was not counted: the database holds no run.": "once-broken",
+    "Stopped. once was not counted, or does not hold: the job's newest run says Failed.": "once-broken",
+    "Stopped. once does not hold, or could not be counted: the table lost what it held between two readings.": "once-broken",
     DIFFERS: "live-differs",
     "Stopped. The database's firewall is not Azure's services only: run the workflow live, step start.": "firewall-open",
     "Stopped. The arrival test did not pass: What GitHub sent arrived at another receiver, and not here.": "not-arrived",
@@ -132,6 +137,13 @@ class Kinds(unittest.TestCase):
         if (ROOT / "bootstrap/scripts/lost.py").exists():
             for part in ("Events were lost.", "Whether events were lost could not be checked"):
                 self.assertIn(part, text)
+
+    def test_a_count_of_nothing_says_so_and_is_no_trouble_of_its_own(self):
+        # The look before a deploy prints this and stays green: a job that is red for something else is not about `once`.
+        self.assertEqual(watch.reasons(f"once: nothing was checked: the table holds no run.\n{DIFFERS}"), ["live-differs"])
+        one = watch.problem("once-broken", "live-aws", "look", ago(1), [1])
+        self.assertEqual(watch.title(one), "live-aws: the claim once did not pass")
+        self.assertIn("or nothing was counted (no run, no store, a failed or old job)", watch.body(one, ago(1), "2027-01-20"))
 
     def test_two_reasons_are_two_problems(self):
         self.assertEqual(kinds(GitHub(("schedule", 3, {"look": f"{LOST}\n2027-01-20T07:00:00.0Z {DIFFERS}"})).look()),

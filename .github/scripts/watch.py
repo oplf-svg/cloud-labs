@@ -94,8 +94,8 @@ KINDS = {
     "resend-broken": ("{workflow}: the job resend could not ask GitHub for a lost delivery",
                       "Its token, the App, its settings, GitHub's answer or the script: the run's log says which. Until it is mended, send what is "
                       "lost again by hand, within 3 days: the stack's README says how."),
-    "once-broken": ("{workflow}: a delivery was not counted exactly once",
-                    "The claim `once` does not hold in this cloud's store, or nobody counted it lately. The run's log has the three numbers."),
+    "once-broken": ("{workflow}: the claim once did not pass",
+                    "A delivery was not counted exactly once, or nothing was counted (no run, no store, a failed or old job). The run's log says which."),
     "live-differs": ("{workflow}: live is not what main says ({job})",
                      "Something was changed by hand, was switched off, or a deploy waits. Look at the run, then approve the deploy or start one."),
     "not-arrived": ("{workflow}: what GitHub sends was not seen to arrive after a deploy ({job})",
