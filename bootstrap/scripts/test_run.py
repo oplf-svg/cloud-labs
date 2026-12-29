@@ -14,12 +14,12 @@ import time
 import unittest
 
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"aws": 159, "azure": 115, "gcp": 104}
+EXPECTED = {"aws": 200, "azure": 115, "gcp": 104}
 SUBJECTS = [s for file in ("subjects.json", "cost.json") for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()]
 # Each cloud also trusts its own identity of the live feed, from a file of its own; Google Cloud has none.
-# The live feed's identity of each cloud, on AWS also the domain's (dns.json), which keeps its state there, on AWS and Azure the undo's, and on AWS the repair's.
+# The live feed's identity of each cloud, on AWS also the domain's (dns.json), which keeps its state there, on AWS and Azure the undo's, and on AWS the repair's and the arena's.
 LIVE = {cloud: [s for file in files for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()]
-        for cloud, files in (("aws", ("live-aws.json", "dns.json", "undo.json", "repair.json")), ("azure", ("live.json", "undo.json")), ("gcp", ("live-gcp.json",)))}
+        for cloud, files in (("aws", ("live-aws.json", "dns.json", "undo.json", "repair.json", "arena.json")), ("azure", ("live.json", "undo.json")), ("gcp", ("live-gcp.json",)))}
 TRUSTED = {cloud: SUBJECTS + LIVE.get(cloud, []) for cloud in EXPECTED}
 
 TERRAFORM = r"""#!/usr/bin/env python3
@@ -388,7 +388,7 @@ class Run(unittest.TestCase):
             self.assertIn(f"< {cost}", self.out)
 
     def test_each_cloud_trusts_its_own_live_identity_and_no_other(self):
-        files = {"aws": "live-aws.json and dns.json and undo.json and repair.json", "azure": "live.json and undo.json", "gcp": "live-gcp.json"}
+        files = {"aws": "live-aws.json and dns.json and undo.json and repair.json and arena.json", "azure": "live.json and undo.json", "gcp": "live-gcp.json"}
         for cloud in self.each_cloud():
             (self.box / "remote").write_text(str(EXPECTED[cloud]))
             # The live identity of another cloud, next to the right ones; and, where there is one, this cloud's own missing.

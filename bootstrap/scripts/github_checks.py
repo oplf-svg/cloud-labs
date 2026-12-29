@@ -22,8 +22,8 @@ SUBJECTS = json.loads((BOOTSTRAP / "subjects.json").read_text())
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
 # The live feed's identities, one per cloud, each in a file of its own: an environment of its own, in which a person approves
 # every job.
-# The domain's identity (dns.json) is held to the same rules.
-LIVE_FILES = ("live.json", "live-aws.json", "live-gcp.json", "dns.json")
+# The domain's identity (dns.json) and the arena's (arena.json) are held to the same rules.
+LIVE_FILES = ("live.json", "live-aws.json", "live-gcp.json", "dns.json", "arena.json")
 LIVE = {}
 for _file in LIVE_FILES:
     for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
@@ -112,7 +112,7 @@ def subject_problems(repo, prefix, fetch):
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in COST.get(repo, {}).items()):
         problems.append("cost.json does not match the repo's ids")
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in LIVE.get(repo, {}).items()):
-        problems.append("live.json, live-aws.json, live-gcp.json or dns.json does not match the repo's ids")
+        problems.append("live.json, live-aws.json, live-gcp.json, dns.json or arena.json does not match the repo's ids")
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in UNDO.get(repo, {}).items()):
         problems.append("undo.json does not match the repo's ids")
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in THINK.get(repo, {}).items()):

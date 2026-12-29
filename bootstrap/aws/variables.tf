@@ -30,11 +30,11 @@ variable "apply_extra" {
   type        = list(string)
   default     = []
 
-  # An apply role carries 5 managed policies of its own (power-user, workload-iam, guardrails, live-aws-apart, site-apart), and
+  # An apply role carries 6 managed policies of its own (power-user, workload-iam, guardrails, live-aws-apart, site-apart, arena-apart), and
   # AWS takes 10 per role unless the quota is raised.
   validation {
-    condition     = length(var.apply_extra) <= 5
-    error_message = "At most 5 extra policies: an apply role may carry 10 managed policies, and has 5 of its own."
+    condition     = length(var.apply_extra) <= 4
+    error_message = "At most 4 extra policies: an apply role may carry 10 managed policies, and has 6 of its own."
   }
 }
 

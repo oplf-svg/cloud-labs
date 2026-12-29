@@ -23,12 +23,12 @@ COST = json.loads((BOOTSTRAP / "cost.json").read_text())
 LIVE = {}
 # The domain's identity (dns.json) is kept the same way: an environment of its own, on AWS, for its state.
 # So is the one that may take a release of a receiver back (undo.json), on AWS and on Azure,
-# and the one that may ask a model for a fix (repair.json), on AWS.
-for _file in ("live.json", "live-aws.json", "live-gcp.json", "dns.json", "undo.json", "repair.json"):
+# the one that may ask a model for a fix (repair.json), on AWS, and the arena's (arena.json), on AWS.
+for _file in ("live.json", "live-aws.json", "live-gcp.json", "dns.json", "undo.json", "repair.json", "arena.json"):
     for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
         LIVE.setdefault(_repo, {}).update(_names)
 # Each environment of the live feed belongs to one cloud, and is given only there. The undo's has an identity on two.
-LIVE_CLOUDS = {"live": {"azure"}, "live-aws": {"aws"}, "live-gcp": {"gcp"}, "dns": {"aws"}, "undo": {"aws", "azure"}, "think": {"aws"}}
+LIVE_CLOUDS = {"live": {"azure"}, "live-aws": {"aws"}, "live-gcp": {"gcp"}, "dns": {"aws"}, "undo": {"aws", "azure"}, "think": {"aws"}, "arena": {"aws"}}
 
 # Where a secret goes, and whose identity a job gets there. The environment plan has no secrets of its own,
 # so its jobs get those of the repo.

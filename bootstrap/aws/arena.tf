@@ -1,0 +1,623 @@
+# The arena (arena/ in cloud-labs): a small copy of the platform that visitors may take down. It stays through the night, like the
+# live receiver (live.tf), and is held apart in the same way. Its stack makes no role: the eight roles that act for it are made
+# here, where the owner reads them in the plan, under a boundary of their own that holds nothing but the arena. A role of its own
+# deploys it, only for a job of cloud-labs in the environment arena on main, after a person has approved it. Every other role of the
+# pipelines, the night's too, may only look at it, and no role that a pipeline makes may do anything to it (live.tf, NotTheSiteNorTheArena).
+# The secret /arena/signing is the owner's: Terraform only names it, so it is in no plan and no state.
+
+locals {
+  arena_subject = jsondecode(file("${path.module}/../arena.json"))["cloud-labs"]["arena"]
+
+  # Everything that the arena consists of, by name. arena/infra makes exactly these; the roles, the topic and the parameter are not its.
+  arena_arns = {
+    function   = ["arn:aws:lambda:${local.live_aws}:function:arena-*"]
+    table      = ["arn:aws:dynamodb:${local.live_aws}:table/arena-*"]
+    results    = ["arn:aws:s3:::arena-results-*"]
+    logs       = ["arn:aws:logs:${local.live_aws}:log-group:/aws/lambda/arena-*"]
+    alarms     = ["arn:aws:cloudwatch:${local.live_aws}:alarm:arena-*"]
+    rules      = ["arn:aws:events:${local.live_aws}:rule/arena-*"]
+    documents  = ["arn:aws:ssm:${local.live_aws}:document/arena-*", "arn:aws:ssm:${local.live_aws}:automation-definition/arena-*"]
+    parameters = ["arn:aws:ssm:${local.live_aws}:parameter/arena", "arn:aws:ssm:${local.live_aws}:parameter/arena/*"]
+    roles      = ["${local.iam}:role${local.workload_path}arena-*"]
+    topics     = ["arn:aws:sns:${local.live_aws}:arena-*"]
+  }
+  arena_all = flatten(values(local.arena_arns))
+
+  # The same, as short as it goes, for the boundary of the roles that pipelines make: it has no room for more (live.tf). IAM's "*"
+  # also matches "/", so a table's indexes and a bucket's objects are in. "*/arena*" without the dash is for the parameter
+  # /arena/signing; it reserves a few more names, in this account alone.
+  arena_boundary_arns = [
+    "arn:aws:cloudwatch:*:*:*:arena-*",
+    "arn:aws:lambda:*:*:*:arena-*",
+    "arn:aws:events:*:*:*/arena-*",
+    "arn:aws:logs:*:*:*/arena-*",
+    "arn:aws:ssm:*:*:*/arena*",
+    "arn:aws:sns:*:*:arena-*",
+    "arn:aws:dynamodb:${var.region}:*:table/arena-*",
+    "arn:aws:s3:::arena-results-*",
+    "arn:aws:iam::*:role${local.workload_path}arena-*",
+  ]
+
+  # The roles that act for the arena: its six functions, the stop's runbook, and EventBridge starting that runbook.
+  arena_role_names = {
+    door       = "arena-door"
+    round      = "arena-round"
+    judge      = "arena-judge"
+    reset      = "arena-reset"
+    target     = "arena-target"
+    healer     = "arena-healer"
+    stop       = "arena-stop"
+    start_stop = "arena-start-stop"
+  }
+  arena_roles         = { for key, name in local.arena_role_names : key => "${local.iam}:role${local.workload_path}${name}" }
+  arena_role_services = { for key, name in local.arena_role_names : key => lookup({ stop = "ssm.amazonaws.com", start_stop = "events.amazonaws.com" }, key, "lambda.amazonaws.com") }
+
+  arena_functions = { for key, name in local.arena_role_names : key => "arn:aws:lambda:${local.live_aws}:function:${name}" }
+  arena_tables    = { for name in ["rounds", "records", "copy", "moments"] : name => "arn:aws:dynamodb:${local.live_aws}:table/arena-${name}" }
+  arena_index     = "${local.arena_tables.records}/index/newest"
+  arena_results   = "arn:aws:s3:::arena-results-*/rounds/*"
+  arena_parameter = "arn:aws:ssm:${local.live_aws}:parameter/arena/signing"
+  arena_mail      = "arn:aws:sns:${local.live_aws}:arena-mail"
+  arena_logs      = "arn:aws:logs:${local.live_aws}:log-group:/aws/lambda/arena-*:*"
+  arena_keys      = "arn:aws:kms:${local.live_aws}:key/*"
+  arena_runbook = [
+    "arn:aws:ssm:${local.live_aws}:automation-definition/arena-stop:*",
+    "arn:aws:ssm:${local.live_aws}:document/arena-stop",
+    "arn:aws:ssm:${local.live_aws}:automation-execution/*",
+  ]
+
+  # The key that AWS keeps for SSM, and only to read that parameter through SSM.
+  arena_open_secret = {
+    Sid      = "OpenItsSecret"
+    Effect   = "Allow"
+    Action   = ["kms:Decrypt"]
+    Resource = local.arena_keys
+    Condition = {
+      StringEquals = {
+        "kms:ViaService"                      = "ssm.${var.region}.amazonaws.com"
+        "kms:EncryptionContext:PARAMETER_ARN" = local.arena_parameter
+      }
+    }
+  }
+
+  # For the three that sign or check messages: the round, the reset and the receiver.
+  arena_secret = [
+    { Sid = "ItsSecret", Effect = "Allow", Action = ["ssm:GetParameter"], Resource = local.arena_parameter },
+    local.arena_open_secret,
+  ]
+
+  # What each part calls, and no more (arena/parts; the healer is webhook-platform's). Each function also writes its own logs.
+  arena_role_rights = merge(
+    {
+      for key, statements in {
+        # It tells how the round stands, and starts one. Nothing on the receiver.
+        door = [
+          { Sid = "TheRounds", Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"], Resource = local.arena_tables.rounds },
+          { Sid = "TheMoments", Effect = "Allow", Action = ["dynamodb:Query"], Resource = local.arena_tables.moments },
+          { Sid = "StartARound", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = local.arena_functions.round },
+        ]
+        round = concat([
+          { Sid = "TheRounds", Effect = "Allow", Action = ["dynamodb:PutItem", "dynamodb:UpdateItem"], Resource = local.arena_tables.rounds },
+          { Sid = "TheRecords", Effect = "Allow", Action = ["dynamodb:Scan", "dynamodb:UpdateItem"], Resource = local.arena_tables.records },
+          { Sid = "TheCopy", Effect = "Allow", Action = ["dynamodb:Scan"], Resource = local.arena_tables.copy },
+          { Sid = "Attack", Effect = "Allow", Action = ["lambda:GetAlias", "lambda:GetFunctionConcurrency", "lambda:PutFunctionConcurrency", "lambda:UpdateAlias"], Resource = local.arena_functions.target },
+          { Sid = "StartOthers", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = [local.arena_functions.healer, local.arena_functions.judge] },
+        ], local.arena_secret)
+        # It counts and publishes, and changes nothing of the receiver or its records. A transaction is checked as its parts.
+        judge = [
+          { Sid = "TheRounds", Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"], Resource = local.arena_tables.rounds },
+          { Sid = "TheRecords", Effect = "Allow", Action = ["dynamodb:Scan"], Resource = local.arena_tables.records },
+          { Sid = "TheMoments", Effect = "Allow", Action = ["dynamodb:Query"], Resource = local.arena_tables.moments },
+          { Sid = "TheResults", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = local.arena_results },
+          { Sid = "StartTheReset", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = local.arena_functions.reset },
+        ]
+        reset = concat([
+          { Sid = "TheRounds", Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:UpdateItem"], Resource = local.arena_tables.rounds },
+          { Sid = "EmptyTheRecords", Effect = "Allow", Action = ["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:Scan"], Resource = local.arena_tables.records },
+          { Sid = "EmptyTheCopy", Effect = "Allow", Action = ["dynamodb:DeleteItem", "dynamodb:Scan"], Resource = local.arena_tables.copy },
+          { Sid = "TheMoments", Effect = "Allow", Action = ["dynamodb:Query"], Resource = local.arena_tables.moments },
+          { Sid = "TheResults", Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject"], Resource = local.arena_results },
+          { Sid = "PutBack", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency", "lambda:UpdateAlias"], Resource = local.arena_functions.target },
+          { Sid = "ARepeat", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = local.arena_functions.round },
+        ], local.arena_secret)
+        # As the live receiver. Nothing on arena-records-none, the broken version's table: it must fail there.
+        target = concat([
+          { Sid = "ItsTable", Effect = "Allow", Action = ["dynamodb:ConditionCheckItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], Resource = local.arena_tables.records },
+          { Sid = "ItsIndex", Effect = "Allow", Action = ["dynamodb:Query"], Resource = local.arena_index },
+        ], local.arena_secret)
+        # It may not read the rounds: it is told a round's name and nothing else.
+        healer = [
+          { Sid = "TheRecordsAndTheCopy", Effect = "Allow", Action = ["dynamodb:PutItem", "dynamodb:Scan"], Resource = [local.arena_tables.records, local.arena_tables.copy] },
+          { Sid = "TheMoments", Effect = "Allow", Action = ["dynamodb:PutItem"], Resource = local.arena_tables.moments },
+          { Sid = "Repair", Effect = "Allow", Action = ["lambda:GetAlias", "lambda:GetFunctionConcurrency", "lambda:PutFunctionConcurrency", "lambda:UpdateAlias"], Resource = local.arena_functions.target },
+          { Sid = "NeverTheRounds", Effect = "Deny", Action = "dynamodb:*", Resource = [local.arena_tables.rounds, "${local.arena_tables.rounds}/*"] },
+        ]
+        } : key => concat(statements, [
+          { Sid = "ItsLogs", Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "arn:aws:logs:${local.live_aws}:log-group:/aws/lambda/arena-${key}:*" },
+      ])
+    },
+    {
+      # What the runbook acts as: the copies of the five that could run the arena or bring it back, and nothing else.
+      stop = [
+        { Sid = "OnlyTheCopies", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = [for key in ["target", "door", "round", "healer", "reset"] : local.arena_functions[key]] },
+      ]
+      # What EventBridge acts as (live.tf says why the start needs all three).
+      start_stop = [
+        { Sid = "StartTheRunbook", Effect = "Allow", Action = ["ssm:StartAutomationExecution"], Resource = local.arena_runbook },
+        { Sid = "HandItItsRole", Effect = "Allow", Action = ["iam:PassRole"], Resource = local.arena_roles.stop, Condition = { StringEquals = { "iam:PassedToService" = "ssm.amazonaws.com" } } },
+      ]
+    },
+  )
+
+  # For the environment of the same name in cloud-labs.
+  arena_secrets = { arena = { AWS_ROLE_ARN = aws_iam_role.arena.arn } }
+}
+
+# The most that any of the eight roles can ever do, whatever is attached to it. The workload boundary would not do: it has to keep
+# every other role away from the arena. It also keeps them from the live receiver, the site, the state and everything else.
+resource "aws_iam_policy" "arena_boundary" {
+  name        = "arena-boundary"
+  path        = local.ci_path
+  description = "Permissions boundary of the arena's own roles: nothing but the arena."
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "TheArena"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:UpdateItem",
+          "lambda:GetAlias", "lambda:GetFunctionConcurrency", "lambda:InvokeFunction", "lambda:PutFunctionConcurrency", "lambda:UpdateAlias",
+          "logs:CreateLogStream", "logs:PutLogEvents", "s3:GetObject", "s3:PutObject", "ssm:GetParameter", "ssm:StartAutomationExecution",
+        ]
+        Resource = concat(
+          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs],
+          local.arena_runbook,
+        )
+      },
+      local.arena_open_secret,
+      { Sid = "HandTheStopItsRole", Effect = "Allow", Action = ["iam:PassRole"], Resource = local.arena_roles.stop },
+      {
+        # Also against a grant in another resource's own policy.
+        Sid    = "NothingElse"
+        Effect = "Deny"
+        Action = "*"
+        NotResource = concat(
+          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs, local.arena_keys, local.arena_roles.stop],
+          local.arena_runbook,
+        )
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role" "arena_part" {
+  for_each = local.arena_role_names
+
+  name                 = each.value
+  path                 = local.workload_path
+  description          = "The arena: ${replace(each.key, "_", " ")}"
+  permissions_boundary = aws_iam_policy.arena_boundary.arn
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    # The stop's two roles only for this account's SSM and EventBridge. The functions' have no such condition (live.tf says why).
+    Statement = [merge(
+      { Effect = "Allow", Principal = { Service = local.arena_role_services[each.key] }, Action = "sts:AssumeRole" },
+      local.arena_role_services[each.key] == "lambda.amazonaws.com" ? {} : { Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } } },
+    )]
+  })
+}
+
+resource "aws_iam_role_policy" "arena_part" {
+  for_each = local.arena_role_names
+
+  name   = each.value
+  role   = aws_iam_role.arena_part[each.key].name
+  policy = jsonencode({ Version = "2012-10-17", Statement = local.arena_role_rights[each.key] })
+}
+
+# The deploy's role. What it may do is what arena/deploy/deploy.py and Terraform call for arena/infra, by name. Whoever may call
+# arena-door counts as the owner, and this role may, for the step rounds. It can also change the parts' code, which is what a
+# deploy is; that is why a person approves each of its jobs.
+resource "aws_iam_role" "arena" {
+  name                 = "gha-cloud-labs-arena"
+  path                 = local.ci_path
+  description          = "GitHub Actions for the arena on AWS"
+  max_session_duration = 3600
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = local.oidc_provider_arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "${local.issuer}:aud" = local.audience
+          "${local.issuer}:sub" = local.arena_subject
+          "${local.issuer}:ref" = "refs/heads/main"
+        }
+      }
+    }]
+  })
+
+  lifecycle {
+    precondition {
+      condition     = can(regex("^repo:oplf-svg@228823995/cloud-labs@[0-9]+:environment:arena:ref:refs/heads/main$", local.arena_subject))
+      error_message = "The subject in arena.json is not the exact immutable form expected for the arena's identity."
+    }
+  }
+
+  depends_on = [aws_iam_openid_connect_provider.github]
+}
+
+# The same denies as every other role, and the live receiver's: the arena's deploy may only look at that, like every other.
+resource "aws_iam_role_policy_attachment" "arena_guardrails" {
+  role       = aws_iam_role.arena.name
+  policy_arn = aws_iam_policy.guardrails.arn
+}
+
+resource "aws_iam_role_policy_attachment" "arena_live_apart" {
+  role       = aws_iam_role.arena.name
+  policy_arn = aws_iam_policy.live_aws_apart.arn
+}
+
+resource "aws_iam_role_policy" "arena" {
+  name = "arena"
+  role = aws_iam_role.arena.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # No delete of a function, its address or its copies: a deploy never does that (deploy.py stops on it).
+        Sid    = "TheFunctions"
+        Effect = "Allow"
+        Action = [
+          "lambda:CreateAlias", "lambda:CreateFunction", "lambda:CreateFunctionUrlConfig", "lambda:DeleteFunctionEventInvokeConfig", "lambda:Get*",
+          "lambda:List*", "lambda:PublishVersion", "lambda:PutFunctionConcurrency", "lambda:PutFunctionEventInvokeConfig", "lambda:TagResource",
+          "lambda:UntagResource", "lambda:UpdateAlias", "lambda:UpdateFunctionCode", "lambda:UpdateFunctionConfiguration",
+          "lambda:UpdateFunctionEventInvokeConfig", "lambda:UpdateFunctionUrlConfig",
+        ]
+        Resource = local.arena_arns.function
+      },
+      {
+        # The two public addresses, only to anyone. AWS has no condition that would hold the second permission of each to calls
+        # through the address (Service Authorization Reference): that is checked by every look, statement by statement (deploy.py).
+        Sid      = "OnlyThePublicAddresses"
+        Effect   = "Allow"
+        Action   = ["lambda:AddPermission"]
+        Resource = [local.arena_functions.door, local.arena_functions.target, "${local.arena_functions.target}:*"]
+        Condition = {
+          StringEquals                = { "lambda:Principal" = "*" }
+          "ForAllValues:StringEquals" = { "lambda:FunctionUrlAuthType" = ["NONE"] }
+        }
+      },
+      {
+        Sid       = "OnlyTheClockStartsTheReset"
+        Effect    = "Allow"
+        Action    = ["lambda:AddPermission"]
+        Resource  = local.arena_functions.reset
+        Condition = { StringEquals = { "lambda:Principal" = "events.amazonaws.com" } }
+      },
+      {
+        Sid      = "MakeAPermissionAgain"
+        Effect   = "Allow"
+        Action   = ["lambda:RemovePermission"]
+        Resource = [local.arena_functions.door, local.arena_functions.target, "${local.arena_functions.target}:*", local.arena_functions.reset]
+      },
+      {
+        # The step rounds. The door takes a direct call as the owner's. No other call.
+        Sid      = "CallTheDoorOnly"
+        Effect   = "Allow"
+        Action   = ["lambda:InvokeFunction"]
+        Resource = local.arena_functions.door
+      },
+      {
+        # Not DeleteTable. No backups, which cost, and no time to live, which would delete items.
+        Sid    = "TheTables"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:CreateTable", "dynamodb:Describe*", "dynamodb:GetResourcePolicy", "dynamodb:ListTagsOfResource", "dynamodb:TagResource",
+          "dynamodb:UntagResource", "dynamodb:UpdateTable",
+        ]
+        Resource = local.arena_arns.table
+      },
+      {
+        Sid      = "ReadTheRounds"
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem"]
+        Resource = local.arena_tables.rounds
+      },
+      {
+        # The deploy's hold, on the one item "now".
+        Sid       = "HoldTheArena"
+        Effect    = "Allow"
+        Action    = ["dynamodb:UpdateItem"]
+        Resource  = local.arena_tables.rounds
+        Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["now"] } }
+      },
+      {
+        # The bucket and its settings. No s3:Get*: in an S3 ARN "*" also matches "/", so it would read the results.
+        Sid    = "TheBucketOfResults"
+        Effect = "Allow"
+        Action = [
+          "s3:CreateBucket", "s3:GetAccelerateConfiguration", "s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration",
+          "s3:GetReplicationConfiguration", "s3:ListBucket", "s3:ListTagsForResource", "s3:PutBucketPolicy", "s3:PutBucketPublicAccessBlock",
+          "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:TagResource", "s3:UntagResource",
+        ]
+        Resource = local.arena_arns.results
+      },
+      {
+        # It may write the bucket's policy, and so could let itself in. This holds against that.
+        Sid      = "NeverTheResults"
+        Effect   = "Deny"
+        Action   = ["s3:DeleteObject*", "s3:GetObject*", "s3:PutObject*"]
+        Resource = "arn:aws:s3:::arena-results-*/*"
+      },
+      {
+        Sid      = "TheLogs"
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogGroup", "logs:ListTagsForResource", "logs:ListTagsLogGroup", "logs:PutRetentionPolicy", "logs:TagLogGroup", "logs:TagResource", "logs:UntagLogGroup", "logs:UntagResource"]
+        Resource = local.arena_arns.logs
+      },
+      {
+        # Reads that AWS checks against no resource (live.tf), and the account's room for the reserved copies.
+        Sid      = "ReadsOfNoResource"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:GetMetricStatistics", "lambda:GetAccountSettings", "lambda:ListEventSourceMappings", "logs:DescribeLogGroups"]
+        Resource = "*"
+      },
+      {
+        Sid      = "TheAlarms"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource", "cloudwatch:TagResource", "cloudwatch:UntagResource"]
+        Resource = local.arena_arns.alarms
+      },
+      {
+        Sid      = "AlarmsThatOnlyMail"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:PutMetricAlarm"]
+        Resource = local.arena_arns.alarms
+        Condition = {
+          "ForAllValues:StringEquals" = { "cloudwatch:AlarmActions" = [local.arena_mail] }
+          Null                        = { "cloudwatch:AlarmActions" = "false" }
+        }
+      },
+      {
+        Sid      = "ArmTheStopAgain"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:SetAlarmState"]
+        Resource = ["arn:aws:cloudwatch:${local.live_aws}:alarm:arena-requests-*"]
+      },
+      {
+        Sid      = "TheRules"
+        Effect   = "Allow"
+        Action   = ["events:DeleteRule", "events:DescribeRule", "events:ListTagsForResource", "events:ListTargetsByRule", "events:PutRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource"]
+        Resource = local.arena_arns.rules
+      },
+      {
+        Sid    = "TheStopsRunbook"
+        Effect = "Allow"
+        Action = [
+          "ssm:AddTagsToResource", "ssm:CreateDocument", "ssm:DeleteDocument", "ssm:DescribeDocument", "ssm:DescribeDocumentPermission",
+          "ssm:GetDocument", "ssm:ListDocumentVersions", "ssm:ListTagsForResource", "ssm:RemoveTagsFromResource", "ssm:UpdateDocument", "ssm:UpdateDocumentDefaultVersion",
+        ]
+        Resource = local.arena_arns.documents
+      },
+      {
+        # The six functions' roles to Lambda, and the one to EventBridge. The deploy never hands over the stop's own role: the
+        # rule's input only names it, and arena-start-stop passes it on.
+        Sid       = "PassTheFunctionsTheirRoles"
+        Effect    = "Allow"
+        Action    = ["iam:PassRole"]
+        Resource  = [for key, arn in local.arena_roles : arn if local.arena_role_services[key] == "lambda.amazonaws.com"]
+        Condition = { StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" } }
+      },
+      {
+        Sid       = "PassTheRuleItsRole"
+        Effect    = "Allow"
+        Action    = ["iam:PassRole"]
+        Resource  = local.arena_roles.start_stop
+        Condition = { StringEquals = { "iam:PassedToService" = "events.amazonaws.com" } }
+      },
+      {
+        Sid      = "FindItsState"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = local.bucket_arn
+      },
+      {
+        Sid      = "ItsState"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject"]
+        Resource = local.arena_state
+      },
+      {
+        Sid      = "ReleaseItsLock"
+        Effect   = "Allow"
+        Action   = ["s3:DeleteObject"]
+        Resource = "${local.bucket_arn}/cloud-labs-live/arena/*.tflock"
+      },
+    ]
+  })
+}
+
+# cloud-labs' plan role looks at the arena before each deploy: its configuration, of its data only the items about the one round
+# that runs, and how many get the stop's mails. It reads the state already (live.tf, ReadItsState).
+resource "aws_iam_role_policy" "arena_look" {
+  name = "look-at-arena"
+  role = aws_iam_role.ci["cloud-labs/plan"].name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "LookAtTheArena"
+        Effect   = "Allow"
+        Action   = local.arena_reads
+        Resource = local.arena_all
+      },
+      {
+        Sid       = "SeeWhetherARoundRuns"
+        Effect    = "Allow"
+        Action    = ["dynamodb:GetItem"]
+        Resource  = local.arena_tables.rounds
+        Condition = { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["now"] } }
+      },
+      {
+        Sid      = "CountWhoHearsTheMails"
+        Effect   = "Allow"
+        Action   = ["sns:ListSubscriptionsByTopic"]
+        Resource = local.arena_mail
+      },
+      {
+        Sid      = "SeeTheAccountsRoom"
+        Effect   = "Allow"
+        Action   = ["lambda:GetAccountSettings"]
+        Resource = "*"
+      },
+    ]
+  })
+}
+
+locals {
+  arena_state = "${local.bucket_arn}/cloud-labs-live/arena/*"
+
+  # What may be read of the arena by those that only look: as of the receiver (live.tf), and the settings of the bucket. Not
+  # s3:Get*, which would read the results.
+  arena_reads = concat(local.live_aws_reads, [
+    "s3:GetAccelerateConfiguration", "s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration",
+    "s3:GetReplicationConfiguration", "s3:ListBucket", "s3:ListTagsForResource",
+  ])
+}
+
+# Every role of the pipelines, the night's too, may only look at the arena: not change it, delete it, call it, read its secret, its
+# items or its results, or hand on its roles. The receiver's denies that reach by no name of its own (live.tf, NoReachAround and
+# NoAccountWideLogs) hold for the arena too: these roles carry both.
+resource "aws_iam_policy" "arena_apart" {
+  name        = "arena-apart"
+  path        = local.ci_path
+  description = "Keeps every pipeline but the arena's own away from the arena."
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "OnlyLookAtTheArena"
+        Effect    = "Deny"
+        NotAction = concat(local.arena_reads, ["dynamodb:GetItem", "sns:ListSubscriptionsByTopic"])
+        Resource  = local.arena_all
+      },
+      {
+        Sid       = "OnlyThePlanReadsAnItem"
+        Effect    = "Deny"
+        Action    = "dynamodb:GetItem"
+        Resource  = local.arena_arns.table
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] } }
+      },
+      {
+        Sid       = "OnlyThePlanCountsWhoHearsTheMails"
+        Effect    = "Deny"
+        Action    = "sns:ListSubscriptionsByTopic"
+        Resource  = local.arena_arns.topics
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] } }
+      },
+      {
+        Sid       = "NoOpeningTheArenasSecret"
+        Effect    = "Deny"
+        Action    = "kms:Decrypt"
+        Resource  = "*"
+        Condition = { StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = "*:parameter/arena/*" } }
+      },
+      {
+        Sid       = "NoMappingToTheArena"
+        Effect    = "Deny"
+        Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
+        Resource  = "*"
+        Condition = { StringLike = { "lambda:FunctionArn" = ["*function:arena-*", "arena-*"] } }
+      },
+    ]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "arena_apart" {
+  for_each = local.identities
+
+  role       = aws_iam_role.ci[each.key].name
+  policy_arn = aws_iam_policy.arena_apart.arn
+}
+
+# The stop's mails, as live.tf: the owner subscribes by hand, so that no address is in this repo or its state.
+resource "aws_sns_topic" "arena_mail" {
+  name = "arena-mail"
+}
+
+resource "aws_sns_topic_policy" "arena_mail" {
+  arn = aws_sns_topic.arena_mail.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "BudgetsMayTell"
+        Effect    = "Allow"
+        Principal = { Service = "budgets.amazonaws.com" }
+        Action    = "SNS:Publish"
+        Resource  = aws_sns_topic.arena_mail.arn
+        Condition = { StringEquals = { "aws:SourceAccount" = var.account_id } }
+      },
+      {
+        Sid       = "TheStopsFailureMayTell"
+        Effect    = "Allow"
+        Principal = { Service = "events.amazonaws.com" }
+        Action    = "SNS:Publish"
+        Resource  = aws_sns_topic.arena_mail.arn
+        Condition = { ArnEquals = { "aws:SourceArn" = "arn:aws:events:${local.live_aws}:rule/arena-stop-failed" } }
+      },
+      {
+        Sid       = "TheArenasAlarmsMayTell"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = "SNS:Publish"
+        Resource  = aws_sns_topic.arena_mail.arn
+        Condition = { ArnLike = { "aws:SourceArn" = "arn:aws:cloudwatch:${local.live_aws}:alarm:arena-*" } }
+      },
+    ]
+  })
+}
+
+# The second net, after the automatic stop. About 3.50 USD a month is expected and about 7.80 is the most (arena/README.md): so 8,
+# which mails at 4 spent, and when the month's forecast is above 8. It counts once the tag stack is turned on for costs.
+resource "aws_budgets_budget" "arena" {
+  name         = "arena-monthly"
+  budget_type  = "COST"
+  limit_amount = "8"
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  cost_filter {
+    name   = "TagKeyValue"
+    values = ["user:stack$arena"]
+  }
+
+  notification {
+    comparison_operator       = "GREATER_THAN"
+    threshold                 = 50
+    threshold_type            = "PERCENTAGE"
+    notification_type         = "ACTUAL"
+    subscriber_sns_topic_arns = [aws_sns_topic.arena_mail.arn]
+  }
+
+  notification {
+    comparison_operator       = "GREATER_THAN"
+    threshold                 = 100
+    threshold_type            = "PERCENTAGE"
+    notification_type         = "FORECASTED"
+    subscriber_sns_topic_arns = [aws_sns_topic.arena_mail.arn]
+  }
+
+  depends_on = [aws_sns_topic_policy.arena_mail]
+}
