@@ -68,14 +68,12 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await expect(page.locator(`link[rel=alternate]`)).toHaveCount(3);
       await saysWhose(page, prefix);
-      await noViolations(page);
       await nothingTooWide(page);
       await isEasyToUse(page);
-      // Behind the doors too: the checks above do not see what is closed.
-      if (await page.evaluate(() => { const doors = [...document.querySelectorAll("details")]; for (const door of doors) door.open = true; return doors.length; })) {
-        await noViolations(page);
-        await nothingTooWide(page);
-      }
+      // Then with every door open: what is closed is not seen by these two. All that shows before still does.
+      const doors = await page.evaluate(() => { const all = [...document.querySelectorAll("details")]; for (const door of all) door.open = true; return all.length; });
+      if (doors > 0) await nothingTooWide(page);
+      await noViolations(page);
       expect(problems).toEqual([]);
     });
   }
