@@ -190,6 +190,12 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
   <Part id="nights" title={how.nights.title}>
     <div class="prose">
       <p id="nights-lead">{how.nights.lead}</p>
+      {clock.older && (
+        <details class="older">
+          <summary id="nights-older">{how.nights.older(clock.older.days)}</summary>
+          <Nights id="nights-older-picture" plan={clock.older.plan} labelledby="nights nights-older" describedby="nights-lead" />
+        </details>
+      )}
       <Nights id="nights-picture" plan={clock.plan} labelledby="nights" describedby="nights-lead" />
       <p class="files">{clock.asOf}</p>
       <details class="behind">

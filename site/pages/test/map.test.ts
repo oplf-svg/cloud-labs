@@ -34,6 +34,22 @@ describe("A3, what lives on each cloud", () => {
     expect(Object.keys(STACK_FILES).some((path) => path.startsWith("arena/"))).toBe(image !== null);
   });
 
+  it("says that the budgets the code declares are on the maps, where they are, and that none made by hand is", () => {
+    const budgets = RESOURCES.filter((one) => one.type.includes("budget")).map(key).toSorted();
+    expect(budgets).toEqual(["bootstrap/aws/aws_budgets_budget.arena", "bootstrap/aws/aws_budgets_budget.live_aws", "bootstrap/azure/azurerm_consumption_budget_resource_group.live", "bootstrap/gcp/google_billing_budget.live"]);
+    const said = {
+      en: "The budgets that this code declares are on these maps. A budget made by hand in a cloud's console is not.",
+      es: "Los presupuestos que declara este código están en estos mapas. Un presupuesto creado a mano en la consola de una nube no lo está.",
+      fr: "Les budgets que ce code déclare figurent sur ces cartes. Un budget créé à la main dans la console d'un cloud n'y figure pas.",
+    };
+    for (const lang of LANGS) {
+      const listed = maps(lang).flatMap(({ rows }) => rows.map((row) => `${row[1]}/${row[0]}`));
+      for (const budget of budgets) expect(listed, lang).toContain(budget);
+      // As the page prints it: French gets its spaces that do not break.
+      expect(WORDS[lang].how.map.money.replaceAll("\u00A0", " ").replaceAll("\u202F", " ").replaceAll("’", "'"), lang).toBe(said[lang]);
+    }
+  });
+
   it("gives every resource exactly one place on its cloud's map, and no place to anything else", () => {
     for (const lang of LANGS) {
       const all = maps(lang);

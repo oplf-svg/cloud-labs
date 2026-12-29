@@ -154,7 +154,7 @@ export interface SiteWords {
     /** B1 and B2: the nights by GitHub's clock, from nights.json and the start times in nightly-destroy.yml. */
     nights: {
       title: string; lead: string; asOf: (day: string) => string; late: (minutes: number) => string; ok: string; red: (jobs: number) => string;
-      none: string; notYet: string; unknown: string; axis: string; limits: string;
+      none: string; notYet: string; unknown: string; axis: string; limits: string; older: (days: number) => string;
       table: { day: string; due: string; came: string; late: string; result: string };
       result: (said: string, jobs: string) => string;
     };

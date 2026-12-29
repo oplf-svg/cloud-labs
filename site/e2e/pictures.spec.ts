@@ -293,26 +293,37 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       await page.goto(`${prefix}/how/`);
       await page.evaluate(() => document.fonts.ready);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-      const svg = page.locator("svg.nights");
-      await expect(svg).toHaveCount(1);
+      // The newest seven days are in sight; the older ones stand before them behind a door that works without a script.
+      const svgs = page.locator("section.part:has(#nights) svg.nights");
+      await expect(svgs).toHaveCount(2);
+      await expect(page.locator("svg.nights:visible")).toHaveCount(1);
+      await expect(page.locator("svg.nights:visible text.day")).toHaveCount(7);
+      const older = page.locator("section.part:has(#nights) details.older");
+      const days = await older.locator("svg.nights text.day").count();
+      await expect(older.locator("> summary")).toContainText(String(days));
+      await older.locator("> summary").click();
+      await expect(page.locator("svg.nights:visible")).toHaveCount(2);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
       const rows = await page.locator("section.part:has(#nights) table tbody tr").count();
       expect(rows).toBeGreaterThan(0);
-      await expect(svg.locator("g.bar")).toHaveCount(rows);
-      const wrong = await svg.evaluate((root) => {
-        const out: string[] = [];
-        const view = (root as SVGSVGElement).viewBox.baseVal;
-        for (const text of root.querySelectorAll("text")) {
-          const box = (text as SVGTextElement).getBBox();
-          if (box.x < 0 || box.x + box.width > view.width || box.y < 0 || box.y + box.height > view.height) out.push(`${text.textContent} outside`);
-          if (text.getBoundingClientRect().height < 12) out.push(`${text.textContent} under 12 pixels`);
-        }
-        // No two texts on top of each other.
-        const all = [...root.querySelectorAll("text")].map((text) => ({ said: text.textContent, box: (text as SVGTextElement).getBBox() }));
-        for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) if (a.box.x < b.box.x + b.box.width && b.box.x < a.box.x + a.box.width && a.box.y < b.box.y + b.box.height - 2 && b.box.y < a.box.y + a.box.height - 2) out.push(`${a.said} on ${b.said}`);
-        return out;
-      });
-      expect(wrong).toEqual([]);
-      expect(await svg.locator("script, foreignObject, a, image").count()).toBe(0);
+      await expect(svgs.locator("g.bar")).toHaveCount(rows);
+      for (const svg of await svgs.all()) {
+        const wrong = await svg.evaluate((root) => {
+          const out: string[] = [];
+          const view = (root as SVGSVGElement).viewBox.baseVal;
+          for (const text of root.querySelectorAll("text")) {
+            const box = (text as SVGTextElement).getBBox();
+            if (box.x < 0 || box.x + box.width > view.width || box.y < 0 || box.y + box.height > view.height) out.push(`${text.textContent} outside`);
+            if (text.getBoundingClientRect().height < 12) out.push(`${text.textContent} under 12 pixels`);
+          }
+          // No two texts on top of each other.
+          const all = [...root.querySelectorAll("text")].map((text) => ({ said: text.textContent, box: (text as SVGTextElement).getBBox() }));
+          for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) if (a.box.x < b.box.x + b.box.width && b.box.x < a.box.x + a.box.width && a.box.y < b.box.y + b.box.height - 2 && b.box.y < a.box.y + a.box.height - 2) out.push(`${a.said} on ${b.said}`);
+          return out;
+        });
+        expect(wrong).toEqual([]);
+        expect(await svg.locator("script, foreignObject, a, image").count()).toBe(0);
+      }
     });
   }
 }

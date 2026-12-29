@@ -17,7 +17,7 @@ import { colon } from "../../text/typeset.ts";
 export const getStaticPaths = everyLang;
 const { lang } = Astro.props as { lang: Lang };
 const words = WORDS[lang];
-const { proof, doors } = words;
+const { proof, doors, how } = words;
 const all = [...RUNS.map((run) => ({ run, workflow: "sign-in.yml" })), ...DEPLOYED.map((run) => ({ run, workflow: "site.yml" }))].toSorted((a, b) => a.run.date.localeCompare(b.run.date));
 /** /proof/ 1: the newest runs stand open to view one by one; the older ones are folded into one. */
 const SHOWN_RUNS = 5;
@@ -31,6 +31,13 @@ const cloudName = (id: string) => CLOUDS.find((cloud) => cloud.id === id)!.name;
 const lower = (text: string) => text.toLocaleLowerCase(lang);
 /** The bar: each stage as long as its count, one after the other. */
 const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce((sum, one) => sum + counts[one], 0), w: counts[stage] })).filter(({ w }) => w > 0);
+/** The headings of the page in their order, for the list at its head. A browser test compares the list with them. */
+const contents = [
+  { id: "as-of-title", title: proof.asOf.title },
+  { id: "changed-title", title: proof.changed.title(day(lang, since)) },
+  ...STAGES.map((stage) => ({ id: `status-${stage}`, title: proof.stages[stage] })),
+  { id: "runs-title", title: proof.runs.title(runsName(lang)) },
+];
 ---
 
 <Page lang={lang} path="/proof/" title={proof.title} description={proof.lead}>
@@ -38,6 +45,10 @@ const segments = STAGES.map((stage, i) => ({ stage, x: STAGES.slice(0, i).reduce
     <h1>{proof.title}</h1>
     <p class="lead">{proof.lead}</p>
     <p class="after"><a href={to(lang, "/hands-off/")}>{words.handsoff.link}</a></p>
+    <nav class="contents" aria-labelledby="contents">
+      <p id="contents">{how.contents}</p>
+      <ul>{contents.map(({ id, title }) => <li><a href={`#${id}`}>{title}</a></li>)}</ul>
+    </nav>
   </div>
   <div class="wide tally">
     <svg class="tally-bar" viewBox={`0 0 ${CLAIMS.length} 1`} preserveAspectRatio="none" aria-hidden="true">

@@ -121,11 +121,15 @@ export interface NightsPlan {
   axis: { label: string; y: number };
 }
 
-/** The chart: a row of days, in each a bar for each start time, as long as the clock was late, from 0. */
-export function nightsPlan(starts: Start[], words: NightWords, width = 288): NightsPlan {
+/** Where the axis ends: the next fourth hour after the latest of these starts. */
+export function axisHours(starts: Start[]): number {
+  return Math.ceil(Math.max(1, ...starts.map((one) => (one.late ?? 0) / 60)) / 4) * 4;
+}
+
+/** The chart: a row of days, in each a bar for each start time, as long as the clock was late, from 0. Two charts of one file
+ * are given the same `top`, so that a bar's length says the same in both. */
+export function nightsPlan(starts: Start[], words: NightWords, width = 288, top = axisHours(starts)): NightsPlan {
   const x0 = PAD + 5 * MONO + 8;
-  const hours = Math.max(1, ...starts.map((one) => (one.late ?? 0) / 60));
-  const top = Math.ceil(hours / 4) * 4;
   // Room after the longest bar for the words of most bars; longer words go under their bar.
   const plotWidth = width - PAD - x0 - 90;
   const scale = (minutes: number) => (minutes / 60 / top) * plotWidth;
