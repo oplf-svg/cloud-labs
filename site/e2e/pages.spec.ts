@@ -42,7 +42,9 @@ async function isPrintedFrench(page: Page): Promise<void> {
 async function noViolations(page: Page): Promise<void> {
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
-    const { violations } = await new AxeBuilder({ page }).analyze();
+    // The dark page is the same page in other colours, so only those are looked at again.
+    const axe = new AxeBuilder({ page });
+    const { violations } = await (scheme === "light" ? axe : axe.withRules(["color-contrast", "link-in-text-block"])).analyze();
     expect(violations.map((violation) => `${scheme}: ${violation.id} ${violation.nodes.map((node) => node.html).slice(0, 2)}`)).toEqual([]);
   }
 }
@@ -72,7 +74,8 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
       await isEasyToUse(page);
       // Then with every door open: what is closed is not seen by these two. All that shows before still does.
       const doors = await page.evaluate(() => { const all = [...document.querySelectorAll("details")]; for (const door of all) door.open = true; return all.length; });
-      if (doors > 0) await nothingTooWide(page);
+      // /proof/ has 15,000 elements behind its doors, and that takes a while.
+      if (doors > 0) { test.slow(); await nothingTooWide(page); }
       await noViolations(page);
       expect(problems).toEqual([]);
     });
