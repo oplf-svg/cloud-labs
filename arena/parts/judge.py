@@ -36,8 +36,8 @@ def foul(attack, steps):
         return "steps_missing"
     if looks[0] != 0 or looks[-1] < common.END - common.SLOWEST or any(not 0 < after - before <= common.SLOWEST for before, after in zip(looks, looks[1:])):
         return "too_slow"
-    if seconds[-1]["waiting"] and not seconds[-1]["refused"]:
-        return "too_slow"  # Nobody refused what still waits. It was never sent.
+    if seconds[-1]["waiting"] and not too_late(steps):
+        return "too_slow"  # No outage held up what still waits. It was never sent.
     if not all(step["ended"] for step in steps if step["kind"] == "healer") or "healer" not in kinds:
         return "healer_died"
     before, after = ([step for step in seconds if (step["second"] <= attacked(steps)) == early] for early in (True, False))
@@ -134,6 +134,13 @@ def steps_of(rounds, round_):
     return [step for step in rounds.of(round_) if step["sk"].startswith("s#")]
 
 
+def decide(world, given, rounds, now):
+    """Counts and publishes. The table of records has to be as the round left it."""
+    steps = steps_of(rounds, now["round"])
+    items = [common.unpacked(item) for item in common.all_of(world.dynamo.scan, TableName=given["ARENA_RECORDS"])]
+    return publish(world, given, now, verdict(now["round"], now["attack"], steps, items), steps)
+
+
 def handler(event, _context=None, world=None, given=None):
     world, given = world or common.World(), given or common.settings(*NAMES)
     rounds, round_ = Rounds(world.dynamo, given["ARENA_ROUNDS"]), event["round"]
@@ -141,8 +148,6 @@ def handler(event, _context=None, world=None, given=None):
     if not rounds.judging(round_, world.now()):
         common.say("error", "this round does not run any more, or is judged already: nothing done")
         return
-    now, steps = rounds.now(), steps_of(rounds, round_)
-    items = [common.unpacked(item) for item in common.all_of(world.dynamo.scan, TableName=given["ARENA_RECORDS"])]
-    told = publish(world, given, now, verdict(round_, now["attack"], steps, items), steps)
+    told = decide(world, given, rounds, rounds.now())
     common.say("info", f"{round_}: {told['result']}")
     world.begin(given["ARENA_RESET"], {"round": round_})

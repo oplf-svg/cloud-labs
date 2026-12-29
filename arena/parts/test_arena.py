@@ -11,7 +11,7 @@ import messages
 import play
 import reset
 from rounds import FREE, JUDGING, RESETTING, RUNNING, STARTING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
-from stand_in import GIVEN, World
+from stand_in import GIVEN, Refused, World
 
 
 class Case(unittest.TestCase):
@@ -177,7 +177,7 @@ class WhenAPartDies(Case):
         self.assertEqual(world.files[f"rounds/{name}.json"]["verdict"]["result"], WON)
 
     def test_a_judge_that_dies_after_the_file_leaves_the_same_word_in_the_table(self):
-        for how in ("answer lost", "dead"):
+        for how in ("answer lost", "dead", "never written"):
             with self.subTest(how=how):
                 world = self.world(healer=False)
                 put, write = world.put_object, world.dynamo.transact_write_items
@@ -193,6 +193,16 @@ class WhenAPartDies(Case):
                 if how == "dead":
                     world.dynamo.transact_write_items = dead
                     with self.assertRaises(OSError):
+                        world.run()
+                    self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)), (JUDGING, None))
+                    world.sleep(60)
+                    world.clock()
+                elif how == "never written":
+                    def broken(**_):
+                        world.put_object = put
+                        raise OSError
+                    world.put_object = broken
+                    with self.assertRaises(Refused):
                         world.run()
                     self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)), (JUDGING, None))
                     world.sleep(60)
@@ -225,6 +235,26 @@ class WhenAPartDies(Case):
                 world.sleep(180)
                 world.clock()
                 self.assertEqual((self.now(world)["state"], self.left(world), self.rounds(world).verdict(name)["result"]), (FREE, {"record": 3}, WON))
+
+    def test_a_reset_that_dies_before_it_said_anything_leaves_a_verdict_to_the_next(self):
+        world = self.world()
+        name = world.start("off")[1]["round"]
+        world.started.clear()
+        world.sleep(60)
+        was = reset.settle
+
+        def dead(*_):
+            raise SystemExit
+        reset.settle = dead
+        try:
+            with self.assertRaises(SystemExit):
+                world.clock()
+        finally:
+            reset.settle = was
+        self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)), (RESETTING, None))
+        world.sleep(180)
+        world.clock()
+        self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)["why"]), (FREE, ["part_died"]))
 
     def test_a_dead_reset_is_taken_over(self):
         world = self.world()
@@ -404,7 +434,15 @@ class Judging(Case):
             for one in messages.stored(name, 50):
                 items.remove(next(item for item in items if item["pk"] == one["pk"]))
         self.assertEqual(self.said("record", waiting(0), last), (UNJUDGED, ["too_slow"]))
-        self.assertEqual(self.said("record", waiting(1), last), (WON, ["lost"]))
+        # One refusal in the last second changes nothing about that. An outage does.
+        self.assertEqual(self.said("record", waiting(1), last), (UNJUDGED, ["too_slow"]))
+        self.assertEqual(self.said("record", lambda steps: self.refusing(108, 109, 110)(steps) or waiting(1)(steps), last), (WON, ["lost", "too_late"]))
+
+    def test_the_seconds_after_the_last_message_are_looked_at_too(self):
+        world = self.world(healer=False)
+        ask, started = world.ask, world.time
+        world.ask = lambda *given, **more: (503, b"") if started + 103 <= world.time < started + 111 else ask(*given, **more)
+        self.assertEqual(self.play(world, "forged")[1]["why"], ["too_late"])
 
     def hanging(self, world, until):
         """From the attack on, whoever sends waits two seconds and gets no answer, until that second of the round."""
@@ -486,10 +524,11 @@ class Judging(Case):
         with self.assertRaises(Exception):
             world.run()
         self.assertIsNone(self.rounds(world).verdict(name))
-        # Nobody can start another as long as it is so.
+        # Nobody can start another as long as it is so. The receiver is put back all the same.
+        world.copies = 0
         world.sleep(60)
         world.clock()
-        self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name)), (STUCK, None))
+        self.assertEqual((self.now(world)["state"], self.rounds(world).verdict(name), world.copies), (STUCK, None, 5))
         world.put_object = put
         world.sleep(300)
         world.clock()

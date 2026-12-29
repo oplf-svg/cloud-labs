@@ -97,6 +97,10 @@ class Play:
             self.waiting.popleft()
             taken.append(number)
             self.accepted.setdefault(number, self.world.now())
+        if not taken and not refused and self.requests < common.MOST_REQUESTS:
+            # Nothing to send: then it asks for the page, so that every second is looked at, those after the last message too.
+            self.requests += 1
+            refused = int(self.world.ask("GET", f"{self.given['ARENA_ADDRESS']}/live.json")[0] != 200)
         self.write("second", second=second, taken=taken, refused=refused, waiting=len(self.waiting))
         if second >= common.ATTACK and not self.struck:
             self.struck = True

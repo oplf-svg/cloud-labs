@@ -50,6 +50,21 @@ def put_back(world, given, round_):
     return well and not any(common.all_of(world.dynamo.scan, TableName=table) for table in tables)
 
 
+def settle(world, given, rounds, now):
+    """Whoever died, and whenever: a round that was started has a verdict in the end, and one that was lost is tried again."""
+    if now["round"] == "none":
+        return True
+    told = rounds.verdict(now["round"])
+    if told is None and now["state"] == JUDGING:
+        # Only the judge died, and it changes nothing. So everything is still there to be counted.
+        told = judge.decide(world, given, rounds, now)
+    elif told is None:
+        told = judge.publish(world, given, now, {"result": UNJUDGED, "why": ["part_died"], "down": 0, "sent": 0, "stored": 0}, judge.steps_of(rounds, now["round"]))
+    if told["result"] == WON:
+        rounds.first_loss(now["attack"], given["ARENA_IMAGE"])
+    return True
+
+
 def handler(event, _context=None, world=None, given=None):
     world, given = world or common.World(), given or common.settings(*NAMES)
     rounds = Rounds(world.dynamo, given["ARENA_ROUNDS"])
@@ -74,16 +89,13 @@ def handler(event, _context=None, world=None, given=None):
     if not rounds.take_for_reset(round_, state, now["lease"], time):
         return
     lease = int(time) + common.RESET_LEASE
-    try:
-        if round_ != "none":
-            # Whoever died, and whenever: a round that was started has a verdict in the end, and one that was lost is tried again.
-            told = rounds.verdict(round_) or judge.publish(
-                world, given, now, {"result": UNJUDGED, "why": ["part_died"], "down": 0, "sent": 0, "stored": 0}, judge.steps_of(rounds, round_))
-            if told["result"] == WON:
-                rounds.first_loss(now["attack"], given["ARENA_IMAGE"])
-        well = put_back(world, given, round_)
-    except Exception as problem:
-        common.say("error", f"the reset failed ({type(problem).__name__})")
-        well = False
+    well = True
+    # The one does not wait for the other: without a verdict the arena is put back all the same, but stays closed.
+    for work in (lambda: settle(world, given, rounds, now), lambda: put_back(world, given, round_)):
+        try:
+            well = work() and well
+        except Exception as problem:
+            common.say("error", f"the reset failed ({type(problem).__name__})")
+            well = False
     rounds.finish(round_, lease, well, world.now())
     common.say("info" if well else "error", json.dumps({"round": round_, "well": well}))
