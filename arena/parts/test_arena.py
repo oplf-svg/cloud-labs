@@ -135,6 +135,126 @@ class ANewImage(Case):
         self.assertEqual(self.rounds(world).of(f"again#{self.NEW}"), [])
 
 
+class SomebodyElseSendsToo(Case):
+    """The receiver's address is public. Whoever keeps all of its copies busy gets the sender refused, and has not won by that."""
+
+    def crowded(self, attack, first=70, last=110, world=None):
+        world = world or self.world()
+        world.crowd = range(int(world.time) + first, int(world.time) + last + 1)
+        name, verdict = self.play(world, attack)
+        return world, name, (verdict["result"], verdict["why"])
+
+    def test_it_is_not_judged_whatever_the_attack_and_not_tried_again(self):
+        for attack in common.ATTACKS:
+            for first in (30, 70, 90, 101):  # The last: when there is nothing more to send, only to look.
+                with self.subTest(attack=attack, first=first):
+                    world, _, said = self.crowded(attack, first)
+                    self.assertEqual(said, (UNJUDGED, ["crowded"]))
+                    self.assertEqual(self.left(world), {})
+
+    def test_one_that_is_over_in_time_changes_nothing(self):
+        for attack in common.ATTACKS:
+            with self.subTest(attack=attack):
+                self.assertEqual(self.crowded(attack, 40, 70)[2], (SURVIVED, []))
+
+    def test_it_hides_no_attack_that_won(self):
+        for attack, why in (("off", ["lost", "too_late"]), ("broken", ["lost", "too_late"]), ("record", ["lost", "changed", "too_late"])):
+            with self.subTest(attack=attack):
+                self.assertEqual(self.crowded(attack, 85, world=self.world(healer=False))[2], (WON, why))
+
+    def test_copies_that_came_back_too_late_are_no_crowd(self):
+        for second, said in ((60, (SURVIVED, [])), (82, (WON, ["too_late"])), (95, (WON, ["too_late"]))):
+            with self.subTest(second=second):
+                world = self.world(healer=False)
+                begun, sleep = int(world.time), world.sleep
+
+                def back(seconds):
+                    sleep(seconds)
+                    if world.copies == 0 and world.time >= begun + second:
+                        world.copies = 5
+                world.sleep = back
+                verdict = self.play(world, "off")[1]
+                self.assertEqual((verdict["result"], verdict["why"]), said)
+        # Back in time, and AWS still refuses for a moment after that: also then, what was refused before that counts.
+        world = self.world(healer=False)
+        begun, sleep = int(world.time), world.sleep
+
+        def back(seconds):
+            sleep(seconds)
+            if world.copies == 0 and world.time >= begun + 78:
+                world.copies = 5
+        world.sleep = back
+        self.assertEqual(self.play(world, "off")[1]["result"], WON)
+
+    def test_what_was_taken_and_is_not_there_is_lost_all_the_same(self):
+        world, name, _ = self.crowded("record")
+        steps = world.files[f"rounds/{name}.json"]["steps"]
+        taken = sorted({number for step in steps if step["kind"] == "second" for number in step["taken"]})
+        self.assertTrue(0 < len(taken) < len(messages.NUMBERS))
+        there = [item for number in taken for item in messages.stored(name, number)]
+
+        def said(items):
+            told = judge.verdict(name, "record", steps, items)
+            return told["result"], told["why"]
+        self.assertEqual(said(there), (UNJUDGED, ["crowded"]))
+        self.assertEqual(said(there[2:]), (WON, ["lost", "too_late"]))
+        self.assertEqual(said(there[1:]), (WON, ["lost", "too_late"]))
+        # Half of one that was never taken: nobody but the receiver can have left that.
+        self.assertEqual(said(there + [messages.stored(name, 50)[0]]), (WON, ["lost", "too_late"]))
+        self.assertEqual(said([there[0] | {"conclusion": "failure"}] + there[1:]), (WON, ["lost", "changed", "too_late"]))
+        self.assertEqual(said([there[0] | {"seen": 2}] + there[1:]), (WON, ["lost", "twice", "too_late"]))
+        self.assertEqual(said(there + [{"pk": "r#else"}]), (WON, ["lost", "unknown", "too_late"]))
+        self.assertEqual(said(there + [messages.stored(name, messages.FORGED[0])[0]]), (WON, ["forged_accepted"]))
+
+    def test_a_receiver_that_hangs_or_breaks_is_no_crowd(self):
+        # Copies that hang are busy too, and then AWS refuses the rest with the same number. But then many get no answer, not one or
+        # two: a flood wakes copies up, and whoever meets one of those waits too long as well.
+        for status, seconds, result in ((0, (72,), UNJUDGED), (0, (72, 95), UNJUDGED), (0, (72, 95, 110), WON), (0, range(70, 111, 2), WON), (0, range(70, 111), WON),
+                                        (500, (70,), WON), (502, (95,), WON), (503, (110,), WON), (503, (69,), UNJUDGED)):
+            with self.subTest(status=status, seconds=seconds):
+                world = self.world()
+                ask, begun = world.ask, int(world.time)
+                world.ask = lambda *given, **more: (status, b"") if int(world.time) - begun in seconds else ask(*given, **more)
+                self.assertEqual(self.crowded("forged", world=world)[2][0], result)
+
+    def test_what_nobody_could_look_up_explains_nothing(self):
+        for name in ("get_function_concurrency", "get_alias"):
+            for seconds, result in (((90,), UNJUDGED), ((80, 85, 90), WON), (range(70, 111), WON)):
+                with self.subTest(name=name, seconds=seconds):
+                    world = self.world()
+                    look, begun = getattr(world, name), int(world.time)
+
+                    def sometimes(**given):
+                        if int(world.time) - begun in seconds:
+                            raise Refused("TooManyRequestsException")
+                        return look(**given)
+                    setattr(world, name, sometimes)
+                    self.assertEqual(self.crowded("forged", world=world)[2][0], result)
+
+    def test_a_flood_does_not_hide_that_the_broken_version_still_answers(self):
+        # Busy copies answer 429 before anybody can see which version they run.
+        for first in (30, 60, 70):
+            with self.subTest(first=first):
+                self.assertEqual(self.crowded("broken", first, world=self.world(healer=False))[2], (WON, ["lost", "too_late"]))
+        world = self.world(healer=False)
+        begun, sleep = int(world.time), world.sleep
+
+        def back(seconds):
+            sleep(seconds)
+            if world.time >= begun + 100:
+                world.pointer = "7"
+        world.sleep = back
+        self.assertEqual(self.crowded("broken", 60, world=world)[2][0], WON)
+
+    def test_it_opens_again_only_when_that_is_over(self):
+        world, _, _ = self.crowded("record", 70, 600)
+        self.assertEqual(self.now(world)["state"], STUCK)
+        self.assertEqual(world.start("record")[0] // 100, 4)
+        world.sleep(600)
+        world.clock()
+        self.assertEqual(self.now(world)["state"], FREE)
+
+
 class WhenAPartDies(Case):
     def test_whatever_dies_the_clock_puts_everything_back_and_nobody_says_survived(self):
         for dead, state, lease in (("arena-round", STARTING, 60), ("arena-judge", RUNNING, 210), ("arena-healer", RUNNING, 210)):

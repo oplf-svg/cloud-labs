@@ -17,6 +17,13 @@ The attacks: switch the server off, release a broken version, change a stored re
 third, and never the first. One refused message is no outage: it takes three in a row, which is also when the healer begins. A forged
 message that is accepted has won, whatever else went wrong.
 
+**Somebody else sends too.** The receiver's address is public, so anybody can keep all of its copies busy, and then AWS refuses the round's
+messages. That is not judged ("crowded"), and it must not hide a loss: every refusal from ten seconds before the deadline on has to be
+AWS's own 429 with every copy switched on and the good version in place, and nothing that was taken may be missing or wrong. Copies that
+hang also lead to 429s, but then many requests get no answer at all; one or two of those are let pass, three are a loss. So a flood can
+keep a round from being judged. What is not measured yet: if AWS needs more than ten seconds until copies that were given back answer, a
+healer that is just too late could look crowded. The first rounds on AWS will show how long that takes.
+
 **Who may do what, and when.** A round is starting, running, judging, resetting. Each part takes it from the one before with one conditional
 write, for a fixed time, and AWS ends the part before that time is over. So a part that AWS starts twice, or late, does nothing. The result
 goes first to a file that nobody can write over, and the table says what the file says.
@@ -44,8 +51,9 @@ three times.
 
 **A stop always wins.** A deploy that finds a part switched off since it looked applies nothing more and does not arm the automatic
 stop again. One that comes during the last apply has not reached what Terraform set after it, so the deploy takes everything off
-again, and so it does if an apply fails while a part is off. `start` watches for longer than a stop takes, and takes everything off again if it sees one. One case cannot be told from
-the copies: a second stop during a deploy that was itself switching a stopped arena on, before its first apply.
+again, and so it does if an apply fails while a part is off. `start` watches for longer than a stop takes, and takes everything off again if it sees one. A deploy that switches
+a stopped arena on watches in the same way, because Terraform may have written over such a stop. If it fails, the arena goes back to off. While a part is off and the reset is on,
+the arena is never given back to the reset: it stays held, for an hour at most, and the run says to stop it again.
 
 **The owner's rounds** are the step `rounds`: one attack up to five times, or all five once. While `on` is false nobody else plays, and
 the owner has the visitors' 20 of the day as well as the own 5.

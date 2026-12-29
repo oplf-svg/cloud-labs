@@ -18,6 +18,7 @@ ROUND = re.compile(r"[0-9]{8}-[0-9]{6}-[a-z0-9]{6}")
 ATTACK, DEADLINE, LAST_MESSAGE, END, APART = 20, 80, 100, 110, 300
 VISITORS, OWNERS, AGAIN = 20, 5, 3
 OUTAGE = 3  # So many refusals in a row are an outage. The healer does nothing before that either.
+SETTLED = 10  # AWS needs a few seconds until copies that were given back answer. Refusals from so long before the deadline on have to be explained.
 SLOWEST = 6  # If two looks lie further apart than this, nobody can say what was between them.
 
 # How long each part has the arena for itself. AWS ends each ten seconds before that, so when a lease is over nothing of it is alive. The
