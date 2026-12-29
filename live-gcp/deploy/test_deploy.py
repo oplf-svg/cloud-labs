@@ -621,6 +621,19 @@ class Morning(unittest.TestCase):
         self.assertIn("lost: runs at GitHub 1, stored 0, missing 1\n", out)
         self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
 
+    def test_a_lost_event_is_passed_on_only_while_resend_is_on(self):
+        def look(resend, **settings):
+            with tempfile.NamedTemporaryFile("r") as output:
+                code, out = go("look", World(LOOK), settings=GOOD | settings, fetch=github((41, 1)),
+                               extra={"GITHUB_EVENT_NAME": "schedule", "GITHUB_OUTPUT": output.name, "RESEND": resend})
+                return code, out, pathlib.Path(output.name).read_text()
+
+        today = look("")
+        self.assertEqual(today[2], "")
+        self.assertEqual(look("on"), (*today[:2], "missing=41:1\n"))
+        self.assertEqual(look("on "), today)
+        self.assertEqual(look("on", on=False)[2], "")
+
     def test_github_that_does_not_answer_is_red(self):
         code, out = self.look(fetch=lambda path: None)
         self.assertEqual(code, 1)

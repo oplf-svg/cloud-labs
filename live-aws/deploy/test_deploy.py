@@ -1357,7 +1357,7 @@ class Mails(unittest.TestCase):
 
 
 class Morning(unittest.TestCase):
-    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None, **options):
+    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None, resend=None, on=True, **options):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"], **options)
         once = once or (lambda aws: print(deploy.once.line(1, 1, 0)))
         items = None if stored is None else {"Items": [
@@ -1373,9 +1373,10 @@ class Morning(unittest.TestCase):
                 mock.patch.object(deploy, "sign_in_to_aws", lambda *a: ({}, aws)), \
                 mock.patch.object(deploy, "prepare", prepare or (lambda *a, **k: (aws, None, the_plan, "f" * 64))), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
-                mock.patch.object(deploy.once, "check", once):
-            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, run=world.run, send=world.send,
-                               fetch=fetch or github((41, 1)))
+                mock.patch.object(deploy.once, "check", once), \
+                mock.patch.object(deploy, "read_settings", lambda read=deploy.read_settings: read() | {"on": on}):
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name} | ({} if resend is None else {"RESEND": resend}),
+                               run=world.run, send=world.send, fetch=fetch or github((41, 1)))
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
 
@@ -1410,6 +1411,13 @@ class Morning(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("lost: runs at GitHub 1, stored 0, missing 1\n", out)
                 self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
+
+    def test_a_lost_event_is_passed_on_only_while_resend_is_on(self):
+        today = self.look(plan(), stored=())
+        self.assertEqual(today[2], "")
+        self.assertEqual(self.look(plan(), stored=(), resend="on"), (*today[:2], "missing=41:1\n"))
+        self.assertEqual(self.look(plan(), stored=(), resend="On"), today)
+        self.assertEqual(self.look(plan(), stored=(), resend="on", on=False)[2], "")
 
     def test_github_that_does_not_answer_is_red(self):
         self.assertIn("Stopped. Whether events were lost could not be checked", self.look(plan(), fetch=lambda path: None)[1])

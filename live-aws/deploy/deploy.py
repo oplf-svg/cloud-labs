@@ -39,6 +39,7 @@ from github_checks import check_environments, get
 
 import lost
 import once
+import resend
 
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live-aws.json"
@@ -850,7 +851,8 @@ def morning(env, run, send, fetch, work, settings):
         if settings["image"] is None:
             print("lost: there is no receiver yet, so nothing to check.")
             return
-        lost.check("aws", lambda: (once.runs(aws, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,))
+        lost.check("aws", lambda: (once.runs(aws, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
+                   tell=resend.teller(env) if settings["on"] else None)
 
     def as_main_says():
         check_image(settings["image"], env, run, work)

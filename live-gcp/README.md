@@ -38,6 +38,15 @@ is possible, a pull request adds `{"run": …, "attempt": …, "why": "…"}` to
 [bootstrap/accepted-losses.json](../bootstrap/accepted-losses.json).
 Until one of the three, each morning is red, for 30 days after the run ended. A receiver that was off counts too: its events are lost.
 
+**Asking GitHub again by itself.** While the variable `RESEND` is exactly `on`, the job `resend` of this workflow runs
+[resend.py](../bootstrap/scripts/resend.py) with the token of an App that may do webhooks only. It asks GitHub to send a failed
+delivery again for a run that the morning look proves missing, at most 3 a morning, and only
+while the receiver takes what GitHub sends now. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
+later attempt of a run, and one such job of this cloud runs at a time. That is not "once" for certain: a resend that GitHub does
+not list yet can be asked for again. That does no harm: the receiver knows a delivery by the SHA-256 of its body, not by its ID,
+and answers a repeat with "already here" (GitHub promises the same ID, not an identical body). The look stays red until a later
+one finds the run stored.
+
 After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look whether what GitHub really sends still gets in
 ([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to
 ten minutes until that run stands in the receiver's public list, up to its end. If it does not, the two other receivers are asked.

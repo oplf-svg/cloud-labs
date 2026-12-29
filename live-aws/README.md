@@ -125,6 +125,15 @@ is possible, a pull request adds `{"run": …, "attempt": …, "why": "…"}` to
 [bootstrap/accepted-losses.json](../bootstrap/accepted-losses.json).
 Until one of the three, each morning is red, for 30 days after the run ended. A receiver that was off counts too: its events are lost.
 
+**Asking GitHub again by itself.** While the variable `RESEND` is exactly `on`, the job `resend` of this workflow runs
+[resend.py](../bootstrap/scripts/resend.py) with the token of an App that may do webhooks only. It asks GitHub to send a failed
+delivery again for a run that the morning look proves missing, at most 3 a morning, and only
+while the receiver takes what GitHub sends now. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
+later attempt of a run, and one such job of this cloud runs at a time. That is not "once" for certain: a resend that GitHub does
+not list yet can be asked for again. That does no harm: the receiver knows a delivery by the SHA-256 of its body, not by its ID,
+and answers a repeat with "already here" (GitHub promises the same ID, not an identical body). The look stays red until a later
+one finds the run stored.
+
 After each deploy that leaves the function on, the deploy asks it as a stranger would, at its own `hooks/github-cloud-labs`: once
 with a well-formed signature made with a key that is thrown away (it must answer 401 `{"result":"refused"}`), once without a
 signature (400 `{"result":"malformed"}`). No secret is read for it. Each is tried up to six times, ten seconds apart, while the

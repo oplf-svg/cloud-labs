@@ -39,7 +39,7 @@ SCRIPTS = {
         "python3 deploy/wrong.py",
         *TERRAFORM,
     ],
-    "bootstrap/checks.sh": ["shellcheck checks.sh mac/setup.sh mac/clouds.command", "python3 -m unittest discover --start-directory mac"],
+    "bootstrap/checks.sh": ["shellcheck checks.sh mac/setup.sh mac/clouds.command", "python3 -m unittest discover --start-directory mac", "python3 scripts/resend_wrong.py"],
     "bootstrap/scripts/install-terraform.sh": None,  # Its lines depend on the machine.
     "site/checks.sh": [
         "install-terraform.sh ~/made",

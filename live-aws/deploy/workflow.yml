@@ -62,12 +62,14 @@ jobs:
       id-token: write
     outputs:
       fingerprint: ${{ steps.look.outputs.fingerprint }}
+      missing: ${{ steps.look.outputs.missing }}
       newer: ${{ steps.newer.outputs.newer }}
     env:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
       AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
       AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
       GITHUB_TOKEN: ${{ github.token }}
+      RESEND: ${{ vars.RESEND }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +81,38 @@ jobs:
       # does nothing is no failure.
       - id: newer
         run: python3 .github/scripts/superseded.py look
+
+  # Asks GitHub to send again what the morning's look proves missing (bootstrap/scripts/resend.py), with the token of an App
+  # that may do webhooks and nothing else, and no cloud's identity. The look writes `missing` only while RESEND is exactly on:
+  # GitHub's == does not tell On from on, so the job stands on both.
+  resend:
+    needs: look
+    if: ${{ !cancelled() && vars.RESEND == 'on' && github.event_name == 'schedule' && needs.look.outputs.missing != '' }}
+    concurrency:
+      group: live-aws-resend
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: resend
+    permissions:
+      contents: read
+    env:
+      MISSING: ${{ needs.look.outputs.missing }}
+      RESEND: ${{ vars.RESEND }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RESEND_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RESEND_APP_PRIVATE_KEY }}
+          repositories: cloud-labs
+          permission-repository-hooks: write
+      - run: python3 bootstrap/scripts/resend.py aws
+        env:
+          HOOKS_TOKEN: ${{ steps.token.outputs.token }}
 
   # The environment live-aws holds the identity of the receiver on AWS, and a person approves every job in it.
   deploy:

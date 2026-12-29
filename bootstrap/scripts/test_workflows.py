@@ -113,6 +113,26 @@ UNDOING = {"live-aws.yml": UNDOES, "live.yml": UNDOES | {
 }}
 
 
+# The job that asks GitHub to send a lost delivery again (bootstrap/scripts/resend.py), word for word, the same in the three but for
+# the cloud's name: no id-token, so no cloud; an App's token that does this repo's webhooks and nothing else; and only on a morning
+# whose look wrote `missing`, which it does only while RESEND is exactly on (test_resend.py). GitHub's == does not tell On from on.
+def resend(file):
+    return {
+        "needs": "look",
+        "if": "${{ !cancelled() && vars.RESEND == 'on' && github.event_name == 'schedule' && needs.look.outputs.missing != '' }}",
+        "concurrency": f"group: {OWN[file]}-resend\ncancel-in-progress: false",
+        "runs-on": "ubuntu-24.04",
+        "timeout-minutes": "10",
+        "environment": "resend",
+        "permissions": "contents: read",
+        "env": "MISSING: ${{ needs.look.outputs.missing }}\nRESEND: ${{ vars.RESEND }}",
+        "steps": CHECKOUT + "- id: token\n  uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0\n  with:\n"
+                 "    client-id: ${{ vars.RESEND_APP_CLIENT_ID }}\n    private-key: ${{ secrets.RESEND_APP_PRIVATE_KEY }}\n"
+                 "    repositories: cloud-labs\n    permission-repository-hooks: write\n"
+                 f"- run: python3 bootstrap/scripts/resend.py {CLOUD[file]}\n  env:\n    HOOKS_TOKEN: ${{{{ steps.token.outputs.token }}}}",
+    }
+
+
 def block(text):
     """The keys of a block and what belongs to each, two columns further to the left."""
     found = re.findall(r"^([A-Za-z_-]+):(.*(?:\n(?: .*)?)*)", text, re.M)
@@ -335,6 +355,18 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(jobs[name], job)
         for file, text in self.texts.items():
             self.assertEqual(("undo.py" in text, "vars.UNDO" in text), (file in UNDOING,) * 2, file)
+
+    def test_the_resend_has_no_cloud_and_one_right_at_github(self):
+        self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) == "resend"}, {(file, "resend") for file in OWN})
+        for file in OWN:
+            jobs = {name: block(text) for name, text in block(self.workflows[file]["jobs"]).items()}
+            with self.subTest(file=file):
+                self.assertEqual(jobs["resend"], resend(file))
+                self.assertIn("missing: ${{ steps.look.outputs.missing }}", jobs["look"]["outputs"].split("\n"))
+                self.assertIn("RESEND: ${{ vars.RESEND }}", jobs["look"]["env"].split("\n"))
+        for file, text in self.texts.items():
+            # Its key is for that job alone, and no other workflow knows the switch.
+            self.assertEqual((text.count("secrets.RESEND_APP_PRIVATE_KEY"), "vars.RESEND" in text, "resend.py" in text), (int(file in OWN), file in OWN, file in OWN), file)
 
     def test_the_probe_does_nothing(self):
         self.assertEqual(self.texts["probe.yml"], 'name: probe\n\non:\n  workflow_dispatch:\n\npermissions: {}\n\njobs:\n  nothing:\n'
