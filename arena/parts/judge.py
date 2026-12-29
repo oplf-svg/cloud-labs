@@ -48,9 +48,6 @@ def foul(attack, steps):
         return "attack_failed"
     if attack in ("off", "broken") and not any(step["refused"] for step in after):
         return "attack_failed"  # AWS took it, and nobody ever noticed anything.
-    late = [step for step in after if step["second"] >= attacked(steps) + common.DEADLINE - common.ATTACK]
-    if sum(step["refused"] for step in late) >= common.OUTAGE and not too_late(steps):
-        return "unsteady"  # Here and there a refusal, never three in a row: no outage, and not well either.
     return None
 
 
@@ -107,6 +104,9 @@ def verdict(round_, attack, steps, items):
         told["why"].append("too_late")
     if told["why"]:
         return {"result": WON} | told
+    if sum(step["refused"] for step in seconds if step["second"] >= attacked(steps) + common.DEADLINE - common.ATTACK) >= common.OUTAGE:
+        # Here and there a refusal, never three in a row: no outage, and not well either.
+        return {"result": UNJUDGED} | told | {"why": ["unsteady"]}
     if attack == "ten" and sum(len(step["taken"]) for step in seconds) != 10 * len(messages.NUMBERS):
         return {"result": UNJUDGED} | told | {"why": ["attack_failed"]}
     return {"result": SURVIVED} | told

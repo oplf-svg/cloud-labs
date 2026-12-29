@@ -352,6 +352,27 @@ class Judging(Case):
                 with self.subTest(attack=attack, seconds=seconds):
                     self.assertEqual(self.said(attack, self.refusing(*seconds)), said)
 
+    def test_refusals_here_and_there_hide_no_loss(self):
+        def change(items, _):
+            next(item for item in items if item["pk"].startswith("r#"))["conclusion"] = "failure"
+        self.assertEqual(self.said("record", self.refusing(85, 95, 105), change), (WON, ["changed"]))
+
+    def test_an_answer_that_takes_its_time_is_no_loss(self):
+        for takes in (0.05, 0.15, 0.3, 0.6):
+            for attack in common.ATTACKS:
+                with self.subTest(takes=takes, attack=attack):
+                    world = self.world()
+                    ask = world.ask
+
+                    def slow(method, address, headers=None, body=None, wait=2):
+                        if method == "POST":
+                            world.sleep(takes)
+                        return ask(method, address, headers, body, wait)
+                    world.ask = slow
+                    verdict = self.play(world, attack)[1]
+                    said = verdict["result"], verdict["why"]
+                    self.assertIn(said, [(SURVIVED, [])] if takes < 0.2 else [(SURVIVED, []), (UNJUDGED, ["too_slow"])])
+
     def test_the_seconds_are_those_of_the_clock(self):
         def late_attack(steps):
             """The attack came at second 24, after a slow look at 20: the sixty seconds begin there."""
