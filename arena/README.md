@@ -52,7 +52,7 @@ three times.
 **A stop always wins.** A deploy that finds a part switched off since it looked applies nothing more and does not arm the automatic
 stop again. One that comes during the last apply has not reached what Terraform set after it, so the deploy takes everything off
 again, and so it does if an apply fails while a part is off. `start` watches for longer than a stop takes, and takes everything off again if it sees one. A deploy that switches
-a stopped arena on watches in the same way, because Terraform may have written over such a stop. While a part is off and the reset is on,
+a stopped arena on watches in the same way, because Terraform may have written over such a stop. If it fails, the arena goes back to off. While a part is off and the reset is on,
 the arena is never given back to the reset: it stays held, for an hour at most, and the run says to stop it again.
 
 **The owner's rounds** are the step `rounds`: one attack up to five times, or all five once. While `on` is false nobody else plays, and

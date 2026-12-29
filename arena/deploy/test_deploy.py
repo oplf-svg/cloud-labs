@@ -605,6 +605,60 @@ class TheSteps(unittest.TestCase):
         self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
         self.assertIn("A stop always wins", said)
 
+    def test_an_arena_that_was_off_is_off_again_if_the_deploy_fails(self):
+        # Everything is on by then. But a stop that Terraform wrote over could not be told from none, so off is the safe end.
+        def make():
+            pretend = self.everything_changes(known=True)()
+            pretend.copies = dict.fromkeys(deploy.COPIES, 0)
+            return pretend
+
+        def lookups_fail(pretend):
+            answer, looks = pretend.answer, []
+
+            def once(arguments):
+                if pretend.alarms and arguments[1] == "get-function":
+                    looks.append(True)
+                    if len(looks) == 5:
+                        raise AwsSays("ServiceException")
+                return answer(arguments)
+            pretend.answer = once
+        for change in (lambda pretend: setattr(pretend, "lags", True), lookups_fail):
+            code, said, pretend = self.looked_then_applied(make, change)
+            pretend.tick()
+            self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
+
+    def failing_lookups(self, pretend, times):
+        """The first lookups after the alarms were armed fail."""
+        answer, left = pretend.answer, [times]
+
+        def some(arguments):
+            if pretend.alarms and arguments[1] == "get-function" and left[0]:
+                left[0] -= 1
+                raise AwsSays("ServiceException")
+            return answer(arguments)
+        pretend.answer = some
+
+    def test_one_failed_lookup_at_the_end_keeps_nothing_held_and_many_say_what_happened(self):
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), lambda pretend: self.failing_lookups(pretend, 2))
+        self.assertEqual((code, pretend.copies, pretend.state()[0]), (0, deploy.COPIES, "free"), said)
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), lambda pretend: self.failing_lookups(pretend, 999))
+        self.assertEqual((code, pretend.state()), (1, ("stuck", 1000 + deploy.HELD)), said)
+        self.assertIn("stays held", said)
+        self.assertNotIn("was not tried with success", said)
+
+    def test_an_arena_whose_reset_is_off_is_not_kept_held(self):
+        def fails(pretend):
+            pretend.refused = {"arena-door": 999}
+
+            def half(step):
+                if step.startswith("apply"):
+                    pretend.copies["arena-target"] = 0
+                    raise deploy.Stop("Terraform failed.")
+            pretend.after = half
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), fails)
+        self.assertEqual((code, pretend.copies["arena-reset"], pretend.copies["arena-target"], pretend.state()), (1, 0, 0, ("stuck", 0)), said)
+        self.assertNotIn("stays held", said)
+
     def test_a_deploy_switches_a_stopped_arena_on_in_one_step_and_in_two(self):
         for known in (False, True):
             with self.subTest(one_step=known):
