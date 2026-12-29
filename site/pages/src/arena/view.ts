@@ -52,7 +52,8 @@ export function view(round: Round, now: number, words: ArenaWords): View {
     waiting: words.waiting(seen.waiting),
     store: verdict && verdict.sent > 0 ? words.stored(verdict.stored, verdict.sent) : words.accepted(seen.accepted.size, MESSAGES),
     healer: healed ? say(healed, round, words) : words.silent,
-    clock: words.clock.seconds(seen.down),
+    // Of a round with no look written down, nothing was measured: the table says the same.
+    clock: round.seconds.length === 0 ? words.tally.unmeasured : words.clock.seconds(seen.down),
     now: verdict ? words.results[verdict.result] : say(seen.events.at(-1)!, round, words),
     // A round whose part died was never counted, so its zeros say nothing.
     verdict: verdict && { kind: verdict.result, text: [...(verdict.sent > 0 ? [words.verdict(verdict)] : []), ...verdict.why.map((why) => words.why[why])] },

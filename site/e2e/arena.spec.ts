@@ -196,6 +196,8 @@ const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter(
   .map((name) => ({ name, file: JSON.parse(readFileSync(new URL(`../evidence/arena/${name}`, import.meta.url), "utf8")) }));
 /** The one that the stage offers: a round that never began cannot be played. */
 const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && file.steps.some(({ kind }: { kind: string }) => kind !== "unready"))!;
+/** Whether any second of it was written down: without one nothing was measured. */
+const looked = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind === "second");
 /** The line of one round in the list of all of them. */
 const line = (page: Page, name: string) => page.locator("#arena-each li").filter({ has: page.locator(`a[href="/arena/${name}.json"]`) });
 
@@ -220,7 +222,7 @@ test("is part of the site that is published only with real rounds, and counts al
   expect(cells.map((row) => row.slice(0, 2))).toEqual(played.map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length)]));
   for (const [i, attack] of played.entries()) {
     // Where the judge counted every round, the cell is the most that the judge says. Where not, it is no less, or says that nothing was measured.
-    const judged = count(attack).filter(({ file }) => file.verdict.sent > 0 && file.steps.some(({ kind }: { kind: string }) => kind !== "unready"));
+    const judged = count(attack).filter(({ file }) => file.verdict.sent > 0 && looked(file));
     const most = Math.max(0, ...judged.map(({ file }) => file.verdict.down));
     if (judged.length === count(attack).length) expect(cells[i]![2]).toBe(EN.clock.seconds(most));
     else if (cells[i]![2] !== EN.tally.unmeasured) expect(parseInt(cells[i]![2]!, 10)).toBeGreaterThanOrEqual(most);
@@ -243,6 +245,10 @@ test("plays each real attack to its end, as the judge counted it", async ({ page
     await expect(page.locator("#arena-verdict"), attack).toBeHidden();
     await last(page);
     await expect(page.locator("#arena-now"), attack).toHaveText(EN.results[file.verdict.result as "survived"]);
+    if (!looked(file)) {
+      await expect(page.locator("#arena-clock"), attack).toHaveText(EN.tally.unmeasured);
+      continue;
+    }
     // A round whose part died was never counted, and its zeros are not shown.
     if (file.verdict.sent === 0) continue;
     await expect(page.locator("#arena-clock"), attack).toHaveText(EN.clock.seconds(file.verdict.down));

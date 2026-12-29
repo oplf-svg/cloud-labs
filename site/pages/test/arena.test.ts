@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LATE, events, frame, lengthOf } from "../src/arena/frame.ts";
 import { ATTACKS, END, MESSAGES, REASONS, RESULTS, WORDS_OF_HEALER, roundOf, unplayed, type Round } from "../src/arena/record.ts";
 import { choose, mostDown, newest, tally, whyNot, type Recording } from "../src/arena/recordings.ts";
+import { view } from "../src/arena/view.ts";
 import { ARENA } from "../src/text/arena.ts";
 import { LANGS } from "../src/text/types.ts";
 
@@ -199,6 +200,12 @@ describe("a round that broke off, or lost a part of its record", () => {
     const [row] = tally(of(unbegun, file("20270103-101010-abc123", [{ kind: "unready", at: 1, what: ["empty"] }], { why: ["not_ready"], sent: 51 })));
     expect(row!.down).toBeNull();
     expect(LANGS.map((lang) => mostDown(row!, ARENA[lang]))).toEqual(["not measured", "sin medir", "non mesuré"]);
+  });
+  it("says on the stage what the table says, of a round that began and has no look written down", () => {
+    const [one] = of(file("20270101-101010-abc123", [{ kind: "begin", at: 500_000 }], {}));
+    for (const [lang, said] of [["en", "not measured"], ["es", "sin medir"], ["fr", "non mesuré"]] as const) {
+      expect([view(one!.round, Infinity, ARENA[lang]).clock, view(one!.round, 0, ARENA[lang]).clock, mostDown(tally([one!])[0]!, ARENA[lang])], lang).toEqual([said, said, said]);
+    }
   });
   it("is still a played one if only its beginning is not written down", () => {
     const [one] = of(file("20270101-101010-abc123", looks(20), { result: "won", why: ["forged_accepted"], down: 91, sent: 51, stored: 20 }));
