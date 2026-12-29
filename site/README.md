@@ -30,23 +30,24 @@ keyboard and set as it is printed (`pages/src/text/typeset.ts`), and a term has 
 
 Twenty laws of how people see and use a page, and what holds the site to each. `ease.ts` is [scripts/ease.ts](scripts/ease.ts): the
 browser tests call it on every page, in each language, at 375 and at 1280 pixels. A law that no test can measure is judged by a
-reader, who has not built the change, before it is merged. This table does not say that such a law is met.
+reader, who has not built the change, before it is merged. This table does not say that such a law is met. A part is what
+`Part.astro` makes: `/proof/`, `/live/` and the notes have none, so how long they are is for the reader too.
 
 | Law | What it asks | Held by |
 |---|---|---|
 | Aesthetic-usability | It looks as careful as it is | A reader |
-| Hick | Few choices at once, one of them first | `ease.ts`: one button stands out at most. How many choices are too many: a reader |
-| Fitts | What is used is large enough to hit | `ease.ts`: menu, buttons, doors and lists 44 pixels, any other link outside a sentence at least 24 high |
+| Hick | Few choices at once, one of them first | `ease.ts`: of the buttons that lead on, one at most is filled. How many choices are too many: a reader |
+| Fitts | What is used is large enough to hit | `ease.ts`: menu, buttons, doors and the list of parts 44 pixels, any other link that is not inside a sentence at least 24 high |
 | Jakob | It works like other sites | `ease.ts`: the way home is top left, in line with the page. The rest: a reader |
-| Miller | Many things come in groups | `ease.ts`: a page of more than seven parts opens with a list of them |
+| Miller | Many things come in groups | `ease.ts`: a page of more than seven parts lists them before the first |
 | Doherty | An answer within 0.4 seconds | Not measured yet |
 | Proximity | What belongs together stands together | `ease.ts`: a part's heading is nearer to its own text than to the part before |
 | Similarity | What works alike looks alike | A reader |
 | Common region | A line or a frame holds a group | A reader |
-| Visual hierarchy | The most important is seen first | `ease.ts`: each level of heading is larger than the next, none smaller than the text |
-| Progressive disclosure | First the short form, the rest behind a door | `ease.ts`: no part has more than four screens to read, pictures not counted |
+| Visual hierarchy | The most important is seen first | `ease.ts`: h1 is larger than h2, h2 larger than h3 and than the text, h3 not smaller than the text |
+| Progressive disclosure | First the short form, the rest behind a door | `ease.ts`: no part has more than four screens to read, pictures and closed doors not counted |
 | Recognition over recall | Nothing has to be remembered from another page | A reader |
-| Von Restorff | What differs is noticed | `ease.ts`: one button stands out at most |
+| Von Restorff | What differs is noticed | `ease.ts`: of the buttons that lead on, one at most is filled |
 | Peak-end | The strongest moment and the end stay in mind | `arena.spec.ts`: the judge has the last word. The rest: a reader |
 | Goal gradient | It shows how far it is to the end | A reader |
 | Serial position | First and last are remembered | A reader |

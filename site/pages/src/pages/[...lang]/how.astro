@@ -44,7 +44,8 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
   <div class="wide page-head">
     <h1>{how.title}</h1>
     <p class="lead">{how.lead}</p>
-    <nav class="contents" aria-label={how.contents}>
+    <nav class="contents" aria-labelledby="contents">
+      <p id="contents">{how.contents}</p>
       <ul>{PARTS.map((id) => <li><a href={`#${id}`}>{how[id].title}</a></li>)}</ul>
     </nav>
   </div>
@@ -66,7 +67,7 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
         <Blueprint id="keys-outwards" plan={keyless.outwards} labelledby="keys" describedby="keys-lead" twin="keys-picture" />
         <Blueprint id="keys-picture" plan={keyless.plan} labelledby="keys" describedby="keys-lead" twin="keys-outwards" />
         <details class="behind">
-          <summary>{how.behind.links(how.keys.title)}</summary>
+          <summary>{how.keys.title}{colon(lang)}{how.behind.links}</summary>
           <p class="files">{how.map.steps}</p>
           <ol class="steps">
             {keyless.steps.map((step) => (
@@ -79,7 +80,7 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
         </details>
       </div>
       <details class="behind">
-        <summary>{how.behind.table}</summary>
+        <summary>{how.keys.title}{colon(lang)}{how.behind.table}</summary>
         <table class="stack">
           <thead><tr>{keyHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
           <tbody>
@@ -172,7 +173,7 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
       <p id="run-lead">{how.run.lead}</p>
       <Drawing id="run-picture" plan={drawn.plan} labelledby="run" describedby="run-lead" />
       <details class="behind">
-        <summary>{how.behind.table}</summary>
+        <summary>{how.run.title}{colon(lang)}{how.behind.table}</summary>
         <table class="stack">
           <thead><tr>{heads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
           <tbody>
@@ -192,7 +193,7 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
       <Nights id="nights-picture" plan={clock.plan} labelledby="nights" describedby="nights-lead" />
       <p class="files">{clock.asOf}</p>
       <details class="behind">
-        <summary>{how.behind.table}</summary>
+        <summary>{how.nights.title}{colon(lang)}{how.behind.table}</summary>
         <table class="stack">
           <thead><tr>{nightHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
           <tbody>
@@ -214,7 +215,7 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
       {alone.orders.map((order) => <p>{order}</p>)}
       {alone.waiting && <p>{alone.waiting}</p>}
       <details class="behind">
-        <summary>{how.behind.table}</summary>
+        <summary>{how.alone.title}{colon(lang)}{how.behind.table}</summary>
         <table class="stack">
           <thead><tr>{bands.map((head) => <th scope="col">{head}</th>)}</tr></thead>
           <tbody>
@@ -239,7 +240,7 @@ const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nigh
             <Blueprint id={`blueprint-${cloud}-wide`} plan={wide} labelledby={`blueprint-${cloud}`} describedby="map-lead" twin={`blueprint-${cloud}-picture`} cloud={cloud} />
             <Blueprint id={`blueprint-${cloud}-picture`} plan={plan} labelledby={`blueprint-${cloud}`} describedby="map-lead" twin={`blueprint-${cloud}-wide`} cloud={cloud} />
             <details class="behind">
-              <summary>{how.behind.links(name)}</summary>
+              <summary>{name}{colon(lang)}{how.behind.links}</summary>
               <p class="files">{how.map.steps}</p>
               <ol class="steps">
                 {steps.map((step) => (

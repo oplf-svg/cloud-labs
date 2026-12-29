@@ -137,7 +137,7 @@ export const en: SiteWords = {
     title: "How it's built",
     lead: "The way this is built is part of what it shows.",
     contents: "On this page",
-    behind: { table: "The table, and the files this is drawn from", links: (cloud) => `${cloud}, the numbered links and the code behind each` },
+    behind: { table: "the table, and the files this is drawn from", links: "the numbered links, and the code behind each" },
     keys: {
       title: "Nobody holds the keys",
       text: ["GitHub signs in to each cloud with a short-lived token. No cloud password or key is stored in GitHub. Each project has its own identities on each cloud, one for each kind of work."],

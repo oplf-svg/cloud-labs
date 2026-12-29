@@ -15,7 +15,6 @@ const ASKED: Record<string, unknown[][]> = {
   joined: [[31]],
   tier: [["plan", "plan", false], ["apply", "production", true]],
   summary: [["X"]],
-  links: [["X"]],
   trust: [["main"]],
   region: [["eu-west-2"]],
   settingsIn: [["centralus"]],
