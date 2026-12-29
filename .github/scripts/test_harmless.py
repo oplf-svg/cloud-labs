@@ -11,6 +11,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 COPIES = {"dns": set(), "live": {"azure"}, "live-aws": {"aws"}, "live-gcp": {"gcp"}, "site": {"aws", "azure"}}
 SUBSCRIPTION = "11111111-2222-3333-4444-555555555555"
 ACCOUNT = "123456789012"
+# What a code of AWS or Azure looks like, at the end of the pattern that finds one.
+CODE = r"((?:[A-Z][a-z]+){2,7})\b"
 
 
 def copies():
@@ -28,13 +30,19 @@ def said(node, error):
     return names["harmless"](error)
 
 
+def pattern(node, name):
+    """The first pattern in what `name` is made from."""
+    value = next(one.value for one in node.body if isinstance(one, ast.Assign) and one.targets[0].id == name)
+    return next(call.args[0].value for call in ast.walk(value) if isinstance(call, ast.Call) and getattr(call.func, "attr", "") == "findall")
+
+
 # The cloud, the error, what every copy says of it, and what the copies for that cloud say besides. The names are made up.
 ERRORS = [
     ("", "\x1b[31m╷\x1b[0m\n\x1b[31m│\x1b[0m \x1b[1m\x1b[31mError: \x1b[0m\x1b[1mError acquiring the state lock\x1b[0m\n│ Lock Info:\n│   ID: " + SUBSCRIPTION,
      ["Error acquiring the state lock"], []),
     ("", 'Error: Reference to undeclared resource\n\n  on main.tf line 3, in resource "aws_s3_bucket" "ContosoBucket":', ["Reference to undeclared resource"], []),
     ("", "Error: A resource group named one two three four five six seven eight nine ten ContosoLtd", ["A resource group named one two three four five six"], []),
-    ("aws", f"Error: creating IAM Role (ContosoDeployRole): operation error IAM: CreateRole, https response error StatusCode: 409, RequestID: 0a1b-2c3d, EntityAlreadyExists: Role with name ContosoDeployRole already exists.",
+    ("aws", "Error: creating IAM Role (ContosoDeployRole): operation error IAM: CreateRole, https response error StatusCode: 409, RequestID: 0a1b-2c3d, EntityAlreadyExists: Role with name ContosoDeployRole already exists.",
      ["creating IAM Role"], ["CreateRole", "EntityAlreadyExists", "HTTP 409"]),
     ("aws", f"Error: reading Lambda Function (MyCompanyReceiver): operation error Lambda: GetFunction, https response error StatusCode: 403, RequestID: 0a1b-2c3d, api error\n│ AccessDeniedException: User: arn:aws:sts::{ACCOUNT}:assumed-role/ContosoRole/GitHubActions is not authorized",
      ["reading Lambda Function"], ["GetFunction", "AccessDeniedException", "HTTP 403"]),
@@ -91,6 +99,29 @@ class Harmless(unittest.TestCase):
                 with self.subTest(copy=name, error=error):
                     plain = ["creating S"] if error.startswith("Error") else []
                     self.assertEqual(said(node, error), NEEDED.get((name, error), plain))
+
+    def test_no_copy_says_longer_or_more_lines(self):
+        error = "".join(f"Error: {' '.join([letter * 20] * 10)}: detail\n" for letter in "abcde")
+        for name, node in copies().items():
+            with self.subTest(copy=name):
+                self.assertEqual([len(line) for line in said(node, error)], [160] * 4)
+
+    def test_the_copies_end_alike(self):
+        """How many lines and codes, and how long. dns has no codes."""
+        ends = {name: ast.dump(node.body[-1]) for name, node in copies().items() if name != "dns"}
+        for name, end in ends.items():
+            with self.subTest(copy=name):
+                self.assertEqual(end, ends["live"])
+
+    def test_the_site_reads_as_the_others_do(self):
+        found = copies()
+        words = pattern(found["dns"], "words").replace("[A-Za-z][A-Za-z'-]*", "(?:S3|[A-Za-z][A-Za-z'-]*)")
+        self.assertEqual(pattern(found["site"], "found").split("|Reason: ")[0], words)
+        for name in ("live", "live-aws"):
+            with self.subTest(copy=name):
+                anchor = pattern(found[name], "codes").removesuffix(CODE)
+                self.assertNotEqual(anchor, pattern(found[name], "codes"))
+                self.assertIn(anchor, pattern(found["site"], "codes"))
 
     def test_the_words_are_found_alike(self):
         """An error of a form that no line above has: a rule that only one copy gets for its words shows here."""
