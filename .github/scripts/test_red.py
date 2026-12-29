@@ -268,7 +268,7 @@ class Workflows(unittest.TestCase):
                     continue
                 for one in commands(job):
                     with self.subTest(file=file, job=name):
-                        started = re.fullmatch(r"(?:exec )?(?:bash|python3) [\w./-]+\.(?:sh|py)((?: (?:-{0,2}[a-z0-9][a-z0-9-]*|\"\$[A-Z]+\"))*)", one)
+                        started = re.fullmatch(r"(?:exec )?(?:bash|python3) [\w./-]+\.(?:sh|py)((?: (?:(?:--)?[a-z0-9][a-z0-9-]*|\"\$[A-Z]+\"))*)", one)
                         self.assertIsNotNone(started, "What a step does belongs into a script.")
                         for chosen in re.findall(r'"\$([A-Z]+)"', started[1]):
                             # One word that a person chose from a fixed list of the workflow's: GitHub takes no other value for a
@@ -276,7 +276,10 @@ class Workflows(unittest.TestCase):
                             self.assert_chosen(chosen, job, text)
 
     def assert_chosen(self, name, job, text):
-        word = r"(?:[a-z0-9-]+|\"[a-z0-9-]+\")"
+        word = r"(?:[a-z0-9][a-z0-9-]*|\"[a-z0-9][a-z0-9-]*\")"
+        # Nowhere else in the job or above the jobs, however it is written there: a step's own env would win over the job's.
+        self.assertEqual(len(re.findall(rf"(?<!\$)\b{name}\b", job)), 1)
+        self.assertNotRegex(text.split("\njobs:\n")[0], rf"\b{name}\b")
         self.assertEqual(re.findall(rf"(?m)^ +{name}\s*:.*$", job), [f"      {name}: ${{{{ inputs.{name.lower()} }}}}"])
         self.assertRegex(text, rf"(?m)^      {name.lower()}:\n(?:        (?!type:|options:).*\n)*        type: choice\n        options: \[{word}(?:, {word})*\]\n")
 
@@ -285,7 +288,9 @@ class Workflows(unittest.TestCase):
         text = '      times:\n        description: How often\n        type: choice\n        options: ["1", "2"]\n'
         self.assert_chosen("TIMES", job, text)
         for other_job, other_text in ((job, text.replace("choice", "string")), (job, text.replace('"2"', "a b")), (job, text.replace("times:", "attack:")),
-                                      (job.replace("inputs.times", "github.head_ref"), text), (job + "        env:\n          TIMES: x\n", text), ("", text)):
+                                      (job.replace("inputs.times", "github.head_ref"), text), (job + "        env:\n          TIMES: x\n", text), ("", text),
+                                      (job + '      - env: { TIMES: "${{ github.head_ref }}" }\n', text), (job + '        env:\n          "TIMES": x\n', text),
+                                      (job, text.replace('"2"', "--help")), (job, "env: { TIMES: x }\n" + text)):
             with self.subTest(job=other_job, text=other_text), self.assertRaises(AssertionError):
                 self.assert_chosen("TIMES", other_job, other_text)
 

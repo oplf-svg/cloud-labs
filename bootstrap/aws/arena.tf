@@ -297,15 +297,18 @@ resource "aws_iam_role_policy" "arena" {
       },
       {
         # And the second: to run the function through its address, and in no other way. AWS lists this condition for AddPermission
-        # in one table and leaves it out in another (Service Authorization Reference). Should it not count, the first deploy is
-        # refused here, and nothing is open.
+        # in one table and leaves it out in another (Service Authorization Reference). So it holds where AWS tells it, and where
+        # AWS does not, the request is let through: refused, the first deploy would stop halfway, with an address that no deploy
+        # may make again. What each permission then says is held by deploy.py, which reads every one back. The kind of sign-in,
+        # where a request names one, is none here too.
         Sid      = "OnlyThroughThePublicAddresses"
         Effect   = "Allow"
         Action   = ["lambda:AddPermission"]
         Resource = [local.arena_functions.door, local.arena_functions.target, "${local.arena_functions.target}:*"]
         Condition = {
-          StringEquals = { "lambda:Principal" = "*" }
-          Bool         = { "lambda:InvokedViaFunctionUrl" = "true" }
+          StringEquals                = { "lambda:Principal" = "*" }
+          BoolIfExists                = { "lambda:InvokedViaFunctionUrl" = "true" }
+          "ForAllValues:StringEquals" = { "lambda:FunctionUrlAuthType" = ["NONE"] }
         }
       },
       {
