@@ -319,10 +319,10 @@ class Required(unittest.TestCase):
 
 # What the two test runners of the site run, as it stands in their settings.
 VITEST = 'import { defineConfig } from "vitest/config";\n\nexport default defineConfig({ test: { include: ["packages/core/test/**/*.test.ts", "scripts/**/*.test.mjs", "pages/test/**/*.test.ts", "deploy/**/*.test.mjs"] } });\n'
-PLAYWRIGHT = 'import { defineConfig } from "@playwright/test";\n\n// The tests use the Chrome that is already on this computer, and the site as it would be published.\nexport default defineConfig({\n  testDir: "e2e",\n  fullyParallel: true,\n  forbidOnly: true,\n  reporter: [["list"]],\n  use: { baseURL: "http://localhost:4330", channel: "chrome" },\n  webServer: { command: "npm run preview -w pages -- --port 4330 --ignore-lock", url: "http://localhost:4330", reuseExistingServer: false },\n});\n'
+PLAYWRIGHT = 'import { defineConfig } from "@playwright/test";\n\nconst server = (port: number, trial = "") => ({ command: `${trial}npm run preview -w pages -- --port ${port} --ignore-lock`, url: `http://localhost:${port}`, reuseExistingServer: false });\n\n// The tests use the Chrome that is already on this computer, and the site as it would be published. Only the page about the arena is\n// tested in a build of its own: with made-up rounds, which are never published.\nexport default defineConfig({\n  testDir: "e2e",\n  fullyParallel: true,\n  forbidOnly: true,\n  reporter: [["list"]],\n  // CHROME says where it is, if it is not where it is usually installed.\n  use: process.env["CHROME"] ? { launchOptions: { executablePath: process.env["CHROME"] } } : { channel: "chrome" },\n  projects: [\n    { name: "site", testIgnore: "arena.spec.ts", use: { baseURL: "http://localhost:4330" } },\n    { name: "arena", testMatch: "arena.spec.ts", use: { baseURL: "http://localhost:4331" } },\n  ],\n  webServer: [server(4330), server(4331, "ARENA_TRIAL=1 ")],\n});\n'
 # What is built or installed, and no file of ours.
 SKIP = {"node_modules", ".git", "__pycache__", ".terraform"}
-BUILT = {"site/out", "site/pages/dist"}
+BUILT = {"site/out", "site/pages/dist", "site/pages/dist-trial"}
 
 
 def files():
@@ -350,7 +350,7 @@ class Site(unittest.TestCase):
                 with self.subTest(file=str(path.relative_to(ROOT)), script=name):
                     self.assertNotRegex(text, r"[|;]|(?<!&)&(?!&)|\b(?:true|exit)\b|--if-present|--pass")
         scripts = json.loads((ROOT / "site/package.json").read_text())["scripts"]
-        self.assertEqual([scripts[name] for name in ("build", "check", "test", "e2e")], ["npm run build:recorders && npm run build -w pages", "npm run check -w pages", "vitest run", "playwright test"])
+        self.assertEqual([scripts[name] for name in ("build", "check", "test", "e2e")], ["npm run build:recorders && npm run build -w pages", "npm run check -w pages", "vitest run", "npm run trial -w pages && playwright test"])
 
     def test_no_tests_and_one_test_are_not_all_tests(self):
         self.assertNotIn("passWithNoTests", (ROOT / "site/vitest.config.ts").read_text())
@@ -360,6 +360,9 @@ class Site(unittest.TestCase):
         # One pattern less, or a filter, and a test stops running without a word. A change of these files has to say so here.
         self.assertEqual((ROOT / "site/vitest.config.ts").read_text(), VITEST)
         self.assertEqual((ROOT / "site/playwright.config.ts").read_text(), PLAYWRIGHT)
+        # What one group of the browser tests leaves out, and nothing else, is what the other one runs.
+        self.assertEqual(re.findall(r"testIgnore: (\S+),", PLAYWRIGHT), ['"arena.spec.ts"'])
+        self.assertEqual(re.findall(r"testMatch: (\S+),", PLAYWRIGHT), ['"arena.spec.ts"'])
         settings = re.compile(r"(?:vitest|vite|playwright)\.(?:config|workspace)\.|vitest\.(?:workspace|projects)\b")
         found = sorted(str(path) for path in files() if settings.match(path.name))
         self.assertEqual(found, ["site/packages/recorder-react/vite.config.ts", "site/playwright.config.ts", "site/vitest.config.ts"])
