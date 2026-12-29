@@ -40,6 +40,11 @@ and whose key only `main` can use, in the environment `watch`. If it stops
 itself, the night run is red and opens an issue of its own. Not watched yet: the clouds' own alarms and the receivers' error
 counts, which need new rights to read.
 
+## What a change is asked
+
+[LAWS.md](LAWS.md) sorts 164 laws of engineering by what can be done with them: the questions that a reviewer answers for every
+change, the laws that a test or the code holds, with where they do not hold, and those that no code can pass or fail.
+
 ## What lives where
 
 | Folder | What it is |
