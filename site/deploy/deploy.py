@@ -75,6 +75,9 @@ NAME = "[A-Za-z0-9_][A-Za-z0-9._-]*(?:/[A-Za-z0-9_][A-Za-z0-9._-]*)*"
 # CloudFront keeps its copies until the next deploy, so that nobody can make it ask the storage again and again.
 ALWAYS_ASK = "public, max-age=0, s-maxage=31536000, must-revalidate"
 KEEP = "public, max-age=31536000, immutable"
+# The page of what does not exist. The front door keeps what is under _astro/ for as long as it is told: with a year on this page, a
+# script that somebody asks for before this copy has it stayed missing. CloudFront itself keeps the page by error_caching_min_ttl.
+NEVER_KEPT = "public, max-age=0, must-revalidate"
 
 # The list of the files, which is served with them.
 LIST = "files.txt"
@@ -213,6 +216,9 @@ def look_like_visitors(host, files, ask, writes="refused"):
 
     status, _, body = ask(f"{base}/nowhere-{os.urandom(6).hex()}/")
     yield "an address that does not exist", "404 and its page", "404 and its page" if (status, body) == (404, files["404.html"]) else f"HTTP {status}"
+    status, headers, _ = ask(f"{base}/_astro/nowhere-{os.urandom(6).hex()}.js")
+    said = (headers.get("cache-control") or "").lower()
+    yield "a script that does not exist", "404, kept by nobody", "404, kept by nobody" if status == 404 and "max-age=0" in said and "s-maxage" not in said else f"HTTP {status}, {said or 'no cache-control'}"
     folder = next((address for address in pages if address.endswith("/") and address != "/"), None)
     if folder:
         status, headers, _ = ask(base + folder[:-1])
@@ -523,7 +529,7 @@ def apply_aws(token, env, run, send, ask, sleep, work, files, folder, agreed):
     known = terraform.known()
     bucket, distribution, host = place_on_aws(known)
     for name in sorted(files):
-        kept = KEEP if name.startswith("_astro/") else ALWAYS_ASK
+        kept = NEVER_KEPT if name == "404.html" else KEEP if name.startswith("_astro/") else ALWAYS_ASK
         aws("s3api", "put-object", "--bucket", bucket, "--key", name, "--body", str(folder / name), "--content-type", TYPES[pathlib.Path(name).suffix], "--cache-control", kept)
     gone = sorted(set(stored(aws, bucket)) - set(files))
     for name in gone:
