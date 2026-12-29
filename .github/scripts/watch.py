@@ -61,9 +61,11 @@ SENTENCES = (
     ("zone-wrong", r"no-dangling-names: (?:does not hold\.|not checked\.)"),
     ("zone-wrong", r"daily: (?:.* do not all hold\.|not checked\.)"),
     ("zone-wrong", r"The looks could not run: "),
-    # Two that are said elsewhere: the watcher asks about the packages itself, and the open pull request has its own issue.
+    # Three that are said elsewhere. The first two: the watcher asks about the packages itself, and the open pull request has its own issue.
     ("package-notice", r"\d+ package versions: [1-9]\d* new,"),
     ("waits-for-owner", r"Stopped\. The import on import/[\d-]+ still waits to be merged or closed\."),
+    # The lost event has its issue already. The job resend is skipped on a good day, so an issue of its own would never be over.
+    ("not-asked-again", r"resend: nothing more is asked: "),
 )
 # A run that a newer one replaced: its job is red on purpose, and the newer run says how it stands.
 REPLACED = r"Run \d+ of this workflow, started by a newer push to main, exists;"
@@ -71,7 +73,7 @@ REPLACED = r"Run \d+ of this workflow, started by a newer push to main, exists;"
 REHEARSED, ON_PURPOSE = r"This is rehearsal \d+ of the undo: ", {"not-arrived", "undone"}
 # A red job may give several reasons, each on a line that starts so. One that is not known does not hide behind one that is.
 REASON = r"Stopped(?:\. | by )"
-ELSEWHERE = {"package-notice", "waits-for-owner"}
+ELSEWHERE = {"package-notice", "waits-for-owner", "not-asked-again"}
 # These are over when the watcher looked and did not find them again; the others when the same job is green.
 ASKED = {"did-not-run", "package-notice", "waits-for-owner"}
 
@@ -82,7 +84,7 @@ TOLD_BY_ITSELF = {"nightly-destroy": "tell"}
 KINDS = {
     "lost-events": ("{workflow}: events of GitHub's are not in the store",
                     "Finished runs that GitHub has are missing in this cloud's store, or that could not be checked. The run's log names them. "
-                    "GitHub sends a delivery again for 3 days only: the stack's README says how."),
+                    "GitHub sends a delivery again for 3 days only: the stack's README says how. While resend is on, the job resend of the same run says whether GitHub was asked."),
     "once-broken": ("{workflow}: a delivery was not counted exactly once",
                     "The claim `once` does not hold in this cloud's store, or nobody counted it lately. The run's log has the three numbers."),
     "live-differs": ("{workflow}: live is not what main says ({job})",
