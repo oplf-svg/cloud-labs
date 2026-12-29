@@ -84,7 +84,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     list: { title: "The five attacks", lead: "Three do damage. Two have to bounce off." },
     proof: {
       title: "Check it yourself",
-      list: ["The picture draws only what the parts wrote down while they worked. Where nothing was written, it shows a gap.", "The healer is told the name of the round and nothing else. It may not read which attack was chosen.", "The judge reads the table itself and compares every field with what was sent."],
+      list: ["The picture draws only what the parts wrote down while they worked. Where nothing was written, it shows a gap.", "The healer is told the name of the round and nothing else. It may not read which attack was chosen.", "The judge reads the table itself and compares every field, except the time of arrival, with what has to be there."],
       file: "This round as the judge wrote it (JSON)", judge: "The judge's code", healer: "The healer's code", code: "All of the arena's code",
     },
     limits: {
@@ -149,7 +149,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     list: { title: "Los cinco ataques", lead: "Tres hacen daño. Dos tienen que rebotar." },
     proof: {
       title: "Compruébalo tú",
-      list: ["El dibujo muestra solo lo que las partes anotaron mientras trabajaban. Donde no se anotó nada, muestra un hueco.", "Al reparador se le dice el nombre de la ronda y nada más. No puede leer qué ataque se eligió.", "El juez lee la tabla por sí mismo y compara cada campo con lo que se envió."],
+      list: ["El dibujo muestra solo lo que las partes anotaron mientras trabajaban. Donde no se anotó nada, muestra un hueco.", "Al reparador se le dice el nombre de la ronda y nada más. No puede leer qué ataque se eligió.", "El juez lee la tabla por sí mismo y compara cada campo, salvo la hora de llegada, con lo que tiene que haber."],
       file: "Esta ronda tal como la escribió el juez (JSON)", judge: "El código del juez", healer: "El código del reparador", code: "Todo el código de la arena",
     },
     limits: {
@@ -214,7 +214,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     list: { title: "Les cinq attaques", lead: "Trois font des dégâts. Deux doivent rebondir." },
     proof: {
       title: "Vérifiez vous-même",
-      list: ["L'image ne dessine que ce que les parties ont noté pendant leur travail. Là où rien n'a été noté, elle montre un trou.", "Le réparateur ne reçoit que le nom de la manche. Il n'a pas le droit de lire quelle attaque a été choisie.", "Le juge lit lui-même la table et compare chaque champ avec ce qui a été envoyé."],
+      list: ["L'image ne dessine que ce que les parties ont noté pendant leur travail. Là où rien n'a été noté, elle montre un trou.", "Le réparateur ne reçoit que le nom de la manche. Il n'a pas le droit de lire quelle attaque a été choisie.", "Le juge lit lui-même la table et compare chaque champ, sauf l'heure d'arrivée, avec ce qui doit s'y trouver."],
       file: "Cette manche telle que le juge l'a écrite (JSON)", judge: "Le code du juge", healer: "Le code du réparateur", code: "Tout le code de l'arène",
     },
     limits: {

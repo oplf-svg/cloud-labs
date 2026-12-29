@@ -60,7 +60,8 @@ function verdictOf(value: unknown): Verdict | null {
   return { result, why: list(told["why"], 10).map((why) => known(REASONS, why)), down, sent, stored };
 }
 
-/** The round in a file or an answer. Null if there is none in it, or none that began. A step that is not in its form is left out, and so shows as a gap. */
+/** The round in a file or an answer. Null if there is none in it, or none that began: so a round for which the arena was not ready is
+    never a recording, and a live page has to say that in its own way. A step that is not in its form is left out, and so shows as a gap. */
 export function roundOf(answer: unknown): Round | null {
   const told = fields(answer);
   const steps = list(told["steps"], 500).map(fields).flatMap((step) => {

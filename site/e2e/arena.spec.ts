@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { ARENA } from "../pages/src/text/arena.ts";
@@ -179,6 +179,14 @@ test("serves each round as it was written", async ({ request }) => {
   for (const name of ["off", "part-died"]) expect(await (await request.get(`/arena/${name}.json`)).json()).toEqual(raw(name));
 });
 
-test("is not part of the site that is published while there is no real round", async ({ request }) => {
-  expect((await request.get("http://localhost:4330/arena/")).status()).toBe(404);
+test("is part of the site that is published only with real rounds", async ({ page }) => {
+  const rounds = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse();
+  const answer = await page.goto("http://localhost:4330/arena/");
+  expect(answer!.status()).toBe(rounds.length > 0 ? 200 : 404);
+  if (rounds.length === 0) return;
+  await expect(page.locator("#arena-when")).not.toHaveText(EN.trial);
+  await expect(page.locator("#arena-when")).toContainText(rounds[0]!.slice(0, 4));
+  await expect(page.locator("#arena-choose option")).toHaveCount(rounds.length > 1 ? rounds.length : 0);
+  await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${rounds[0]}`);
+  await expect(page.locator("#arena-controls")).toBeVisible();
 });
