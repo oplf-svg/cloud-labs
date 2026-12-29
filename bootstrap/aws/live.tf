@@ -72,11 +72,13 @@ locals {
   }
 
   # A subscription filter for the whole account would get every line of the receiver's logs. It is a policy of the account, so
-  # no stack may set one.
+  # no stack may set one. And a run of a stop's runbook has only a number for a name: so no pipeline, and no role that one makes,
+  # cancels or answers any run. The short forms are ssm:SendAutomationSignal and ssm:StopAutomationExecution alone; the boundary has
+  # no room for the long ones.
   live_aws_no_account_logs = {
     Sid      = "NoAccountWideLogs"
     Effect   = "Deny"
-    Action   = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"]
+    Action   = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:SendA*", "ssm:Stop*"]
     Resource = "*"
   }
 
@@ -118,12 +120,17 @@ locals {
       Resource  = local.live_aws_boundary_arns
       Condition = { ArnNotLike = { "aws:PrincipalArn" = values(local.live_aws_roles) } }
     },
-    # The site (site.tf), to every role that a pipeline makes, the receiver's too.
-    { Sid = "NotTheSite", Effect = "Deny", Action = "*", Resource = local.site_named },
+    # The site (site.tf) and the arena (arena.tf), to every role that a pipeline makes, the receiver's too. In one statement, for
+    # the room. The arena's own roles do not carry this boundary, so it needs no exception.
+    { Sid = "NotTheSiteNorTheArena", Effect = "Deny", Action = "*", Resource = concat(local.site_named, local.arena_boundary_arns) },
     # The bus only: a workload may list "/live-receiver" by path and see that the secret exists, encrypted, and when it changed,
     # but not open it: the deny on opening the secret holds whatever path it asks for.
     { Effect = "Deny", Action = "events:UpdateEventBus", Resource = local.live_aws_no_path_reads.Resource[0] },
-    local.live_aws_no_secret,
+    # The arena's secret too: a workload could otherwise ask for every parameter from "/" and open it. No statement on mappings
+    # for the arena: a mapping needs a right of the function's role to read the source, and the arena's boundary has none.
+    merge(local.live_aws_no_secret, { Condition = merge(local.live_aws_no_secret.Condition, {
+      StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = ["*:parameter/live-receiver/*", "*:parameter/arena/*"] }
+    }) }),
     local.live_aws_no_account_logs,
     local.live_aws_no_mappings,
   ] : { for key, value in statement : key => value if key != "Sid" }]

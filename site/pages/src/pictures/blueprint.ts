@@ -42,6 +42,8 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   { stack: /^live\/infra$/, type: /^azapi_resource$/, service: /^Microsoft\.(?:OperationalInsights|Insights)\//, node: "watch", place: "monitoring", glyph: "chart", product: "Azure Monitor", icon: "azure-monitor" },
   { stack: /^live\/infra$/, type: /^azapi_resource(?:_action)?$/, service: /^Microsoft\.Logic\//, node: "stop", place: "monitoring", glyph: "box", product: "Azure Logic Apps", icon: "azure-logic-apps" },
   { stack: /^bootstrap\/azure$/, type: /^azurerm_consumption_budget_resource_group$/, node: "cost", place: "cost", glyph: "coin", product: "Microsoft Cost Management", icon: "azure-cost-management" },
+  // The arena's results, whose bucket the bootstrap makes so that no deploy can change its rules.
+  { stack: /^bootstrap\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, name: /^arena_results$/, node: "results", place: "data", glyph: "bucket", product: "Amazon S3", icon: "aws-s3" },
   { stack: /^bootstrap\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "state", place: "state", glyph: "database", product: "Amazon S3", icon: "aws-s3" },
   { stack: /^bootstrap\/aws$/, type: /^aws_iam_/, node: "identity", place: "identity", glyph: "key", product: "AWS IAM", icon: "aws-iam" },
   { stack: /^bootstrap\/azure$/, type: /^azurerm_storage_/, node: "state", place: "state", glyph: "database", product: "Azure Storage account", icon: "azure-storage-account" },

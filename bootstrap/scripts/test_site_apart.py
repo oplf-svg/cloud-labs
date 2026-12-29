@@ -90,7 +90,7 @@ class SiteApart(unittest.TestCase):
     def test_nothing_a_pipeline_makes_may_touch_it(self):
         live = without_comments(text("bootstrap/aws/live.tf"))
         # With no exception, so also not for the receiver's three roles.
-        self.assertRegex(live, r'\{ Sid = "NotTheSite", Effect = "Deny", Action = "\*", Resource = local\.site_named \}')
+        self.assertRegex(live, r'\{ Sid = "NotTheSiteNorTheArena", Effect = "Deny", Action = "\*", Resource = concat\(local\.site_named, local\.arena_boundary_arns\) \}')
         self.assertIn("local.live_aws_boundary_denies", text("bootstrap/aws/permissions.tf"))
 
     def test_the_site_stays_through_the_night(self):

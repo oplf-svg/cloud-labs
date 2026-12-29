@@ -137,14 +137,13 @@ STACK = (
         "aws_lambda_function_url.door", "aws_lambda_permission.target_url", "aws_lambda_permission.target_through_url",
         "aws_lambda_permission.door_url", "aws_lambda_permission.door_through_url", "aws_lambda_permission.clock",
         "aws_dynamodb_table.rounds", "aws_dynamodb_table.records", "aws_dynamodb_table.copy", "aws_dynamodb_table.moments",
-        "aws_s3_bucket.results", "aws_s3_bucket_public_access_block.results", "aws_s3_bucket_versioning.results",
-        "aws_s3_bucket_policy.results", "aws_cloudwatch_event_rule.clock", "aws_cloudwatch_event_target.clock",
+        "aws_cloudwatch_event_rule.clock", "aws_cloudwatch_event_target.clock",
         "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_rule.stop_failed",
         "aws_cloudwatch_event_target.stop_failed", "aws_cloudwatch_metric_alarm.stop_failed", "aws_ssm_document.stop",
     )
 )
 
-# What holds no data and no address that someone else knows, and so may be made again. Never a table, the bucket, an address or
+# What holds no data and no address that someone else knows, and so may be made again. Never a table, an address or
 # the pointer.
 REMADE = {
     "aws_cloudwatch_event_rule.clock", "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_rule.stop_failed", "aws_cloudwatch_event_target.clock",
@@ -816,6 +815,8 @@ def prepare(token, env, run, work, settings, lock):
     keys, aws = live.sign_in_to_aws(token, env, run, work)
     zipped = packages(settings["image"], env, run, work)
     terraform = Terraform(keys, run, work, env["AWS_ACCOUNT_ID"] + env["AWS_STATE_BUCKET"])
+    # The bootstrap gives both of its buckets the same digits.
+    terraform.env["TF_VAR_results_bucket"] = "arena-results-" + env["AWS_STATE_BUCKET"].removeprefix("tfstate-")
     if lock or has_state(aws, env):
         terraform.init(bucket=env["AWS_STATE_BUCKET"])
     else:

@@ -14,13 +14,17 @@ TRUSTED[2] = {"cloud-labs": TRUSTED[2]["cloud-labs"] | json.loads((ROOT / "boots
 TIERS, COSTS, LIVE = ({subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in file.values() for subject in some.values()} for file in TRUSTED)
 # The domain's identity, for its state on AWS: one environment of its own, in which a person approves every job.
 DNS = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in json.loads((ROOT / "bootstrap/dns.json").read_text()).values() for subject in some.values()}
-ENVIRONMENTS = TIERS | COSTS | LIVE | DNS | {"undo", "think"}
+# The arena's, in which a person approves every job too.
+ARENA = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in json.loads((ROOT / "bootstrap/arena.json").read_text()).values() for subject in some.values()}
+ENVIRONMENTS = TIERS | COSTS | LIVE | DNS | ARENA | {"undo", "think"}
 
 # The live feed's workflows, one per cloud, are written by agents in live/deploy, live-aws/deploy and live-gcp/deploy and added by
 # the owner. Until then each proposal is held to the same rules.
 PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT / "live-aws/deploy/workflow.yml", "live-gcp.yml": ROOT / "live-gcp/deploy/workflow.yml",
             # The domain's zone on Cloudflare (dns/), whose identity is the bootstrap's dns.json.
             "dns.yml": ROOT / "dns/deploy/workflow.yml",
+            # The arena, the small copy of the platform that visitors may take down.
+            "arena.yml": ROOT / "arena/deploy/workflow.yml",
             # The weekly import of the evidence, which opens a pull request as the App oplf-svg-import.
             "import.yml": ROOT / ".github/proposed/import.yml",
             # The watcher, which keeps one issue open for each problem, as the App oplf-svg-repair.
@@ -41,10 +45,10 @@ RIGHTS = {"actions: read", "attestations: read", "contents: read", "id-token: wr
 
 # A push to main cancels the older runs that still wait for an approval (.github/scripts/superseded.py), and every deploy of those
 # runs first checks that no newer push started one. The job supersede alone may cancel runs, and nothing else.
-DEPLOYS = {"dns.yml": {"deploy"}, "live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "live-gcp.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws", "deploy-gcp", "release-gcp"}}
+DEPLOYS = {"arena.yml": {"deploy"}, "dns.yml": {"deploy"}, "live.yml": {"deploy"}, "live-aws.yml": {"deploy"}, "live-gcp.yml": {"deploy"}, "site.yml": {"deploy-azure", "deploy-aws", "deploy-gcp", "release-gcp"}}
 # And every look ends by saying whether a newer push exists; each deploy is skipped on its own look's yes, so that an older run's
 # deploy is never queued once a newer push exists.
-LOOKS = {"dns.yml": {"look": "deploy"}, "live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "live-gcp.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws", "look-gcp": "deploy-gcp"}}
+LOOKS = {"arena.yml": {"look": "deploy"}, "dns.yml": {"look": "deploy"}, "live.yml": {"look": "deploy"}, "live-aws.yml": {"look": "deploy"}, "live-gcp.yml": {"look": "deploy"}, "site.yml": {"look-azure": "deploy-azure", "look-aws": "deploy-aws", "look-gcp": "deploy-gcp"}}
 CHECKOUT = "- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n  with:\n    persist-credentials: false\n"
 SUPERSEDE = {
     "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
@@ -126,7 +130,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "repair.yml", "sign-in.yml", "site.yml", "watch.yml"})
+        self.assertEqual(set(self.texts), {"arena.yml", "ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "repair.yml", "sign-in.yml", "site.yml", "watch.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -165,6 +169,33 @@ class Workflows(unittest.TestCase):
             self.assertIn("github.event_name == 'workflow_dispatch'", jobs["switch"]["if"])
             for other in OTHERS[file]:
                 self.assertNotIn(other, self.texts[file])
+
+    def test_the_arena_is_alone_in_its_environment_and_nothing_starts_it_by_itself(self):
+        self.assertEqual(ARENA, {"arena"})
+        self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) in ARENA}, {("arena.yml", name) for name in ("deploy", "switch", "rounds")})
+        workflow, text = self.workflows["arena.yml"], self.texts["arena.yml"]
+        jobs = {name: block(job) for name, job in block(workflow["jobs"]).items()}
+        self.assertEqual(set(jobs), {"supersede", "look", "deploy", "switch", "rounds"})
+        # Only the push of a merge, for its own files, and a person. A visitor starts a round at the door, never here.
+        starts = block(workflow["on"])
+        self.assertEqual((set(starts), block(starts["push"])["paths"]), ({"push", "workflow_dispatch"}, "- arena/**\n- bootstrap/arena.json"))
+        asked = "${{ github.event_name == 'workflow_dispatch' && "
+        self.assertEqual(jobs["switch"]["if"], asked + "(inputs.step == 'stop' || inputs.step == 'start') }}")
+        self.assertEqual(jobs["rounds"]["if"], asked + "inputs.step == 'rounds' }}")
+        self.assertEqual(jobs["look"]["if"], "${{ github.event_name != 'workflow_dispatch' || inputs.step == 'deploy' }}")
+        self.assertEqual(jobs["deploy"]["needs"], "look")
+        for name in ("deploy", "switch", "rounds"):
+            # Written so that it stands in GitHub's list of deployments.
+            self.assertEqual(jobs[name]["environment"], "arena")
+        ran = {name: re.findall(r"run: (.*)", job["steps"])[-1] for name, job in jobs.items() if name in ("deploy", "switch", "rounds")}
+        self.assertEqual(ran, {"deploy": "python3 arena/deploy/deploy.py apply", "switch": 'python3 arena/deploy/deploy.py "$STEP"',
+                               "rounds": 'python3 arena/deploy/deploy.py rounds --attack "$ATTACK" --times "$TIMES"'})
+        # What a person picks comes from a list, and reaches a program as a value and never as part of a command.
+        self.assertEqual(text.count("type: choice"), 3)
+        self.assertIn("type: choice\n        options: [deploy, stop, start, rounds]", text)
+        for line in re.findall(r"run: (.*)", text):
+            self.assertNotIn("${{", line)
+        self.assertEqual(sorted(set(re.findall(r"secrets\.\w+", text))), ["secrets.AWS_ACCOUNT_ID", "secrets.AWS_ROLE_ARN", "secrets.AWS_STATE_BUCKET"])
 
     def test_only_the_jobs_about_costs_are_in_the_environment_for_them(self):
         found = {(file, name) for file, name, job, _ in self.each_job() if environment(job) in COSTS}
@@ -253,7 +284,7 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(self.texts[file].count("superseded.py cancel"), 1)
                 # Every job that deploys checks first, right after the checkout and before anything else; a job that a person
                 # starts (stop, start) never does, so that a merge never stops it.
-                deploying = {name for name, job in jobs.items() if environment(job) in LIVE | DNS | {"production"} and name != "switch"}
+                deploying = {name for name, job in jobs.items() if environment(job) in LIVE | DNS | ARENA | {"production"} and name not in ("switch", "rounds")}
                 self.assertEqual(deploying, DEPLOYS[file])
                 for name in deploying:
                     self.assertTrue(jobs[name]["steps"].startswith(CHECKOUT + "- run: python3 .github/scripts/superseded.py check\n"), name)
@@ -319,7 +350,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-gcp.yml": live, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"arena.yml": live | {"rounds"}, "ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-gcp.yml": live, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 

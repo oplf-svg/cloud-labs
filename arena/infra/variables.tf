@@ -8,6 +8,16 @@ variable "account_id" {
   }
 }
 
+variable "results_bucket" {
+  type        = string
+  description = "The bucket of results, which the bootstrap makes. deploy.py says its name."
+
+  validation {
+    condition     = can(regex("^arena-results-[0-9a-f]+$", var.results_bucket))
+    error_message = "The bucket of results is the bootstrap's: arena-results- and its digits."
+  }
+}
+
 variable "target_package" {
   type        = string
   description = "The receiver's zip, which deploy.py makes from /app/lambda of webhook-platform's signed image. Null before there is an image."

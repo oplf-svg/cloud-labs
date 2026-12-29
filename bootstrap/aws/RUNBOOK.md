@@ -4,8 +4,8 @@ Run once, as an administrator, in CloudShell. Nothing here needs a key, and GitH
 
 | You run | It creates | Cost |
 |---|---|---|
-| `terraform apply`, once | 1 OIDC provider, 22 roles (19 that GitHub signs in as, one of them for the domain's state and one for the undo; 3 for the live feed's receiver), 7 policies and their attachments, the live feed's topic and budget | Free |
-| | 1 S3 bucket for state: encrypted, versioned, public access blocked | Under 0.05 USD a month |
+| `terraform apply`, once | 1 OIDC provider, 32 roles (21 that GitHub signs in as, among them one for the domain's state, one for the undo and one for the arena's deploy; 3 for the live feed's receiver; 8 for the arena), 9 policies and their attachments, a topic and a budget each for the live feed and the arena | Free |
+| | 1 S3 bucket for state, and 1 for the arena's results: encrypted, versioned, public access blocked | Under 0.05 USD a month |
 
 ## Which account
 
@@ -69,7 +69,7 @@ for doing it by hand.
    aws iam list-open-id-connect-providers --output text | grep token.actions.githubusercontent.com
    ```
 
-6. Plan. It must end with `Plan: 159 to add, 0 to change, 0 to destroy.`
+6. Plan. It must end with `Plan: 204 to add, 0 to change, 0 to destroy.`
 
    ```bash
    terraform init -lockfile=readonly && terraform plan -out=tfplan
@@ -84,7 +84,7 @@ for doing it by hand.
    If the apply stops halfway, keep the shell open, fix the cause and repeat from `terraform plan -out=tfplan` in step
    6. What exists already is not created twice, so the number is smaller.
 
-8. Check that the state is in the bucket, then remove the local copy. The count must be 159.
+8. Check that the state is in the bucket, then remove the local copy. The count must be 204.
 
    ```bash
    terraform state list | wc -l
@@ -98,10 +98,10 @@ for doing it by hand.
 
 ## Check it
 
-Every subject that any role in the account trusts, against the four lists in this repo:
+Every subject that any role in the account trusts, against the lists in this repo:
 
 ```bash
-diff <(jq -r '.[][]' ../subjects.json ../cost.json ../live-aws.json ../dns.json ../undo.json ../repair.json | sort) <(aws iam list-roles --output json | jq -r '.Roles[].AssumeRolePolicyDocument.Statement | if type == "array" then .[] else . end | select(tostring | contains("token.actions.githubusercontent.com")) | .Condition.StringEquals["token.actions.githubusercontent.com:sub"] // "a role without one exact subject"' | sort) && echo "20 subjects match"
+diff <(jq -r '.[][]' ../subjects.json ../cost.json ../live-aws.json ../dns.json ../undo.json ../repair.json ../arena.json | sort) <(aws iam list-roles --output json | jq -r '.Roles[].AssumeRolePolicyDocument.Statement | if type == "array" then .[] else . end | select(tostring | contains("token.actions.githubusercontent.com")) | .Condition.StringEquals["token.actions.githubusercontent.com:sub"] // "a role without one exact subject"' | sort) && echo "21 subjects match"
 ```
 
 The bucket: four times `true`, `Enabled`, and `AES256`.
@@ -156,15 +156,15 @@ Destroy every repo's own stacks first. Once these roles are gone, GitHub cannot.
 
 1. Do "Run it again later", so that Terraform has the state.
 
-2. Bring the state back to CloudShell and allow the bucket to be deleted.
+2. Bring the state back to CloudShell and allow the two buckets to be deleted: the state's, and the arena's with its results.
 
    ```bash
    rm backend.tf && terraform init -lockfile=readonly -migrate-state -force-copy
-   sed -i 's/prevent_destroy = true/prevent_destroy = false/' state.tf
+   sed -i 's/prevent_destroy = true/prevent_destroy = false/' state.tf arena.tf
    terraform apply -var allow_state_deletion=true
    ```
 
-3. Destroy. This also deletes the state of every repo.
+3. Destroy. This also deletes the state of every repo and every round of the arena.
 
    ```bash
    terraform destroy -var allow_state_deletion=true

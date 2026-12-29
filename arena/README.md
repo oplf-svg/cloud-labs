@@ -36,7 +36,7 @@ start). A round sends at most
 
 ## The stack
 
-[infra/](infra) makes the six functions, four tables, the bucket of results, the two addresses and the automatic stop, in London, once
+[infra/](infra) makes the six functions, four tables, the two addresses and the automatic stop, in London, once
 [arena.json](arena.json) names webhook-platform's image. `on` there only says whether visitors may start a round.
 
 [deploy/deploy.py](deploy/deploy.py) has the steps of live-aws (look, apply, stop, start). A deploy first takes the arena for itself, so

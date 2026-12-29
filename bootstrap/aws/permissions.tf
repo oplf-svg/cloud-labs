@@ -360,9 +360,10 @@ resource "aws_iam_policy" "workload_boundary" {
   path        = local.ci_path
   description = "Permissions boundary that every role created by GitHub Actions must carry."
 
+  # AWS takes at most 6,144 characters, so the names of the statements are left out of the policy (a test keeps one).
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = concat([
+    Statement = [for statement in concat([
       {
         Sid       = "ServicesButNotIdentity"
         Effect    = "Allow"
@@ -432,7 +433,7 @@ resource "aws_iam_policy" "workload_boundary" {
         Action   = local.other_model_actions
         Resource = "*"
       },
-    ], local.shared_denies, local.live_aws_boundary_denies)
+    ], local.shared_denies, local.live_aws_boundary_denies) : { for key, value in statement : key => value if key != "Sid" || try(statement.Sid, "") == "OnlyListedModels" }]
   })
 }
 

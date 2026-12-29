@@ -48,6 +48,26 @@ override_resource {
   values = { arn = "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-live-aws", name = "gha-cloud-labs-live-aws" }
 }
 
+override_resource {
+  target = aws_iam_policy.arena_boundary
+  values = { arn = "arn:aws:iam::111122223333:policy/github-actions/arena-boundary" }
+}
+
+override_resource {
+  target = aws_iam_policy.arena_apart
+  values = { arn = "arn:aws:iam::111122223333:policy/github-actions/arena-apart" }
+}
+
+override_resource {
+  target = aws_sns_topic.arena_mail
+  values = { arn = "arn:aws:sns:eu-west-2:111122223333:arena-mail" }
+}
+
+override_resource {
+  target = aws_iam_role.arena
+  values = { arn = "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-arena", name = "gha-cloud-labs-arena" }
+}
+
 mock_provider "random" {
   mock_resource "random_id" {
     defaults = { hex = "0a1b2c3d" }
@@ -185,18 +205,25 @@ run "permissions" {
   assert {
     condition = [
       for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Condition.StringEquals["aws:FederatedProvider"]
-      if s.Sid == "NotThroughGithub" && s.Effect == "Deny" && s.Action == "*" && s.Resource == "*"
+      if s.Effect == "Deny" && s.Action == "*" && s.Resource == "*"
     ] == ["arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"]
     error_message = "A workload role must be useless to anyone who comes in through GitHub."
   }
 
   assert {
     condition = alltrue([
-      for p in [aws_iam_policy.guardrails, aws_iam_policy.workload_boundary] : alltrue([
-        for sid in ["NoAccountBillingOrPersonalData", "NoPurchasesOrCommitments", "NoOtherSignIn", "NoRoleChaining"] :
-        contains([for s in jsondecode(p.policy).Statement : try(s.Sid, "") if s.Effect == "Deny"], sid)
-      ])
-    ])
+      for sid in ["NoAccountBillingOrPersonalData", "NoPurchasesOrCommitments", "NoOtherSignIn", "NoRoleChaining"] :
+      contains([for s in jsondecode(aws_iam_policy.guardrails.policy).Statement : s.Sid if s.Effect == "Deny"], sid)
+      ]) && alltrue([
+      # The boundary has the same statements without their names, for the room.
+      for s in jsondecode(aws_iam_policy.guardrails.policy).Statement :
+      contains([for b in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : jsonencode(b)], jsonencode({ for key, value in s : key => value if key != "Sid" }))
+      if contains(["NoAccountBillingOrPersonalData", "NoPurchasesOrCommitments", "NoOtherSignIn"], s.Sid)
+      ]) && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
+      Effect      = "Deny"
+      Action      = ["sts:AssumeRole", "sts:AssumeRoot"]
+      NotResource = "arn:aws:iam::111122223333:role/workload/*"
+    })
     error_message = "Pipelines and the workloads they create share the same denies."
   }
 
@@ -394,8 +421,8 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 20
-    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's, the undo's, the repair's and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 21
+    error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's, the undo's, the repair's, the arena's and the 15."
   }
 }
 
@@ -445,7 +472,7 @@ run "state" {
   assert {
     condition = (
       alltrue([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Effect == "Deny"])
-      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 7
+      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 8
     )
     error_message = "The bucket policy may only deny, and must isolate each repo."
   }
@@ -467,15 +494,15 @@ run "github_secrets" {
           }
           production      = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/apply"].arn }
           nightly-destroy = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/destroy"].arn }
-        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn }, undo = { AWS_ROLE_ARN = aws_iam_role.undo.arn }, think = { AWS_ROLE_ARN = aws_iam_role.think.arn } } : {})
+        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn }, undo = { AWS_ROLE_ARN = aws_iam_role.undo.arn }, think = { AWS_ROLE_ARN = aws_iam_role.think.arn }, arena = { AWS_ROLE_ARN = aws_iam_role.arena.arn } } : {})
       }
     }
-    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws, dns, undo and think roles."
+    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws, dns, undo, think and arena roles."
   }
 
   assert {
-    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn, aws_iam_role.undo.arn, aws_iam_role.think.arn]))) == 20
-    error_message = "The comparison above needs 20 different roles."
+    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn, aws_iam_role.undo.arn, aws_iam_role.think.arn, aws_iam_role.arena.arn]))) == 21
+    error_message = "The comparison above needs 21 different roles."
   }
 }
 
@@ -597,7 +624,7 @@ run "live_aws" {
         !anytrue([for d in one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheReceiver"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
       ])
       && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoReachAround"]) == { Sid = "NoReachAround", Effect = "Deny", Action = ["events:UpdateEventBus", "ssm:GetParametersByPath"], Resource = ["arn:aws:events:eu-west-2:111122223333:event-bus/default", "arn:aws:ssm:eu-west-2:111122223333:parameter/", "arn:aws:ssm:eu-west-2:111122223333:parameter/live-receiver"] }
-      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoAccountWideLogs"]) == { Sid = "NoAccountWideLogs", Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" }
+      && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoAccountWideLogs"]) == { Sid = "NoAccountWideLogs", Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:SendA*", "ssm:Stop*"], Resource = "*" }
       && one([for s in jsondecode(aws_iam_policy.live_aws_apart.policy).Statement : s if s.Sid == "NoMappingToIt"]) == {
         Sid       = "NoMappingToIt"
         Effect    = "Deny"
@@ -665,7 +692,7 @@ run "live_aws" {
         Condition = { ArnNotLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/live-receiver", "arn:aws:iam::111122223333:role/workload/live-start-stop", "arn:aws:iam::111122223333:role/workload/live-stop"] } }
       }
       && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = "events:UpdateEventBus", Resource = "arn:aws:events:eu-west-2:111122223333:event-bus/default" })
-      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy"], Resource = "*" })
+      && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, { Effect = "Deny", Action = ["logs:DeleteAccountPolicy", "logs:PutAccountPolicy", "ssm:SendA*", "ssm:Stop*"], Resource = "*" })
       && contains(jsondecode(aws_iam_policy.workload_boundary.policy).Statement, {
         Effect    = "Deny"
         Action    = ["lambda:CreateEventSourceMapping", "lambda:UpdateEventSourceMapping"]
@@ -678,7 +705,7 @@ run "live_aws" {
         Action   = "kms:Decrypt"
         Resource = "*"
         Condition = {
-          StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = "*:parameter/live-receiver/*" }
+          StringLike = { "kms:EncryptionContext:PARAMETER_ARN" = ["*:parameter/live-receiver/*", "*:parameter/arena/*"] }
           ArnNotLike = { "aws:PrincipalArn" = "arn:aws:iam::111122223333:role/workload/live-receiver" }
         }
       })
@@ -921,7 +948,7 @@ run "rejects_too_many_apply_extras" {
   expect_failures = [var.apply_extra]
 
   variables {
-    apply_extra = [for n in range(6) : "arn:aws:iam::aws:policy/Extra${n}"]
+    apply_extra = [for n in range(5) : "arn:aws:iam::aws:policy/Extra${n}"]
   }
 }
 
@@ -974,11 +1001,167 @@ run "site_apart" {
     condition = (
       # No exception: not even the receiver's roles. All of the site but its certificate, for which the boundary has no room.
       one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s if try(s.Action, "") == "*" && !can(s.Condition) && try(s.Resource, "") != "*"]) == {
-        Effect   = "Deny"
-        Action   = "*"
-        Resource = [for r in one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"]) : r if r != "arn:aws:acm:us-east-1:111122223333:certificate/*"]
+        Effect = "Deny"
+        Action = "*"
+        Resource = concat([for r in one([for s in jsondecode(aws_iam_policy.site_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheSite"]) : r if r != "arn:aws:acm:us-east-1:111122223333:certificate/*"], [
+          "arn:aws:cloudwatch:*:*:*:arena-*", "arn:aws:lambda:*:*:*:arena-*", "arn:aws:events:*:*:*/arena-*", "arn:aws:logs:*:*:*/arena-*",
+          "arn:aws:ssm:*:*:*/arena*", "arn:aws:sns:*:*:arena-*", "arn:aws:dynamodb:eu-west-2:*:table/arena-*", "arn:aws:s3:::arena-results-*",
+          "arn:aws:iam::*:role/workload/arena-*",
+        ])
       }
     )
     error_message = "No role that a pipeline makes may do anything to the site (but its certificate, which ACM keeps while it is used), the receiver's roles included."
+  }
+}
+
+run "arena" {
+  command = apply
+
+  variables {
+    arena_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:arena:ref:refs/heads/main"
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.arena.assume_role_policy).Statement[0].Condition.StringEquals == {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = var.arena_subject
+        "token.actions.githubusercontent.com:ref" = "refs/heads/main"
+      }
+      && length(jsondecode(aws_iam_role.arena.assume_role_policy).Statement) == 1
+      && aws_iam_role.arena.path == "/github-actions/"
+      && contains(output.trusted_subjects, var.arena_subject)
+      && jsondecode(file("../arena.json")) == { cloud-labs = { arena = var.arena_subject } }
+      && aws_iam_role_policy_attachment.arena_guardrails.policy_arn == aws_iam_policy.guardrails.arn
+      && aws_iam_role_policy_attachment.arena_live_apart.policy_arn == aws_iam_policy.live_aws_apart.arn
+    )
+    error_message = "The arena's role trusts one literal subject and carries the guardrails and the receiver's denies."
+  }
+
+  # By name, but for the reads that AWS checks against no resource.
+  assert {
+    condition = (
+      alltrue([for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : alltrue([for r in flatten([s.Resource]) : strcontains(r, "arena") || r == "arn:aws:s3:::tfstate-0a1b2c3d"]) if s.Sid != "ReadsOfNoResource"])
+      && one([for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Action if s.Sid == "ReadsOfNoResource"]) == ["cloudwatch:GetMetricStatistics", "lambda:GetAccountSettings", "lambda:ListEventSourceMappings", "logs:DescribeLogGroups"]
+      && one([for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Resource if contains(flatten([s.Action]), "lambda:InvokeFunction")]) == "arn:aws:lambda:eu-west-2:111122223333:function:arena-door"
+      && one([for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Condition if s.Sid == "HoldTheArena"]) == { "ForAllValues:StringEquals" = { "dynamodb:LeadingKeys" = ["now"] } }
+      && !anytrue(flatten([for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : [for a in flatten([s.Action]) : contains(["dynamodb:DeleteTable", "s3:DeleteBucket", "s3:DeleteBucketPolicy", "s3:Get*", "lambda:DeleteFunction", "iam:*"], a)] if s.Effect == "Allow"]))
+      && length(jsonencode(jsondecode(aws_iam_role_policy.arena.policy))) <= 10240
+      && [for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : [s.Effect, s.Action, s.Resource] if anytrue([for r in flatten([s.Resource]) : strcontains(r, "arena-results")])] == [["Deny", "s3:*", ["arn:aws:s3:::arena-results-*", "arn:aws:s3:::arena-results-*/*"]]]
+      && { for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Sid => s.Condition if contains(flatten([s.Action]), "lambda:AddPermission") } == {
+        OnlyThePublicAddresses        = { StringEquals = { "lambda:Principal" = "*", "lambda:FunctionUrlAuthType" = "NONE" } }
+        OnlyThroughThePublicAddresses = { StringEquals = { "lambda:Principal" = "*" }, Bool = { "lambda:InvokedViaFunctionUrl" = "true" } }
+        OnlyTheClockStartsTheReset    = { StringEquals = { "lambda:Principal" = "events.amazonaws.com" } }
+      }
+      && { for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Sid => s.Condition.StringEquals["iam:PassedToService"] if contains(flatten([s.Action]), "iam:PassRole") } == {
+        PassTheFunctionsTheirRoles = "lambda.amazonaws.com"
+        PassTheRuleItsRole         = "events.amazonaws.com"
+      }
+    )
+    error_message = "The arena's role acts on arena names, calls only the door, holds only the item now, and deletes no table, bucket or function."
+  }
+
+  assert {
+    condition = (
+      { for k, r in aws_iam_role.arena_part : k => [r.name, r.path, r.permissions_boundary, jsondecode(r.assume_role_policy).Statement[0].Principal.Service] } == {
+        for k, v in {
+          door       = ["arena-door", "lambda.amazonaws.com"]
+          round      = ["arena-round", "lambda.amazonaws.com"]
+          judge      = ["arena-judge", "lambda.amazonaws.com"]
+          reset      = ["arena-reset", "lambda.amazonaws.com"]
+          target     = ["arena-target", "lambda.amazonaws.com"]
+          healer     = ["arena-healer", "lambda.amazonaws.com"]
+          stop       = ["arena-stop", "ssm.amazonaws.com"]
+          start_stop = ["arena-start-stop", "events.amazonaws.com"]
+        } : k => [v[0], "/workload/", "arn:aws:iam::111122223333:policy/github-actions/arena-boundary", v[1]]
+      }
+      && alltrue([for k, r in aws_iam_role.arena_part : jsondecode(r.assume_role_policy).Statement[0].Condition == { StringEquals = { "aws:SourceAccount" = "111122223333" } } if contains(["stop", "start_stop"], k)])
+    )
+    error_message = "Eight roles of the arena: one service each, under the arena's boundary."
+  }
+
+  # Each role reaches arena names alone, the key that opens its secret aside, and the healer never the rounds.
+  assert {
+    condition = (
+      alltrue([for p in aws_iam_role_policy.arena_part : alltrue([for s in jsondecode(p.policy).Statement : alltrue([for r in flatten([s.Resource]) : strcontains(r, "arena") || contains(["OpenItsSecret", "StartTheRunbook"], s.Sid)])])])
+      && !anytrue([for s in jsondecode(aws_iam_role_policy.arena_part["door"].policy).Statement : contains(flatten([s.Resource]), "arn:aws:lambda:eu-west-2:111122223333:function:arena-target")])
+      && one([for s in jsondecode(aws_iam_role_policy.arena_part["healer"].policy).Statement : s if s.Sid == "NeverTheRounds"]).Effect == "Deny"
+      && !anytrue(flatten([for s in jsondecode(aws_iam_role_policy.arena_part["target"].policy).Statement : [for r in flatten([s.Resource]) : strcontains(r, "records-none")]]))
+      && toset([for k, p in aws_iam_role_policy.arena_part : k if strcontains(p.policy, "ssm:GetParameter")]) == toset(["round", "reset", "target"])
+    )
+    error_message = "The arena's roles reach only the arena, and only the three that sign read the secret."
+  }
+
+  # The results: added by two roles, never changed or taken away, under rules that no pipeline may touch.
+  assert {
+    condition = (
+      aws_s3_bucket.arena_results.bucket == "arena-results-0a1b2c3d"
+      && aws_s3_bucket_versioning.arena_results.versioning_configuration[0].status == "Enabled"
+      && aws_s3_bucket_public_access_block.arena_results.block_public_acls
+      && aws_s3_bucket_public_access_block.arena_results.block_public_policy
+      && aws_s3_bucket_public_access_block.arena_results.ignore_public_acls
+      && aws_s3_bucket_public_access_block.arena_results.restrict_public_buckets
+      && aws_s3_bucket_policy.arena_results.bucket == "arena-results-0a1b2c3d"
+      && jsonencode(jsondecode(aws_s3_bucket_policy.arena_results.policy)) == jsonencode({
+        Version = "2012-10-17"
+        Statement = [
+          { Sid = "NoWritingOver", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "arn:aws:s3:::arena-results-0a1b2c3d/*", Condition = { Null = { "s3:if-none-match" = "true" }, Bool = { "s3:ObjectCreationOperation" = "true" } } },
+          { Sid = "NoTakingAway", Effect = "Deny", Principal = "*", Action = ["s3:DeleteObject", "s3:DeleteObjectVersion"], Resource = "arn:aws:s3:::arena-results-0a1b2c3d/*" },
+          { Sid = "OnlyTheTwoThatPublish", Effect = "Deny", Principal = "*", Action = "s3:PutObject", Resource = "arn:aws:s3:::arena-results-0a1b2c3d/*", Condition = { ArnNotEquals = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/workload/arena-judge", "arn:aws:iam::111122223333:role/workload/arena-reset"] } } },
+          { Sid = "PipelinesCannotChangeTheBucket", Effect = "Deny", Principal = "*", NotAction = ["s3:GetBucket*", "s3:GetEncryptionConfiguration", "s3:GetLifecycleConfiguration", "s3:ListBucket"], Resource = "arn:aws:s3:::arena-results-0a1b2c3d", Condition = { ArnLike = { "aws:PrincipalArn" = ["arn:aws:iam::111122223333:role/github-actions/*", "arn:aws:iam::111122223333:role/workload/arena-*"] } } },
+          { Sid = "NotThroughAnAccessPoint", Effect = "Deny", Principal = "*", Action = "s3:*", Resource = ["arn:aws:s3:::arena-results-0a1b2c3d", "arn:aws:s3:::arena-results-0a1b2c3d/*"], Condition = { Null = { "s3:DataAccessPointArn" = "false" } } },
+          { Sid = "TlsOnly", Effect = "Deny", Principal = "*", Action = "s3:*", Resource = ["arn:aws:s3:::arena-results-0a1b2c3d", "arn:aws:s3:::arena-results-0a1b2c3d/*"], Condition = { Bool = { "aws:SecureTransport" = "false" } } },
+        ]
+      })
+    )
+    error_message = "A round's result could be changed, taken away or written by someone else."
+  }
+
+  # What a role allows, its boundary allows too: else the arena would fail at run time.
+  assert {
+    condition = alltrue(flatten([
+      for p in aws_iam_role_policy.arena_part : [
+        for s in jsondecode(p.policy).Statement : [
+          for a in flatten([s.Action]) : anytrue([for b in jsondecode(aws_iam_policy.arena_boundary.policy).Statement : contains(flatten([b.Action]), a) if b.Effect == "Allow"])
+        ] if s.Effect == "Allow"
+      ]
+    ]))
+    error_message = "A right of a role is missing in the arena's boundary."
+  }
+
+  assert {
+    condition = (
+      toset([for a in aws_iam_role_policy_attachment.arena_apart : a.role]) == toset([for r in aws_iam_role.ci : r.name])
+      && length(aws_iam_role_policy_attachment.arena_apart) == 15
+      && alltrue([for s in jsondecode(aws_iam_policy.arena_apart.policy).Statement : s.Effect == "Deny"])
+      && alltrue([for a in ["lambda:InvokeFunction", "lambda:UpdateFunctionCode", "lambda:UpdateAlias", "lambda:PutFunctionConcurrency", "dynamodb:DeleteTable", "dynamodb:Scan", "dynamodb:Query", "s3:GetObject", "s3:PutObject", "s3:PutBucketPolicy", "ssm:GetParameter", "ssm:StartAutomationExecution", "iam:PassRole", "iam:UpdateAssumeRolePolicy", "iam:PutRolePermissionsBoundary", "logs:GetLogEvents", "cloudwatch:SetAlarmState", "events:RemoveTargets", "sns:Publish"] :
+        !anytrue([for d in one([for s in jsondecode(aws_iam_policy.arena_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheArena"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
+      ])
+    )
+    error_message = "Every role of the pipelines may only look at the arena."
+  }
+
+  assert {
+    condition     = alltrue([for p in [aws_iam_policy.workload_boundary, aws_iam_policy.arena_boundary, aws_iam_policy.arena_apart] : length(p.policy) <= 6144])
+    error_message = "A managed policy is longer than AWS takes."
+  }
+
+  # The boundary of the roles that pipelines make names the arena by pattern: every resource of it has to match one.
+  assert {
+    condition = alltrue([
+      for arn in one([for s in jsondecode(aws_iam_policy.arena_apart.policy).Statement : s.Resource if s.Sid == "OnlyLookAtTheArena"]) :
+      anytrue([for pattern in one([for s in jsondecode(aws_iam_policy.workload_boundary.policy).Statement : s.Resource if try(s.Action, "") == "*" && !can(s.Condition) && try(s.Resource, "") != "*"]) : can(regex("^${replace(replace(pattern, ".", "\\."), "*", ".*")}$", arn))])
+    ])
+    error_message = "A resource of the arena is not in the boundary's deny."
+  }
+
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "OnlyOwnStateArena"]).NotResource == ["arn:aws:s3:::tfstate-0a1b2c3d", "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-live/arena/*"]
+      && one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "ArenaStateNotForLiveAws"]).Resource == "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs-live/arena/*"
+      && aws_budgets_budget.arena.limit_amount == "8"
+      && one(aws_budgets_budget.arena.cost_filter).values == tolist(["user:stack$arena"])
+    )
+    error_message = "The arena's state is its own, and its budget counts its tag."
   }
 }

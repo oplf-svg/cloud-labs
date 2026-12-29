@@ -158,12 +158,23 @@ counts what was started: 2 tries for one issue, 2 a day, 6 a month. `think` has 
 the key of an App that is only in `webhook-platform`, in the environment `repair`. By itself it works only while the owner has the
 variable `REPAIR` on `on`.
 
+### The arena
+
+The arena (`arena/` in cloud-labs) is a small copy of the platform that visitors may take down. Its roles are made here
+([aws/arena.tf](aws/arena.tf)): one that `arena`, the environment of cloud-labs, deploys with after a person's approval
+([arena.json](arena.json)), and eight that act for it, under a boundary of their own that holds nothing but the arena. The
+bucket of its results is made here too: the deploy has no right on it, only the judge and the reset may add a round, and nobody
+may write over one or delete one. Every
+other pipeline, the night's too, may only look at it, and no role that a pipeline makes may do anything to it. By hand, and
+not here: the SecureString `/arena/signing`, the confirmed subscription to the topic `arena-mail`, and the cost allocation
+tag `stack`. A budget of 8 USD a month mails through that topic.
+
 ## Before the first run
 
 The environments `plan`, `production` and `nightly-destroy` must exist in all five repos first, and `cost` in
 `cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. The
 live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, with a required
-reviewer. So must `watch`, `import` and `repair`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
+reviewer, and so must the arena's (`arena`). So must `watch`, `import` and `repair`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
 the clock or an issue starts their jobs, and `undo` and `think`, with none either (above). Once one of them is named in a file here, every check of the rules, and so every deploy and every stop and start of a receiver, stops until it exists. If
 a workflow names an environment that does not exist, GitHub creates it with no rules at all, from any branch. Every repo
 also needs the subject template from above, `main` must need the check `ci` from everyone, and the repos must be public:

@@ -211,6 +211,24 @@ resource "aws_s3_bucket_policy" "state" {
           Condition = { ArnEquals = { "aws:PrincipalArn" = [local.role_arns["cloud-labs/apply"], local.role_arns["cloud-labs/destroy"]] } }
         },
         {
+          # The arena's state lies under the live feed's prefix, so this keeps the live feed's role out of it.
+          Sid       = "ArenaStateNotForLiveAws"
+          Effect    = "Deny"
+          Principal = "*"
+          Action    = "s3:*"
+          Resource  = local.arena_state
+          Condition = { ArnEquals = { "aws:PrincipalArn" = "${local.iam}:role${local.ci_path}gha-cloud-labs-live-aws" } }
+        },
+        {
+          # The arena's role reaches its own state alone. The other roles of cloud-labs are kept off it as off the live feed's.
+          Sid         = "OnlyOwnStateArena"
+          Effect      = "Deny"
+          Principal   = "*"
+          Action      = "s3:*"
+          NotResource = [local.bucket_arn, local.arena_state]
+          Condition   = { ArnEquals = { "aws:PrincipalArn" = "${local.iam}:role${local.ci_path}gha-cloud-labs-arena" } }
+        },
+        {
           # The domain's role reaches its own state alone. The night's roles reach cloud-labs/ only, never this.
           Sid         = "OnlyOwnStateDns"
           Effect      = "Deny"

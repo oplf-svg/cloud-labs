@@ -22,11 +22,6 @@ override_resource {
 }
 
 override_resource {
-  target = aws_s3_bucket.results
-  values = { id = "arena-results-1", bucket = "arena-results-1", arn = "arn:aws:s3:::arena-results-1" }
-}
-
-override_resource {
   target = aws_cloudwatch_event_rule.clock
   values = { arn = "arn:aws:events:eu-west-2:111122223333:rule/arena-clock" }
 }
@@ -37,7 +32,8 @@ override_resource {
 }
 
 variables {
-  account_id = "111122223333"
+  account_id     = "111122223333"
+  results_bucket = "arena-results-0a1b2c3d"
   # The runs' own settings, never the repo's arena.json.
   settings_file = "samples/no-image.json"
 }
@@ -49,7 +45,7 @@ run "before_there_is_an_image_there_is_nothing" {
     condition = (
       length(aws_lambda_function.target) + length(aws_lambda_function.healer) + length(aws_lambda_function.part) + length(aws_lambda_alias.target)
       + length(aws_lambda_function_url.target) + length(aws_lambda_function_url.door) + length(aws_dynamodb_table.rounds) + length(aws_dynamodb_table.records)
-      + length(aws_dynamodb_table.copy) + length(aws_dynamodb_table.moments) + length(aws_s3_bucket.results) + length(aws_cloudwatch_log_group.function)
+      + length(aws_dynamodb_table.copy) + length(aws_dynamodb_table.moments) + length(aws_cloudwatch_log_group.function)
       + length(aws_cloudwatch_metric_alarm.requests) + length(aws_ssm_document.stop) + length(aws_cloudwatch_event_rule.clock)
       + length(aws_lambda_function_event_invoke_config.once)
     ) == 0
@@ -112,14 +108,10 @@ run "with_an_image" {
     error_message = "No start by event is repeated, or waits longer than a minute. The clock starts the reset each minute."
   }
 
+  # The bucket is the bootstrap's. Only the two that publish a round know its name.
   assert {
-    condition = (
-      aws_s3_bucket.results["one"].bucket_prefix == "arena-results-"
-      && one(aws_s3_bucket_versioning.results["one"].versioning_configuration).status == "Enabled"
-      && aws_s3_bucket_public_access_block.results["one"].restrict_public_buckets == true
-      && [for s in jsondecode(aws_s3_bucket_policy.results["one"].policy).Statement : s.Effect] == ["Deny", "Deny", "Deny"]
-    )
-    error_message = "The results: private, versioned, never written over."
+    condition     = toset([for k, f in aws_lambda_function.part : k if try(one(f.environment).variables.ARENA_BUCKET, "") == "arena-results-0a1b2c3d"]) == toset(["judge", "reset"])
+    error_message = "The judge and the reset write the results, and no other part."
   }
 
   assert {

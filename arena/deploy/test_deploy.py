@@ -355,6 +355,8 @@ class Pretend:
     def terraform(self, arguments, env):
         release, number = env.get("TF_VAR_release"), env.get("TF_VAR_broken_version")
         if arguments[0] == "plan":
+            if env.get("TF_VAR_results_bucket") != "arena-results-0a1b2c3d":
+                raise AssertionError("The plan was not told the bootstrap's bucket of results.")
             out = next(one for one in arguments if one.startswith("-out="))[5:]
             name = pathlib.Path(out).name
             partial = any(one.startswith("-target=") for one in arguments)
