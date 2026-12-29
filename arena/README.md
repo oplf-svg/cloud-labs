@@ -1,7 +1,7 @@
 # The arena
 
-A small copy of the platform on AWS that visitors may take down, to watch it come back. **It does not run yet:** here are its parts, the
-stack and the deploy, and tests without a cloud.
+A small copy of the platform on AWS that visitors may take down, to watch it come back. **It is not open yet:** only the
+owner can start a round until real rounds have shown that it holds.
 
 | Part | Does |
 |---|---|
@@ -36,7 +36,7 @@ start). A round sends at most
 
 ## The stack
 
-[infra/](infra) makes the six functions, four tables, the two addresses and the automatic stop, in London, once
+[infra/](infra) makes the six functions, four tables, the two addresses and the automatic stop, in London.
 [arena.json](arena.json) names webhook-platform's image. `on` there only says whether visitors may start a round.
 
 [deploy/deploy.py](deploy/deploy.py) has the steps of live-aws (look, apply, stop, start). A deploy first takes the arena for itself, so
@@ -67,8 +67,7 @@ the owner has the visitors' 20 of the day as well as the own 5.
 
 The limits are not set lower, because they would switch the arena off on the very day that people come.
 
-**Still to come,** before visitors may start: the roles, the mail topic and the secret `/arena/signing` (bootstrap), the workflow
-([deploy/workflow.yml](deploy/workflow.yml), not yet added), and real rounds. The page that shows a round is ready
+**Still to come,** before visitors may start: real rounds on AWS, every attack ten times. The page that shows a round is ready
 ([site/pages/src/arena](../site/pages/src/arena)), but the site has it only once a real round is in
 [site/evidence/arena](../site/evidence/arena). Its tests use rounds that [made_up.py](parts/made_up.py) plays with the real parts.
 

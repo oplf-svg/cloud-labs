@@ -56,9 +56,9 @@ export function fromRoot(path: string, here = "site/pages/src/pictures"): string
   }
   return parts.join("/");
 }
-/** Stacks that are written but make nothing yet, so the pages, which show what lives on each cloud, leave them out. The arena makes
- * nothing until arena.json names an image; map.test.ts then demands that it leaves this list and gets its place. */
-export const NOT_YET = ["arena/infra"];
+/** Stacks that are written but make nothing yet, so the pages, which show what lives on each cloud, leave them out. None today. The
+ * arena would make nothing if arena.json named no image; map.test.ts then demands that it stands here. */
+export const NOT_YET: string[] = [];
 const there = (path: string) => !NOT_YET.some((stack) => path.startsWith(`${stack}/`));
 export const STACK_FILES: Record<string, string> = Object.fromEntries(Object.entries(TF).map(([path, text]) => [fromRoot(path), text] as const).filter(([path]) => there(path)));
 export const TERRAFORM: Stack[] = readStacks(STACK_FILES, IDS);

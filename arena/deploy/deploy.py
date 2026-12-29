@@ -577,6 +577,15 @@ def nothing_else_reaches_it(aws):
             raise Stop(f"The rule {rule} has more targets than this stack says.")
 
 
+def only_as_said(aws):
+    try:
+        nothing_else_reaches_it(aws)
+    except Stop as problem:
+        print(problem, flush=True)
+        return False
+    return True
+
+
 # Off and on
 
 
@@ -712,6 +721,8 @@ def start(aws, settings, sleep, clock):
     than a stop takes, and if one of the copies is 0 again it takes everything off and ends red."""
     there = standing(aws, TARGET) is not None
     if there:
+        # A deploy may have switched it off for this.
+        nothing_else_reaches_it(aws)
         quiet_enough(aws, settings, clock())
     for function in STARTED:
         try:
@@ -853,6 +864,8 @@ def deploy(token, env, run, work, settings, sleep, clock):
         applying = True
         looked.apply(off)
         if zipped:
+            # The deploy's role can give more than main.tf asks for (bootstrap/aws/arena.tf), so what it gave is read again.
+            nothing_else_reaches_it(aws)
             # Everything is on now, so any 0 is a stop's. AWS may take a moment to say what the apply did.
             for _ in range(6):
                 if not stopped_meanwhile(aws, set()):
@@ -872,8 +885,9 @@ def deploy(token, env, run, work, settings, sleep, clock):
         if zipped:
             copies = all_copies(aws, sleep)
             # If it was off before, off is where it goes back to: a stop that Terraform wrote over cannot be told from none.
-            if half_off(copies) or (applying and off and any(copies.values())):
-                print("The arena was off, or a part of it is, or nobody can say: so all of it goes off.", flush=True)
+            # And where something more can call it than this stack says, it does not run, whoever opened it.
+            if half_off(copies) or any(copies.values()) and (applying and off or not only_as_said(aws)):
+                print("The arena was off, or a part of it is, or something more can call it, or nobody can say: so all of it goes off.", flush=True)
                 switch_off(aws, sleep)
         raise
     finally:

@@ -585,6 +585,42 @@ class TheSteps(unittest.TestCase):
             self.main("apply", pretend, FINGERPRINT=output.strip().removeprefix("fingerprint="))
         self.nothing_came_back(1, "", pretend)
 
+    def test_what_an_apply_opened_to_more_than_the_stack_says_goes_off(self):
+        # The door for anybody, also without its address: such a call would count as the owner's.
+        anybody = {"Sid": "through-the-public-address", "Effect": "Allow", "Principal": "*", "Action": "lambda:InvokeFunction"}
+        only_the_address = anybody | {"Condition": {"Bool": {"lambda:InvokedViaFunctionUrl": "true"}}}
+
+        def opens(statement, then=lambda: None):
+            def change(pretend):
+                def after(step):
+                    if step.startswith("apply"):
+                        pretend.statements["arena-door"] = [statement]
+                        then()
+                pretend.after = after
+            return change
+
+        def fails():
+            raise KeyboardInterrupt
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), opens(only_the_address))
+        self.assertEqual((code, pretend.copies), (0, deploy.COPIES), said)
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), opens(anybody))
+        self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
+        self.assertIn("The policy of arena-door lets something more call it", said)
+        # Also where the apply itself did not get to its end.
+        pretend = self.everything_changes(known=True)()
+        _, _, output, _ = self.main("look", pretend)
+        opens(anybody, fails)(pretend)
+        with self.assertRaises(KeyboardInterrupt):
+            self.main("apply", pretend, FINGERPRINT=output.strip().removeprefix("fingerprint="))
+        self.assertEqual([pretend.copies[name] for name in deploy.STOPPED], [0] * 5)
+        # A start does not bring it back.
+        code, said, _, _ = self.main("start", pretend)
+        self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
+        # And one that was open before a deploy goes off too, though nothing is applied.
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), lambda pretend: pretend.statements.update({"arena-door": [anybody]}))
+        self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
+        self.assertFalse([line for line in pretend.log if line.startswith("apply")], said)
+
     def test_a_stop_that_the_apply_wrote_over_is_seen_by_its_last_switch_off(self):
         # The arena was off, and this deploy switches it on. A stop in the middle of that sets what is 0 already, and Terraform then
         # writes over it. What is left of that stop is its last step: the receiver to 0 once more, 210 seconds later.

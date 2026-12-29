@@ -75,7 +75,7 @@ class ArenaApart(unittest.TestCase):
     def test_a_permission_is_only_for_an_address_or_the_clock(self):
         self.assertEqual(self.rights.count('"lambda:AddPermission"'), 3)
         self.assertIn('Condition = { StringEquals = { "lambda:Principal" = "*", "lambda:FunctionUrlAuthType" = "NONE" } }', self.statement("OnlyThePublicAddresses"))
-        self.assertIn('StringEquals = { "lambda:Principal" = "*" } Bool = { "lambda:InvokedViaFunctionUrl" = "true" }', self.statement("OnlyThroughThePublicAddresses"))
+        self.assertIn('StringEquals = { "lambda:Principal" = "*" } BoolIfExists = { "lambda:InvokedViaFunctionUrl" = "true" } "ForAllValues:StringEquals" = { "lambda:FunctionUrlAuthType" = ["NONE"] }', self.statement("OnlyThroughThePublicAddresses"))
         self.assertIn('"lambda:Principal" = "events.amazonaws.com"', self.statement("OnlyTheClockStartsTheReset"))
 
     def test_no_pipeline_and_no_role_of_one_stops_the_stop(self):

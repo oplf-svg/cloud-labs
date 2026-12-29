@@ -1050,7 +1050,7 @@ run "arena" {
       && [for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : [s.Effect, s.Action, s.Resource] if anytrue([for r in flatten([s.Resource]) : strcontains(r, "arena-results")])] == [["Deny", "s3:*", ["arn:aws:s3:::arena-results-*", "arn:aws:s3:::arena-results-*/*"]]]
       && { for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Sid => s.Condition if contains(flatten([s.Action]), "lambda:AddPermission") } == {
         OnlyThePublicAddresses        = { StringEquals = { "lambda:Principal" = "*", "lambda:FunctionUrlAuthType" = "NONE" } }
-        OnlyThroughThePublicAddresses = { StringEquals = { "lambda:Principal" = "*" }, Bool = { "lambda:InvokedViaFunctionUrl" = "true" } }
+        OnlyThroughThePublicAddresses = { StringEquals = { "lambda:Principal" = "*" }, BoolIfExists = { "lambda:InvokedViaFunctionUrl" = "true" }, "ForAllValues:StringEquals" = { "lambda:FunctionUrlAuthType" = ["NONE"] } }
         OnlyTheClockStartsTheReset    = { StringEquals = { "lambda:Principal" = "events.amazonaws.com" } }
       }
       && { for s in jsondecode(aws_iam_role_policy.arena.policy).Statement : s.Sid => s.Condition.StringEquals["iam:PassedToService"] if contains(flatten([s.Action]), "iam:PassRole") } == {
