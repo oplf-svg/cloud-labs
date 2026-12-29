@@ -7,7 +7,7 @@
 It writes the versions into package.json, lets npm write the lock, and installs nothing: no code of a package has run when
 package_rules.py says yes or no. Only then may somebody install and build it. If the answer is no, the files are put back as they were.
 The updates may come from anywhere, a model too, so they are read as a stranger's: only packages of the lock, only plain versions.
-What is not "ready" is left alone.
+What is not "ready" is left alone. Ends with 0 if the files are changed, 1 if not, and 2 if there was no answer that could be read.
 """
 
 import datetime
@@ -73,7 +73,7 @@ def change(files, one):
             place[name] = new
         return
     overrides = files["package.json"].setdefault("overrides", {})
-    there = [key for key in overrides if key in (name, f"{name}@{old}") or key.startswith(f"{name}@") and overrides[key] == old]
+    there = [key for key in overrides if key in (name, f"{name}@{old}")]
     if any(overrides[key] != old for key in there):
         raise Broken("An override for this package says something else already.")
     for key in there or [f"{name}@{old}"]:
@@ -173,7 +173,7 @@ def main(argv, get=answer, now=None, install=npm, say=print):
     except (OSError, http.client.HTTPException, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as problem:
         # An answer that cannot be read may quote itself, so only the kind of problem is said.
         say(f"Not applied: {type(problem).__name__}.")
-        return 1
+        return 2
     for rule in broken:
         say(f"Not allowed: {rule}")
     if not broken:

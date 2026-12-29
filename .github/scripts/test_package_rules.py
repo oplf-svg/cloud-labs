@@ -191,6 +191,22 @@ class Rules(unittest.TestCase):
             self.update.lock[WHAT].update(part)
             self.refused("css-what 8.1.0: more than its version differs")
 
+    def test_what_npm_says_that_it_brings_stays_as_it_was(self):
+        # The lock keeps the old words here, so it cannot show it.
+        for key, value in (("bin", {"css-what": "other.js"}), ("os", ["linux"]), ("cpu", ["x64"]), ("libc", ["musl"]), ("peerDependenciesMeta", {"k": {"optional": True}})):
+            for version in ("7.0.0", "8.1.0"):
+                with self.subTest(key=key, version=version):
+                    self.setUp()
+                    self.update.registry["css-what"]["versions"][version][key] = value
+                    self.refused("not what they were")
+            self.setUp()
+            for version in ("7.0.0", "8.1.0"):
+                self.update.registry["css-what"]["versions"][version][key] = value
+            self.assertEqual(self.update.broken(), [])
+        self.setUp()
+        del self.update.registry["css-what"]["versions"]["7.0.0"]
+        self.refused("not what they were")
+
     def test_what_npm_would_hide(self):
         for part in ({"bundleDependencies": ["evil"]}, {"bundledDependencies": True}, {"_hasShrinkwrap": True}, {"gypfile": True}, {"deprecated": "hijacked"}):
             self.update = Update()

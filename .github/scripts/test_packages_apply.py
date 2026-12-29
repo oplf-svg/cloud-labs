@@ -56,6 +56,11 @@ class Apply(unittest.TestCase):
         self.assertIn("css-what 8.1.0: it has a notice itself.", self.apply([CSS]))
         self.assertEqual(self.files(), self.before)
 
+    def test_a_new_command_waits_for_a_person_although_the_lock_does_not_show_it(self):
+        self.registry["css-what"]["versions"]["8.1.0"]["bin"] = {"tsc": "x.js"}
+        self.assertEqual(len(self.apply([CSS])), 1)
+        self.assertEqual(self.files(), self.before)
+
     def test_npm_has_to_find_nothing_more_to_change(self):
         def more(site):
             lock = json.loads((site / "package-lock.json").read_text())
@@ -94,7 +99,7 @@ class Apply(unittest.TestCase):
             self.refused([CSS, SEMVER], "too many")
 
     def test_an_override_that_is_there_is_changed_and_another_one_is_not(self):
-        for there, after in (({"css-what": "7.0.0"}, {"css-what": "8.1.0"}), ({"css-what@^6.0.0": "7.0.0"}, {"css-what@^6.0.0": "8.1.0"}),
+        for there, after in (({"css-what": "7.0.0"}, {"css-what": "8.1.0"}), ({"css-what@7.0.0": "7.0.0"}, {"css-what@7.0.0": "8.1.0"}),
                              ({"css-what-more": "7.0.0"}, {"css-what-more": "7.0.0", "css-what@7.0.0": "8.1.0"})):
             files = {"package.json": {"overrides": dict(there)}}
             packages_apply.change(files, CSS)
@@ -134,11 +139,11 @@ class Run(unittest.TestCase):
 
                 def nobody(*_):
                     raise OSError("a secret address")
-                self.assertEqual(packages_apply.main([str(site), str(updates)], get=nobody, now=NOW, install=lambda site: None, say=said.append), 1)
+                self.assertEqual(packages_apply.main([str(site), str(updates)], get=nobody, now=NOW, install=lambda site: None, say=said.append), 2 if "css" in text else 1)
                 self.assertRegex(said[0], r"\ANot applied: ")
                 self.assertNotIn("secret", said[0])
             self.assertEqual((site / "package-lock.json").read_text(), REAL["before"][LOCK])
-        self.assertEqual(packages_apply.main([], say=lambda line: None), 1)
+        self.assertEqual(packages_apply.main([], say=lambda line: None), 2)
 
     def test_npm_gets_no_key_and_runs_nothing_of_a_package(self):
         with unittest.mock.patch.dict("os.environ", {"GITHUB_TOKEN": "x", "NODE_OPTIONS": "x"}), unittest.mock.patch("subprocess.run") as run:

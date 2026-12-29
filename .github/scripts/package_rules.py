@@ -26,6 +26,9 @@ ENTRY = {"version", "resolved", "integrity", "license", "engines", "funding", "b
 DIFFERS = {"version", "resolved", "integrity", "license", "engines", "funding", "dependencies", "optionalDependencies", "peerDependencies"}
 SAYS = ("license", "engines", "funding")  # Words of the package itself. They have to be npm's.
 NEEDS = ("dependencies", "optionalDependencies", "peerDependencies")
+# What npm says of a package that decides what it brings or where it runs. It has to be the same in both versions: the lock alone does
+# not show it, because whoever writes a lock can leave the old words there.
+STAYS = ("bin", "cpu", "os", "libc", "peerDependenciesMeta")
 RANGE = re.compile(r"(?=.*[0-9*])[0-9.^~<>=|*x -]{1,100}")  # Only versions: no address, no other name, no tag.
 # What npm says of a package that hides something from the lock, or builds something.
 HIDES = ("bundleDependencies", "bundledDependencies", "_hasShrinkwrap", "gypfile", "deprecated")
@@ -222,6 +225,9 @@ def entry_rules(name, was, entry, registry, notices, now):
             broken.append(f"{shown}: what it needs is not what npm says.")
         if not set(theirs) <= set(was.get(key, {})) or not all(RANGE.fullmatch(str(wanted)) for wanted in theirs.values()):
             broken.append(f"{shown}: it needs something that the version before it did not.")
+    earlier = document["versions"].get(was["version"])
+    if earlier is None or any(not same(earlier.get(key), known.get(key)) for key in STAYS):
+        broken.append(f"{shown}: its commands, where it runs or what is optional are not what they were.")
     if entry.get("hasInstallScript") or known.get("hasInstallScript") or {"preinstall", "install", "postinstall"} & set(known.get("scripts", {})):
         broken.append(f"{shown}: it runs something when it is installed.")
     if any(known.get(key) for key in HIDES):

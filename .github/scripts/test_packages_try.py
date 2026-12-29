@@ -88,6 +88,7 @@ class Try(unittest.TestCase):
 
     def applied(self, argv, install, say):
         self.calls.append((pathlib.Path(argv[0]).parent.name, "apply", argv[1]))
+        install(pathlib.Path(argv[0]))
         pathlib.Path(argv[0], "package.json").write_text('{"overrides": {}}')
         return 0
 
@@ -101,11 +102,20 @@ class Try(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             to = pathlib.Path(folder, "changed")
             self.assertEqual(self.go("found.json", str(to)), 0)
-            self.assertEqual(self.calls[0], ("2", "apply", "found.json"))
+            self.assertEqual(self.calls[:3], [("2", "apply", "found.json"), ("2", "npm", True), ("1", "npm", True)])
             self.assertEqual({str(path.relative_to(to)): path.read_text() for path in to.rglob("*.json")}, {"site/package.json": '{"overrides": {}}'})
             self.calls.clear()
-            self.assertEqual(self.go("found.json", str(to) + "2", applied=lambda *_, **__: 1), 1)
+            for no in (1, 2):
+                self.assertEqual(self.go("found.json", str(to) + "2", applied=lambda *_, **__: no), no)
             self.assertEqual(self.calls, [])
+
+    def test_the_changed_files_are_there_only_after_a_yes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            to = pathlib.Path(folder, "changed")
+            self.built = {"2": {"index.html": "other"}}
+            self.assertEqual((self.go("found.json", str(to)), to.exists()), (1, False))
+            self.built = {"2": {"index.html": ""}}
+            self.assertEqual((self.go("found.json", str(to)), to.exists()), (2, False))
 
     def test_whatever_fails_is_never_a_yes(self):
         for at in range(4):
@@ -153,7 +163,7 @@ class Contained(unittest.TestCase):
     def test_a_build_has_no_network_no_key_and_one_folder(self):
         call, more = self.call(packages_try.BUILD, False)
         text = " ".join(call)
-        for words in ("--network none", "--cap-drop ALL", "--security-opt no-new-privileges", "--read-only", "--rm", f"--user {os.getuid()}:{os.getgid()}"):
+        for words in ("--network none", "--cap-drop ALL", "--security-opt no-new-privileges", "--read-only", "--tmpfs /tmp:exec,mode=1777", "--pids-limit 2048", "--memory 6g", "--rm", f"--user {os.getuid()}:{os.getgid()}"):
             self.assertIn(words, text)
         self.assertEqual([call[n + 1] for n, word in enumerate(call) if word in ("--volume", "-v", "--mount")], ["/made/2:/work"])
         self.assertEqual([call[n + 1] for n, word in enumerate(call) if word in ("--env", "-e", "--env-file")], ["HOME=/tmp", "CI=true"])

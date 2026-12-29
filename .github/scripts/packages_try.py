@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the site as it is and with a package update, and says whether both are the same, byte for byte. Nothing runs this by itself yet.
 
-    python3 .github/scripts/packages_try.py found.json changed/     the updates of packages_find.py; the changed files go to changed/
+    python3 .github/scripts/packages_try.py found.json changed/     the updates of packages_find.py; after a yes the changed files are in changed/
     python3 .github/scripts/packages_try.py --twice                 the site as it is, two times: the comparison is worth nothing if they differ
 
 Ends with 0 only if every rule holds and nothing differs. 1: no. 2: it could not tell. Each build has a container of its own, from the same
@@ -74,14 +74,11 @@ def lock_by_npm(repo, inside=contained):
     return lambda site: inside(repo, packages_apply.INSTALL, network=True)
 
 
-def changed(repo, before, to):
-    """Writes the package files that differ to a new folder, from what the rules saw: before any code of a package ran."""
+def write(files, to):
     to.mkdir(parents=True)
-    for path, text in before.items():
-        now = (repo / path).read_text(encoding="utf-8")
-        if now != text:
-            (to / path).parent.mkdir(parents=True, exist_ok=True)
-            (to / path).write_text(now, encoding="utf-8")
+    for path, text in files.items():
+        (to / path).parent.mkdir(parents=True, exist_ok=True)
+        (to / path).write_text(text, encoding="utf-8")
 
 
 def package_files(repo):
@@ -102,11 +99,16 @@ def main(argv, say=print, inside=contained, applied=packages_apply.main, copied=
             copied(other)
             if not twice:
                 before = package_files(other)
-                if applied([str(other / "site"), argv[0]], install=lock_by_npm(other, inside), say=say):
-                    return 1
-                changed(other, before, pathlib.Path(argv[1]))
+                no = applied([str(other / "site"), argv[0]], install=lock_by_npm(other, inside), say=say)
+                if no:
+                    return no
+                # Read before any code of a package runs, so they are what the rules saw.
+                changed = {path: text for path, text in package_files(other).items() if text != before[path]}
             built = [build(repo, inside) for repo in (one, other)]
-            return packages_compare.main([str(folder) for folder in built], say)
+            differ = packages_compare.main([str(folder) for folder in built], say)
+            if not differ and not twice:
+                write(changed, pathlib.Path(argv[1]))
+            return differ
     except Failed as problem:
         say(f"Could not tell: {problem}")
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, packages_apply.Broken) as problem:
