@@ -49,6 +49,14 @@ test("saves what is missing, byte for byte, also what was lost or never began, a
   assert.deepEqual(await fetchRounds(get, at), { saved: [], total: 4 });
 });
 
+test("takes the rounds that the real parts play, also the bad ones", () => {
+  for (const name of ["off", "broken", "record", "forged", "ten", "lost-off", "lost-record", "crowded", "part-died"]) {
+    const { steps, healer, verdict, attack } = JSON.parse(readFileSync(new URL(`../pages/fixtures/arena/${name}.json`, import.meta.url), "utf8"));
+    const file = { round: NEW, steps, healer, verdict: { ...verdict, attack: attack ?? verdict.attack, by: "owner", image: IMAGE } };
+    assert.doesNotThrow(() => check(NEW, JSON.stringify(file)), name);
+  }
+});
+
 test("saves nothing if the files would not add up to the arena's counts, and takes an older round by its name", async () => {
   const at = folder();
   const older = roundNamed("20261231-101010-abc123");
