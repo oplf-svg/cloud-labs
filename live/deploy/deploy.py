@@ -41,6 +41,7 @@ from github_checks import check_environments, get
 
 import lost
 import once
+import resend
 import shown
 
 REPO = "cloud-labs"
@@ -957,7 +958,8 @@ def morning(env, run, send, fetch, work, settings, sleep):
         if settings["image"] is None:
             print("lost: there is no receiver yet, so nothing to check.")
             return
-        lost.check("azure", stored, REPO, fetch, safe=(Stop, shown.Unread))
+        lost.check("azure", stored, REPO, fetch, safe=(Stop, shown.Unread),
+                   tell=resend.teller(env) if settings["on"] else None)
 
     def compared():
         if settings["image"] is not None:

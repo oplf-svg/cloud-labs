@@ -111,10 +111,11 @@ def is_stored(run, stored):
     return attempt > run["attempt"] or (attempt == run["attempt"] and status == "completed")
 
 
-def check(cloud, stored, repo, fetch, safe=(), now=None, file=FILE, sleep=time.sleep):
+def check(cloud, stored, repo, fetch, safe=(), now=None, file=FILE, sleep=time.sleep, tell=None):
     """Says the numbers, and raises Lost if a run is missing or if it could not be told. `stored` reads the store and gives
     ({run: (attempt, status)}, could): could(run) says whether the store would show that run at all; None means it shows every one.
-    safe: the errors of `stored` whose own words may be printed."""
+    safe: the errors of `stored` whose own words may be printed.
+    tell: given [(run, attempt)] of the runs that are proven missing (resend.py)."""
     since, allowed = accepted(cloud, file)
     try:
         runs = finished(repo, since, now or datetime.datetime.now(datetime.timezone.utc), patient(fetch, sleep))
@@ -136,6 +137,12 @@ def check(cloud, stored, repo, fetch, safe=(), now=None, file=FILE, sleep=time.s
     missing = [run["run"] for run in absent if run not in unseen and run not in waived]
     print(f"lost: runs at GitHub {len(runs)}, stored {len(runs) - len(absent)}, missing {len(missing)}"
           + (f", not seen {len(unseen)}" if could else "") + (f", accepted {len(waived)}" if waived else ""), flush=True)
+    if missing and tell:
+        try:
+            tell([(run["run"], run["attempt"]) for run in absent if run["run"] in missing])
+        except Exception as problem:
+            # The loss is said whatever happens here.
+            print(f"lost: the missing runs could not be passed on ({type(problem).__name__}).", flush=True)
     if missing:
         raise Lost(f"Events were lost. Finished runs of GitHub's that are not in the store: {', '.join(map(str, missing))}.")
 

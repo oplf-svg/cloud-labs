@@ -7,3 +7,6 @@ if [ -n "${CI:-}" ]; then
   shellcheck checks.sh mac/setup.sh mac/clouds.command
 fi
 python3 -m unittest discover --start-directory mac
+
+# The tests of what may ask GitHub to send a delivery again notice planted mistakes.
+python3 scripts/resend_wrong.py

@@ -38,6 +38,7 @@ from github_checks import check_environments, get
 
 import lost
 import once
+import resend
 
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live-gcp.json"
@@ -582,7 +583,8 @@ def morning(env, run, send, fetch, work, settings):
         if settings["image"] is None or settings["tearing_down"]:
             print("lost: there is no receiver, so nothing to check.")
             return
-        lost.check("gcp", lambda: (once.runs(google, project, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,))
+        lost.check("gcp", lambda: (once.runs(google, project, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
+                   tell=resend.teller(env) if settings["on"] else None)
 
     def as_main_says():
         check_image(settings["image"], env, run, work)

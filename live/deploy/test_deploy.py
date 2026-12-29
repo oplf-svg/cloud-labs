@@ -560,7 +560,7 @@ class Morning(unittest.TestCase):
 
     HOST = "https://ca-live.example.uksouth.azurecontainerapps.io"
 
-    def look(self, the_plan, fits, stored=(41,), address=HOST, fetch=None, event="schedule", prepare=None):
+    def look(self, the_plan, fits, stored=(41,), address=HOST, fetch=None, event="schedule", prepare=None, on=True, **env):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
 
         def send(method, url, headers=None, body=None):
@@ -576,10 +576,10 @@ class Morning(unittest.TestCase):
                 mock.patch.object(deploy.Azure, "address", lambda self: address), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
-                mock.patch.object(deploy, "read_settings", lambda: {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}}), \
+                mock.patch.object(deploy, "read_settings", lambda: {"on": on, "image": {"digest": DIGEST, "commit": COMMIT}}), \
                 mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")), \
                 mock.patch.object(deploy, "look_at_lost", lambda *a: print("lost: the job looked.")):
-            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name}, send=send,
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name} | env, send=send,
                                fetch=fetch or github((41, 1)), sleep=lambda _: None)
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
@@ -595,6 +595,13 @@ class Morning(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
         self.assertNotIn("What is live is what main says", out)
+
+    def test_a_lost_event_is_passed_on_only_while_resend_is_on(self):
+        today = self.look(plan(), "fits", stored=(42,))
+        self.assertEqual(today[2], "")
+        self.assertEqual(self.look(plan(), "fits", stored=(42,), RESEND="on"), (*today[:2], "missing=41:1\n"))
+        self.assertEqual(self.look(plan(), "fits", stored=(42,), RESEND="true"), today)
+        self.assertEqual(self.look(plan(), "fits", stored=(42,), RESEND="on", on=False)[2], "")
 
     def test_a_receiver_that_is_off_is_red(self):
         self.assertIn("Stopped. Whether events were lost could not be checked: the receiver is off the internet.\n", self.look(plan(), "fits", address=None)[1])
