@@ -146,7 +146,7 @@ class SomebodyElseSendsToo(Case):
 
     def test_it_is_not_judged_whatever_the_attack_and_not_tried_again(self):
         for attack in common.ATTACKS:
-            for first in (30, 70, 90):
+            for first in (30, 70, 90, 101):  # The last: when there is nothing more to send, only to look.
                 with self.subTest(attack=attack, first=first):
                     world, _, said = self.crowded(attack, first)
                     self.assertEqual(said, (UNJUDGED, ["crowded"]))
@@ -207,25 +207,44 @@ class SomebodyElseSendsToo(Case):
         self.assertEqual(said(there + [messages.stored(name, messages.FORGED[0])[0]]), (WON, ["forged_accepted"]))
 
     def test_a_receiver_that_hangs_or_breaks_is_no_crowd(self):
-        # Copies that hang are busy too, and then AWS refuses the rest with the same number.
-        for status in (0, 500, 502, 503):
-            for second in (72, 95, 110):
-                with self.subTest(status=status, second=second):
+        # Copies that hang are busy too, and then AWS refuses the rest with the same number. But then many get no answer, not one or
+        # two: a flood wakes copies up, and whoever meets one of those waits too long as well.
+        for status, seconds, result in ((0, (72,), UNJUDGED), (0, (72, 95), UNJUDGED), (0, (72, 95, 110), WON), (0, range(70, 111, 2), WON), (0, range(70, 111), WON),
+                                        (500, (70,), WON), (502, (95,), WON), (503, (110,), WON), (503, (69,), UNJUDGED)):
+            with self.subTest(status=status, seconds=seconds):
+                world = self.world()
+                ask, begun = world.ask, int(world.time)
+                world.ask = lambda *given, **more: (status, b"") if int(world.time) - begun in seconds else ask(*given, **more)
+                self.assertEqual(self.crowded("forged", world=world)[2][0], result)
+
+    def test_what_nobody_could_look_up_explains_nothing(self):
+        for name in ("get_function_concurrency", "get_alias"):
+            for seconds, result in (((90,), UNJUDGED), ((80, 85, 90), WON), (range(70, 111), WON)):
+                with self.subTest(name=name, seconds=seconds):
                     world = self.world()
-                    ask, begun = world.ask, int(world.time)
-                    world.ask = lambda *given, **more: (status, b"") if int(world.time) == begun + second else ask(*given, **more)
-                    self.assertEqual(self.crowded("forged", world=world)[2][0], WON)
+                    look, begun = getattr(world, name), int(world.time)
 
-    def test_copies_that_nobody_could_look_up_are_no_crowd(self):
-        world = self.world()
-        look, begun = world.get_function_concurrency, int(world.time)
+                    def sometimes(**given):
+                        if int(world.time) - begun in seconds:
+                            raise Refused("TooManyRequestsException")
+                        return look(**given)
+                    setattr(world, name, sometimes)
+                    self.assertEqual(self.crowded("forged", world=world)[2][0], result)
 
-        def sometimes(FunctionName):
-            if int(world.time) == begun + 90:
-                raise Refused("TooManyRequestsException")
-            return look(FunctionName)
-        world.get_function_concurrency = sometimes
-        self.assertEqual(self.crowded("forged", world=world)[2][0], WON)
+    def test_a_flood_does_not_hide_that_the_broken_version_still_answers(self):
+        # Busy copies answer 429 before anybody can see which version they run.
+        for first in (30, 60, 70):
+            with self.subTest(first=first):
+                self.assertEqual(self.crowded("broken", first, world=self.world(healer=False))[2], (WON, ["lost", "too_late"]))
+        world = self.world(healer=False)
+        begun, sleep = int(world.time), world.sleep
+
+        def back(seconds):
+            sleep(seconds)
+            if world.time >= begun + 100:
+                world.pointer = "7"
+        world.sleep = back
+        self.assertEqual(self.crowded("broken", 60, world=world)[2][0], WON)
 
     def test_it_opens_again_only_when_that_is_over(self):
         world, _, _ = self.crowded("record", 70, 600)

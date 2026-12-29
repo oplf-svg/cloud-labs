@@ -503,6 +503,108 @@ class TheSteps(unittest.TestCase):
         self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED], pretend.alarms), (1, [0] * 5, []), said)
         self.assertIn("Terraform failed.", said)
 
+    def nothing_came_back(self, code, said, pretend):
+        """Red, and neither now nor at the clock's next minutes does anything come back."""
+        pretend.tick()
+        self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED], pretend.alarms), (1, [0] * 5, []), said)
+
+    def test_a_stop_that_was_only_half_done_is_finished_by_a_deploy_that_refuses(self):
+        # That stop could not switch the reset off. The deploy must not wake it by giving the arena back.
+        def half_stopped():
+            pretend = Pretend()
+            pretend.copies |= {"arena-target": 0, "arena-door": 0}
+            return pretend
+
+        code, said, pretend = self.looked_then_applied(half_stopped, lambda pretend: setattr(pretend, "changed", set()))
+        self.nothing_came_back(code, said, pretend)
+        self.assertIn("not what was looked at", said)
+        code, said, pretend = self.looked_then_applied(half_stopped, lambda pretend: setattr(pretend, "calls", 10**6))
+        self.nothing_came_back(code, said, pretend)
+
+    def test_the_arena_stays_held_while_the_reset_cannot_be_switched_off(self):
+        def change(pretend):
+            pretend.stop_after, pretend.refused = "apply good.tfplan", {"arena-reset": 999}
+            stop = pretend.stop
+
+            def without_the_reset():
+                stop()
+                pretend.copies["arena-reset"] = 1
+            pretend.stop = without_the_reset
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), change)
+        self.assertEqual((code, pretend.copies["arena-target"], pretend.alarms), (1, 0, []), said)
+        self.assertNotIn("release", pretend.log)
+        self.assertEqual(pretend.state(), ("stuck", 1000 + deploy.HELD))
+        self.assertIn("Run the step stop now", said)
+
+    def test_copies_that_cannot_be_looked_up_after_a_failure_count_as_a_stop(self):
+        def fails(pretend):
+            answer, broken = pretend.answer, []
+
+            def half(step):
+                if step.startswith("apply"):
+                    pretend.copies["arena-target"] = 0
+                    broken.append(True)
+                    raise deploy.Stop("Terraform failed.")
+
+            def once(arguments):
+                if broken and arguments[1] == "get-function":
+                    broken.clear()
+                    raise AwsSays("ServiceException")
+                return answer(arguments)
+            pretend.after, pretend.answer = half, once
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), fails)
+        self.nothing_came_back(code, said, pretend)
+        self.assertIn("Terraform failed.", said)
+
+    def test_why_it_failed_is_said_also_if_the_switch_off_fails(self):
+        def fails(pretend):
+            pretend.refused = {"arena-door": 999}
+
+            def half(step):
+                if step.startswith("apply"):
+                    pretend.copies["arena-target"] = 0
+                    raise deploy.Stop("Terraform failed.")
+            pretend.after = half
+        code, said, _ = self.looked_then_applied(self.everything_changes(known=True), fails)
+        self.assertEqual(code, 1)
+        self.assertIn("Terraform failed.", said)
+        self.assertIn("NOT off: arena-door", said)
+
+    def test_a_deploy_that_is_cancelled_leaves_nothing_half_on(self):
+        pretend = self.everything_changes(known=True)()
+        _, _, output, _ = self.main("look", pretend)
+
+        def half(step):
+            if step.startswith("apply"):
+                pretend.copies["arena-target"] = 0
+                raise KeyboardInterrupt
+        pretend.after = half
+        with self.assertRaises(KeyboardInterrupt):
+            self.main("apply", pretend, FINGERPRINT=output.strip().removeprefix("fingerprint="))
+        self.nothing_came_back(1, "", pretend)
+
+    def test_a_stop_that_the_apply_wrote_over_is_seen_by_its_last_switch_off(self):
+        # The arena was off, and this deploy switches it on. A stop in the middle of that sets what is 0 already, and Terraform then
+        # writes over it. What is left of that stop is its last step: the receiver to 0 once more, 210 seconds later.
+        def make():
+            pretend = self.everything_changes(known=True)()
+            pretend.copies = dict.fromkeys(deploy.COPIES, 0)
+            return pretend
+
+        def change(pretend):
+            tick, seen = pretend.tick, []
+
+            def later(*_):
+                if "apply good.tfplan" in pretend.log:
+                    seen.append(True)
+                    if len(seen) == 21:
+                        pretend.copies["arena-target"] = 0
+                tick()
+            pretend.tick = later
+        code, said, pretend = self.looked_then_applied(make, change)
+        self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
+        self.assertIn("A stop always wins", said)
+
     def test_a_deploy_switches_a_stopped_arena_on_in_one_step_and_in_two(self):
         for known in (False, True):
             with self.subTest(one_step=known):

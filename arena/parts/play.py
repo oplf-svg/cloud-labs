@@ -108,16 +108,17 @@ class Play:
             self.strike()
 
     def crowded(self, status):
-        """1 if AWS refused this one because every copy was busy. It says 429 for that, which the receiver itself never says, and also if
-        there is no copy at all: so the copies are looked up at once."""
+        """1 if AWS refused this one because every copy was busy, 0 if not, None if nobody can say. AWS says 429 for that, which the receiver
+        itself never says, and also if there is no copy at all, and whatever version the copies run: so both are looked up at once."""
         if status != 429:
-            return 0
+            return None if status == 0 else 0
+        functions, target = self.world.functions, self.given["ARENA_TARGET"]
         try:
-            found = self.world.functions.get_function_concurrency(FunctionName=self.given["ARENA_TARGET"])
-            return int(found.get("ReservedConcurrentExecutions") == int(self.given["ARENA_COPIES"]))
+            return int(functions.get_function_concurrency(FunctionName=target).get("ReservedConcurrentExecutions") == int(self.given["ARENA_COPIES"])
+                       and functions.get_alias(FunctionName=target, Name=self.given["ARENA_ALIAS"])["FunctionVersion"] == self.given["ARENA_GOOD"])
         except Exception as problem:
             common.say("error", f"the copies could not be looked up ({type(problem).__name__})")
-            return 0  # Then it counts as any other refusal.
+            return None
 
     def strike(self):
         self.write("attack")

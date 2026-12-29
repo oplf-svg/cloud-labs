@@ -605,6 +605,16 @@ def stopped_meanwhile(aws, off):
     return [function for function in STOPPED if function not in off and standing(aws, function) == 0]
 
 
+def half_off(aws):
+    """Whether one is at 0 while another is on, or nobody can say. The reset must not get the arena like that. One that does not exist
+    yet is neither."""
+    try:
+        found = [copies for copies in (standing(aws, function) for function in STOPPED) if copies is not None]
+    except Exception:
+        return True
+    return 0 in found and any(found)
+
+
 def refuse_if_stopped(aws, off):
     stopped = stopped_meanwhile(aws, off)
     if stopped:
@@ -651,6 +661,17 @@ def a_stop_wins(aws, sleep, step):
     raise Stop(f"The arena was stopped while {step} ran, and it is off. A stop always wins.")
 
 
+def watch_for_a_stop(aws, sleep, step):
+    """A stop's last switch-off comes WAIT_FOR_THE_RUNNING after its first, so this looks a little longer than that."""
+    for _ in range(WAIT_FOR_THE_RUNNING // 10 + 3):
+        sleep(10)
+        found = [standing(aws, function) for function in STARTED]
+        if 0 in found:
+            a_stop_wins(aws, sleep, step)
+        if found != [COPIES[function] for function in STARTED]:
+            raise Stop("It is not on as it should be. Look at what changed it, and run this step again.")
+
+
 def calls(aws, function, seconds, moment):
     window = [time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(moment - seconds)), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(moment))]
     found = aws("cloudwatch", "get-metric-statistics", "--namespace", "AWS/Lambda", "--metric-name", "Invocations",
@@ -695,14 +716,7 @@ def start(aws, settings, sleep, clock):
         return
     # After the switch: an alarm that turns now finds the arena on, and stops it.
     rearm(aws)
-    # A stop's last switch-off comes WAIT_FOR_THE_RUNNING after its first, so this looks a little longer than that.
-    for _ in range(WAIT_FOR_THE_RUNNING // 10 + 3):
-        sleep(10)
-        found = [standing(aws, function) for function in STARTED]
-        if 0 in found:
-            a_stop_wins(aws, sleep, "start")
-        if found != [COPIES[function] for function in STARTED]:
-            raise Stop("It is not on as it should be. Look at what changed it, and run this step again.")
+    watch_for_a_stop(aws, sleep, "start")
 
 
 def room_for_the_copies(aws, plan):
@@ -825,28 +839,35 @@ def deploy(token, env, run, work, settings, sleep, clock):
         # A deploy switches on what a stop took off: the same wait as for a start.
         if any(standing(aws, function) == 0 for function in PUBLIC):
             quiet_enough(aws, settings, clock())
-        try:
-            looked.apply(off)
-        except Exception:
-            # Half of it may be on and half off. Given back like that, a reset that is on would bring the receiver back.
-            if zipped and stopped_meanwhile(aws, set()):
-                print("This deploy did not end well, and a part of the arena is off: so all of it goes off.", flush=True)
-                switch_off(aws, sleep)
-            raise
+        looked.apply(off)
         if zipped:
             # Everything is on now, so any 0 is a stop's. AWS may take a moment to say what the apply did.
             for _ in range(6):
                 if not stopped_meanwhile(aws, set()):
                     break
                 sleep(5)
-            # A stop that came during the apply has not reached what Terraform set after it. So off it all goes, before the arena
-            # is given back to the reset, which would bring the receiver back.
-            if stopped_meanwhile(aws, set()):
-                a_stop_wins(aws, sleep, "the deploy")
+            # A stop that came during the apply has not reached what Terraform set after it. This ends the deploy, and what follows
+            # below takes the rest off, before the reset gets the arena back.
+            refuse_if_stopped(aws, set())
             rearm(aws)
+            if off:
+                # What this deploy switched on was off, so a stop in the middle of the apply left no trace that Terraform did not
+                # write over. Its last switch-off still comes.
+                watch_for_a_stop(aws, sleep, "the deploy")
+    except BaseException as problem:  # Also one that was cancelled.
+        # First why, because what follows can fail too. Of what is no Stop only the kind, as it could quote a command.
+        print(f"This deploy did not end well: {problem if isinstance(problem, Stop) else type(problem).__name__}", flush=True)
+        if zipped and half_off(aws):
+            print("A part of the arena is off, or nobody can say: so all of it goes off.", flush=True)
+            switch_off(aws, sleep)
+        raise
     finally:
         # Also after a failure: the reset then puts back what stands, and tries it.
-        release(aws, held)
+        if held is not None and half_off(aws):
+            print("The arena stays held, for an hour at most: a part of it is off, and the reset, which is on, would bring the receiver back. "
+                  "Run the step stop now.", flush=True)
+        else:
+            release(aws, held)
     if zipped:
         wait_until_tried(aws, sleep)
 

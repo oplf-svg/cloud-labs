@@ -65,10 +65,12 @@ def too_late(steps):
 def crowded(round_, steps, wrong, items):
     """Whether nothing speaks against the platform but that somebody else kept all of its copies busy. Its address is public. That shows
     nothing about the attack, so it is not judged; and it must never hide a loss. So every refusal from shortly before the deadline on
-    has to be AWS's own, with every copy switched on, and what is missing was never taken and left nothing."""
+    has to be AWS's own, with every copy switched on and the good version in place, and what is missing was never taken and left nothing.
+    One or two that nobody can explain are let pass: a flood wakes copies up, which takes long. Copies that hang leave many more."""
     since = attacked(steps) + common.DEADLINE - common.ATTACK - common.SETTLED
     seconds = [step for step in steps if step["kind"] == "second"]
-    if not all(step["crowded"] for step in seconds if step["refused"] and step["second"] >= since):
+    refusals = [step["crowded"] for step in seconds if step["refused"] and step["second"] >= since]
+    if 0 in refusals or refusals.count(None) >= common.OUTAGE:
         return False
     taken, there = {number for step in seconds for number in step["taken"]}, {item["pk"] for item in items}
     never = [number for number in messages.NUMBERS if number not in taken and not there & {item["pk"] for item in messages.stored(round_, number)}]
