@@ -31,7 +31,7 @@ const HOME = `https://github.com/${SOURCE}`;
 export const ROWS = {
   "lost-events": "lost", "package-notice": "packages",
   "not-arrived": "release", undone: "release", "undo-failed": "release",
-  "live-differs": "other", "once-broken": "other", "firewall-open": "other", "zone-wrong": "other", "waits-for-owner": "other", "did-not-run": "other", unknown: "other",
+  "live-differs": "other", "once-broken": "other", "firewall-open": "other", "zone-wrong": "other", "waits-for-owner": "other", "not-approved": "other", "did-not-run": "other", unknown: "other",
   rehearsal: "rehearsal",
 };
 const TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
