@@ -364,6 +364,8 @@ class Issues:
 
     def __call__(self, method, path, content, wanted):
         self.calls.append((method, path.partition("?")[0], content))
+        if method == "GET" and path.startswith("/issues/"):
+            return copy.deepcopy(self.issues[int(path.split("/")[2])])
         if method == "GET":
             state = re.search(r"state=(open|closed)&", path)[1]
             return [copy.deepcopy(one) for one in reversed(self.issues.values()) if one["state"] == state]
@@ -534,25 +536,28 @@ HEAD = "b" * 40
 class Merges(unittest.TestCase):
     """Whatever is on main had the owner's yes to exactly that, or there is an issue."""
 
-    def look(self, reviews=(), pull=(), base=(), merged_by=AGENT, pulls=None, commits=("a" * 40,), before=0):
+    def look(self, reviews=(), pull=(), base=(), pulls=None, commits=("a" * 40,), before=0, parents=1, late=False):
         """One commit of main, from one pull request with these reviews: (who, state, of which commit)."""
         made = {"number": 7, "user": AGENT, "merged_at": ago(5), "merge_commit_sha": "a" * 40, "head": {"sha": HEAD},
                 "base": {"ref": "main", "repo": {"full_name": watch.REPO}} | dict(base)} | dict(pull)
         listed = [{"user": AGENT, "state": "COMMENTED", "commit_id": HEAD}] * before + [{"user": who, "state": state, "commit_id": sha} for who, state, sha in reviews]
 
+        asked = []
+
         def fetch(path):
             if "/commits?" in path:
                 self.assertIn(f"sha=main&per_page={watch.COMMITS}", path)
-                return [{"sha": sha} for sha in commits]
+                return [{"sha": sha, "parents": [{}] * parents} for sha in commits]
             if "/reviews?" in path:
                 page = int(path.rpartition("=")[2])
                 return listed[page * 100 - 100:page * 100]
-            if path.endswith("/pulls/7"):
-                return {"merged_by": merged_by}
             self.assertRegex(path, r"/commits/[0-9a-f]{40}/pulls\?per_page=100\Z")
-            return [made] if pulls is None else pulls
-        found = watch.merges(fetch, NOW)
+            asked.append(path)
+            return [] if late and len(asked) == 1 else [made] if pulls is None else pulls
+        self.slept = []
+        found = watch.merges(fetch, NOW, self.slept.append)
         watch.checked({"problems": found, "green": [], "looked": []})
+        self.since = [one["since"] for one in found]
         return [(one["kind"], one["job"], one["pull"]) for one in found]
 
     ALARM = [("not-approved", "a" * 12, 7)]
@@ -569,11 +574,31 @@ class Merges(unittest.TestCase):
                 self.assertEqual(self.look(reviews), self.ALARM)
         self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], before=1000), self.ALARM)
 
-    def test_one_that_the_owner_opened_has_to_be_merged_by_the_owner(self):
-        self.assertEqual(self.look(pull={"user": OWNER}, merged_by=OWNER), [])
-        for more in ({"pull": {"user": OWNER}}, {"pull": {"user": OWNER}, "merged_by": None}, {"merged_by": OWNER}, {"pull": {"user": None}, "merged_by": OWNER}):
-            with self.subTest(more=more):
-                self.assertEqual(self.look(**more), self.ALARM)
+    def test_one_that_the_owner_opened_needs_a_yes_too(self):
+        self.assertEqual(self.look(pull={"user": OWNER, "merged_by": OWNER}), self.ALARM)
+
+    def test_one_behind_others_is_found_and_says_when(self):
+        good, bad = [(OWNER, "APPROVED", HEAD)], "d" * 40
+        self.assertEqual(self.look(good, commits=("a" * 40, bad)), [("not-approved", bad[:12], 0)])
+        self.assertEqual(self.look(commits=("a" * 40, bad)), [*self.ALARM, ("not-approved", bad[:12], 0)])
+        self.assertEqual(self.since, [ago(5), ago(0)])
+
+    def test_the_second_pull_request_of_a_commit_counts(self):
+        made = {"number": 7, "merged_at": ago(5), "merge_commit_sha": "a" * 40, "head": {"sha": HEAD}, "base": {"ref": "main", "repo": {"full_name": watch.REPO}}}
+        self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], pulls=[made | {"head": {"sha": "c" * 40}}, made]), [])
+
+    def test_what_is_no_squash_is_an_alarm_whatever_it_names(self):
+        for parents in (0, 2, 3):
+            with self.subTest(parents=parents):
+                self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], parents=parents), self.ALARM)
+
+    def test_github_gets_a_moment_to_know_where_a_commit_came_from(self):
+        self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], late=True), [])
+        self.assertEqual(self.slept, [30])
+        self.look([(OWNER, "APPROVED", HEAD)])
+        self.assertEqual(self.slept, [])
+        self.look(pulls=[], commits=tuple(f"{n:040x}" for n in range(9)))
+        self.assertEqual(self.slept, [30])
 
     def test_a_commit_that_no_pull_request_brought(self):
         yes = [(OWNER, "APPROVED", HEAD)]
@@ -586,7 +611,7 @@ class Merges(unittest.TestCase):
             with self.subTest(commits=commits), self.assertRaises(watch.Stop):
                 self.look(commits=commits)
 
-    def test_it_is_told_once_and_only_a_person_ends_it(self):
+    def test_it_is_told_once_and_only_the_owner_ends_it(self):
         for pull in (7, 0):
             one = watch.problem("not-approved", "", "a" * 12, ago(5), pull=pull)
             issues = Issues()
@@ -594,13 +619,17 @@ class Merges(unittest.TestCase):
             (issue,) = issues.issues.values()
             self.assertEqual(issue["title"], f"{'Pull request 7' if pull else 'A commit'} went to main without your yes (aaaaaaaaaaaa)")
             self.assertIn(f"https://github.com/oplf-svg/cloud-labs/commit/{'a' * 12}\n", issue["body"])
-            self.assertIn("It stays open until a person closes it.", issue["body"])
+            self.assertIn("It stays open until the owner closes it.", issue["body"])
             # Still there when nothing is found any more, because the commit is no longer among the newest.
             told([], issues, looked=sorted(watch.ASKED), green=[["", ""], ["watch", "pull requests"]])
             self.assertEqual(issue["state"], "open")
-            issue |= {"state": "closed", "closed_at": ago(24 * 9)}
+            for number, who in enumerate((AGENT, {"login": APP}, None), 2):
+                list(issues.issues.values())[-1].update(state="closed", closed_at=ago(24 * 9), closed_by=who)
+                told([one], issues)
+                self.assertEqual(len(issues.issues), number)
+            list(issues.issues.values())[-1].update(state="closed", closed_at=ago(24 * 9), closed_by=OWNER)
             told([one], issues)
-            self.assertEqual(len(issues.issues), 1)
+            self.assertEqual(len(issues.issues), 4)
 
     def test_the_look_puts_them_before_all_others(self):
         alarm, other = watch.problem("not-approved", "", "a" * 12, ago(5)), watch.problem("did-not-run", "site", since=ago(5))

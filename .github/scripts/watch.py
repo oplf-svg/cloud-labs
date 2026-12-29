@@ -9,7 +9,7 @@ one strict form. The kind of a problem is decided by the fixed sentences that ou
 log is copied: an issue holds words of this file, names of workflows and jobs, and links to runs.
 
 An issue closes only when the same check ran again and is green, never because time has passed. One about a change that went to main
-without the owner's yes is never over by itself: a person closes it, and it is not opened again. One that a person closed is not
+without the owner's yes is never over by itself, and is opened again unless the owner closed it. One that a person closed is not
 opened again for the same run. Nothing reads comments: anybody could write one. An issue that somebody else opened is never read
 further than its author.
 """
@@ -297,40 +297,46 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
     return {"problems": found, "green": green, "looked": looked}
 
 
-def merges(fetch, now):
-    """The newest commits of main that the owner did not say yes to. There is no exception for software: none may merge by itself yet."""
+def merges(fetch, now, sleep=time.sleep):
+    """The newest commits of main that the owner did not say yes to. There is no exception: no software may merge by itself yet, and a
+    pull request that the owner opened needs the yes of somebody else, so that is worth a look, too. What is on main can also change
+    this very file. So it tells of a key that was used, and is no wall: the rules of main are."""
     base, found = f"/repos/{REPO}", []
+
+    def brought(sha):
+        """The pull requests whose merge this commit is."""
+        return [one for one in fetch(f"{base}/commits/{sha}/pulls?per_page=100") if one["merged_at"] and one["merge_commit_sha"] == sha and one["base"]["ref"] == "main"
+                and one["base"]["repo"]["full_name"] == REPO]
+
     # In the order of the branch, not by a date: whoever writes a commit can write any date.
-    commits = [one["sha"] for one in fetch(f"{base}/commits?sha=main&per_page={COMMITS}")]
+    commits = fetch(f"{base}/commits?sha=main&per_page={COMMITS}")
     if not commits:
         raise Stop("GitHub named no commit of main.")
-    for sha in commits:
-        if not re.fullmatch(r"[0-9a-f]{40}", sha):
-            raise Stop("GitHub named a commit that is none.")
-        pulls = [one for one in fetch(f"{base}/commits/{sha}/pulls?per_page=100") if one["merged_at"] and one["merge_commit_sha"] == sha and one["base"]["ref"] == "main"
-                 and one["base"]["repo"]["full_name"] == REPO]
-        if any(agreed(fetch, one) for one in pulls):
+    if not all(re.fullmatch(r"[0-9a-f]{40}", one["sha"]) for one in commits):
+        raise Stop("GitHub named a commit that is none.")
+    pulls = {one["sha"]: brought(one["sha"]) for one in commits}
+    if not all(pulls.values()):
+        sleep(30)  # GitHub may need a moment to know what a new commit came from.
+        pulls |= {sha: brought(sha) for sha, some in pulls.items() if not some}
+    for one in commits:
+        # A squash has one parent. What else somebody put together may hold more than the pull request that it names.
+        if len(one["parents"]) == 1 and any(agreed(fetch, pull) for pull in pulls[one["sha"]]):
             continue
-        pull = pulls[0] if pulls else None
+        pull = next(iter(pulls[one["sha"]]), None)
         # Without a pull request, only the commit itself says when it was, and it can say anything.
-        found.append(problem("not-approved", "", sha[:12], written(moment(pull["merged_at"]) if pull else now), pull=pull["number"] if pull else 0))
+        found.append(problem("not-approved", "", one["sha"][:12], written(moment(pull["merged_at"]) if pull else now), pull=pull["number"] if pull else 0))
     return found
 
 
 def agreed(fetch, pull):
-    """Whether the owner's last word about a merged pull request is a yes to exactly the commit that was merged. Nobody can approve their
-    own: one that the owner opened needs the owner to have merged it."""
+    """Whether the owner's last word about a merged pull request is a yes to exactly the commit that was merged."""
     said = []
     for page in range(1, PAGES + 1):
         some = fetch(f"/repos/{REPO}/pulls/{pull['number']}/reviews?per_page=100&page={page}")
         said += [one for one in some if (one["user"] or {}).get("login") == OWNER and one["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
         if len(some) < 100:
-            break
-    else:
-        return False  # More than anybody reads. A person looks.
-    if said and said[-1]["state"] == "APPROVED" and said[-1]["commit_id"] == pull["head"]["sha"]:
-        return True
-    return (pull["user"] or {}).get("login") == OWNER and (fetch(f"/repos/{REPO}/pulls/{pull['number']}")["merged_by"] or {}).get("login") == OWNER
+            return bool(said) and said[-1]["state"] == "APPROVED" and said[-1]["commit_id"] == pull["head"]["sha"]
+    return False  # More than anybody reads. A person looks.
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -452,17 +458,18 @@ def body(one, since, said):
         lines += ["", f"Runs, newest first{more}:", ""] + [f"- https://github.com/{REPO}/actions/runs/{run}" for run in one["runs"]]
     if "live-differs" in one["also"]:
         lines += ["", "Its daily check also says that live is not what `main` says. That may be this same wait, and is looked at again after it."]
-    end = "It stays open until a person closes it." if one["kind"] == "not-approved" else "It closes this issue when it finds that this is over."
+    end = "It stays open until the owner closes it." if one["kind"] == "not-approved" else "It closes this issue when it finds that this is over."
     return "\n".join(lines + ["", f"Written by `.github/scripts/watch.py`. {end}"]) + "\n"
 
 
 OVER = "\nClosed by `.github/scripts/watch.py`: this is over.\n"
 
 
-def told_already(one, closed, today):
+def told_already(one, closed, today, call):
     """The issue about this very run or commit was closed; or, if it is about neither, a person closed it today."""
     if one["kind"] == "not-approved":
-        return key(one) in closed
+        # Only the owner ends it. An App whose key was stolen may be able to close an issue, but then the next run opens another.
+        return any((call("GET", f"/issues/{issue['number']}", None, 200)["closed_by"] or {}).get("login") == OWNER for issue in closed.get(key(one), ()))
     if one["kind"] in ASKED or not one["runs"]:
         return any(str(issue["closed_at"])[:10] == today and OVER not in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
     return any(f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
@@ -495,7 +502,7 @@ def tell(found, call, app, now):
                 call("POST", f"/issues/{issue['number']}/comments", {"body": f"Still so on {today}: {title(one)}."}, 201)
             if text != issue["body"].replace("\r\n", "\n"):
                 call("PATCH", f"/issues/{issue['number']}", {"body": text}, 200)
-        elif one["young"] or (one["kind"], one["workflow"]) in folded or told_already(one, closed, today):
+        elif one["young"] or (one["kind"], one["workflow"]) in folded or told_already(one, closed, today, call):
             continue
         elif opened < NEW:
             made = call("POST", "/issues", {"title": title(one), "body": body(one, one["since"], today), "assignees": [OWNER]}, 201)
