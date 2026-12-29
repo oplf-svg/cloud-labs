@@ -237,6 +237,8 @@ class World:
         return 200, {}, b""
 
     # What a visitor gets.
+    missing = "public, max-age=0, must-revalidate"
+
     def ask(self, url, method="GET"):
         parts = urllib.parse.urlsplit(url)
         self.visits += 1
@@ -254,7 +256,7 @@ class World:
             return 200, headers(SAFE | {"Content-Type": kind, "Cache-Control": kept(name), "x-copy": self.cloud}), self.site[name]
         if name + "/index.html" in self.site:
             return 301, headers(SAFE | {"Location": parts.path + "/"}), b""
-        return 404, headers(SAFE | {"Content-Type": "text/html"}), self.site["404.html"]
+        return 404, headers(SAFE | {"Content-Type": "text/html", "Cache-Control": self.missing}), self.site["404.html"]
 
     # What GitHub says about the night run, and about the rules.
     def fetch(self, path):
@@ -485,6 +487,9 @@ class Deploy(unittest.TestCase):
         self.assertIn("--content-type text/html; charset=utf-8 --cache-control public, max-age=0, s-maxage=31536000, must-revalidate", puts["proof/index.html"])
         self.assertIn("--content-type text/css; charset=utf-8 --cache-control public, max-age=31536000, immutable", puts["_astro/Page.abc.css"])
         self.assertIn("--cache-control public, max-age=0,", puts["files.txt"])
+        # Nobody keeps the page of what does not exist: the front door would, for the year that the others say.
+        self.assertIn("--cache-control public, max-age=0, must-revalidate", puts["404.html"])
+        self.assertNotIn("s-maxage", puts["404.html"])
         verbs = [line.split()[2] for line in world.ran if line.startswith("terraform")]
         self.assertEqual(verbs, ["init", "show", "plan", "show", "apply", "show"])
         self.assertLess(max(i for i, line in enumerate(world.ran) if " apply " in line), min(i for i, line in enumerate(world.ran) if "put-object" in line))
@@ -946,6 +951,17 @@ class Deploy(unittest.TestCase):
             code, output = self.go("apply", world, self.looked("azure"))
             self.assertEqual(code, 1)
             self.assertIn(f"FAIL {line}", output)
+
+    def test_a_missing_script_must_not_be_kept_by_anybody(self):
+        for missing in (deploy.ALWAYS_ASK, deploy.KEEP, "public, max-age=60", ""):
+            world = World("azure")
+            world.missing = missing
+            code, output = self.go("apply", world, self.looked("azure"))
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL headers that protect visitors: not cache-control of a missing script, should be all\n", output)
+        world = World("azure")
+        world.ask = lambda url, method="GET", real=world.ask: (200, headers({"Cache-Control": deploy.NEVER_KEPT}), b"") if "/_astro/nowhere-" in url else real(url, method)
+        self.assertIn("FAIL headers that protect visitors: not cache-control of a missing script, should be all\n", self.go("apply", world, self.looked("azure"))[1])
 
     def test_waits_for_a_new_version_to_be_everywhere(self):
         world = World("azure")
