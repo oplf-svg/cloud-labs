@@ -1279,7 +1279,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
                     print("What is live is what main says.")
                 else:
                     with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                        output.write(f"fingerprint={mark}\n")
+                        # Not everything that a deploy sets can be seen here, so quiet.py decides what follows from `same`.
+                        output.write(f"fingerprint={mark}\nsame={1 if nothing_to_do is True else 0}\n")
     except (Stop, Unusable) as problem:
         print(f"Stopped. {problem}")
         return 1

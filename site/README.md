@@ -54,6 +54,8 @@ deploy, so there are few of them, and the budget alert is the last line.
    at the preview, the step that puts it on Google's live channel. A deploy stops unless it is the same run, the same
    plan, the same files and the same starting point that its look has shown. It also stops if the plan would delete or
    replace something, if there is a newer version on `main`, or if the last night run did not succeed.
+   A deploy that would certainly change nothing on its cloud is skipped, and nobody is asked. [quiet.py](deploy/quiet.py) says
+   when that is certain. A deploy that a person starts by hand is never skipped.
 5. It then asks for every address as a visitor would, and fails unless the bytes are those that were built, the security
    headers are there, no cookie is set, there is nothing to sign in to, and an address that does not exist gets a 404.
 
@@ -74,7 +76,8 @@ and writes nothing outside Azure. The dns stack makes the records ([dns/README.m
 copy's name in `DNS_COPIES` only once the copy answers for it, so the order is, each step approved by the owner:
 
 1. A deploy to Azure adds the name and prints `For DNS_PROOFS: {"_dnsauth.azure": {"type": "TXT", "content": "…"}}`. Azure
-   makes the TXT within about a minute; if it is later, the next deploy prints it.
+   makes the TXT within about a minute; if it is later, the next deploy prints it. When nothing else is to be deployed, a
+   person starts that one by hand, here and below.
 2. The owner adds that to `DNS_PROOFS` and applies the dns stack: the TXT `_dnsauth.azure.oplf.dev`. Soon: Azure checks less
    and less often, and gives up after about two days (`Failed`) if the TXT is not there.
 3. Azure sees the TXT and validates the name, usually within minutes, at times much later. Each deploy says how it stands;

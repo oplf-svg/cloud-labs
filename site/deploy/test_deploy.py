@@ -327,7 +327,9 @@ class Deploy(unittest.TestCase):
         self.assertLessEqual(output.count(UPLOAD_KEY), 1)
         if UPLOAD_KEY in output:
             self.assertIn(f"::add-mask::{UPLOAD_KEY}\n", output)
-        self.mark = written.removeprefix("fingerprint=").strip()
+        said = dict(line.split("=", 1) for line in written.splitlines())
+        self.mark, self.same = said.pop("fingerprint", ""), said.pop("same", "")
+        self.assertEqual(said, {})
         return code, output
 
     def looked(self, cloud, **options):
@@ -440,6 +442,10 @@ class Deploy(unittest.TestCase):
             code, output = look(cloud, [], FILES, **by_clock)
             self.assertEqual((code, self.mark), (0, ""), output)
             self.assertTrue(output.endswith("\nWhat is live is what main says.\n"), output)
+            # A push says so to quiet.py, with a mark all the same: the deploy may still be wanted.
+            code, output = look(cloud, [], FILES, GITHUB_EVENT_NAME="push")
+            self.assertEqual((code, self.same), (0, "1"), output)
+            self.assertRegex(self.mark, "^[0-9a-f]{64}$")
             for what, plan, live in (
                 ("create ", None, None),
                 (f"update {adjusted[cloud]['address']}", [adjusted[cloud]], FILES),
@@ -461,6 +467,7 @@ class Deploy(unittest.TestCase):
                         code, output = look(cloud, plan, live, **env)
                         self.assertEqual(code, 0, output)
                         self.assertRegex(self.mark, "^[0-9a-f]{64}$")
+                        self.assertEqual(self.same, "0", output)
                         self.assertNotIn("What is live", output)
 
     def test_does_what_was_looked_at_on_aws(self):
@@ -1020,7 +1027,7 @@ class Consistent(unittest.TestCase):
         # A deploy does only what its own look has shown, and the two never wait for an approval together.
         for cloud, needs in (("azure", "[look-azure, look-aws]"), ("aws", "[look-aws, deploy-azure]"), ("gcp", "[look-gcp, deploy-aws]")):
             # Each deploy reads its own look: deploy-aws runs even when deploy-azure was skipped.
-            self.assertIn(f"    if: ${{{{ !cancelled() && github.event_name != 'schedule' && needs.look-{cloud}.result == 'success' && needs.look-{cloud}.outputs.newer != 'true' }}}}\n    needs: {needs}\n", jobs[f"deploy-{cloud}"])
+            self.assertIn(f"    if: ${{{{ !cancelled() && github.event_name != 'schedule' && needs.look-{cloud}.result == 'success' && needs.look-{cloud}.outputs.changes != '0' && needs.look-{cloud}.outputs.newer != 'true' }}}}\n    needs: {needs}\n", jobs[f"deploy-{cloud}"])
             self.assertIn(f"      FINGERPRINT: ${{{{ needs.look-{cloud}.outputs.fingerprint }}}}\n", jobs[f"deploy-{cloud}"])
             # One deploy of each cloud at a time, never cancelled by the next one.
             self.assertIn(f"    concurrency:\n      group: site-deploy-{cloud}\n      cancel-in-progress: false\n", jobs[f"deploy-{cloud}"])
@@ -1032,9 +1039,11 @@ class Consistent(unittest.TestCase):
             # wait for an approval. The look may read runs, nothing more.
             look = jobs[f"look-{cloud}"]
             self.assertTrue(look.endswith("      - id: newer\n        run: python3 .github/scripts/superseded.py look\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n\n"), cloud)
-            self.assertIn("    outputs:\n      fingerprint: ${{ steps.look.outputs.fingerprint }}\n      newer: ${{ steps.newer.outputs.newer }}\n", look)
-            # Only that step holds GitHub's token: deploy.py look does not need it.
-            self.assertEqual(look.count("GITHUB_TOKEN"), 1, cloud)
+            self.assertIn("    outputs:\n      changes: ${{ steps.quiet.outputs.changes }}\n      fingerprint: ${{ steps.look.outputs.fingerprint }}\n      newer: ${{ steps.newer.outputs.newer }}\n", look)
+            # Before it, right after the look: whether the deploy would certainly change nothing.
+            self.assertIn(f"        run: python3 site/deploy/deploy.py look {cloud}\n      # Whether the deploy would certainly change nothing. Then it is skipped, and nobody is asked.\n      - id: quiet\n        run: python3 site/deploy/quiet.py {cloud}\n        env:\n          GITHUB_TOKEN: ${{{{ github.token }}}}\n          SAME: ${{{{ steps.look.outputs.same }}}}\n", look)
+            # Only these two steps hold GitHub's token: deploy.py look does not need it.
+            self.assertEqual(look.count("GITHUB_TOKEN"), 2, cloud)
             # Google's look signs in nowhere, so GitHub gives it no token for a cloud.
             self.assertIn("    permissions:\n      actions: read\n      contents: read\n" + ("" if cloud == "gcp" else "      id-token: write\n") + "    outputs:\n", look)
             self.assertNotRegex(look, "concurrency:")
