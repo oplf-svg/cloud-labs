@@ -721,6 +721,8 @@ def start(aws, settings, sleep, clock):
     than a stop takes, and if one of the copies is 0 again it takes everything off and ends red."""
     there = standing(aws, TARGET) is not None
     if there:
+        # A deploy may have switched it off for this.
+        nothing_else_reaches_it(aws)
         quiet_enough(aws, settings, clock())
     for function in STARTED:
         try:
@@ -883,8 +885,8 @@ def deploy(token, env, run, work, settings, sleep, clock):
         if zipped:
             copies = all_copies(aws, sleep)
             # If it was off before, off is where it goes back to: a stop that Terraform wrote over cannot be told from none.
-            # And where something more can call it than this stack says, it does not run.
-            if half_off(copies) or (applying and any(copies.values()) and (off or not only_as_said(aws))):
+            # And where something more can call it than this stack says, it does not run, whoever opened it.
+            if half_off(copies) or any(copies.values()) and (applying and off or not only_as_said(aws)):
                 print("The arena was off, or a part of it is, or something more can call it, or nobody can say: so all of it goes off.", flush=True)
                 switch_off(aws, sleep)
         raise

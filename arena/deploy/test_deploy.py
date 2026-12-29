@@ -613,6 +613,13 @@ class TheSteps(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.main("apply", pretend, FINGERPRINT=output.strip().removeprefix("fingerprint="))
         self.assertEqual([pretend.copies[name] for name in deploy.STOPPED], [0] * 5)
+        # A start does not bring it back.
+        code, said, _, _ = self.main("start", pretend)
+        self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
+        # And one that was open before a deploy goes off too, though nothing is applied.
+        code, said, pretend = self.looked_then_applied(self.everything_changes(known=True), lambda pretend: pretend.statements.update({"arena-door": [anybody]}))
+        self.assertEqual((code, [pretend.copies[name] for name in deploy.STOPPED]), (1, [0] * 5), said)
+        self.assertFalse([line for line in pretend.log if line.startswith("apply")], said)
 
     def test_a_stop_that_the_apply_wrote_over_is_seen_by_its_last_switch_off(self):
         # The arena was off, and this deploy switches it on. A stop in the middle of that sets what is 0 already, and Terraform then
