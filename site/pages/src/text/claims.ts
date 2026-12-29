@@ -440,9 +440,9 @@ export const CLAIMS = typeset<Claim[]>([
     id: "own-identity", doors: ["agents", "security", "leadership"], project: "cloud-labs", holds: "here",
     name: { en: "each agent under its own identity", es: "cada agente con su propia identidad", fr: "chaque agent sous sa propre identité" },
     claim: {
-      en: "An agent works under its own identity, which cannot approve its own work, merge what nobody approved, or change a rule.",
-      es: "Un agente trabaja con su propia identidad, que no puede aprobar su propio trabajo, fusionar lo que nadie aprobó ni cambiar una regla.",
-      fr: "Un agent travaille sous sa propre identité, qui ne peut ni approuver son propre travail, ni fusionner ce que personne n'a approuvé, ni changer une règle.",
+      en: "On GitHub, the agent that writes code has its own identity, which cannot approve its own work, merge what nobody approved, or change a rule. An approval that an agent gives on my instruction comes from my account and says so.",
+      es: "En GitHub, el agente que escribe código tiene su propia identidad, que no puede aprobar su propio trabajo, fusionar lo que nadie aprobó ni cambiar una regla. Una aprobación que un agente da por indicación mía viene de mi cuenta y lo dice.",
+      fr: "Sur GitHub, l'agent qui écrit le code a sa propre identité, qui ne peut ni approuver son propre travail, ni fusionner ce que personne n'a approuvé, ni changer une règle. Une approbation qu'un agent donne sur mon instruction vient de mon compte et l'indique.",
     },
     evidence: [],
   },

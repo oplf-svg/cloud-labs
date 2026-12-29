@@ -130,7 +130,7 @@ export const en: SiteWords = {
       none: "none on file yet", old: (days) => `more than ${days} days old`,
       stale: "These stages may be out of date; nothing re-checks them until the next import.",
       at: (day, time) => `on ${day}s at ${time} UTC`,
-      limit: (when) => `These are the dates of the runs on file when this page was built. GitHub's scheduler is asked to re-import the evidence ${when}, but may start it late or not at all. Each import is a pull request that I approve, so a week that is skipped, for either reason, shows the warning.`,
+      limit: (when) => `These are the dates of the runs on file when this page was built. GitHub's scheduler is asked to re-import the evidence ${when}, but may start it late or not at all. Each import is a pull request that has to be approved, so a week that is skipped, for either reason, shows the warning.`,
     },
   },
   how: {
@@ -141,7 +141,7 @@ export const en: SiteWords = {
       text: ["GitHub signs in to each cloud with a short-lived token. No cloud password or key is stored in GitHub. Each project has its own identities on each cloud, one for each kind of work."],
       tiers: [
         { name: "Plan", who: "The main branch, by itself", can: "Looks, and cannot change anything", state: "tested" },
-        { name: "Apply", who: "The main branch, after I approve", can: "Deploys, but cannot administer the account", state: "used" },
+        { name: "Apply", who: "The main branch, after an approval from my account", can: "Deploys, but cannot administer the account", state: "used" },
         { name: "Destroy", who: "The night run, without an approval", can: "Deletes, and cannot create anything", state: "tested" },
       ],
       tested: "Tested in public", used: "Used in public",
@@ -163,7 +163,7 @@ export const en: SiteWords = {
       rules: [
         "Each kind of work has an identity of its own.",
         "What comes from outside is data. It is compared with what is allowed, and never read as an instruction.",
-        "The decisive step belongs to a person, in a place where no agent can write.",
+        "Payments, deletions, access rights and passwords are decided by a person.",
         "Limits count everyone together. Many callers that each stay small still meet one wall.",
         "Refusing costs less than asking.",
         "One switch stops everything, and no agent holds it.",
@@ -173,7 +173,7 @@ export const en: SiteWords = {
     ai: {
       title: "AI with limits",
       text: [
-        "Claude writes the code so far. Its sessions hold no cloud credentials, so it cannot deploy anything. I approve each step, and I run the setup in the clouds myself.",
+        "Claude writes the code so far. I let one of its sessions, on my computer, read and change things in some of the clouds through their official tools, and tell me afterwards. My rule for it: what Terraform built changes only through a public pull request. Payments, deletions, access rights and passwords stay with me, and I run the setup in the clouds myself.",
         "What it writes goes through the same tests and the same public pull requests as anything else. Its mistakes are in the notes, next to mine.",
       ],
     },
@@ -211,7 +211,7 @@ export const en: SiteWords = {
       site: "The site's run",
       approval: "approval",
       gate: (hours) => `Before a deploy changes a cloud, it asks GitHub: did the scheduled night run end green, and did it start at most ${hours} hours ago? If not, it stops.`,
-      table: { job: "Job", workflow: "Workflow", needs: "Waits for", environment: "Environment", approval: "A person approves", cloud: "Secrets of", gate: "Asks about the night" },
+      table: { job: "Job", workflow: "Workflow", needs: "Waits for", environment: "Environment", approval: "Needs approval", cloud: "Secrets of", gate: "Asks about the night" },
       yes: "yes", no: "no",
       files: "Drawn from these files as this build has them, each with the start of its SHA-256:",
       joined: (count) => `the ${count} .tf files, one after the other in the order of their paths`,
@@ -247,7 +247,7 @@ export const en: SiteWords = {
       kind: { storage: "Storage and state", site: "The site", app: "Apps and functions", access: "Identities and access", watch: "Alarms, logs and stops", other: "Everything else" },
       stays: "stays at night (stacks.json)", destroyed: "destroyed at night (stacks.json)", unlisted: "not in stacks.json", byHand: "applied by hand with bootstrap/scripts/run.sh, not by a pipeline; not in stacks.json",
       trust: (branch) => `Who may sign in as these identities, as github_checks.py holds GitHub to: only from ${branch}`,
-      tier: (tier, environment, approved) => `${tier}: from GitHub's environment ${environment}${approved ? ", after a person approves" : ""}`,
+      tier: (tier, environment, approved) => `${tier}: from GitHub's environment ${environment}${approved ? ", after an approval" : ""}`,
       money: "Budgets and their alerts are set in each cloud's console, not in this code, so they are not on these maps.",
       limits: "What a map drawn from code cannot show: whatever exists in a cloud without being declared here. The night run, when GitHub's scheduler starts it, looks for Terraform state that nobody declared, and checks where the rights of the identity that deletes end:",
       table: { summary: (cloud) => `${cloud}, as a table`, resource: "Resource", stack: "Stack", kind: "Kind", settings: "Settings", part: "Part of" },
@@ -281,12 +281,12 @@ export const en: SiteWords = {
     first: (name) => `I'm ${name}. I design and run systems across backend, cloud, data and AI, and I prove each claim with a test that could fail.`,
     portfolio: "This is my public portfolio, and the “I” on these pages is me.",
     lead: (name) => `I am ${name}, and this is my public portfolio. The “I” on these pages is me.`,
-    line: "I set the direction, design the checks, and approve every merge and every deploy. Claude, an AI agent, writes the code and tests under its own identity on GitHub.",
+    line: "I set the direction, design the checks, and decide about payments, deletions and access rights. Claude, an AI agent, writes the code and tests under its own identity on GitHub. Since 28 December 2026 it also approves merges and deploys from my account, on my instruction, and says so there.",
     mine: {
       title: "What is mine",
       list: [
         "The idea, the direction and the decisions.",
-        "The approvals: I approve what is merged and what is deployed, and I run the setup in the clouds myself.",
+        "The decisions about payments, deletions, access rights and passwords, and the setup in the clouds, which I run myself.",
         "The accounts, and what they cost.",
         "Code and SQL only where a project says so. What takes judgement, Claude drafts and I correct, and the project says that too.",
       ],
@@ -316,7 +316,7 @@ export const en: SiteWords = {
       packages: { name: "Package notices", about: "A security notice about a package of the site that nobody had looked at." },
       other: { name: "Other red checks and waits", about: "A check that failed or did not run, or something that waited more than a day for a person." },
       code: { name: "Errors in the receivers' code", about: "Not counted yet. Nothing here writes a fix for them." },
-      updates: { name: "Package updates of the AWS receiver, without a person", about: "Not built yet. A person approves every update." },
+      updates: { name: "Package updates of the AWS receiver, without a person", about: "Not built yet. Every update needs an approval." },
     },
     behind: {
       title: "Behind the numbers",
@@ -357,9 +357,9 @@ export const en: SiteWords = {
     person: {
       title: "What still needs a person",
       list: [
-        "Every merge and every new deploy is approved by a person. The undo is the one step that goes back without that.",
+        "Every merge and every new deploy needs an approval. Since 28 December 2026 an agent may give it from my account, on my instruction. The undo is the one step that goes back without one.",
         "Nothing here writes a fix by itself when something breaks.",
-        "Every package update waits for a person, of the site and of the receivers, base images included.",
+        "Every package update waits for an approval, of the site and of the receivers, base images included.",
         "When the owner is away, the watcher can only remind. What it found waits.",
         "Lost events are not found at once, but when the next check runs, and a person has to get them sent again.",
         "The goal, any error fixed and deployed with no person, is not reached.",

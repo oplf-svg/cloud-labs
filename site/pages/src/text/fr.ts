@@ -130,7 +130,7 @@ export const fr: SiteWords = {
       none: "aucune exécution enregistrée pour l'instant", old: (days) => `vieux de plus de ${days} jours`,
       stale: "Ces étapes sont peut-être dépassées ; rien ne les contrôle à nouveau avant la prochaine importation.",
       at: (day, time) => `le ${day} à ${time} UTC`,
-      limit: (when) => `Ce sont les dates des exécutions enregistrées quand cette page a été construite. Le planificateur de GitHub est chargé de réimporter les preuves ${when}, mais peut démarrer en retard ou pas du tout. Chaque importation est une pull request que j'approuve : une semaine sautée, pour l'une ou l'autre raison, fait donc apparaître l'avertissement.`,
+      limit: (when) => `Ce sont les dates des exécutions enregistrées quand cette page a été construite. Le planificateur de GitHub est chargé de réimporter les preuves ${when}, mais peut démarrer en retard ou pas du tout. Chaque importation est une pull request qui doit être approuvée : une semaine sautée, pour l'une ou l'autre raison, fait donc apparaître l'avertissement.`,
     },
   },
   how: {
@@ -141,7 +141,7 @@ export const fr: SiteWords = {
       text: ["GitHub se connecte à chaque cloud avec un jeton de courte durée. Aucun mot de passe ni aucune clé de cloud n'est stocké dans GitHub. Chaque projet a ses propres identités sur chaque cloud, une par type de tâche."],
       tiers: [
         { name: "Plan", who: "La branche principale, d'elle-même", can: "Regarde, et ne peut rien changer", state: "tested" },
-        { name: "Apply", who: "La branche principale, après mon approbation", can: "Déploie, mais ne peut pas administrer le compte", state: "used" },
+        { name: "Apply", who: "La branche principale, après une approbation depuis mon compte", can: "Déploie, mais ne peut pas administrer le compte", state: "used" },
         { name: "Destroy", who: "L'exécution de nuit, sans approbation", can: "Supprime, et ne peut rien créer", state: "tested" },
       ],
       tested: "Testée en public", used: "Utilisée en public",
@@ -163,7 +163,7 @@ export const fr: SiteWords = {
       rules: [
         "Chaque type de tâche a sa propre identité.",
         "Ce qui vient de l'extérieur est une donnée. Elle est comparée à ce qui est permis, et jamais lue comme une instruction.",
-        "L'étape décisive revient à une personne, là où aucun agent ne peut écrire.",
+        "Les paiements, les suppressions, les droits d'accès et les mots de passe relèvent d'une personne.",
         "Les limites comptent tout le monde ensemble. Beaucoup de petites demandes rencontrent le même mur.",
         "Refuser coûte moins que demander.",
         "Un seul interrupteur arrête tout, et aucun agent ne le détient.",
@@ -173,7 +173,7 @@ export const fr: SiteWords = {
     ai: {
       title: "Une IA avec des limites",
       text: [
-        "Jusqu'ici, Claude a écrit le code. Ses sessions n'ont aucun identifiant de cloud : elles ne peuvent rien déployer. J'approuve chaque étape et je lance moi-même la mise en place dans les clouds.",
+        "Jusqu'ici, Claude a écrit le code. Je laisse une de ses sessions, sur mon ordinateur, consulter et modifier des choses dans certains clouds avec leurs outils officiels, et m'en rendre compte ensuite. Ma règle pour elle : ce que Terraform a créé ne change que par une pull request publique. Les paiements, les suppressions, les droits d'accès et les mots de passe restent de mon ressort, et je lance moi-même la mise en place dans les clouds.",
         "Ce que Claude écrit passe par les mêmes tests et les mêmes pull requests publiques que le reste. Ses erreurs sont dans les notes, à côté des miennes.",
       ],
     },
@@ -211,7 +211,7 @@ export const fr: SiteWords = {
       site: "L'exécution du site",
       approval: "approbation",
       gate: (hours) => `Avant qu'un déploiement change un cloud, il demande à GitHub : l'exécution de nuit programmée s'est-elle terminée au vert, et a-t-elle commencé il y a au plus ${hours} heures ? Sinon, il s'arrête.`,
-      table: { job: "Tâche", workflow: "Workflow", needs: "Attend", environment: "Environnement", approval: "Une personne approuve", cloud: "Secrets de", gate: "Demande pour la nuit" },
+      table: { job: "Tâche", workflow: "Workflow", needs: "Attend", environment: "Environnement", approval: "Demande une approbation", cloud: "Secrets de", gate: "Demande pour la nuit" },
       yes: "oui", no: "non",
       files: "Dessiné à partir de ces fichiers tels que cette version les a, chacun avec le début de son SHA-256 :",
       joined: (count) => `les ${count} fichiers .tf, l'un après l'autre dans l'ordre de leurs chemins`,
@@ -247,7 +247,7 @@ export const fr: SiteWords = {
       kind: { storage: "Stockage et état", site: "Le site", app: "Applications et fonctions", access: "Identités et accès", watch: "Alertes, journaux et arrêts", other: "Tout le reste" },
       stays: "reste la nuit (stacks.json)", destroyed: "détruit la nuit (stacks.json)", unlisted: "absent de stacks.json", byHand: "appliqué à la main avec bootstrap/scripts/run.sh, pas par un pipeline ; absent de stacks.json",
       trust: (branch) => `Qui peut se connecter sous ces identités, selon ce que github_checks.py impose à GitHub : seulement depuis ${branch}`,
-      tier: (tier, environment, approved) => `${tier} : depuis l'environnement ${environment} de GitHub${approved ? ", après l'approbation d'une personne" : ""}`,
+      tier: (tier, environment, approved) => `${tier} : depuis l'environnement ${environment} de GitHub${approved ? ", après une approbation" : ""}`,
       money: "Les budgets et leurs alertes sont réglés dans la console de chaque cloud, pas dans ce code : ils ne figurent donc pas sur ces cartes.",
       limits: "Ce qu'une carte tirée du code ne peut pas montrer : ce qui existe dans un cloud sans être déclaré ici. L'exécution de nuit, quand le planificateur de GitHub la lance, cherche un état Terraform que personne n'a déclaré, et contrôle où s'arrêtent les droits de l'identité qui supprime :",
       table: { summary: (cloud) => `${cloud}, en tableau`, resource: "Ressource", stack: "Stack", kind: "Type", settings: "Réglages", part: "Partie de" },
@@ -281,12 +281,12 @@ export const fr: SiteWords = {
     first: (name) => `Je suis ${name}. Je conçois et j'exploite des systèmes backend, cloud, données et IA, et je prouve chaque affirmation par un test qui pourrait échouer.`,
     portfolio: "Voici mon portfolio public, et le « je » de ces pages, c'est moi.",
     lead: (name) => `Je suis ${name}, et voici mon portfolio public. Le « je » de ces pages, c'est moi.`,
-    line: "Je fixe la direction, je conçois les contrôles et j'approuve chaque merge et chaque déploiement. Claude, un agent d'IA, écrit le code et les tests sous sa propre identité GitHub.",
+    line: "Je fixe la direction, je conçois les contrôles et je décide des paiements, des suppressions et des droits d'accès. Claude, un agent d'IA, écrit le code et les tests sous sa propre identité GitHub. Depuis le 28 décembre 2026, Claude approuve aussi les merges et les déploiements depuis mon compte, sur mon instruction, et l'y indique.",
     mine: {
       title: "Ma part",
       list: [
         "L'idée, la direction et les décisions.",
-        "Les approbations : j'approuve ce qui est fusionné et ce qui est déployé, et je lance moi-même la mise en place dans les clouds.",
+        "Les décisions sur les paiements, les suppressions, les droits d'accès et les mots de passe, et la mise en place dans les clouds, que je lance moi-même.",
         "Les comptes, et ce qu'ils coûtent.",
         "Du code et du SQL seulement là où un projet le dit. Ce qui demande du jugement, Claude en rédige une première version et je la corrige, et le projet le dit aussi.",
       ],
@@ -316,7 +316,7 @@ export const fr: SiteWords = {
       packages: { name: "Avis sur des paquets", about: "Un avis de sécurité sur un paquet du site que personne n'avait regardé." },
       other: { name: "Autres contrôles en rouge et attentes", about: "Un contrôle qui a échoué ou n'a pas tourné, ou quelque chose qui a attendu une personne plus d'un jour." },
       code: { name: "Erreurs dans le code des récepteurs", about: "Pas encore comptées. Rien ici n'écrit de correctif pour elles." },
-      updates: { name: "Mises à jour des paquets du récepteur sur AWS, sans personne", about: "Pas encore construit. Une personne approuve chaque mise à jour." },
+      updates: { name: "Mises à jour des paquets du récepteur sur AWS, sans personne", about: "Pas encore construit. Chaque mise à jour demande une approbation." },
     },
     behind: {
       title: "Derrière les chiffres",
@@ -357,9 +357,9 @@ export const fr: SiteWords = {
     person: {
       title: "Ce qui a encore besoin d'une personne",
       list: [
-        "Une personne approuve chaque fusion et chaque nouveau déploiement. Le retour en arrière est la seule étape qui revient sans cela.",
+        "Chaque fusion et chaque nouveau déploiement demandent une approbation. Depuis le 28 décembre 2026, un agent peut la donner depuis mon compte, sur mon instruction. Le retour en arrière est la seule étape qui revient sans elle.",
         "Rien ici n'écrit de correctif tout seul quand quelque chose casse.",
-        "Chaque mise à jour de paquets attend une personne, pour le site comme pour les récepteurs, images de base comprises.",
+        "Chaque mise à jour de paquets attend une approbation, pour le site comme pour les récepteurs, images de base comprises.",
         "Quand le propriétaire est absent, le veilleur ne peut que rappeler. Ce qu'il a trouvé attend.",
         "Les événements perdus ne sont pas trouvés tout de suite, mais quand tourne le contrôle suivant, et une personne doit les faire renvoyer.",
         "Le but, que toute erreur soit corrigée et déployée sans personne, n'est pas atteint.",
