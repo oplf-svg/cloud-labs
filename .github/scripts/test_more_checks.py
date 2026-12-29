@@ -8,7 +8,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 
 class MoreChecks(unittest.TestCase):
-    def go(self, files):
+    def go(self, files, *words):
         with tempfile.TemporaryDirectory() as folder:
             script = pathlib.Path(folder, ".github/scripts/more_checks.sh")
             script.parent.mkdir(parents=True)
@@ -17,12 +17,28 @@ class MoreChecks(unittest.TestCase):
                 path = pathlib.Path(folder, name)
                 path.parent.mkdir(exist_ok=True)
                 path.symlink_to(text[2:]) if text.startswith("->") else path.write_text(text)
-            done = subprocess.run(["bash", str(script)], cwd="/", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            done = subprocess.run(["bash", str(script), *words], cwd="/", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             return done.returncode, done.stdout
 
     def test_runs_the_checks_of_every_folder(self):
         files = {"a/checks.sh": "echo one\n", "b/checks.sh": "echo two\n", "c/other.sh": "exit 1\n"}
         self.assertEqual(self.go(files), (0, "== a/checks.sh\none\n== b/checks.sh\ntwo\n2 folder(s) checked\n"))
+
+    def test_the_parts_together_are_all_of_them(self):
+        names = ("a", "arena", "arena-two", "live", "site", "sites")
+        files = {f"{name}/checks.sh": f"echo {name}\n" for name in names}
+        ran = {part: [line[3:-10] for line in self.go(files, part)[1].splitlines() if line.startswith("== ")] for part in ("arena", "site", "others")}
+        self.assertEqual(ran, {"arena": ["arena"], "site": ["site"], "others": ["a", "arena-two", "live", "sites"]})
+        for part in ran:
+            self.assertEqual(self.go(files, part)[0], 0)
+            self.assertEqual(self.go(files | {"HOLD": "Waits.\n"}, part)[0], 1)
+            self.assertEqual(self.go({name: "exit 3\n" for name in files}, part)[0], 3)
+
+    def test_a_part_that_finds_nothing_or_does_not_exist_is_red(self):
+        for part in ("arena", "site", "others"):
+            self.assertEqual(self.go({"a/other.sh": "x"}, part), (1, "0 folder(s) checked\nNothing was checked.\n"))
+        for part in ("sit", "a", "*", "arena site"):
+            self.assertEqual(self.go({"a/checks.sh": "echo one\n"}, part), (2, "No such part.\n"))
 
     def test_one_that_fails_makes_it_red(self):
         code, output = self.go({"a/checks.sh": "echo one; exit 3\n", "b/checks.sh": "echo two\n"})
