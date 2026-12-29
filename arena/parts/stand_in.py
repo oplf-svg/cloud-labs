@@ -255,7 +255,8 @@ class World:
                 rows[key] = copy.deepcopy(looks["known"][key])
             self.note("Restored", len(damaged))
         looks["known"] |= copy.deepcopy({key: item for key, item in rows.items() if key not in looks["known"]})
-        self.dynamo.tables["arena-copy"] = copy.deepcopy(looks["known"])
+        # Each record is shared, not copied again every second: a write puts a new one in its place and never changes the one that is there.
+        self.dynamo.tables["arena-copy"] = dict(looks["known"])
 
     def repair(self, looks, status):
         if not looks["down"]:
