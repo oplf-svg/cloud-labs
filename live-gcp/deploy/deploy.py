@@ -102,10 +102,12 @@ class Refused(Stop):
 def harmless(text):
     """What a tool said about an error: the words before any detail, codes and statuses. Nothing that could be an id or a name."""
     text = re.sub(r"\x1b\[[0-9;]*m", "", text)
-    words = dict.fromkeys(found.strip(" ,") for found in re.findall(r"(?:Error|Reason): ((?:[A-Za-z][A-Za-z'-]*,? ?){1,12})", text))
-    codes = dict.fromkeys(re.findall(r"\b[A-Z][A-Z_]{5,40}\b", text))
+    words = dict.fromkeys(found.strip(" ,") for found in re.findall(r"Error: ((?:[A-Za-z][A-Za-z'-]*,? ?){1,10})", text))
+    flat = re.sub(r"[\s│╷╵]+", " ", text)  # Terraform breaks a long line.
+    status = "CANCELLED|UNKNOWN|INVALID_ARGUMENT|DEADLINE_EXCEEDED|NOT_FOUND|ALREADY_EXISTS|PERMISSION_DENIED|UNAUTHENTICATED|RESOURCE_EXHAUSTED|FAILED_PRECONDITION|ABORTED|OUT_OF_RANGE|UNIMPLEMENTED|INTERNAL|UNAVAILABLE|DATA_LOSS"
+    codes = dict.fromkeys(one or other for one, other in re.findall(rf'"reason": ?"([A-Z][A-Z_]{{5,40}})"|\b({status})\b', flat))
     codes |= dict.fromkeys(f"HTTP {status}" for status in re.findall(r"(?:Error |code[:=] ?|HTTP )([1-5][0-9]{2})\b", text))
-    return [line[:200] for line in (*list(words)[:4], ", ".join(list(codes)[:8])) if line]
+    return [line[:160] for line in (*list(words)[:4], ", ".join(list(codes)[:8])) if line]
 
 
 def call(run, command, env, **options):
