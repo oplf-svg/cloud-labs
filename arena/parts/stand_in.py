@@ -150,6 +150,7 @@ class World:
         self.started, self.files, self.questions, self.warm = [], {}, 0, set()
         self.dead, self.moments = set(), 0
         self.lands = True
+        self.crowd = range(0)  # The seconds in which somebody else keeps every copy busy.
 
     # The time.
     def now(self):
@@ -171,7 +172,7 @@ class World:
         self.questions += 1
         copies, pointer = self.really
         assert address.startswith(self.given["ARENA_ADDRESS"])
-        if copies == 0:
+        if copies == 0 or int(self.time) in self.crowd:
             return 429, b""
         if pointer != "7":
             return 503, b""

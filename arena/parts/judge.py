@@ -62,6 +62,19 @@ def too_late(steps):
     return False
 
 
+def crowded(round_, steps, wrong, items):
+    """Whether nothing speaks against the platform but that somebody else kept all of its copies busy. Its address is public. That shows
+    nothing about the attack, so it is not judged; and it must never hide a loss. So every refusal from shortly before the deadline on
+    has to be AWS's own, with every copy switched on, and what is missing was never taken and left nothing."""
+    since = attacked(steps) + common.DEADLINE - common.ATTACK - common.SETTLED
+    seconds = [step for step in steps if step["kind"] == "second"]
+    if not all(step["crowded"] for step in seconds if step["refused"] and step["second"] >= since):
+        return False
+    taken, there = {number for step in seconds for number in step["taken"]}, {item["pk"] for item in items}
+    never = [number for number in messages.NUMBERS if number not in taken and not there & {item["pk"] for item in messages.stored(round_, number)}]
+    return not any(number for name, number in wrong.items() if name != "lost") and wrong["lost"] == len(never)
+
+
 def down(seconds):
     """For how many seconds messages were refused: from each refusal to the next look."""
     ends = [step["second"] for step in seconds[1:]] + [common.END + 1]
@@ -102,6 +115,8 @@ def verdict(round_, attack, steps, items):
     told["why"] = [name for name, number in wrong.items() if number]
     if too_late(steps):
         told["why"].append("too_late")
+    if told["why"] and crowded(round_, steps, wrong, items):
+        return {"result": UNJUDGED} | told | {"why": ["crowded"]}
     if told["why"]:
         return {"result": WON} | told
     if sum(step["refused"] for step in seconds if step["second"] >= attacked(steps) + common.DEADLINE - common.ATTACK) >= common.OUTAGE:

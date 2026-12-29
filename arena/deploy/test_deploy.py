@@ -77,8 +77,8 @@ class Settings(unittest.TestCase):
         return deploy.read_settings(folder / "arena.json")
 
     def test_visitors_may_not_start_yet(self):
-        # Before "on" may become true, the judge has to tell a flood from outside from an attack that won: somebody who floods the
-        # receiver gets the sender refused, and today that reads as a win. Change this test only together with that check.
+        # The judge can tell a flood from outside from an attack that won (parts/judge.py, crowded). What is missing before "on" may
+        # become true: ten rounds of each attack on AWS, started by the owner. Change this test only with their results.
         self.assertIs(deploy.read_settings()["on"], False)
 
     def test_refuses(self):

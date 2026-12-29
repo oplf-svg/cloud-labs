@@ -17,6 +17,11 @@ The attacks: switch the server off, release a broken version, change a stored re
 third, and never the first. One refused message is no outage: it takes three in a row, which is also when the healer begins. A forged
 message that is accepted has won, whatever else went wrong.
 
+**Somebody else sends too.** The receiver's address is public, so anybody can keep all of its copies busy, and then AWS refuses the round's
+messages. That is not judged ("crowded"), and it hides no loss: every refusal from ten seconds before the deadline on has to be AWS's
+own 429 with every copy switched on, and nothing that was taken may be missing or wrong. Copies that hang also lead to 429s; then some
+requests get no answer at all, and one of those is enough for a loss. Somebody who floods can so keep a round from being judged, but cannot win it that way.
+
 **Who may do what, and when.** A round is starting, running, judging, resetting. Each part takes it from the one before with one conditional
 write, for a fixed time, and AWS ends the part before that time is over. So a part that AWS starts twice, or late, does nothing. The result
 goes first to a file that nobody can write over, and the table says what the file says.

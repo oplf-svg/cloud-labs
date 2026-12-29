@@ -85,14 +85,14 @@ class Play:
         while self.due * 2 <= min(second, common.LAST_MESSAGE):
             self.waiting.extend([self.due] * (10 if self.attack == "ten" else 1))
             self.due += 1
-        taken, refused, came = [], 0, self.world.now()
+        taken, refused, crowded, came = [], 0, 0, self.world.now()
         # The oldest first. As long as that one is not taken, no other is tried: so an outage costs one request a second, and not one
         # for each message that waits.
         while self.waiting and len(taken) < MOST_A_SECOND and self.requests < common.MOST_REQUESTS and self.world.now() - came < 1:
             number = self.waiting[0]
             sent = messages.body(self.round, number)
-            if self.send(number, sent, messages.sign(self.secret, sent)) not in (200, 202):
-                refused = 1
+            if (status := self.send(number, sent, messages.sign(self.secret, sent))) not in (200, 202):
+                refused, crowded = 1, self.crowded(status)
                 break
             self.waiting.popleft()
             taken.append(number)
@@ -100,11 +100,24 @@ class Play:
         if not taken and not refused and self.requests < common.MOST_REQUESTS:
             # Nothing to send: then it asks for the page, so that every second is looked at, those after the last message too.
             self.requests += 1
-            refused = int(self.world.ask("GET", f"{self.given['ARENA_ADDRESS']}/live.json")[0] != 200)
-        self.write("second", second=second, taken=taken, refused=refused, waiting=len(self.waiting))
+            status = self.world.ask("GET", f"{self.given['ARENA_ADDRESS']}/live.json")[0]
+            refused, crowded = int(status != 200), self.crowded(status)
+        self.write("second", second=second, taken=taken, refused=refused, crowded=crowded, waiting=len(self.waiting))
         if second >= common.ATTACK and not self.struck:
             self.struck = True
             self.strike()
+
+    def crowded(self, status):
+        """1 if AWS refused this one because every copy was busy. It says 429 for that, which the receiver itself never says, and also if
+        there is no copy at all: so the copies are looked up at once."""
+        if status != 429:
+            return 0
+        try:
+            found = self.world.functions.get_function_concurrency(FunctionName=self.given["ARENA_TARGET"])
+            return int(found.get("ReservedConcurrentExecutions") == int(self.given["ARENA_COPIES"]))
+        except Exception as problem:
+            common.say("error", f"the copies could not be looked up ({type(problem).__name__})")
+            return 0  # Then it counts as any other refusal.
 
     def strike(self):
         self.write("attack")
