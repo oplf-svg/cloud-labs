@@ -918,13 +918,12 @@ def look_at_lost(azure):
 
 
 def count_before_a_deploy(azure):
-    """The claim once in the look before a deploy: said, and never a reason to stop. The job's red does not say why: it counted a
-    mismatch, or it found no run (an empty or restored database; before the first deploy there is no job at all), or the job itself
-    is broken. A stop here would block the deploy that repairs it. The morning's look is red all the same."""
+    """The claim once in the look before a deploy: red stops it (once.py), but for a job that is not there or has no run that
+    ended. That is how it is before the first deploy, which nothing else could get past."""
     try:
         look_at_once(azure)
-    except once.Broken as problem:
-        print(f"once: red, which does not stop a deploy: {problem}")
+    except once.NotYet as problem:
+        print(f"once: nothing can have been counted yet, so this does not stop the deploy. {problem}")
 
 
 def register(azure, sleep):
@@ -1043,7 +1042,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if "rehearsal" in settings and not can_go_back:
                 raise Stop("The undo could not go back, so there is nothing to rehearse.")
             if args.step == "look":
-                # The claim once, as the job in Azure counted it. It stops no deploy.
+                # The claim once, as the job in Azure counted it: red if its newest run failed or is too old.
                 count_before_a_deploy(azure)
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

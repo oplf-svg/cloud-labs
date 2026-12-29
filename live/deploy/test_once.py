@@ -71,7 +71,7 @@ class Once(unittest.TestCase):
 
     def test_a_count_that_did_not_hold_is_red(self):
         out, broken = checked(Pretended([ran("Succeeded", "2026-12-07T07:08:02Z"), ran("Failed", "2026-12-08T07:08:02Z")]))
-        self.assertEqual(broken, "once was not counted, or does not hold: the job's newest run says Failed. It fails on a mismatch and where it found no run. Its log in Azure says which.")
+        self.assertEqual(broken, "once was not counted, or does not hold: the job's newest run says Failed. It fails on a mismatch and where it found no run. Its log in Azure says which. After an empty or restored database: once the first run has arrived, start job-live-once by hand (Azure portal, Run now), or wait for its run at 07:08 UTC.")
         self.assertIn("2026-12-08 07:08 UTC: Failed", out)
 
     def test_a_run_that_has_not_ended_is_not_looked_at_yet(self):
@@ -211,26 +211,41 @@ class Morning(unittest.TestCase):
 
 
 class BeforeADeploy(unittest.TestCase):
-    """The job's red does not say why, and on an empty database it fails. So it stops no deploy: the repair must get through."""
+    """A failed or old count stops the deploy. Only a count that cannot exist yet, as in a first deploy, does not."""
 
-    def test_whatever_the_job_says_the_deploy_goes_on(self):
-        for name, made in (("no job", dict(job=False)), ("no run of it", dict()), ("a job that failed", dict(runs=[ran("Failed", "2026-12-08T07:08:02Z")])),
-                           ("an old count", dict(runs=[ran("Succeeded", "2026-12-01T07:08:02Z")]))):
-            with self.subTest(name):
-                azure, out = Pretended(**made), io.StringIO()
-                settings = {"on": True, "image": {"digest": test_deploy.DIGEST, "commit": test_deploy.COMMIT}}
-                with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
-                        mock.patch.object(deploy, "prepare", lambda *a, **k: (azure, None, {"resource_changes": []}, "f" * 64)), \
-                        mock.patch.object(deploy, "read_settings", lambda: settings), \
-                        mock.patch.object(deploy, "say_way_back", lambda *a: False), \
-                        mock.patch.object(deploy, "check_image", lambda *a: None), \
-                        mock.patch.object(once.datetime, "datetime", Fixed):
-                    env = test_deploy.ENV | {"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": output.name}
-                    code = deploy.main(["look"], env=env, send=World().send, fetch=lambda path: None)
-                    written = pathlib.Path(output.name).read_text()
-                self.assertEqual((code, written), (0, f"fingerprint={'f' * 64}\n"), out.getvalue())
-                self.assertRegex(out.getvalue(), r"(?m)^once: red, which does not stop a deploy: once was not counted")
-                self.assertNotIn("Stopped", out.getvalue())
+    def look(self, **made):
+        azure, out = Pretended(**made), io.StringIO()
+        settings = {"on": True, "image": {"digest": test_deploy.DIGEST, "commit": test_deploy.COMMIT}}
+        with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (azure, None, {"resource_changes": []}, "f" * 64)), \
+                mock.patch.object(deploy, "read_settings", lambda: settings), \
+                mock.patch.object(deploy, "say_way_back", lambda *a: False), \
+                mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(once.datetime, "datetime", Fixed):
+            env = test_deploy.ENV | {"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": output.name}
+            code = deploy.main(["look"], env=env, send=World().send, fetch=lambda path: None)
+            written = pathlib.Path(output.name).read_text()
+        return code, out.getvalue(), written
+
+    def test_a_failed_count_stops_the_deploy_and_says_the_way_out(self):
+        code, out, written = self.look(runs=[ran("Failed", "2026-12-08T07:08:02Z")])
+        self.assertEqual((code, written), (1, ""), out)
+        self.assertIn("Stopped. once was not counted, or does not hold: the job's newest run says Failed.", out)
+        self.assertIn("once the first run has arrived, start job-live-once by hand (Azure portal, Run now), or wait for its run at 07:08 UTC.", out)
+
+    def test_an_old_count_stops_the_deploy(self):
+        code, out, written = self.look(runs=[ran("Succeeded", "2026-12-01T07:08:02Z")])
+        self.assertEqual((code, written), (1, ""), out)
+        self.assertIn("Stopped. once was not counted: the newest run of the job is older than 26 hours.", out)
+
+    def test_a_count_that_cannot_exist_yet_does_not(self):
+        for why, made in (("there is no job job-live-once.", dict(job=False)), ("the job has no run that ended.", dict()),
+                          ("the job has no run that ended.", dict(runs=[ran("Running", "2026-12-08T07:20:00Z")]))):
+            with self.subTest(why):
+                code, out, written = self.look(**made)
+                self.assertEqual((code, written), (0, f"fingerprint={'f' * 64}\n"), out)
+                self.assertIn(f"once: nothing can have been counted yet, so this does not stop the deploy. once was not counted: {why}\n", out)
+                self.assertNotIn("Stopped", out)
 
 
 class Fixed(datetime.datetime):

@@ -89,9 +89,10 @@ newest one that ended did not succeed, or is older than 26 hours, and also when 
 (what nobody counted does not pass as held). The three numbers stay in Azure's log, which the look's
 identity may not read; the job runs for seconds a day, so it costs nothing worth counting.
 
-**In the look before a deploy it stops nothing.** The look cannot tell an empty or restored database from a mismatch or a
-broken job, and before the first deploy there is no job. So it says `once: red, which does not stop a deploy` and goes on: a
-first deploy, a rebuild after a loss and a repair stay possible. The morning's look is red.
+**The look before a deploy stops for this too**, also on a failed job, because it cannot tell a mismatch from a count of an
+empty database. After an empty or restored database: wait until the first run has arrived (`/live.json` shows it), then in the
+portal `job-live-once` → Run now, or wait for its run at 07:08 UTC; then run the deploy again. Only where nothing can have been
+counted yet, with no job or no run of it that ended, the look says so and goes on, so a first deploy stays possible.
 
 Each morning's look also asks what `once` cannot see: a delivery that never got into the database
 ([lost.py](../bootstrap/scripts/lost.py)). It takes from GitHub's public API every run of cloud-labs that finished in the last 30 days
