@@ -299,8 +299,8 @@ resource "aws_iam_role_policy" "arena" {
         # And the second: to run the function through its address, and in no other way. AWS lists this condition for AddPermission
         # in one table and leaves it out in another (Service Authorization Reference). So it holds where AWS tells it, and where
         # AWS does not, the request is let through: refused, the first deploy would stop halfway, with an address that no deploy
-        # may make again. What each permission then says is held by deploy.py, which reads every one back. The kind of sign-in,
-        # where a request names one, is none here too.
+        # may make again. So this right alone does not keep a permission to the address: deploy.py reads every one before and
+        # after it applies, and switches the arena off where one says more. The kind of sign-in, where a request names one, is none.
         Sid      = "OnlyThroughThePublicAddresses"
         Effect   = "Allow"
         Action   = ["lambda:AddPermission"]
