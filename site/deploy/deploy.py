@@ -206,6 +206,11 @@ def look_like_visitors(host, files, ask, writes="refused"):
         # How long a browser may keep it: an old page could still name what is gone, or hold what was taken back.
         if not kept_as_it_may_be(name, (headers.get("cache-control") or "").lower()):
             weak.add("cache-control")
+    # Nor may anybody keep the answer that a script is not there: it may only not be there yet.
+    status, headers, _ = ask(f"{base}/_astro/nowhere-{os.urandom(6).hex()}.js")
+    said = (headers.get("cache-control") or "").lower()
+    if status != 404 or "max-age=0" not in said or "s-maxage" in said:
+        weak.add("cache-control of a missing script")
     yield f"{len(pages)} addresses with the bytes that were built", "all", "all" if not wrong else f"not {', '.join(wrong[:5])}"
     yield "each with its own type", "all", "all" if not kinds else f"not {', '.join(kinds[:5])}"
     yield "headers that protect visitors", "all", "all" if not weak else f"not {', '.join(sorted(weak))}"
@@ -216,9 +221,6 @@ def look_like_visitors(host, files, ask, writes="refused"):
 
     status, _, body = ask(f"{base}/nowhere-{os.urandom(6).hex()}/")
     yield "an address that does not exist", "404 and its page", "404 and its page" if (status, body) == (404, files["404.html"]) else f"HTTP {status}"
-    status, headers, _ = ask(f"{base}/_astro/nowhere-{os.urandom(6).hex()}.js")
-    said = (headers.get("cache-control") or "").lower()
-    yield "a script that does not exist", "404, kept by nobody", "404, kept by nobody" if status == 404 and "max-age=0" in said and "s-maxage" not in said else f"HTTP {status}, {said or 'no cache-control'}"
     folder = next((address for address in pages if address.endswith("/") and address != "/"), None)
     if folder:
         status, headers, _ = ask(base + folder[:-1])

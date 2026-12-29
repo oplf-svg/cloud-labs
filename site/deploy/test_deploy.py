@@ -958,10 +958,10 @@ class Deploy(unittest.TestCase):
             world.missing = missing
             code, output = self.go("apply", world, self.looked("azure"))
             self.assertEqual(code, 1)
-            self.assertIn(f"FAIL a script that does not exist: HTTP 404, {missing or 'no cache-control'}, should be 404, kept by nobody\n", output)
+            self.assertIn("FAIL headers that protect visitors: not cache-control of a missing script, should be all\n", output)
         world = World("azure")
         world.ask = lambda url, method="GET", real=world.ask: (200, headers({"Cache-Control": deploy.NEVER_KEPT}), b"") if "/_astro/nowhere-" in url else real(url, method)
-        self.assertIn("FAIL a script that does not exist: HTTP 200", self.go("apply", world, self.looked("azure"))[1])
+        self.assertIn("FAIL headers that protect visitors: not cache-control of a missing script, should be all\n", self.go("apply", world, self.looked("azure"))[1])
 
     def test_waits_for_a_new_version_to_be_everywhere(self):
         world = World("azure")
