@@ -16,7 +16,7 @@
     "preview": "npm run preview -w pages",
     "check": "npm run check -w pages",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "npm run trial -w pages && playwright test"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

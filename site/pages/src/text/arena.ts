@@ -1,0 +1,226 @@
+// The words of the page about the arena. They stand apart from the site's other words, because a browser loads them only with that page.
+import type { Attack, HealerWord, Reason, Verdict } from "../arena/record.ts";
+import type { Lang } from "./types.ts";
+import { typeset } from "./typeset.ts";
+
+export interface ArenaWords {
+  name: string; title: string; lead: string; recording: (day: string) => string; trial: string;
+  stations: { sender: string; server: string; store: string; healer: string };
+  server: { waits: string; takes: string; refuses: string; missing: string };
+  waiting: (n: number) => string; accepted: (n: number, all: number) => string; stored: (n: number, all: number) => string; silent: string;
+  clock: { label: string; seconds: (n: number) => string };
+  controls: { play: string; pause: string; again: string; speed: string; real: string; fast: string; place: string; second: (n: number) => string; choose: string };
+  strip: { title: string; about: string; attack: string; healer: string };
+  events: { begin: string; refuses: string; takes: string; failed: string; end: string; forged: (refused: number, accepted: number) => string; gap: (from: number, to: number) => string };
+  healer: Record<HealerWord, (n: number) => string>;
+  attacks: Record<Attack, { name: string; does: string; done: string; follows: string }>;
+  round: (attack: Attack, verdict: Verdict | null) => string;
+  results: Record<Verdict["result"], string> & { none: string };
+  verdict: (verdict: Verdict) => string;
+  why: Record<Reason, string>;
+  log: { title: string; caption: string; second: string; what: string };
+  list: { title: string; lead: string };
+  proof: { title: string; list: string[]; file: string; judge: string; healer: string; code: string };
+  limits: { title: string; list: string[] };
+  noScript: string;
+}
+
+const s = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
+
+export const ARENA: Record<Lang, ArenaWords> = typeset({
+  en: {
+    name: "The arena",
+    title: "Take it down. Watch it come back.",
+    lead: "A copy of the live receiver runs on AWS only to be attacked. A program that nobody warns watches it, and puts right what it finds broken. Another one counts afterwards, and says who won.",
+    recording: (day) => `Recording of a real round of ${day}.`,
+    trial: "Test data. This round never happened.",
+    stations: { sender: "Sender", server: "Server", store: "Store", healer: "Healer" },
+    server: { waits: "not asked yet", takes: "takes messages", refuses: "refuses messages", missing: "nothing written down" },
+    waiting: (n) => (n === 0 ? "none waiting" : `${n} waiting`),
+    accepted: (n, all) => `${n} of ${all} accepted`,
+    stored: (n, all) => `${n} of ${all} stored, says the judge`,
+    silent: "has written nothing down",
+    clock: { label: "Messages refused for", seconds: (n) => s(n, "second", "seconds") },
+    controls: { play: "Play", pause: "Pause", again: "Play again", speed: "Speed", real: "Real time", fast: "4 times as fast", place: "Place in the round", second: (n) => `second ${n}`, choose: "Round" },
+    strip: { title: "Every second of the round", about: "The line falls while messages are refused. It breaks where nothing was written down.", attack: "attack", healer: "healer" },
+    events: {
+      begin: "The round begins. A message leaves every two seconds.",
+      refuses: "A message is refused.",
+      takes: "Messages are accepted again.",
+      failed: "The attack did not work.",
+      end: "The round is over. The judge counts.",
+      forged: (refused, accepted) => `${s(refused, "forged message is", "forged messages are")} refused, ${accepted} accepted.`,
+      gap: (from, to) => `Nothing was written down between second ${from} and second ${to}.`,
+    },
+    healer: {
+      Refused: (n) => `The healer sees ${n} refusals in a row.`,
+      Wrong: (n) => `The healer sees ${n} wrong answers in a row.`,
+      SwitchedOn: () => "The healer switches the server on again.",
+      PutBack: () => "The healer puts the earlier version back.",
+      Answering: () => "The healer gets the right answer again.",
+      NoCause: () => "The healer finds nothing that it could put right.",
+      Damaged: (n) => `The healer finds ${s(n, "record", "records")} changed.`,
+      Restored: (n) => `The healer puts ${s(n, "record", "records")} back.`,
+      Trouble: () => "The healer could not do one of its looks.",
+      other: () => "The healer wrote a word that this page does not know.",
+    },
+    attacks: {
+      off: { name: "Switch the server off", does: "The server may run no copy of itself. Every message is refused.", done: "The server is switched off.", follows: "Takes it down. The healer has to notice, and switch it on." },
+      broken: { name: "Release a broken version", does: "The next version goes live with a wrong setting, so it stores nothing.", done: "A broken version goes live.", follows: "Takes it down. The healer has to put the earlier version back." },
+      record: { name: "Change a stored record", does: "One stored message is changed in the table.", done: "One stored record is changed.", follows: "Damages it. The healer has to find the record and put it back." },
+      forged: { name: "Forge messages", does: "20 messages arrive with a wrong signature, with none, or changed after they were signed.", done: "20 forged messages are sent.", follows: "Has to bounce off. Nothing to heal." },
+      ten: { name: "Send everything ten times", does: "Each message arrives ten times.", done: "From the start, every message is sent ten times.", follows: "Has to bounce off: each is stored once. Nothing to heal." },
+      other: { name: "Another attack", does: "This page does not know it.", done: "An attack that this page does not know.", follows: "This page does not know it." },
+    },
+    round: (attack, verdict) => `${ARENA.en.attacks[attack].name}: ${ARENA.en.results[verdict?.result ?? "none"]}`,
+    results: { survived: "The platform survived", won: "The attack won", unjudged: "Could not be judged", none: "No verdict yet" },
+    verdict: ({ down, sent, stored }) => `Refused for ${s(down, "second", "seconds")}. ${sent} sent, ${stored} stored.`,
+    why: {
+      lost: "Messages were lost.", changed: "A stored record was wrong at the end.", twice: "A message was counted twice.", forged: "A forged message was stored.", unknown: "The table held something that nobody sent.", forged_accepted: "A forged message was accepted.", too_late: "The server was not back 60 seconds after the attack.",
+      not_ready: "The arena was not ready when the round was to begin.", steps_missing: "A part of the record is missing.", too_many: "The round sent more than it may.", too_slow: "The sender was too slow to see every second.", healer_died: "The healer broke off.", down_before: "The server was in trouble before the attack.", attack_failed: "The attack did not work.", unsteady: "Single messages were refused at the end, but never three in a row.", crowded: "Somebody else kept every copy of the server busy.", part_died: "A part of the arena died in the middle of the round.",
+      other: "For a reason that this page does not know.",
+    },
+    log: { title: "The round in words", caption: "Seconds since the round began. The healer's times come from its own clock.", second: "Second", what: "What happened" },
+    list: { title: "The five attacks", lead: "Three do damage. Two have to bounce off." },
+    proof: {
+      title: "Check it yourself",
+      list: ["The picture draws only what the parts wrote down while they worked. Where nothing was written, it shows a gap.", "The healer is told the name of the round and nothing else. It may not read which attack was chosen.", "The judge reads the table itself and compares every field with what was sent."],
+      file: "This round as the judge wrote it (JSON)", judge: "The judge's code", healer: "The healer's code", code: "All of the arena's code",
+    },
+    limits: {
+      title: "What it does not show",
+      list: ["These are five known attacks. A new one could still win.", "It is a copy. The live receivers are not touched, and their own way back is another one.", "A flood of requests is not among the attacks: AWS forbids that, also against oneself."],
+    },
+    noScript: "Without JavaScript the picture stands still. The round in words is below.",
+  },
+  es: {
+    name: "La arena",
+    title: "Túmbalo. Mira cómo vuelve.",
+    lead: "Una copia del receptor en vivo funciona en AWS solo para que la ataquen. Un programa al que nadie avisa la vigila y arregla lo que encuentra roto. Otro cuenta después y dice quién ganó.",
+    recording: (day) => `Grabación de una ronda real del ${day}.`,
+    trial: "Datos de prueba. Esta ronda nunca ocurrió.",
+    stations: { sender: "Emisor", server: "Servidor", store: "Almacén", healer: "Reparador" },
+    server: { waits: "sin preguntar aún", takes: "acepta mensajes", refuses: "rechaza mensajes", missing: "nada anotado" },
+    waiting: (n) => (n === 0 ? "ninguno espera" : s(n, "espera", "esperan")),
+    accepted: (n, all) => `${n} de ${all} aceptados`,
+    stored: (n, all) => `${n} de ${all} guardados, dice el juez`,
+    silent: "no ha anotado nada",
+    clock: { label: "Mensajes rechazados durante", seconds: (n) => s(n, "segundo", "segundos") },
+    controls: { play: "Reproducir", pause: "Pausa", again: "Ver otra vez", speed: "Velocidad", real: "Tiempo real", fast: "4 veces más rápido", place: "Punto de la ronda", second: (n) => `segundo ${n}`, choose: "Ronda" },
+    strip: { title: "Cada segundo de la ronda", about: "La línea cae mientras se rechazan mensajes. Se corta donde no se anotó nada.", attack: "ataque", healer: "reparador" },
+    events: {
+      begin: "Empieza la ronda. Cada dos segundos sale un mensaje.",
+      refuses: "Se rechaza un mensaje.",
+      takes: "Los mensajes se aceptan de nuevo.",
+      failed: "El ataque no funcionó.",
+      end: "La ronda ha terminado. El juez cuenta.",
+      forged: (refused, accepted) => `${s(refused, "mensaje falso rechazado", "mensajes falsos rechazados")}, ${s(accepted, "aceptado", "aceptados")}.`,
+      gap: (from, to) => `No se anotó nada entre el segundo ${from} y el segundo ${to}.`,
+    },
+    healer: {
+      Refused: (n) => `El reparador ve ${n} rechazos seguidos.`,
+      Wrong: (n) => `El reparador ve ${n} respuestas erróneas seguidas.`,
+      SwitchedOn: () => "El reparador vuelve a encender el servidor.",
+      PutBack: () => "El reparador repone la versión anterior.",
+      Answering: () => "El reparador recibe otra vez la respuesta correcta.",
+      NoCause: () => "El reparador no encuentra nada que pueda arreglar.",
+      Damaged: (n) => `El reparador encuentra ${s(n, "registro cambiado", "registros cambiados")}.`,
+      Restored: (n) => `El reparador repone ${s(n, "registro", "registros")}.`,
+      Trouble: () => "El reparador no pudo hacer una de sus comprobaciones.",
+      other: () => "El reparador anotó una palabra que esta página no conoce.",
+    },
+    attacks: {
+      off: { name: "Apagar el servidor", does: "El servidor no puede tener ninguna copia en marcha. Se rechaza cada mensaje.", done: "El servidor queda apagado.", follows: "Lo tumba. El reparador tiene que notarlo y encenderlo." },
+      broken: { name: "Publicar una versión rota", does: "La versión siguiente sale con un ajuste erróneo y no guarda nada.", done: "Sale una versión rota.", follows: "Lo tumba. El reparador tiene que reponer la versión anterior." },
+      record: { name: "Cambiar un registro guardado", does: "Se cambia en la tabla un mensaje ya guardado.", done: "Se cambia un registro guardado.", follows: "Lo daña. El reparador tiene que encontrar el registro y reponerlo." },
+      forged: { name: "Falsificar mensajes", does: "Llegan 20 mensajes con una firma errónea, sin firma o cambiados después de firmarse.", done: "Se envían 20 mensajes falsos.", follows: "Tiene que rebotar. No hay nada que reparar." },
+      ten: { name: "Enviar todo diez veces", does: "Cada mensaje llega diez veces.", done: "Desde el principio, cada mensaje se envía diez veces.", follows: "Tiene que rebotar: cada uno se guarda una vez. No hay nada que reparar." },
+      other: { name: "Otro ataque", does: "Esta página no lo conoce.", done: "Un ataque que esta página no conoce.", follows: "Esta página no lo conoce." },
+    },
+    round: (attack, verdict) => `${ARENA.es.attacks[attack].name}: ${ARENA.es.results[verdict?.result ?? "none"]}`,
+    results: { survived: "La plataforma resistió", won: "Ganó el ataque", unjudged: "No se pudo juzgar", none: "Aún sin veredicto" },
+    verdict: ({ down, sent, stored }) => `Rechazó durante ${s(down, "segundo", "segundos")}. ${sent} enviados, ${stored} guardados.`,
+    why: {
+      lost: "Se perdieron mensajes.", changed: "Un registro guardado estaba mal al final.", twice: "Un mensaje se contó dos veces.", forged: "Se guardó un mensaje falso.", unknown: "En la tabla había algo que nadie envió.", forged_accepted: "Se aceptó un mensaje falso.", too_late: "El servidor no había vuelto 60 segundos después del ataque.",
+      not_ready: "La arena no estaba lista cuando debía empezar la ronda.", steps_missing: "Falta una parte de las anotaciones.", too_many: "La ronda envió más de lo que puede.", too_slow: "El emisor fue demasiado lento para ver cada segundo.", healer_died: "El reparador se interrumpió.", down_before: "El servidor ya fallaba antes del ataque.", attack_failed: "El ataque no funcionó.", unsteady: "Al final se rechazaron mensajes sueltos, pero nunca tres seguidos.", crowded: "Otra persona mantuvo ocupadas todas las copias del servidor.", part_died: "Una parte de la arena murió en mitad de la ronda.",
+      other: "Por un motivo que esta página no conoce.",
+    },
+    log: { title: "La ronda en palabras", caption: "Segundos desde que empezó la ronda. Los tiempos del reparador vienen de su propio reloj.", second: "Segundo", what: "Qué pasó" },
+    list: { title: "Los cinco ataques", lead: "Tres hacen daño. Dos tienen que rebotar." },
+    proof: {
+      title: "Compruébalo tú",
+      list: ["El dibujo muestra solo lo que las partes anotaron mientras trabajaban. Donde no se anotó nada, muestra un hueco.", "Al reparador se le dice el nombre de la ronda y nada más. No puede leer qué ataque se eligió.", "El juez lee la tabla por sí mismo y compara cada campo con lo que se envió."],
+      file: "Esta ronda tal como la escribió el juez (JSON)", judge: "El código del juez", healer: "El código del reparador", code: "Todo el código de la arena",
+    },
+    limits: {
+      title: "Lo que no demuestra",
+      list: ["Son cinco ataques conocidos. Uno nuevo aún podría ganar.", "Es una copia. Los receptores en vivo no se tocan, y su propia vuelta atrás es otra.", "Una avalancha de peticiones no está entre los ataques: AWS lo prohíbe, también contra uno mismo."],
+    },
+    noScript: "Sin JavaScript el dibujo no se mueve. La ronda en palabras está más abajo.",
+  },
+  fr: {
+    name: "L'arène",
+    title: "Faites-le tomber. Regardez-le revenir.",
+    lead: "Une copie du récepteur en direct tourne sur AWS uniquement pour être attaquée. Un programme que personne ne prévient la surveille et répare ce qu'il trouve cassé. Un autre compte ensuite et dit qui a gagné.",
+    recording: (day) => `Enregistrement d'une vraie manche du ${day}.`,
+    trial: "Données d'essai. Cette manche n'a jamais eu lieu.",
+    stations: { sender: "Émetteur", server: "Serveur", store: "Stock", healer: "Réparateur" },
+    server: { waits: "pas encore interrogé", takes: "accepte les messages", refuses: "refuse les messages", missing: "rien de noté" },
+    waiting: (n) => (n === 0 ? "aucun en attente" : `${n} en attente`),
+    accepted: (n, all) => `${n} sur ${all} acceptés`,
+    stored: (n, all) => `${n} sur ${all} enregistrés, dit le juge`,
+    silent: "n'a rien noté",
+    clock: { label: "Messages refusés pendant", seconds: (n) => `${n} ${n < 2 ? "seconde" : "secondes"}` },
+    controls: { play: "Lire", pause: "Mettre en pause", again: "Revoir", speed: "Vitesse", real: "Temps réel", fast: "4 fois plus vite", place: "Moment de la manche", second: (n) => `seconde ${n}`, choose: "Manche" },
+    strip: { title: "Chaque seconde de la manche", about: "La ligne tombe tant que des messages sont refusés. Elle s'interrompt là où rien n'a été noté.", attack: "attaque", healer: "réparateur" },
+    events: {
+      begin: "La manche commence. Un message part toutes les deux secondes.",
+      refuses: "Un message est refusé.",
+      takes: "Les messages sont de nouveau acceptés.",
+      failed: "L'attaque n'a pas fonctionné.",
+      end: "La manche est finie. Le juge compte.",
+      forged: (refused, accepted) => `${refused} ${refused < 2 ? "faux message refusé" : "faux messages refusés"}, ${accepted} ${accepted < 2 ? "accepté" : "acceptés"}.`,
+      gap: (from, to) => `Rien n'a été noté entre la seconde ${from} et la seconde ${to}.`,
+    },
+    healer: {
+      Refused: (n) => `Le réparateur voit ${n} refus de suite.`,
+      Wrong: (n) => `Le réparateur voit ${n} mauvaises réponses de suite.`,
+      SwitchedOn: () => "Le réparateur rallume le serveur.",
+      PutBack: () => "Le réparateur remet la version précédente.",
+      Answering: () => "Le réparateur reçoit de nouveau la bonne réponse.",
+      NoCause: () => "Le réparateur ne trouve rien qu'il puisse réparer.",
+      Damaged: (n) => `Le réparateur trouve ${n} ${n < 2 ? "fiche modifiée" : "fiches modifiées"}.`,
+      Restored: (n) => `Le réparateur rétablit ${n} ${n < 2 ? "fiche" : "fiches"}.`,
+      Trouble: () => "Le réparateur n'a pas pu faire l'une de ses vérifications.",
+      other: () => "Le réparateur a noté un mot que cette page ne connaît pas.",
+    },
+    attacks: {
+      off: { name: "Éteindre le serveur", does: "Le serveur n'a plus droit à aucune copie de lui-même. Chaque message est refusé.", done: "Le serveur est éteint.", follows: "Le fait tomber. Le réparateur doit le remarquer et le rallumer." },
+      broken: { name: "Publier une version cassée", does: "La version suivante part avec un mauvais réglage et n'enregistre rien.", done: "Une version cassée est mise en ligne.", follows: "Le fait tomber. Le réparateur doit remettre la version précédente." },
+      record: { name: "Modifier une fiche enregistrée", does: "Un message déjà enregistré est modifié dans la table.", done: "Une fiche enregistrée est modifiée.", follows: "L'abîme. Le réparateur doit trouver la fiche et la rétablir." },
+      forged: { name: "Falsifier des messages", does: "20 messages arrivent avec une mauvaise signature, sans signature, ou modifiés après avoir été signés.", done: "20 faux messages sont envoyés.", follows: "Doit rebondir. Il n'y a rien à réparer." },
+      ten: { name: "Tout envoyer dix fois", does: "Chaque message arrive dix fois.", done: "Depuis le début, chaque message est envoyé dix fois.", follows: "Doit rebondir : chacun est enregistré une fois. Il n'y a rien à réparer." },
+      other: { name: "Une autre attaque", does: "Cette page ne la connaît pas.", done: "Une attaque que cette page ne connaît pas.", follows: "Cette page ne la connaît pas." },
+    },
+    round: (attack, verdict) => `${ARENA.fr.attacks[attack].name} : ${ARENA.fr.results[verdict?.result ?? "none"]}`,
+    results: { survived: "La plateforme a tenu", won: "L'attaque a gagné", unjudged: "Impossible à juger", none: "Pas encore de verdict" },
+    verdict: ({ down, sent, stored }) => `Refus pendant ${down} ${down < 2 ? "seconde" : "secondes"}. ${sent} envoyés, ${stored} enregistrés.`,
+    why: {
+      lost: "Des messages ont été perdus.", changed: "Une fiche enregistrée était fausse à la fin.", twice: "Un message a été compté deux fois.", forged: "Un faux message a été enregistré.", unknown: "La table contenait quelque chose que personne n'a envoyé.", forged_accepted: "Un faux message a été accepté.", too_late: "Le serveur n'était pas revenu 60 secondes après l'attaque.",
+      not_ready: "L'arène n'était pas prête quand la manche devait commencer.", steps_missing: "Il manque une partie des notes.", too_many: "La manche a envoyé plus que permis.", too_slow: "L'émetteur a été trop lent pour voir chaque seconde.", healer_died: "Le réparateur s'est interrompu.", down_before: "Le serveur allait déjà mal avant l'attaque.", attack_failed: "L'attaque n'a pas fonctionné.", unsteady: "À la fin, des messages isolés ont été refusés, mais jamais trois de suite.", crowded: "Quelqu'un d'autre occupait toutes les copies du serveur.", part_died: "Une partie de l'arène est morte au milieu de la manche.",
+      other: "Pour une raison que cette page ne connaît pas.",
+    },
+    log: { title: "La manche en mots", caption: "Secondes depuis le début de la manche. Les heures du réparateur viennent de sa propre horloge.", second: "Seconde", what: "Ce qui s'est passé" },
+    list: { title: "Les cinq attaques", lead: "Trois font des dégâts. Deux doivent rebondir." },
+    proof: {
+      title: "Vérifiez vous-même",
+      list: ["L'image ne dessine que ce que les parties ont noté pendant leur travail. Là où rien n'a été noté, elle montre un trou.", "Le réparateur ne reçoit que le nom de la manche. Il n'a pas le droit de lire quelle attaque a été choisie.", "Le juge lit lui-même la table et compare chaque champ avec ce qui a été envoyé."],
+      file: "Cette manche telle que le juge l'a écrite (JSON)", judge: "Le code du juge", healer: "Le code du réparateur", code: "Tout le code de l'arène",
+    },
+    limits: {
+      title: "Ce que cela ne montre pas",
+      list: ["Ce sont cinq attaques connues. Une nouvelle pourrait encore gagner.", "C'est une copie. Les récepteurs en direct ne sont pas touchés, et leur propre retour en arrière est un autre.", "Une avalanche de requêtes ne fait pas partie des attaques : AWS l'interdit, même contre soi-même."],
+    },
+    noScript: "Sans JavaScript, l'image ne bouge pas. La manche en mots se trouve plus bas.",
+  },
+} satisfies Record<Lang, ArenaWords>);

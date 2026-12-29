@@ -42,7 +42,7 @@ export function inputs(): string[] {
     for (const entry of readdirSync(new URL(folder, ROOT), { withFileTypes: true })) {
       const path = `${folder}${entry.name}`;
       if (entry.isDirectory()) {
-        if (!["node_modules", "dist", ".astro"].includes(entry.name)) walk(`${path}/`);
+        if (!["node_modules", "dist", "dist-trial", ".astro"].includes(entry.name)) walk(`${path}/`);
       } else if (/\.(?:ts|tsx|mts|mjs|js|astro)$/.test(entry.name)) {
         const text = read(path);
         const here = path.split("/").slice(0, -1);

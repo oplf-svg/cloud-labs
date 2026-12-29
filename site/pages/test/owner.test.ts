@@ -14,7 +14,7 @@ function* files(folder = ""): Generator<string> {
     const path = folder + entry.name;
     // A folder is never read as a file, also one that is left out (such as .astro, which astro check leaves).
     if (entry.isDirectory()) {
-      if (!["node_modules", "dist", "out", "build", "builds", "test-results", ".angular", ".astro", ".terraform", "__pycache__"].includes(entry.name)) yield* files(`${path}/`);
+      if (!["node_modules", "dist", "dist-trial", "out", "build", "builds", "test-results", ".angular", ".astro", ".terraform", "__pycache__"].includes(entry.name)) yield* files(`${path}/`);
     } else if (/\.(ts|tsx|mjs|js|astro|css|json|md|html|py|tf|hcl|txt|svg)$/.test(entry.name) && entry.name !== "package-lock.json") yield path;
   }
 }

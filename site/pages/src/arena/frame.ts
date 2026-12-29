@@ -1,0 +1,76 @@
+// What can be seen of a round at one moment. It is worked out from what was written down by then, and from nothing else: what comes later
+// is not known yet, and what was not written down is shown as missing. So a round that runs and a recording are drawn by the same rules.
+import { END, type Round, type Second } from "./record.ts";
+
+/** If the last look is longer ago than this, there is a gap. A look waits two seconds for an answer, and there is one a second. */
+export const LATE = 4000;
+
+export type Event =
+  | { at: number; kind: "begin" | "attack" | "failed" | "refuses" | "takes" | "end" }
+  | { at: number; kind: "forged"; refused: number; accepted: number }
+  | { at: number; kind: "healer"; word: Round["healer"][number]["word"]; count: number }
+  | { at: number; kind: "gap"; from: number; to: number };
+
+export interface Frame {
+  /** Whether the server took what it was last asked, or that nobody wrote it down. */
+  server: "waits" | "takes" | "refuses" | "missing";
+  /** The numbers of the messages that the server has accepted. Whether they are stored, only the judge says. */
+  accepted: Set<number>;
+  waiting: number;
+  /** The one record that the attack changed and nobody has put right so far. */
+  changed: number | null;
+  /** For how many seconds messages were refused, by the judge's rule: from each refusal to the next look. */
+  down: number;
+  seconds: Second[];
+  events: Event[];
+  over: boolean;
+}
+
+/** Whether two looks lie so far apart that nobody can say what was between them. */
+export const gap = (before: Second, after: Second) => after.at - before.at > LATE;
+
+/** Everything worth a sentence, in the order of the times. */
+export function events(round: Round): Event[] {
+  const found: Event[] = [{ at: 0, kind: "begin" }];
+  let before: Second | undefined;
+  for (const second of round.seconds) {
+    if (before && gap(before, second)) found.push({ at: second.at, kind: "gap", from: before.second, to: second.second });
+    if (second.refused !== (before?.refused ?? false)) found.push({ at: second.at, kind: second.refused ? "refuses" : "takes" });
+    before = second;
+  }
+  if (round.attacked !== null) found.push({ at: round.attacked, kind: "attack" });
+  const { struck } = round;
+  if (struck && !struck.landed) found.push({ at: struck.at, kind: "failed" });
+  else if (struck && struck.refused !== null && struck.accepted !== null) found.push({ at: struck.at, kind: "forged", refused: struck.refused, accepted: struck.accepted });
+  for (const { at, word, count } of round.healer) found.push({ at, kind: "healer", word, count });
+  if (round.ended !== null) found.push({ at: round.ended, kind: "end" });
+  return found.toSorted((a, b) => a.at - b.at);
+}
+
+/** When the last thing was written down. */
+export const lengthOf = (round: Round) => Math.max(0, round.ended ?? 0, round.seconds.at(-1)?.at ?? 0, round.struck?.at ?? 0, ...round.healer.map(({ at }) => at));
+
+/** From each refusal to the next look. While the next look is not there, it counts nothing: nobody knows yet. */
+export function downOf(seconds: Second[], ended: boolean): number {
+  return seconds.reduce((sum, { second, refused }, i) => sum + (refused ? (seconds[i + 1]?.second ?? (ended ? END + 1 : second)) - second : 0), 0);
+}
+
+export function frame(round: Round, now: number): Frame {
+  const seconds = round.seconds.filter(({ at }) => at <= now);
+  const last = seconds.at(-1);
+  const ended = round.ended !== null && round.ended <= now;
+  const accepted = new Set(seconds.flatMap(({ taken }) => taken));
+  const { struck } = round;
+  const hit = struck && struck.at <= now && struck.landed ? struck.number : null;
+  const mended = hit !== null && round.healer.some(({ at, word }) => word === "Restored" && at <= now && at >= (round.attacked ?? 0) - 1000);
+  return {
+    server: !last ? "waits" : !ended && now - last.at > LATE ? "missing" : last.refused ? "refuses" : "takes",
+    accepted,
+    waiting: last?.waiting ?? 0,
+    changed: mended ? null : hit,
+    down: downOf(seconds, ended),
+    seconds,
+    events: events(round).filter(({ at }) => at <= now),
+    over: now >= lengthOf(round) && (ended || round.verdict !== null),
+  };
+}

@@ -1,0 +1,148 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { ARENA } from "../pages/src/text/arena.ts";
+import { TYPED } from "../pages/test/typed.ts";
+
+// The page about the arena, with the made-up rounds of the tests (pages/fixtures/arena).
+const PREFIXES = { en: "", es: "/es", fr: "/fr" };
+const EN = ARENA.en;
+const raw = (name: string) => JSON.parse(readFileSync(new URL(`../pages/fixtures/arena/${name}.json`, import.meta.url), "utf8"));
+
+async function choose(page: Page, name: string): Promise<void> {
+  const answer = page.waitForResponse(`**/arena/${name}.json`);
+  await page.locator("#arena-choose").selectOption(name);
+  await answer;
+  await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${name}.json`);
+}
+/** Puts the round at a second, as a reader does it with the slider. */
+const at = (page: Page, second: number) => page.locator("#arena-place").fill(String(second));
+const last = async (page: Page) => at(page, Number(await page.locator("#arena-place").getAttribute("max")));
+
+for (const [lang, prefix] of Object.entries(PREFIXES) as [keyof typeof PREFIXES, string][]) {
+  test(`${prefix}/arena/ can be read by everybody, at every width`, async ({ page }) => {
+    const problems: string[] = [];
+    page.on("console", (message) => ["error", "warning"].includes(message.type()) && problems.push(message.text()));
+    page.on("pageerror", (error) => problems.push(error.message));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${prefix}/arena/`);
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(ARENA[lang].title);
+    await expect(page.locator("#arena-when")).toHaveText(ARENA[lang].trial);
+    await expect(page.locator("nav a[aria-current=page]")).toHaveText(ARENA[lang].name);
+    // Each state of the stage has its own colours.
+    for (const [name, second] of [["lost-off", 60], ["lost-record", 200], ["off", 200], ["part-died", 200]] as const) {
+      await choose(page, name);
+      await (second === 200 ? last(page) : at(page, second));
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect(violations.map((violation) => `${name} ${scheme}: ${violation.id} ${violation.nodes.map((node) => node.html).slice(0, 2)}`)).toEqual([]);
+      }
+      for (const width of [320, 375, 768, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${name} ${width}`).toBeLessThanOrEqual(0);
+      }
+      if (lang === "fr") {
+        const texts = await page.locator("main").evaluate((main) => {
+          const found: string[] = [];
+          const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) if (!node.parentElement!.closest("script, style")) found.push(node.textContent!);
+          for (const element of main.querySelectorAll("[aria-label], [aria-valuetext]")) found.push(element.getAttribute("aria-label") ?? "", element.getAttribute("aria-valuetext") ?? "");
+          return found;
+        });
+        expect(texts.filter((text) => TYPED.test(text))).toEqual([]);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+}
+
+test("plays by itself: it falls, is healed, and the judge has the last word", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.clock.install();
+  await page.goto("/arena/");
+  await choose(page, "off");
+  const stage = page.locator("#arena");
+  await expect(page.getByRole("button", { name: EN.controls.pause })).toBeVisible();
+  await expect(stage).toHaveAttribute("data-server", "takes");
+  // One look every tenth of a second, as long as the round takes. What was seen is kept in its order.
+  const seen: string[] = [];
+  let flew = 0;
+  for (let tenth = 0; tenth < 1200; tenth++) {
+    await page.clock.runFor(100);
+    const [server, now, flying, over] = await stage.evaluate((element) => [element.dataset["server"]!, element.querySelector("#arena-now")!.textContent!, element.querySelectorAll("#arena-air i.no").length, !element.querySelector<HTMLElement>("#arena-verdict")!.hidden] as const);
+    flew += flying;
+    for (const one of [server, now]) if (!seen.includes(one)) seen.push(one);
+    if (over) break;
+  }
+  const order = ["takes", EN.attacks.off.done, "refuses", EN.healer.SwitchedOn(1), EN.healer.Answering(1), EN.results.survived];
+  expect(order.map((one) => seen.indexOf(one))).toEqual(order.map((one) => seen.indexOf(one)).toSorted((a, b) => a - b));
+  expect(seen).toEqual(expect.arrayContaining(order));
+  expect(flew).toBeGreaterThan(0);
+  const { verdict } = raw("off");
+  await expect(page.locator("#arena-verdict")).toHaveText(EN.verdict(verdict));
+  await expect(page.locator("#arena-clock")).toHaveText(EN.clock.seconds(verdict.down));
+  await expect(page.locator("#arena-store")).toHaveText(EN.stored(51, 51));
+  await expect(page.getByRole("button", { name: EN.controls.again })).toBeVisible();
+});
+
+test("does not move by itself for somebody who asked for less motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/arena/");
+  await page.locator("#arena").scrollIntoViewIfNeeded();
+  const before = await page.locator("#arena-place").inputValue();
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#arena-place")).toHaveValue(before);
+  await page.getByRole("button", { name: EN.controls.play }).click();
+  await expect(page.locator("#arena-place")).not.toHaveValue(before);
+  await expect(page.locator("#arena-air i")).toHaveCount(0);
+});
+
+test("says who won, also when it was the attack or nobody", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/arena/");
+  for (const [name, result, why] of [["lost-off", "won", "too_late"], ["lost-record", "won", "changed"], ["crowded", "unjudged", "crowded"], ["part-died", "unjudged", "part_died"], ["forged", "survived", null]] as const) {
+    await choose(page, name);
+    await last(page);
+    await expect(page.locator("#arena-now"), name).toHaveText(EN.results[result]);
+    if (why) await expect(page.locator("#arena-verdict"), name).toContainText(EN.why[why]);
+    // The round in words belongs to the round on the stage.
+    await expect(page.locator("#arena-log tr"), name).not.toHaveCount(0);
+  }
+  await expect(page.locator("#arena-log")).toContainText(EN.events.forged(20, 0));
+  await choose(page, "lost-record");
+  await last(page);
+  await expect(page.locator("#arena-cells .changed")).toHaveCount(1);
+});
+
+test("can be used with the keyboard alone", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/arena/");
+  const place = page.getByRole("slider", { name: EN.controls.place });
+  const before = Number(await place.inputValue());
+  await place.press("ArrowRight");
+  await expect(place).toHaveValue(String(before + 1));
+  await expect(place).toHaveAttribute("aria-valuetext", new RegExp(`^${EN.controls.second(before + 1)}: `));
+  await page.getByRole("button", { name: EN.controls.play }).press("Enter");
+  await expect(page.getByRole("button", { name: EN.controls.pause })).toBeFocused();
+});
+
+test("tells the whole round without scripts", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto("http://localhost:4331/arena/");
+  await expect(page.locator("#arena-verdict")).toBeVisible();
+  await expect(page.locator("#arena-controls")).toBeHidden();
+  await expect(page.locator("#arena-log tr").first()).toContainText(EN.events.begin);
+  await expect(page.locator("noscript p")).toHaveText(EN.noScript);
+  await context.close();
+});
+
+test("serves each round as it was written", async ({ request }) => {
+  for (const name of ["off", "part-died"]) expect(await (await request.get(`/arena/${name}.json`)).json()).toEqual(raw(name));
+});
+
+test("is not part of the site that is published while there is no real round", async ({ request }) => {
+  expect((await request.get("http://localhost:4330/arena/")).status()).toBe(404);
+});

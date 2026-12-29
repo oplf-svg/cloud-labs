@@ -1,0 +1,83 @@
+---
+import { ATTACKS } from "./record.ts";
+import { RECORDINGS, TRIAL, type Recording } from "./recordings.ts";
+import { say, view } from "./view.ts";
+import Arena from "../components/Arena.astro";
+import Part from "../components/Part.astro";
+import Page from "../layouts/Page.astro";
+import { ARENA } from "../text/arena.ts";
+import { day, everyLang } from "../text/paths.ts";
+import type { Lang } from "../text/types.ts";
+import { colon } from "../text/typeset.ts";
+
+// astro.config.mjs adds this page only if there is a round to play.
+export const getStaticPaths = everyLang;
+const { lang } = Astro.props as { lang: Lang };
+const words = ARENA[lang];
+const first = RECORDINGS[0]!;
+/** A round's name begins with its day. */
+const when = ({ id }: Recording) => (TRIAL ? words.trial : words.recording(day(lang, `${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}T12:00:00Z`)));
+const { events } = view(first.round, Infinity, words).frame;
+const CODE = "https://github.com/oplf-svg/cloud-labs/blob/main/arena";
+// The page needs neither the fingerprints nor who started it. They are in the file.
+const { fingerprints: _, ...data } = first.file as Record<string, unknown>;
+---
+
+<Page lang={lang} path="/arena/" title={words.name} description={`${words.title} ${words.lead}`}>
+  <div class="wide page-head">
+    <h1>{words.title}</h1>
+    <p class="lead">{words.lead}</p>
+  </div>
+  <div class="wide play">
+    {RECORDINGS.length > 1 && (
+      <p class="choose"><label for="arena-choose">{words.controls.choose}</label>
+        <select id="arena-choose" autocomplete="off">{RECORDINGS.map((one) => <option value={one.id} data-when={when(one)}>{TRIAL ? one.id : `${day(lang, `${one.id.slice(0, 4)}-${one.id.slice(4, 6)}-${one.id.slice(6, 8)}T12:00:00Z`)}`}{colon(lang)}{words.round(one.round.attack, one.round.verdict)}</option>)}</select>
+      </p>
+    )}
+    <p class="when" id="arena-when">{when(first)}</p>
+    <Arena recording={first} words={words} />
+    <noscript><p>{words.noScript}</p></noscript>
+  </div>
+  <Part id="log" title={words.log.title}>
+    <table>
+      <caption>{words.log.caption}</caption>
+      <thead><tr><th scope="col">{words.log.second}</th><th scope="col">{words.log.what}</th></tr></thead>
+      <tbody id="arena-log">{events.map((event) => <tr><th scope="row">{Math.floor(event.at / 1000)}</th><td>{say(event, first.round, words)}</td></tr>)}</tbody>
+    </table>
+  </Part>
+  <Part id="attacks" title={words.list.title} lead={words.list.lead}>
+    <dl>
+      {ATTACKS.map((attack) => <div><dt>{words.attacks[attack].name}</dt><dd>{words.attacks[attack].does} <strong>{words.attacks[attack].follows}</strong></dd></div>)}
+    </dl>
+  </Part>
+  <Part id="check" title={words.proof.title}>
+    <div class="prose">
+      <ul>{words.proof.list.map((one) => <li>{one}</li>)}</ul>
+      <p><a id="arena-file" href={`/arena/${first.id}.json`}>{words.proof.file}</a></p>
+      <p><a href={`${CODE}/parts/judge.py`}>{words.proof.judge}</a></p>
+      <p><a href="https://github.com/oplf-svg/webhook-platform/tree/main/src/Platform.Healer">{words.proof.healer}</a></p>
+      <p><a href={CODE.replace("/blob/", "/tree/")}>{words.proof.code}</a></p>
+    </div>
+  </Part>
+  <Part id="limits" title={words.limits.title}>
+    <div class="prose"><ul>{words.limits.list.map((one) => <li>{one}</li>)}</ul></div>
+  </Part>
+  <script is:inline type="application/json" id="arena-data" set:html={JSON.stringify(data).replaceAll("<", "\\u003c")} />
+</Page>
+
+<script>
+  import "./player.ts";
+</script>
+
+<style>
+  .play { padding-top: 1.5rem; }
+  .choose { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; max-width: none; }
+  .choose select { min-width: 0; max-width: 100%; min-height: 2.75rem; padding-inline: 0.5rem; border: 1px solid var(--ink); border-radius: 3px; background: var(--panel); color: var(--ink); font: inherit; }
+  .when { padding-block: 0.5rem 0.75rem; color: var(--ink-2); }
+  dl { margin: 0; }
+  dl div { padding-block: 0.9rem; border-bottom: 1px solid var(--hair); }
+  dt { font-weight: 600; }
+  dd { margin: 0.2rem 0 0; max-width: 65ch; }
+  dd strong { font-weight: 600; }
+  tbody th { width: 6rem; font-variant-numeric: tabular-nums; }
+</style>

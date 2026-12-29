@@ -1,0 +1,187 @@
+// Moves the stage. It asks what is seen at a moment (view.ts) and shows that; a message flies only when the record says that it was sent.
+// Everything is set as text, never as HTML.
+import { ARENA } from "../text/arena.ts";
+import type { Lang } from "../text/types.ts";
+import { colon } from "../text/typeset.ts";
+import { lengthOf } from "./frame.ts";
+import { roundOf, type Round } from "./record.ts";
+import { STRIP, say, view } from "./view.ts";
+
+const lang = (document.documentElement.lang in ARENA ? document.documentElement.lang : "en") as Lang;
+const words = ARENA[lang];
+const $ = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#arena-${id}`)!;
+const stage = document.querySelector<HTMLElement>("#arena")!;
+const [play, place, air] = [$<HTMLButtonElement>("play"), $<HTMLInputElement>("place"), $("air")];
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+/** How long before the attack a recording begins: long enough to see that all is well. */
+const BEFORE = 5000;
+/** At most so many messages fly for one look. Sent ten times, there are more. */
+const FLOCK = 10;
+
+let round: Round;
+let end = 0;
+let now = 0;
+let playing = false;
+let last = 0;
+let shown = "";
+
+const set = (id: string, text: string) => {
+  const element = $(id);
+  if (element.textContent !== text) element.textContent = text;
+};
+const speed = () => Number(document.querySelector<HTMLInputElement>("input[name=arena-speed]:checked")!.value);
+
+function mark(kind: string, at: number, text = ""): HTMLElement {
+  const element = document.createElement("b");
+  element.className = kind;
+  element.textContent = text;
+  element.style.insetInlineStart = `${(at / 1000 / STRIP.width) * 100}%`;
+  return element;
+}
+
+/** One message on its way: through to the store, or back to where it came from. */
+function fly(taken: boolean, late: number): void {
+  const dot = document.createElement("i");
+  if (!taken) dot.className = "no";
+  air.append(dot);
+  // The middles of the three stations.
+  const [from, middle, to] = [".sender", ".server", ".store"].map((name) => {
+    const [box, ground] = [stage.querySelector(name)!.getBoundingClientRect(), air.getBoundingClientRect()];
+    return `translateX(${box.left + box.width / 2 - ground.left}px)`;
+  });
+  const flight = dot.animate({ transform: [from!, middle!, taken ? to! : from!] }, { duration: 700 / Math.sqrt(speed()), delay: late, easing: taken ? "linear" : "ease-out", fill: "both" });
+  flight.onfinish = flight.oncancel = () => dot.remove();
+}
+
+function draw(): void {
+  const seen = view(round, now, words);
+  stage.dataset["server"] = seen.frame.server;
+  set("now", seen.now);
+  set("server", seen.server);
+  set("waiting", seen.waiting);
+  set("store", seen.store);
+  set("healer", seen.healer);
+  set("clock", seen.clock);
+  $("good").setAttribute("d", seen.line.good);
+  $("bad").setAttribute("d", seen.line.bad);
+  for (const [number, cell] of [...$("cells").children].entries()) {
+    cell.classList.toggle("in", seen.frame.accepted.has(number));
+    cell.classList.toggle("changed", seen.frame.changed === number);
+  }
+  const pile = $("pile");
+  const height = Math.min(seen.frame.waiting, 56);
+  while (pile.childElementCount > height) pile.lastElementChild!.remove();
+  while (pile.childElementCount < height) pile.append(document.createElement("i"));
+  $("marks").replaceChildren(...seen.frame.events.flatMap((event) => (event.kind === "attack" ? [mark("attack", event.at, words.strip.attack)] : event.kind === "healer" ? [mark("healer", event.at)] : [])));
+  $("verdict").hidden = !seen.verdict;
+  stage.dataset["result"] = seen.verdict?.kind ?? "";
+  if (seen.verdict) {
+    set("verdict-text", seen.verdict.text.join(" "));
+  }
+  place.value = String(Math.ceil(now / 1000));
+  place.setAttribute("aria-valuetext", `${words.controls.second(Math.floor(now / 1000))}${colon(lang)}${seen.now}`);
+}
+
+/** Draws only when something new was written down, or a second has passed: not sixty times a second. */
+function show(): void {
+  const key = `${Math.floor(now / 1000)} ${round.seconds.filter(({ at }) => at <= now).length} ${round.healer.filter(({ at }) => at <= now).length} ${now >= end}`;
+  if (key === shown) return;
+  shown = key;
+  draw();
+}
+
+function button(): void {
+  play.textContent = playing ? words.controls.pause : now >= end ? words.controls.again : words.controls.play;
+}
+
+function tick(time: number): void {
+  if (!playing) return;
+  // A tab that was hidden comes back where it was, and does not jump.
+  const before = now;
+  now = Math.min(end, now + Math.min(time - last, 250) * speed());
+  last = time;
+  if (!still.matches) {
+    for (const { at, taken, refused } of round.seconds) {
+      if (at <= before || at > now) continue;
+      taken.slice(0, FLOCK).forEach((_, i) => fly(true, i * 60));
+      if (refused) fly(false, 0);
+    }
+  }
+  show();
+  if (now >= end) stop();
+  else requestAnimationFrame(tick);
+}
+
+function stop(): void {
+  playing = false;
+  button();
+}
+
+const start = () => Math.max(0, (round.attacked ?? 0) - BEFORE);
+
+function go(): void {
+  if (now >= end) now = start();
+  playing = true;
+  last = performance.now();
+  button();
+  show();
+  requestAnimationFrame(tick);
+}
+
+function words_(): void {
+  $("log").replaceChildren(
+    ...view(round, Infinity, words).frame.events.map((event) => {
+      const row = document.createElement("tr");
+      const [second, what] = [document.createElement("th"), document.createElement("td")];
+      second.scope = "row";
+      second.textContent = String(Math.floor(event.at / 1000));
+      what.textContent = say(event, round, words);
+      row.append(second, what);
+      return row;
+    }),
+  );
+}
+
+function open(next: Round): void {
+  round = next;
+  end = lengthOf(round);
+  now = start();
+  shown = "";
+  place.max = String(Math.ceil(end / 1000));
+  words_();
+  show();
+  button();
+}
+
+play.addEventListener("click", () => (playing ? stop() : go()));
+place.addEventListener("input", () => {
+  stop();
+  now = Math.min(end, Number(place.value) * 1000);
+  show();
+  button();
+});
+document.querySelector<HTMLSelectElement>("#arena-choose")?.addEventListener("change", async (event) => {
+  const choice = (event.target as HTMLSelectElement).value;
+  stop();
+  const next = roundOf(await (await fetch(`/arena/${choice}.json`)).json());
+  // The reader may have chosen again in the meantime.
+  if (!next || (event.target as HTMLSelectElement).value !== choice) return;
+  $<HTMLAnchorElement>("file").href = `/arena/${choice}.json`;
+  const when = document.querySelector<HTMLElement>("#arena-when")!;
+  when.textContent = (event.target as HTMLSelectElement).selectedOptions[0]!.dataset["when"] ?? "";
+  open(next);
+  if (!still.matches) go();
+});
+
+open(roundOf(JSON.parse(document.querySelector("#arena-data")!.textContent!))!);
+$("controls").hidden = false;
+place.hidden = false;
+// It begins by itself once it is seen, but not for somebody who asked for less motion.
+if (!still.matches) {
+  const watch = new IntersectionObserver((seen) => {
+    if (!seen.some(({ isIntersecting }) => isIntersecting)) return;
+    watch.disconnect();
+    if (now === start()) go();
+  }, { threshold: 0.3 });
+  watch.observe(stage);
+}
