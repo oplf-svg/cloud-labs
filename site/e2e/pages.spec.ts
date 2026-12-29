@@ -1,10 +1,12 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { OWNER } from "../pages/src/text/owner.ts";
 import { TYPED } from "../pages/test/typed.ts";
 
-const PATHS = ["/", "/at-a-glance/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/", "/hands-off/"];
+/** The real rounds of the arena, newest first. Its page is there only if there is one. */
+const ROUNDS = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse();
+const PATHS = ["/", "/at-a-glance/", "/proof/", "/notes/", "/notes/the-check-that-proved-nothing/", "/how/", "/live/", "/who/", "/hands-off/", ...(ROUNDS.length > 0 ? ["/arena/"] : [])];
 // /live/ asks GitHub; here it gets a recorded answer instead.
 const ANSWER = readFileSync(new URL("../pages/fixtures/github/runs-2026-12-01.json", import.meta.url), "utf8");
 const PREFIXES = { en: "", es: "/es", fr: "/fr" };
@@ -78,8 +80,9 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
   // Twelve pages, in three languages, the file for machines and the licences of what others wrote.
-  expect(seen.size).toBe(38);
-  expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual(["/builds/third-party.txt", "/status.json"]);
+  // And the arena's page with the file of the round that it shows first.
+  expect(seen.size).toBe(38 + (ROUNDS.length > 0 ? 4 : 0));
+  expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual([...ROUNDS.slice(0, 1).map((name) => `/arena/${name}`), "/builds/third-party.txt", "/status.json"]);
 });
 
 test("serves the licences of what others wrote beside the builds", async ({ request }) => {
@@ -212,6 +215,8 @@ for (const prefix of Object.values(PREFIXES)) {
       expect(html, "invisible or reordering characters").not.toMatch(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E0FFF}]/u);
       await page.goto(prefix + path);
       if (path === "/") await expect(page.locator(".rec")).toBeVisible();
+      // Who won is seen at the end of the round.
+      if (path === "/arena/") await page.locator("#arena-place").fill((await page.locator("#arena-place").getAttribute("max"))!);
       const unseen = await page.evaluate(() => {
         const found: string[] = [];
         // A picture drawn twice, of which the page shows the one that its room allows (A1): the one not shown may say only
@@ -227,7 +232,7 @@ for (const prefix of Object.values(PREFIXES)) {
           const text = node.textContent!.trim();
           const element = node.parentElement!;
           // A person can open a list, and the link that skips the menu appears as soon as it is reached.
-          if (!text || element.closest("script, noscript, details:not([open]) > :not(summary), .skip") || twins.some((svg) => svg.contains(element))) continue;
+          if (!text || element.closest("script, noscript, details:not([open]) > :not(summary), option, .skip") || twins.some((svg) => svg.contains(element))) continue;
           const box = element.getBoundingClientRect();
           const style = getComputedStyle(element);
           const visible = element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box.width > 1 && box.height > 1 && box.right > 0 && box.left < innerWidth;

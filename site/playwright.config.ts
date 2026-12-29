@@ -1,11 +1,19 @@
 import { defineConfig } from "@playwright/test";
 
-// The tests use the Chrome that is already on this computer, and the site as it would be published.
+const server = (port: number, trial = "") => ({ command: `${trial}npm run preview -w pages -- --port ${port} --ignore-lock`, url: `http://localhost:${port}`, reuseExistingServer: false });
+
+// The tests use the Chrome that is already on this computer, and the site as it would be published. Only the page about the arena is
+// tested in a build of its own: with made-up rounds, which are never published.
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   forbidOnly: true,
   reporter: [["list"]],
-  use: { baseURL: "http://localhost:4330", channel: "chrome" },
-  webServer: { command: "npm run preview -w pages -- --port 4330 --ignore-lock", url: "http://localhost:4330", reuseExistingServer: false },
+  // CHROME says where it is, if it is not where it is usually installed.
+  use: process.env["CHROME"] ? { launchOptions: { executablePath: process.env["CHROME"] } } : { channel: "chrome" },
+  projects: [
+    { name: "site", testIgnore: "arena.spec.ts", use: { baseURL: "http://localhost:4330" } },
+    { name: "arena", testMatch: "arena.spec.ts", use: { baseURL: "http://localhost:4331" } },
+  ],
+  webServer: [server(4330), server(4331, "ARENA_TRIAL=1 ")],
 });

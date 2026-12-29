@@ -1,6 +1,7 @@
 """Makes one mistake after the other in a copy of the parts. The tests have to notice each, or they are worth little."""
 
 import concurrent.futures
+import os
 import pathlib
 import shutil
 import subprocess
@@ -130,7 +131,7 @@ def noticed(what):
 def main():
     if bad := noticed(None):
         sys.exit(bad)
-    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max(4, (os.cpu_count() or 4) - 3)) as pool:
         bad = [one for one in pool.map(noticed, WRONG) if one]
     print(f"{len(WRONG)} mistakes, {len(WRONG) - len(bad)} noticed")
     if bad:

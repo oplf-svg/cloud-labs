@@ -2,6 +2,8 @@
 import "@fontsource-variable/atkinson-hyperlegible-next";
 import "@fontsource-variable/atkinson-hyperlegible-mono";
 import "../styles/site.css";
+import { RECORDINGS } from "../arena/recordings.ts";
+import { ARENA } from "../text/arena.ts";
 import { everyCloud, named } from "../text/clouds.ts";
 import { OWNER } from "../text/owner.ts";
 import { canonical, FRONT } from "../text/front.ts";
@@ -22,6 +24,8 @@ const words = WORDS[lang];
 // Once the domain itself serves the site, every copy names that address as the page's own (front.ts).
 const own = canonical(FRONT, to(lang, path));
 const pages = [
+  // Only once there is a real round to watch.
+  ...(RECORDINGS.length > 0 ? [{ path: "/arena/", text: ARENA[lang].name }] : []),
   { path: "/at-a-glance/", text: words.nav.glance },
   { path: "/proof/", text: words.nav.proof },
   { path: "/notes/", text: words.nav.notes },

@@ -1,0 +1,176 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { LATE, events, frame, lengthOf } from "../src/arena/frame.ts";
+import { ATTACKS, END, MESSAGES, REASONS, RESULTS, WORDS_OF_HEALER, roundOf, type Round } from "../src/arena/record.ts";
+import { choose } from "../src/arena/recordings.ts";
+import { ARENA } from "../src/text/arena.ts";
+import { LANGS } from "../src/text/types.ts";
+
+const FOLDER = new URL("../fixtures/arena/", import.meta.url);
+const python = (name: string) => readFileSync(new URL(`../../../arena/parts/${name}.py`, import.meta.url), "utf8");
+const raw = (name: string) => JSON.parse(readFileSync(new URL(`${name}.json`, FOLDER), "utf8"));
+const round = (name: string) => roundOf(raw(name))!;
+const FILES = readdirSync(FOLDER).map((name) => name.replace(".json", "")).filter((name) => !name.startsWith("door-"));
+const second = (one: Round, at: number) => one.seconds.find((look) => look.second === at)!.at;
+
+describe("the record of a round", () => {
+  it("knows the words and numbers of the parts that write it", () => {
+    expect([...ATTACKS]).toEqual([.../^ATTACKS = \((.*)\)$/m.exec(python("common"))![1]!.matchAll(/"(\w+)"/g)].map(([, word]) => word));
+    expect(python("common")).toContain(`ATTACK, DEADLINE, LAST_MESSAGE, END, APART = 20, 80, 100, ${END}, 300`);
+    expect(python("rounds")).toContain(`SURVIVED, WON, UNJUDGED = ${RESULTS.map((word) => `"${word}"`).join(", ")}`);
+    const judge = python("judge");
+    const said = [...judge.matchAll(/(?:"why": \[|append\(|return )"([a-z_]+)"/g), ...python("reset").matchAll(/"why": \["([a-z_]+)"\]/g), .../wrong = \{(.*)\}/.exec(judge)![1]!.matchAll(/"([a-z]+)": 0/g)].map(([, word]) => word!);
+    expect(said.length).toBeGreaterThan(15);
+    expect([...REASONS].toSorted()).toEqual([...new Set(said)].toSorted());
+    for (const word of new Set([...python("stand_in").matchAll(/note\("(\w+)"/g)].map(([, one]) => one))) expect(WORDS_OF_HEALER).toContain(word);
+    expect(round("off").verdict!.sent).toBe(MESSAGES);
+  });
+
+  it("is the same from the file and from the door", () => {
+    expect(round("door-off")).toEqual(round("off"));
+  });
+
+  it("lets nothing through that is not in its form", () => {
+    const off = raw("off");
+    const evil = "<img src=x onerror=alert(1)>";
+    for (const [i, change] of [{ kind: "second", at: evil }, { kind: "second", at: off.steps[1].at, second: evil }, { kind: "second", at: off.steps[1].at, second: 0, taken: [evil], refused: 0, waiting: 0 }, { kind: evil, at: 1 }, null, 7].entries()) {
+      const told = roundOf({ ...off, steps: [off.steps[0], change, ...off.steps.slice(2)] })!;
+      expect(told.seconds.length, String(i)).toBe(round("off").seconds.length - 1);
+    }
+    const odd = roundOf({ ...off, attack: evil, image: evil, healer: [{ at: off.healer[0].at, word: evil, count: -1 }, { at: evil, word: "Refused", count: 1 }], verdict: { ...off.verdict, why: [evil] } })!;
+    expect(JSON.stringify(odd)).not.toContain("img");
+    expect([odd.attack, odd.image, odd.healer, odd.verdict!.why]).toEqual(["other", null, [{ at: round("off").healer[0]!.at, word: "other", count: 1 }], ["other"]]);
+    expect(roundOf({ ...off, verdict: { ...off.verdict, result: evil } })!.verdict).toBeNull();
+    for (const nothing of [null, 3, "x", [], {}, { steps: [] }, { round: null, on: false, state: "stuck" }]) expect(roundOf(nothing)).toBeNull();
+  });
+});
+
+describe("what is seen of a round", () => {
+  it("ends with the judge's own number of seconds, for every round", () => {
+    expect(FILES.length).toBeGreaterThan(8);
+    for (const name of FILES.filter((one) => one !== "part-died")) expect(frame(round(name), Infinity).down, name).toBe(round(name).verdict!.down);
+  });
+
+  it("shows the fall when a message is refused, and not when the attack is made", () => {
+    for (const name of ["off", "broken"]) {
+      const one = round(name);
+      expect(frame(one, one.attacked!).server, name).toBe("takes");
+      expect(frame(one, one.attacked!).events.at(-1)!.kind, name).toBe("attack");
+      const fall = one.seconds.find(({ refused }) => refused)!;
+      expect(fall.at).toBeGreaterThan(one.attacked!);
+      expect([frame(one, fall.at - 1).server, frame(one, fall.at).server], name).toEqual(["takes", "refuses"]);
+      expect(frame(one, Infinity).server, name).toBe("takes");
+    }
+  });
+
+  it("knows nothing of what comes later", () => {
+    const one = round("off");
+    for (const now of [0, 5000, 21000, 26000, 40000]) {
+      const cut: Round = { ...one, seconds: one.seconds.filter(({ at }) => at <= now), healer: one.healer.filter(({ at }) => at <= now), attacked: one.attacked! <= now ? one.attacked : null, struck: one.struck!.at <= now ? one.struck : null, ended: null, verdict: null };
+      expect(frame(one, now), String(now)).toEqual(frame(cut, now));
+    }
+  });
+
+  it("draws a round that still runs, and waits when nothing new is written down", () => {
+    const one = round("door-running");
+    const last = one.seconds.at(-1)!;
+    expect([one.verdict, one.ended, frame(one, last.at).server, frame(one, last.at + LATE).server, frame(one, last.at + LATE + 1).server, frame(one, last.at + 60000).over]).toEqual([null, null, "refuses", "refuses", "missing", false]);
+    // The clock of the outage stands still too: nobody knows how it went on.
+    expect(frame(one, last.at + 60000).down).toBe(last.second - one.seconds.find(({ refused }) => refused)!.second);
+  });
+
+  it("shows a hole in the record as a hole", () => {
+    const one = round("off");
+    const holed = { ...one, seconds: one.seconds.filter(({ second }) => second < 50 || second > 59) };
+    expect(events(holed).filter(({ kind }) => kind === "gap")).toEqual([{ at: second(one, 60), kind: "gap", from: 49, to: 60 }]);
+    expect(frame(holed, second(one, 55)).server).toBe("missing");
+    expect(frame(holed, second(one, 60)).server).toBe("takes");
+  });
+
+  it("shows a changed record until the healer has put it back, and for good if it has not", () => {
+    const one = round("record");
+    const back = one.healer.find(({ word }) => word === "Restored")!.at;
+    expect([frame(one, one.struck!.at - 1).changed, frame(one, one.struck!.at).changed, frame(one, back).changed]).toEqual([null, one.struck!.number, null]);
+    expect(frame(one, Infinity).down).toBe(0);
+    expect(frame(round("lost-record"), Infinity).changed).toBe(0);
+  });
+
+  it("shows also what is missing at the start and at the end", () => {
+    const one = round("off");
+    const short = { ...one, seconds: one.seconds.filter(({ second }) => second >= 7 && second < 80) };
+    expect(events(short).filter(({ kind }) => kind === "gap")).toEqual([{ at: second(one, 7), kind: "gap", from: 0, to: 7 }, { at: one.ended, kind: "gap", from: 79, to: END }]);
+    expect(frame(short, Infinity).server).toBe("missing");
+    // The last look was there, and the end is written a while after it.
+    expect(frame({ ...one, ended: one.ended! + 9000 }, one.ended! + 8000).server).toBe("takes");
+    expect(events({ ...one, ended: one.ended! + 9000 }).some(({ kind }) => kind === "gap")).toBe(false);
+    const died = round("part-died");
+    expect(frame({ ...died, seconds: died.seconds.slice(0, 50) }, Infinity).server).toBe("missing");
+  });
+
+  it("counts like the judge also if the end was never written down", () => {
+    const one = round("lost-off");
+    expect(frame({ ...one, ended: null }, Infinity).down).toBe(one.verdict!.down);
+    expect(frame({ ...one, ended: null, verdict: null }, Infinity).down).toBe(one.verdict!.down - 1);
+  });
+
+  it("says what became of forged messages also if some got no answer", () => {
+    const one = round("forged");
+    const some = (accepted: number) => events({ ...one, struck: { ...one.struck!, landed: false, refused: 18, accepted } }).map(({ kind }) => kind);
+    expect(some(1)).toContain("forged");
+    expect(some(1)).not.toContain("failed");
+    expect(some(0)).toEqual(expect.arrayContaining(["forged", "failed"]));
+  });
+
+  it("counts a message once, however often it is sent", () => {
+    const one = frame(round("ten"), Infinity);
+    expect([one.accepted.size, one.seconds.flatMap(({ taken }) => taken).length]).toEqual([MESSAGES, 10 * MESSAGES]);
+  });
+
+  it("never lets the healer's clock push it out of the round, and counts an old repair for nothing", () => {
+    const off = raw("record");
+    const shifted = roundOf({ ...off, healer: [{ at: new Date(off.steps[0].at - 800).toISOString(), word: "Restored", count: 1 }] })!;
+    expect(shifted.healer).toEqual([{ at: 0, word: "Restored", count: 1 }]);
+    expect(frame(shifted, Infinity).changed).toBe(0);
+  });
+
+  it("says what became of forged messages, and that a round is over", () => {
+    expect(events(round("forged")).find(({ kind }) => kind === "forged")).toMatchObject({ refused: 20, accepted: 0 });
+    for (const name of FILES) expect(frame(round(name), lengthOf(round(name))).over, name).toBe(true);
+    expect(frame(round("off"), 90000).over).toBe(false);
+  });
+});
+
+describe("what is published", () => {
+  const made = Object.fromEntries(FILES.map((name) => [`/x/${name}.json`, raw(name)]));
+  const real = { ...raw("off"), image: "a".repeat(40) };
+  it("is nothing while there is no real round, and never a made-up one", () => {
+    expect(choose({}, made, false)).toEqual([]);
+    expect(() => choose({ "/x/20261230-101010-abc123.json": raw("off") }, made, false)).toThrow(/made-up/);
+    expect(() => choose({ "/x/20261230-101010-abc123.json": {} }, made, false)).toThrow(/no round/);
+    expect(() => choose({ "/x/other.json": { ...real, round: "20261230-101010-abc123" } }, made, false)).toThrow(/name/);
+    expect(choose({}, made, true).map(({ id }) => id).toSorted()).toEqual([...FILES].toSorted());
+  });
+  it("puts the newest first, and shows no made-up one beside a real one", () => {
+    const names = ["20261230-101010-abc123", "20261231-101010-abc123"];
+    expect(choose(Object.fromEntries(names.map((name) => [`/x/${name}.json`, { ...real, round: name }])), made, false).map(({ id }) => id)).toEqual(names.toReversed());
+  });
+});
+
+describe("the words of the stage", () => {
+  it("has a sentence for everything that can be written down, in every language", () => {
+    for (const lang of LANGS) {
+      const words = ARENA[lang];
+      for (const attack of [...ATTACKS, "other"] as const) for (const key of ["name", "does", "done", "follows"] as const) expect(words.attacks[attack][key], `${lang} ${attack} ${key}`).toBeTruthy();
+      for (const word of [...WORDS_OF_HEALER, "other"] as const) expect(words.healer[word](2), `${lang} ${word}`).toBeTruthy();
+      for (const why of [...REASONS, "other"] as const) expect(words.why[why], `${lang} ${why}`).toBeTruthy();
+      expect(words.round(ATTACKS[0], round("off").verdict)).toBeTruthy();
+    }
+  });
+  it("is the same in number in every language, and not copied", () => {
+    const flat = (value: unknown, path = ""): [string, string][] => (typeof value === "string" ? [[path, value]] : typeof value === "function" ? [] : Object.entries(value as object).flatMap(([key, one]) => flat(one, `${path}.${key}`)));
+    const [en, es, fr] = LANGS.map((lang) => new Map(flat(ARENA[lang])));
+    expect([...es!.keys()]).toEqual([...en!.keys()]);
+    expect([...fr!.keys()]).toEqual([...en!.keys()]);
+    for (const [path, text] of en!) if (text.length > 12) expect(new Set([text, es!.get(path), fr!.get(path)]).size, path).toBe(3);
+  });
+});

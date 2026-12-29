@@ -6,12 +6,12 @@ the same browser tests.
 
 | Folder | What it holds |
 |---|---|
-| `pages` | The pages (Astro), and their words in `src/text`. `src/live` is `/live/`: what the browser takes from GitHub's API, the clock's times from the workflow files, and a copy of GitHub's answer kept with the site (`copy.json`); `fixtures/github` holds GitHub's recorded answers for its tests |
+| `pages` | The pages (Astro), and their words in `src/text`. `src/live` is `/live/`: what the browser takes from GitHub's API, the clock's times from the workflow files, and a copy of GitHub's answer kept with the site (`copy.json`); `fixtures/github` holds GitHub's recorded answers for its tests. `src/arena` is `/arena/`, which plays the recorded rounds of the [arena](../arena): it is built only if there is a real one in `evidence/arena`. `ARENA_TRIAL=1` builds it with the made-up ones of `fixtures/arena` into `dist-trial`, for the tests |
 | `packages/core` | The recorder's data, drawing and player, its look, and the real runs in `data/runs.json` |
 | `packages/recorder-react`, `packages/recorder-angular` | The two builds, each a custom element |
 | `scripts` | `import-runs.mjs` and `import-deploys.mjs` fetch the public logs of the sign-in test and of the deploys, `import-receivers.mjs` what each receiver's deploy saw when it asked its receiver as a stranger (nothing yet: the deploys do not ask until their own change comes), `import-live.mjs` renews the copy that `/live/` shows first, `import-repairs.mjs` reads what was seen to go wrong and what the software put right by itself into `evidence/repairs.json` for `/hands-off/`, `collect-builds.mjs` measures the builds and puts the licences of what others wrote beside them (`third-party.mjs`), `ask-osv.mjs` asks what is known about each package |
-| `evidence` | What `/hands-off/` counts |
-| `e2e` | The browser tests |
+| `evidence` | What `/hands-off/` counts, and the rounds that `/arena/` plays (none yet) |
+| `e2e` | The browser tests. `CHROME` says where Chrome is, if it is not where it is usually installed |
 | `infra/aws`, `infra/azure` | One small Terraform stack per cloud |
 | `deploy` | How it is built, deployed and checked |
 

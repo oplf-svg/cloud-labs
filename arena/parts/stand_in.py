@@ -8,6 +8,7 @@ import copy
 import io
 import json
 import re
+import time
 
 import common
 import door
@@ -222,9 +223,9 @@ class World:
             raise Refused("AccessDenied")  # AWS says no more to whoever may not list.
         return {"Body": io.BytesIO(json.dumps(self.files[Key]).encode())}
 
-    # The healer: the rules of webhook-platform's own, in short. It is told the round's name alone.
+    # The healer: the rules and the words of webhook-platform's own (src/Platform.Healer/Healer.cs), in short. It is told the round's name alone.
     def heal(self, function, round_):
-        self.looks = {"end": self.time + common.END, "bad": 0, "known": {}, "round": round_, "wait": 0}
+        self.looks = {"end": self.time + common.END, "bad": 0, "known": {}, "round": round_, "wait": 0, "down": False, "puzzled": False}
 
         def end():
             if "arena-healer" in self.dead:
@@ -238,25 +239,44 @@ class World:
         if not self.healer:
             return
         looks, status = self.looks, self.ask("GET", self.given["ARENA_ADDRESS"])[0]
-        looks["bad"] = looks["bad"] + 1 if status != 200 else 0
-        if looks["bad"] >= 3:
-            if self.copies < COPIES:
-                self.copies = COPIES
-                self.note("SwitchedOn")
-            elif self.pointer != "7":
-                self.pointer = "7"
-                self.note("PutBack")
+        if status == 200:
+            if looks["down"]:
+                self.note("Answering")
+            looks |= {"bad": 0, "wait": 0, "down": False, "puzzled": False}
+        else:
+            looks["bad"] += 1
+            if looks["bad"] >= 3:
+                self.repair(looks, status)
         rows = self.dynamo.tables.setdefault("arena-records", {})
-        for key, was in looks["known"].items():
-            if rows.get(key) != was:
-                rows[key] = copy.deepcopy(was)
-                self.note("Restored")
+        damaged = [key for key, was in looks["known"].items() if rows.get(key) != was]
+        if damaged:
+            self.note("Damaged", len(damaged))
+            for key in damaged:
+                rows[key] = copy.deepcopy(looks["known"][key])
+            self.note("Restored", len(damaged))
         looks["known"] |= copy.deepcopy({key: item for key, item in rows.items() if key not in looks["known"]})
         self.dynamo.tables["arena-copy"] = copy.deepcopy(looks["known"])
 
-    def note(self, word):
+    def repair(self, looks, status):
+        if not looks["down"]:
+            self.note("Refused" if status == 429 else "Wrong", looks["bad"])
+        looks["down"] = True
+        if looks["wait"]:
+            looks["wait"] -= 1
+        elif self.copies < COPIES:
+            self.copies, looks["wait"] = COPIES, 5
+            self.note("SwitchedOn")
+        elif self.pointer != "7":
+            self.pointer, looks["wait"] = "7", 5
+            self.note("PutBack")
+        elif not looks["puzzled"]:
+            looks["puzzled"] = True
+            self.note("NoCause")
+
+    def note(self, word, count=1):
         self.moments += 1
-        self.dynamo.put_item(TableName="arena-moments", Item=common.packed({"pk": self.looks["round"], "number": self.moments, "at": "x", "word": word, "count": 1}))
+        at = time.strftime("%Y-%m-%dT%H:%M:%S.", time.gmtime(self.time)) + f"{int(self.time * 1000) % 1000:03d}Z"
+        self.dynamo.put_item(TableName="arena-moments", Item=common.packed({"pk": self.looks["round"], "number": self.moments, "at": at, "word": word, "count": count}))
 
     # One part starts another.
     def begin(self, function, message):

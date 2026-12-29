@@ -795,7 +795,7 @@ class Door(Case):
         name, _ = self.play(world, "record")
         status, told, headers = world.door("GET", "/state")
         self.assertEqual((status, told["round"], told["state"], told["verdict"]["result"], told["left"]), (200, name, FREE, SURVIVED, 19))
-        self.assertEqual((told["steps"][0]["kind"], [one["word"] for one in told["healer"]]), ("begin", ["Restored"]))
+        self.assertEqual((told["steps"][0]["kind"], [one["word"] for one in told["healer"]]), ("begin", ["Damaged", "Restored"]))
         self.assertEqual((headers["cache-control"], headers["x-content-type-options"]), ("no-store", "nosniff"))
         listed = world.door("GET", "/rounds")[1]
         self.assertEqual((listed["counts"], listed["lost"], listed["rounds"][0]["round"]), ({"record": {SURVIVED: 1}}, [], name))
