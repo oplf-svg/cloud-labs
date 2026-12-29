@@ -26,8 +26,9 @@ describe("A3, the blueprint of each cloud", () => {
       expect(nodes.flatMap((node) => node.resources).toSorted(), cloud).toEqual(of(cloud).map(key).toSorted());
     }
     // Counted by a person from the .tf files: every IAM block, the cost role's and the receiver's too, is identity (40 on AWS, the undo's three, the repair's two and the arena's ten among them;
-    // on Azure the bootstrap's 35, the undo's four among them, and the receiver's own identity and role assignment); each receiver has its own nodes.
-    expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["alerts:monitoring:4", "cdn:delivery:4", "cost:cost:2", "edge:compute:2", "feed:data:1", "files:data:6", "identity:identity:40", "nothing-left:other:1", "other:other:1", "receiver:compute:5", "results:data:4", "schedule:monitoring:4", "state:state:7", "stop:monitoring:1", "watch:monitoring:4"]);
+    // on Azure the bootstrap's 35, the undo's four among them, and the receiver's own identity and role assignment); each receiver has its own nodes, and so do
+    // the arena's functions and tables, while its alarms, rules and stop stand with the receiver's.
+    expect(nodesOf(of("aws")).map((node) => `${node.id}:${node.place}:${node.resources.length}`).toSorted()).toEqual(["alerts:monitoring:4", "arena-tables:data:4", "arena:compute:12", "cdn:delivery:4", "cost:cost:2", "edge:compute:2", "feed:data:1", "files:data:6", "identity:identity:40", "nothing-left:other:1", "other:other:1", "receiver:compute:5", "results:data:4", "schedule:monitoring:10", "state:state:7", "stop:monitoring:2", "watch:monitoring:7"]);
     expect(nodesOf(of("azure")).map((node) => `${node.id}:${node.resources.length}`).toSorted()).toEqual(["app:1", "cost:1", "feed:2", "identity:37", "nothing-left:1", "other:5", "receiver:6", "state:3", "stop:2", "vault:2", "watch:8"]);
     // Google's showcase apart, by the project that each block names (counted by a person from bootstrap/gcp/showcase.tf: in
     // showcase-live 5 roles, 9 grants, the receivers' accounts and GitHub's, and 3 grants on them; in showcase-site 1 grant,

@@ -18,7 +18,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(239);
+    expect(RESOURCES.length).toBe(265);
     // What no cloud's blueprint draws: the domain's zone on Cloudflare, all of it, and nothing else.
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).map(key).toSorted()).toEqual(RESOURCES.filter((one) => one.stack === "dns/infra").map(key).toSorted());
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).length).toBe(21);
@@ -166,6 +166,18 @@ describe("A3, what lives on each cloud", () => {
     // Read by a person from the .tf files on main 8bfb012, and those that PR 25 brings (bfe7791).
     const parts = RESOURCES.filter((one) => one.parent).map((one) => `${one.stack}/${one.type}.${one.name} < ${one.parent}`).toSorted();
     expect(parts).toEqual([
+      "arena/infra/aws_cloudwatch_event_target.clock < aws_cloudwatch_event_rule.clock",
+      "arena/infra/aws_cloudwatch_event_target.stop < aws_cloudwatch_event_rule.stop",
+      "arena/infra/aws_cloudwatch_event_target.stop_failed < aws_cloudwatch_event_rule.stop_failed",
+      "arena/infra/aws_lambda_alias.target < aws_lambda_function.target",
+      "arena/infra/aws_lambda_function_event_invoke_config.once < aws_lambda_function.part",
+      "arena/infra/aws_lambda_function_url.door < aws_lambda_function.part",
+      "arena/infra/aws_lambda_function_url.target < aws_lambda_function.target",
+      "arena/infra/aws_lambda_permission.clock < aws_lambda_function.part",
+      "arena/infra/aws_lambda_permission.door_through_url < aws_lambda_function.part",
+      "arena/infra/aws_lambda_permission.door_url < aws_lambda_function.part",
+      "arena/infra/aws_lambda_permission.target_through_url < aws_lambda_function.target",
+      "arena/infra/aws_lambda_permission.target_url < aws_lambda_function.target",
       "bootstrap/aws/aws_iam_role_policy.arena < aws_iam_role.arena",
       "bootstrap/aws/aws_iam_role_policy.arena_look < aws_iam_role.ci",
       "bootstrap/aws/aws_iam_role_policy.arena_part < aws_iam_role.arena_part",

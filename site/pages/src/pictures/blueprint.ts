@@ -22,9 +22,12 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   // The receivers of the live feed (L1): each a stack of its own cloud. azapi by the service that its type names.
   { stack: /^live-aws\/infra$/, type: /^aws_lambda_(?:function|function_url|permission|alias)$/, node: "receiver", place: "compute", glyph: "function", product: "AWS Lambda", icon: "aws-lambda" },
   { stack: /^live-aws\/infra$/, type: /^aws_dynamodb_table$/, node: "feed", place: "data", glyph: "database", product: "Amazon DynamoDB", icon: "aws-dynamodb" },
-  { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_(?:log_group|metric_alarm)$/, node: "watch", place: "monitoring", glyph: "chart", product: "Amazon CloudWatch", icon: "aws-cloudwatch" },
-  { stack: /^live-aws\/infra$/, type: /^aws_cloudwatch_event_(?:rule|target)$/, node: "schedule", place: "monitoring", glyph: "pipeline", product: "Amazon EventBridge", icon: "aws-eventbridge" },
-  { stack: /^live-aws\/infra$/, type: /^aws_ssm_document$/, node: "stop", place: "monitoring", glyph: "box", product: "AWS Systems Manager", icon: "aws-systems-manager" },
+  { stack: /^(?:live-aws|arena)\/infra$/, type: /^aws_cloudwatch_(?:log_group|metric_alarm)$/, node: "watch", place: "monitoring", glyph: "chart", product: "Amazon CloudWatch", icon: "aws-cloudwatch" },
+  { stack: /^(?:live-aws|arena)\/infra$/, type: /^aws_cloudwatch_event_(?:rule|target)$/, node: "schedule", place: "monitoring", glyph: "pipeline", product: "Amazon EventBridge", icon: "aws-eventbridge" },
+  { stack: /^(?:live-aws|arena)\/infra$/, type: /^aws_ssm_document$/, node: "stop", place: "monitoring", glyph: "box", product: "AWS Systems Manager", icon: "aws-systems-manager" },
+  // The arena (arena/infra): a copy of the platform that visitors may take down, so its functions and tables are boxes of their own.
+  { stack: /^arena\/infra$/, type: /^aws_lambda_(?:function|function_url|function_event_invoke_config|permission|alias)$/, node: "arena", place: "compute", glyph: "function", product: "AWS Lambda", icon: "aws-lambda" },
+  { stack: /^arena\/infra$/, type: /^aws_dynamodb_table$/, node: "arena-tables", place: "data", glyph: "database", product: "Amazon DynamoDB", icon: "aws-dynamodb" },
   // The receiver on Google, in showcase-live: its alert policies join that project's channels (bootstrap/gcp) in one box.
   // The site's copy on Google: no Terraform holds it, deploy.py makes it (lab.ts, MADE_BY_DEPLOY), in showcase-site.
   { stack: /^site\/deploy$/, type: /^google_firebase_hosting_site$/, node: "hosting", place: "delivery", glyph: "cdn", product: "Firebase Hosting" },
@@ -119,7 +122,8 @@ const key = (one: Resource) => `${one.stack}/${one.type}.${one.name}`;
 /** One cloud's nodes, each with its resources. Every resource of the cloud is in exactly one. */
 export function nodesOf(resources: Resource[]): Node[] {
   const nodes: Node[] = [];
-  for (const one of resources) {
+  // The arena serves no visitor of the site, so its boxes come after those that do.
+  for (const one of resources.toSorted((a, b) => Number(a.stack === "arena/infra") - Number(b.stack === "arena/infra"))) {
     // A part goes where its owner goes.
     const owner = one.parent ? resources.find((other) => other.stack === one.stack && `${other.type}.${other.name}` === one.parent)! : one;
     const rule = NODE_RULES.find((r) => r.stack.test(owner.stack) && r.type.test(owner.type) && (!r.name || r.name.test(owner.name)) && (!r.service || r.service.test(owner.service ?? "")));
@@ -133,7 +137,8 @@ export function nodesOf(resources: Resource[]): Node[] {
     else if (!node.product && rule.product) node.product = rule.product;
     node.resources.push(key(one));
   }
-  return nodes;
+  // The site's files first of the stores: two links run to them across the lane before, over whatever boxes stand there.
+  return nodes.toSorted((a, b) => Number(b.id === "files") - Number(a.id === "files"));
 }
 
 /** A link: from an outside actor, a stage or a node, to another. `evidence`: the lines of code that prove its label, or none. */

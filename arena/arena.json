@@ -1,5 +1,8 @@
 {
-  "image": null,
+  "image": {
+    "digest": "sha256:427dc3e3b820df2680d8ea06e2f22db2e117e692451aaa1d52ac07efe24be7ca",
+    "commit": "0944e39a15ecc346867e203c79002e88e31b742b"
+  },
   "on": false,
   "stop_door_in_5_minutes": 10000,
   "stop_door_in_a_day": 100000,
