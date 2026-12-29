@@ -1,11 +1,13 @@
 ---
 import { HEIGHT, WIDTH, place, rest, swing } from "@recorder/core";
 import "@recorder/core/recorder.css";
+import { RECORDINGS } from "../../arena/recordings.ts";
 import CheckList from "../../components/CheckList.astro";
 import NoteRows from "../../components/NoteRows.astro";
 import Part from "../../components/Part.astro";
 import sizes from "../../data/builds.json";
 import Page from "../../layouts/Page.astro";
+import { ARENA } from "../../text/arena.ts";
 import { CLAIMS } from "../../text/claims.ts";
 import { everyCloud } from "../../text/clouds.ts";
 import { OWNER } from "../../text/owner.ts";
@@ -38,6 +40,7 @@ const data = JSON.stringify(all).replaceAll("<", "\\u003c");
       <p class="lead">{words.hero.lead(everyCloud(lang))}</p>
       <div class="actions">
         <a class="button first" href={to(lang, "/at-a-glance/")}>{words.hero.glance}</a>
+        {RECORDINGS.length > 0 && <a class="button" href={to(lang, "/arena/")}>{ARENA[lang].hero}</a>}
         <a class="button" href={to(lang, "/proof/")}>{words.hero.proof}</a>
         <a class="button" href={to(lang, "/how/")}>{words.hero.how}</a>
       </div>

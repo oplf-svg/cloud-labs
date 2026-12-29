@@ -4,12 +4,12 @@ import type { Lang } from "./types.ts";
 import { typeset } from "./typeset.ts";
 
 export interface ArenaWords {
-  name: string; title: string; lead: string; recording: (day: string) => string; trial: string;
+  name: string; hero: string; title: string; lead: string; recording: (day: string) => string; trial: string;
   stations: { sender: string; server: string; store: string; healer: string };
   server: { waits: string; takes: string; refuses: string; missing: string };
   waiting: (n: number) => string; accepted: (n: number, all: number) => string; stored: (n: number, all: number) => string; silent: string;
   clock: { label: string; seconds: (n: number) => string };
-  controls: { play: string; pause: string; again: string; speed: string; real: string; fast: string; place: string; second: (n: number) => string; choose: string; failed: string };
+  controls: { play: string; pause: string; again: string; skip: string; speed: string; real: string; fast: string; place: string; second: (n: number) => string; choose: string; failed: string };
   strip: { title: string; about: string; attack: string };
   events: { begin: string; refuses: string; takes: string; failed: string; end: string; forged: (refused: number, accepted: number) => string; gap: (from: number, to: number) => string };
   healer: Record<HealerWord, (n: number) => string>;
@@ -20,6 +20,7 @@ export interface ArenaWords {
   why: Record<Reason, string>;
   log: { title: string; caption: string; second: string; what: string };
   list: { title: string; lead: string };
+  tally: { title: string; sum: (rounds: number, day: string) => string; results: (survived: number, won: number, unjudged: number) => string; attack: string; survived: string; of: (some: number, all: number) => string; down: string; each: string };
   proof: { title: string; list: string[]; file: string; judge: string; healer: string; code: string };
   limits: { title: string; list: string[] };
   noScript: string;
@@ -30,6 +31,7 @@ const s = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more
 export const ARENA: Record<Lang, ArenaWords> = typeset({
   en: {
     name: "The arena",
+    hero: "Watch an attack",
     title: "Take it down. Watch it come back.",
     lead: "A copy of the live receiver runs on AWS only to be attacked. A program that nobody warns watches it, and puts right what it finds broken. Another one counts afterwards, and says who won.",
     recording: (day) => `Recording of a real round of ${day}.`,
@@ -41,7 +43,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     stored: (n, all) => `${n} of ${all} stored, says the judge`,
     silent: "has written nothing down",
     clock: { label: "Messages refused for", seconds: (n) => s(n, "second", "seconds") },
-    controls: { play: "Play", pause: "Pause", again: "Play again", speed: "Speed", real: "Real time", fast: "4 times as fast", place: "Place in the round", second: (n) => `second ${n}`, choose: "Round", failed: "That round could not be loaded. The one before is still shown." },
+    controls: { play: "Play", pause: "Pause", again: "Play again", skip: "Skip to the end", speed: "Speed", real: "Real time", fast: "4 times as fast", place: "Place in the round", second: (n) => `second ${n}`, choose: "Choose an attack", failed: "That round could not be loaded. The one before is still shown." },
     strip: { title: "Every second of the round", about: "The line falls while messages are refused. It breaks where nothing was written down. The blue marks below are what the healer wrote.", attack: "attack" },
     events: {
       begin: "The round begins. A message leaves every two seconds.",
@@ -82,19 +84,26 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     },
     log: { title: "The round in words", caption: "Seconds since the round began. The healer's times come from its own clock.", second: "Second", what: "What happened" },
     list: { title: "The five attacks", lead: "Three do damage. Two have to bounce off." },
+    tally: {
+      title: "Every round so far",
+      sum: (rounds, day) => `${s(rounds, "round", "rounds")} up to ${day}.`,
+      results: (survived, won, unjudged) => `The platform survived ${survived}. The attack won ${won}. ${unjudged} could not be judged. The stage shows the newest round of each attack.`,
+      attack: "Attack", survived: "Survived", of: (some, all) => `${some} of ${all}`, down: "Longest outage", each: "Each round, to download (JSON)",
+    },
     proof: {
       title: "Check it yourself",
       list: ["The picture draws only what the parts wrote down while they worked. Where nothing was written, it shows a gap.", "The healer is told the name of the round and nothing else. It may not read which attack was chosen.", "The judge reads the table itself and compares every field, except the time of arrival, with what has to be there."],
-      file: "This round as the judge wrote it (JSON)", judge: "The judge's code", healer: "The healer's code", code: "All of the arena's code",
+      file: "The round on the stage as the arena gives it out (JSON)", judge: "The judge's code", healer: "The healer's code", code: "All of the arena's code",
     },
     limits: {
       title: "What it does not show",
-      list: ["These are five known attacks. A new one could still win.", "It is a copy. The live receivers are not touched, and their own way back is another one.", "A flood of requests is not among the attacks: AWS allows such tests only on special terms."],
+      list: ["You cannot start an attack yourself yet. So far only the owner's runs are played.", "These are five known attacks. A new one could still win.", "It is a copy. The live receivers are not touched, and their own way back is another one.", "A flood of requests is not among the attacks: AWS allows such tests only on special terms."],
     },
     noScript: "Without JavaScript the picture stands still. The round in words is below.",
   },
   es: {
     name: "La arena",
+    hero: "Mira un ataque",
     title: "Túmbalo. Mira cómo vuelve.",
     lead: "Una copia del receptor en vivo funciona en AWS solo para que la ataquen. Un programa al que nadie avisa la vigila y arregla lo que encuentra roto. Otro cuenta después y dice quién ganó.",
     recording: (day) => `Grabación de una ronda real del ${day}.`,
@@ -106,7 +115,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     stored: (n, all) => `${n} de ${all} guardados, dice el juez`,
     silent: "no ha anotado nada",
     clock: { label: "Mensajes rechazados durante", seconds: (n) => s(n, "segundo", "segundos") },
-    controls: { play: "Reproducir", pause: "Pausa", again: "Ver otra vez", speed: "Velocidad", real: "Tiempo real", fast: "4 veces más rápido", place: "Punto de la ronda", second: (n) => `segundo ${n}`, choose: "Ronda", failed: "Esa ronda no se pudo cargar. Se sigue mostrando la anterior." },
+    controls: { play: "Reproducir", pause: "Pausa", again: "Ver otra vez", skip: "Ir al final", speed: "Velocidad", real: "Tiempo real", fast: "4 veces más rápido", place: "Punto de la ronda", second: (n) => `segundo ${n}`, choose: "Elige un ataque", failed: "Esa ronda no se pudo cargar. Se sigue mostrando la anterior." },
     strip: { title: "Cada segundo de la ronda", about: "La línea cae mientras se rechazan mensajes. Se corta donde no se anotó nada. Las marcas azules de abajo son lo que anotó el reparador.", attack: "ataque" },
     events: {
       begin: "Empieza la ronda. Cada dos segundos sale un mensaje.",
@@ -147,19 +156,26 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     },
     log: { title: "La ronda en palabras", caption: "Segundos desde que empezó la ronda. Los tiempos del reparador vienen de su propio reloj.", second: "Segundo", what: "Qué pasó" },
     list: { title: "Los cinco ataques", lead: "Tres hacen daño. Dos tienen que rebotar." },
+    tally: {
+      title: "Todas las rondas hasta ahora",
+      sum: (rounds, day) => `${s(rounds, "ronda", "rondas")} hasta el ${day}.`,
+      results: (survived, won, unjudged) => `La plataforma resistió ${survived}. El ataque ganó ${won}. No se pudieron juzgar ${unjudged}. El escenario muestra la ronda más reciente de cada ataque.`,
+      attack: "Ataque", survived: "Resistidas", of: (some, all) => `${some} de ${all}`, down: "Caída más larga", each: "Cada ronda, para descargar (JSON)",
+    },
     proof: {
       title: "Compruébalo tú",
       list: ["El dibujo muestra solo lo que las partes anotaron mientras trabajaban. Donde no se anotó nada, muestra un hueco.", "Al reparador se le dice el nombre de la ronda y nada más. No puede leer qué ataque se eligió.", "El juez lee la tabla por sí mismo y compara cada campo, salvo la hora de llegada, con lo que tiene que haber."],
-      file: "Esta ronda tal como la escribió el juez (JSON)", judge: "El código del juez", healer: "El código del reparador", code: "Todo el código de la arena",
+      file: "La ronda del escenario tal como la entrega la arena (JSON)", judge: "El código del juez", healer: "El código del reparador", code: "Todo el código de la arena",
     },
     limits: {
       title: "Lo que no demuestra",
-      list: ["Son cinco ataques conocidos. Uno nuevo aún podría ganar.", "Es una copia. Los receptores en vivo no se tocan, y su propia vuelta atrás es otra.", "Una avalancha de peticiones no está entre los ataques: AWS permite esas pruebas solo con condiciones especiales."],
+      list: ["Aún no puedes lanzar un ataque. Por ahora solo se juegan las rondas del dueño.", "Son cinco ataques conocidos. Uno nuevo aún podría ganar.", "Es una copia. Los receptores en vivo no se tocan, y su propia vuelta atrás es otra.", "Una avalancha de peticiones no está entre los ataques: AWS permite esas pruebas solo con condiciones especiales."],
     },
     noScript: "Sin JavaScript el dibujo no se mueve. La ronda en palabras está más abajo.",
   },
   fr: {
     name: "L'arène",
+    hero: "Regarder une attaque",
     title: "Faites-le tomber. Regardez-le revenir.",
     lead: "Une copie du récepteur en direct tourne sur AWS uniquement pour être attaquée. Un programme que personne ne prévient la surveille et répare ce qu'il trouve cassé. Un autre compte ensuite et dit qui a gagné.",
     recording: (day) => `Enregistrement d'une vraie manche du ${day}.`,
@@ -171,7 +187,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     stored: (n, all) => `${n} sur ${all} enregistrés, dit le juge`,
     silent: "n'a rien noté",
     clock: { label: "Messages refusés pendant", seconds: (n) => `${n} ${n < 2 ? "seconde" : "secondes"}` },
-    controls: { play: "Lire", pause: "Mettre en pause", again: "Revoir", speed: "Vitesse", real: "Temps réel", fast: "4 fois plus vite", place: "Moment de la manche", second: (n) => `seconde ${n}`, choose: "Manche", failed: "Cette manche n'a pas pu être chargée. La précédente reste affichée." },
+    controls: { play: "Lire", pause: "Mettre en pause", again: "Revoir", skip: "Aller à la fin", speed: "Vitesse", real: "Temps réel", fast: "4 fois plus vite", place: "Moment de la manche", second: (n) => `seconde ${n}`, choose: "Choisissez une attaque", failed: "Cette manche n'a pas pu être chargée. La précédente reste affichée." },
     strip: { title: "Chaque seconde de la manche", about: "La ligne tombe tant que des messages sont refusés. Elle s'interrompt là où rien n'a été noté. Les marques bleues en bas sont ce que le réparateur a noté.", attack: "attaque" },
     events: {
       begin: "La manche commence. Un message part toutes les deux secondes.",
@@ -212,14 +228,20 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     },
     log: { title: "La manche en mots", caption: "Secondes depuis le début de la manche. Les heures du réparateur viennent de sa propre horloge.", second: "Seconde", what: "Ce qui s'est passé" },
     list: { title: "Les cinq attaques", lead: "Trois font des dégâts. Deux doivent rebondir." },
+    tally: {
+      title: "Toutes les manches jusqu'ici",
+      sum: (rounds, day) => `${s(rounds, "manche", "manches")} jusqu'au ${day}.`,
+      results: (survived, won, unjudged) => `La plateforme a résisté à ${survived}. L'attaque en a gagné ${won}. ${unjudged} n'ont pas pu être jugées. La scène montre la manche la plus récente de chaque attaque.`,
+      attack: "Attaque", survived: "Résistées", of: (some, all) => `${some} sur ${all}`, down: "Panne la plus longue", each: "Chaque manche, à télécharger (JSON)",
+    },
     proof: {
       title: "Vérifiez vous-même",
       list: ["L'image ne dessine que ce que les parties ont noté pendant leur travail. Là où rien n'a été noté, elle montre un trou.", "Le réparateur ne reçoit que le nom de la manche. Il n'a pas le droit de lire quelle attaque a été choisie.", "Le juge lit lui-même la table et compare chaque champ, sauf l'heure d'arrivée, avec ce qui doit s'y trouver."],
-      file: "Cette manche telle que le juge l'a écrite (JSON)", judge: "Le code du juge", healer: "Le code du réparateur", code: "Tout le code de l'arène",
+      file: "La manche sur scène telle que l'arène la fournit (JSON)", judge: "Le code du juge", healer: "Le code du réparateur", code: "Tout le code de l'arène",
     },
     limits: {
       title: "Ce que cela ne montre pas",
-      list: ["Ce sont cinq attaques connues. Une nouvelle pourrait encore gagner.", "C'est une copie. Les récepteurs en direct ne sont pas touchés, et leur propre retour en arrière est un autre.", "Une avalanche de requêtes ne fait pas partie des attaques : AWS n'autorise ces essais qu'à des conditions particulières."],
+      list: ["Vous ne pouvez pas encore lancer une attaque. Pour l'instant, seules les manches du propriétaire sont jouées.", "Ce sont cinq attaques connues. Une nouvelle pourrait encore gagner.", "C'est une copie. Les récepteurs en direct ne sont pas touchés, et leur propre retour en arrière est un autre.", "Une avalanche de requêtes ne fait pas partie des attaques : AWS n'autorise ces essais qu'à des conditions particulières."],
     },
     noScript: "Sans JavaScript, l'image ne bouge pas. La manche en mots se trouve plus bas.",
   },

@@ -11,7 +11,7 @@ const lang = (document.documentElement.lang in ARENA ? document.documentElement.
 const words = ARENA[lang];
 const $ = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#arena-${id}`)!;
 const stage = document.querySelector<HTMLElement>("#arena")!;
-const [play, place, air] = [$<HTMLButtonElement>("play"), $<HTMLInputElement>("place"), $("air")];
+const [play, skip, place, air] = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("skip"), $<HTMLInputElement>("place"), $("air")];
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 /** How long before the attack a recording begins: long enough to see that all is well. */
 const BEFORE = 5000;
@@ -95,6 +95,9 @@ function show(): void {
 
 function button(): void {
   play.textContent = playing ? words.controls.pause : now >= end ? words.controls.again : words.controls.play;
+  // Who pressed it is not left without a place on the page.
+  if (now >= end && document.activeElement === skip) play.focus();
+  skip.disabled = now >= end;
 }
 
 function tick(time: number): void {
@@ -158,18 +161,25 @@ function open(next: Round): void {
 }
 
 play.addEventListener("click", () => (playing ? stop() : go()));
+// Once all is healed, the judge still waits for the last messages. Nobody has to wait along.
+skip.addEventListener("click", () => {
+  now = end;
+  show();
+  stop();
+});
 place.addEventListener("input", () => {
   stop();
   now = Math.min(end, Number(place.value) * 1000);
   show();
   button();
 });
-const choose = document.querySelector<HTMLSelectElement>("#arena-choose");
+const choose = document.querySelector<HTMLFieldSetElement>("#arena-choose");
+const chosen = () => choose?.querySelector<HTMLInputElement>("input:checked");
 const when = document.querySelector<HTMLElement>("#arena-when")!;
 let asked = 0;
-let onStage = choose?.value ?? "";
+let onStage = chosen()?.value ?? "";
 choose?.addEventListener("change", async () => {
-  const [choice, mine] = [choose.value, ++asked];
+  const [{ value: choice, dataset }, mine] = [chosen()!, ++asked];
   let next: Round | null = null;
   try {
     const answer = await fetch(`/arena/${choice}.json`);
@@ -180,18 +190,20 @@ choose?.addEventListener("change", async () => {
   // The reader may have chosen again in the meantime.
   if (mine !== asked) return;
   if (!next) {
-    choose.value = onStage;
+    choose.querySelector<HTMLInputElement>(`input[value="${onStage}"]`)!.checked = true;
     when.textContent = words.controls.failed;
     return;
   }
   stop();
   onStage = choice;
   $<HTMLAnchorElement>("file").href = `/arena/${choice}.json`;
-  when.textContent = choose.selectedOptions[0]!.dataset["when"] ?? "";
+  when.textContent = dataset["when"] ?? "";
   open(next);
+  // On a phone the stage stands below the attacks, and nobody would see it begin. The attacks stay in sight.
+  if (stage.getBoundingClientRect().top > innerHeight / 2) choose.scrollIntoView({ behavior: still.matches ? "auto" : "smooth", block: "start" });
   if (!still.matches) go();
 });
-if (choose) choose.closest("p")!.hidden = false;
+if (choose) choose.hidden = false;
 
 open(roundOf(JSON.parse(document.querySelector("#arena-data")!.textContent!))!);
 $("controls").hidden = false;

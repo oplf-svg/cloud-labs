@@ -104,9 +104,9 @@ test("every link inside the site leads somewhere", async ({ page, request }) => 
     for (const href of await page.locator("a[href^='/']").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname))) waiting.push(href);
   }
   // Twelve pages, in three languages, the file for machines and the licences of what others wrote.
-  // And the arena's page with the file of the round that it shows first.
-  expect(seen.size).toBe(38 + (ROUNDS.length > 0 ? 4 : 0));
-  expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual([...ROUNDS.slice(0, 1).map((name) => `/arena/${name}`), "/builds/third-party.txt", "/status.json"]);
+  // And the arena's page with the file of each round.
+  expect(seen.size).toBe(38 + (ROUNDS.length > 0 ? 3 + ROUNDS.length : 0));
+  expect([...seen].filter((path) => !path.endsWith("/")).toSorted()).toEqual([...ROUNDS.toReversed().map((name) => `/arena/${name}`), "/builds/third-party.txt", "/status.json"]);
 });
 
 test("serves the licences of what others wrote beside the builds", async ({ request }) => {
