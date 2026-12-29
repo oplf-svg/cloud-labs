@@ -54,6 +54,7 @@ laws that a test or the code holds and how far, and those that no code can pass 
 | [live](live) | The receiver of GitHub's news of each run, for the Azure copy of `/live/`: webhook-platform on Azure Container Apps, in one container. Live since 3 December 2026 |
 | [live-aws](live-aws) | The same receiver for the AWS copy: webhook-platform's function on AWS Lambda. Live since 3 December 2026 |
 | [live-gcp](live-gcp) | The same receiver for the Google copy: webhook-platform on Cloud Run, with Firestore. Live since 4 December 2026, and destroyed with both Google projects by 14 February 2027 |
+| [arena](arena) | A small copy of the platform on AWS that visitors may take down, to watch it come back. Deployed since 29 December 2026 and closed to visitors: only the owner can start a round. It stays through the night, with an automatic stop |
 | [dns](dns) | The domain oplf.dev on Cloudflare: DNSSEC, the CAs that may issue for it, a name for each copy of the site, and the looks that no name dangles. Drafted; nothing is applied yet. Its workflow, [dns.yml](.github/workflows/dns.yml), looks each morning and applies only after the owner's approval |
 | [nothing-left](nothing-left) | One empty thing per cloud that costs nothing, for the night to destroy. The code is here; nothing is built yet |
 | [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, the site's deploy and the receivers' deploys |
