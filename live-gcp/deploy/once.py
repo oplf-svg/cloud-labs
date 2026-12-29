@@ -7,6 +7,10 @@ new deliveries that were counted in it, and each delivery in "deliveries", named
 differ only if a delivery was worked on twice or lost: then `once` is broken, and the look is red. A delivery stored twice cannot
 show as two documents, because a delivery is made only where none is; it shows here.
 
+A check that checked nothing says so in plain words, never with the three numbers. It is red only where the caller expects runs:
+in the morning's look of a receiver that is on. The look before a deploy stays green, so that a first deploy and a rebuild can
+happen.
+
 `runs` reads the runs themselves, for bootstrap/scripts/lost.py: which GitHub has and the database does not.
 
 Only three numbers are printed. No document, no run, no delivery and no body: the job log is public. The account reads only the
@@ -73,20 +77,23 @@ def runs(google, project, repository, now=None):
             for one in those if one.get("repository", {}).get("stringValue") == repository}
 
 
-def check(google, project, now=None):
+def check(google, project, now=None, expected=False):
     """Reads both collections, as they were at one moment, and says the three numbers. Red on any mismatch. The moment is a whole
     second just past, because Firestore reads the past only within the last hour, and a delivery written between the two
-    collections or two pages must not look like a mismatch."""
+    collections or two pages must not look like a mismatch. expected: the database has to hold runs, so nothing to check is red."""
     moment = just_past(now)
     runs = documents(google, project, "runs", ("seen",), moment)
     deliveries = None if runs is None else documents(google, project, "deliveries", ("about",), moment)
-    if runs is None or deliveries is None:
-        print("once: there is no database yet, so nothing to check.")
-        return
-    numbers = counted(
+    numbers = None if runs is None or deliveries is None else counted(
         ((document["name"].rsplit("/", 1)[-1], int(document.get("fields", {}).get("seen", {}).get("integerValue", "0"))) for document in runs),
         (document.get("fields", {}).get("about", {}).get("stringValue") for document in deliveries),
     )
+    if numbers is None or not (numbers[0] or numbers[2]):
+        why = "there is no database yet" if numbers is None else "the database holds no run"
+        if expected:
+            raise Broken(f"once was not counted: {why}.")
+        print(f"once: nothing was checked: {why}.", flush=True)
+        return
     print(f"once: {line(*numbers)}", flush=True)
     if numbers[2]:
         raise Broken(f"once does not hold: {line(*numbers)}.")

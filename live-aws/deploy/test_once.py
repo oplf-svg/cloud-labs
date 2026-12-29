@@ -31,14 +31,16 @@ class Pretended:
         if self.missing:
             return None
         items = self.readings.pop(0) if len(self.readings) > 1 else self.readings[0]
+        if items is None:
+            return None
         return {"Items": items, "Count": len(items)}
 
 
-def checked(table):
+def checked(table, **options):
     out = io.StringIO()
     with redirect_stdout(out):
         try:
-            once.check(table)
+            once.check(table, **options)
         except once.Broken as problem:
             return out.getvalue(), str(problem)
     return out.getvalue(), None
@@ -81,7 +83,63 @@ class Once(unittest.TestCase):
     def test_no_table_yet_is_nothing_to_check(self):
         out, broken = checked(Pretended(missing=True))
         self.assertIsNone(broken)
-        self.assertIn("no table yet", out)
+        self.assertEqual(out, "once: nothing was checked: there is no table yet.\n")
+
+    def test_a_table_without_a_run_is_nothing_checked_and_no_three_numbers(self):
+        # A ping is stored too: still no run.
+        for items in ((), (delivery("e" * 64),)):
+            out, broken = checked(Pretended(items))
+            self.assertIsNone(broken)
+            self.assertEqual(out, "once: nothing was checked: the table holds no run.\n")
+
+    def test_where_runs_are_expected_nothing_checked_is_red(self):
+        for table, why in ((Pretended(missing=True), "there is no table yet"), (Pretended(), "the table holds no run")):
+            out, broken = checked(table, expected=True)
+            self.assertEqual(broken, f"once was not counted: {why}.")
+            self.assertNotIn("runs checked", out)
+
+    def test_a_mismatch_is_not_cleared_by_a_table_that_is_gone_or_emptied(self):
+        first = [run("oplf-svg/cloud-labs", 41, 2), delivery("a" * 64, "oplf-svg/cloud-labs", 41)]
+        for second in (None, [], [delivery("a" * 64)]):
+            with self.subTest(second=second):
+                _, broken = checked(Pretended(readings=[first, second]))
+                self.assertEqual(broken, "once does not hold, or could not be counted: the table lost what it held between two readings.")
+
+    def test_a_delivery_between_two_pages_does_not_hide_a_mismatch(self):
+        # Counted twice: seen 2, one stored. The second reading takes the run before a new delivery and the deliveries after it,
+        # which looks equal. The third shows it again.
+        def held(seen, names):
+            return [run("oplf-svg/cloud-labs", 41, seen), *(delivery(c * 64, "oplf-svg/cloud-labs", 41) for c in names)]
+
+        _, broken = checked(Pretended(readings=[held(2, "a"), held(2, "ab"), held(3, "ab")]))
+        self.assertEqual(broken, "once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
+
+    def test_a_run_that_goes_off_while_another_is_read_again_is_red_too(self):
+        def held(seen41, names41, seen42):
+            return [run("oplf-svg/cloud-labs", 41, seen41), *(delivery(c * 64, "oplf-svg/cloud-labs", 41) for c in names41),
+                    run("oplf-svg/cloud-labs", 42, seen42), delivery("f" * 64, "oplf-svg/cloud-labs", 42)]
+
+        # 41 was only read between two pages, and settles. 42 is counted twice from the second reading on.
+        _, broken = checked(Pretended(readings=[held(1, "ab", 1), held(2, "ab", 2)]))
+        self.assertEqual(broken, "once does not hold: runs checked 2, seen==stored 1, mismatches 1.")
+
+    def test_a_run_that_never_stands_still_is_not_green(self):
+        readings = [[run("oplf-svg/cloud-labs", 41, n + 1), *(delivery(str(i).zfill(64), "oplf-svg/cloud-labs", 41) for i in range(n))]
+                    for n in range(1, 20)]
+        table = Pretended(readings=readings)
+        _, broken = checked(table)
+        self.assertEqual(broken, "once does not hold, or could not be counted: a run that was off changed at every reading.")
+        self.assertEqual(len(table.asked), once.READINGS)
+
+    def test_another_run_that_is_busy_does_not_keep_it_from_being_judged(self):
+        def held(seen, busy):
+            return [run("oplf-svg/cloud-labs", 41, seen), delivery("a" * 64, "oplf-svg/cloud-labs", 41),
+                    run("oplf-svg/cloud-labs", 42, busy), *(delivery(str(i).zfill(64), "oplf-svg/cloud-labs", 42) for i in range(busy))]
+
+        table = Pretended(readings=[held(2, n) for n in range(1, 8)])
+        _, broken = checked(table)
+        self.assertIn("once does not hold: ", broken)
+        self.assertEqual(len(table.asked), 2)
 
     def test_it_only_scans_the_one_table_and_only_three_fields(self):
         table = Pretended()

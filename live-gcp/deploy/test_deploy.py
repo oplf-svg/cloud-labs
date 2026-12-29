@@ -615,6 +615,22 @@ class Morning(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Stopped. once does not hold: runs checked 1, seen==stored 0, mismatches 1.", out)
 
+    def test_an_empty_database_is_red_in_the_morning_of_a_receiver_that_is_on(self):
+        out = self.look(World(LOOK))[1]
+        self.assertIn("Stopped. once was not counted: the database holds no run.\n", out)
+        for settings in ({"on": False}, {"image": None, "on": False}, {"on": False, "tearing_down": True}):
+            with self.subTest(settings=settings):
+                out = self.look(World(LOOK), **settings)[1]
+                self.assertIn("once: nothing was checked: the database holds no run.\n", out)
+                self.assertNotIn("once was not counted", out)
+
+    def test_an_empty_database_does_not_stop_the_look_before_a_deploy(self):
+        with tempfile.NamedTemporaryFile("r") as output:
+            code, out = go("look", World(LOOK), extra={"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": output.name})
+            self.assertIn("fingerprint=", output.read())
+        self.assertEqual(code, 0, out)
+        self.assertIn("once: nothing was checked: the database holds no run.\n", out)
+
     def test_a_lost_event_is_red(self):
         code, out = self.look(World(LOOK))
         self.assertEqual(code, 1)

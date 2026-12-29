@@ -917,6 +917,15 @@ def look_at_lost(azure):
     once.looked_for_lost(azure, GROUP, APPS)
 
 
+def count_before_a_deploy(azure):
+    """The claim once in the look before a deploy: red stops it (once.py), but for a job that is not there or has no run that
+    ended. That is how it is before the first deploy, which nothing else could get past."""
+    try:
+        look_at_once(azure)
+    except once.NotYet as problem:
+        print(f"once: nothing can have been counted yet, so this does not stop the deploy. {problem}")
+
+
 def register(azure, sleep):
     missing = azure.unregistered()
     for name in missing:
@@ -1034,7 +1043,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 raise Stop("The undo could not go back, so there is nothing to rehearse.")
             if args.step == "look":
                 # The claim once, as the job in Azure counted it: red if its newest run failed or is too old.
-                look_at_once(azure)
+                count_before_a_deploy(azure)
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"fingerprint={mark}\n")

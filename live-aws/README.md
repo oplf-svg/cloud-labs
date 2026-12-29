@@ -112,6 +112,15 @@ each run the receiver's count `seen` against the deliveries stored about it. It 
 mismatches N`, and any mismatch makes it red: a delivery worked on twice, or lost. The look's role needs `dynamodb:Scan` on the
 table for this, which the bootstrap gives.
 
+A scan is paged, not one moment. So a run that is off is read again, up to six readings, and judged when two readings in a row find
+it the same: a delivery that comes in between can neither make nor hide a mismatch then. It is red too if the table lost something
+between two readings, or a run never stood still. A first reading that looks right is not read again: a delivery that came between
+its pages could hide a mismatch until the next look, since a mismatch stays in the table.
+
+Where there is no table, or it holds no run, the look says `once: nothing was checked: …`. That is red (`once was not counted`)
+only in the morning's look of a receiver that is on. The look before a deploy stays green, so a first deploy and a rebuild can
+happen. After a rebuild the morning is red until a run has arrived.
+
 Each morning's look also asks what `once` cannot see: a delivery that never got into the table
 ([lost.py](../bootstrap/scripts/lost.py)). It takes from GitHub's public API every run of cloud-labs that finished in the last 30 days
 and more than an hour ago, and looks for each in the table, as completed or with a newer attempt. It prints

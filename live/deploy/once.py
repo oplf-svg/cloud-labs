@@ -4,12 +4,18 @@ The database takes only Azure's own addresses, and the look runs on GitHub. So t
 JOB, every morning before the look (live/infra/apps.tf). The job is webhook-platform's own program (`Platform.Worker.dll once`,
 db/once.sql there): signed in as the role id-live-look, which may read only inbox (feed, state, body) and runs (repository,
 run_id, seen), it counts for each run the worker's `seen` against the done deliveries of GitHub's feeds about it, writes
-`runs checked N, seen==stored N, mismatches N` to its log in Azure, and ends with 1 on any mismatch.
+`runs checked N, seen==stored N, mismatches N` to its log in Azure, and ends with 1 on any mismatch and, depending on the image, when
+it found no run to check.
 
 The look only reads the job's runs (its identity reads configuration, never logs or data): red when the newest finished run did
 not succeed, or is older than HOURS hours, so that a job that stopped running cannot look like one that holds. A job that is not
-there, or has no run that ended, is red too: what nobody counted must not pass as held. The numbers stay in Azure's log, which
-the look may not read.
+there, or has no run that ended, is red too, and so is a list of runs that Azure does not give readably: what nobody counted
+must not pass as held. The numbers stay in Azure's log, which the look may not read.
+
+The look cannot tell an empty database from a mismatch, so a failed or old count stops a deploy too. After an empty or restored
+database: once the first run has arrived, start the job by hand (Azure portal, Run now), or wait for the next morning. Only where
+nothing can have been counted yet, with no job or no run of it that ended (NotYet), does the look before a deploy go on
+(deploy.py, count_before_a_deploy): else there could be no first deploy. The morning's look is red then too.
 
 A second job, LOST_JOB, is read the same way, by the look that the clock starts and by no other: webhook-platform's program
 `lost` (`Platform.Worker.dll lost`), which compares GitHub's finished runs with the database. It ends with 1 when a run is
@@ -32,6 +38,10 @@ class Broken(Exception):
     """`once` does not hold, or nobody counted it lately. The message holds no value of Azure's."""
 
 
+class NotYet(Broken):
+    """There is no job, or no run of it that ended, as before the first deploy and right after it: nothing can have been counted."""
+
+
 def moment(text):
     """Azure's time, as UTC. None if there is none or it cannot be read."""
     try:
@@ -45,20 +55,26 @@ def said(when):
     return when.strftime("%Y-%m-%d %H:%M UTC")
 
 
-def newest(azure, group, version, name, what, broken):
-    """(when, status) of the job's newest run that has ended. Raises broken(why) if there is none that can be believed."""
+def newest(azure, group, version, name, what, broken, none=None):
+    """(when, status) of the job's newest run that has ended. Raises broken(why) if there is none that can be believed, and
+    none(why), where given, if there is no job or no run of it that ended."""
+    none = none or broken
     path = f"{group}/providers/Microsoft.App/jobs/{name}"
     job = azure("GET", path, version, what=f"read the job {what}", missing=True)
     if job is None:
-        raise broken(f"there is no job {name}.")
-    listed = (azure("GET", f"{path}/executions", version, what=f"read the runs of the job {what}", missing=True) or {}).get("value") or []
+        raise none(f"there is no job {name}.")
+    answered = azure("GET", f"{path}/executions", version, what=f"read the runs of the job {what}", missing=True)
+    listed = answered.get("value") if isinstance(answered, dict) else None
+    # Only a list that was really read may say that no run ended: that lets a first deploy through (NotYet).
+    if not isinstance(listed, list) or (not listed and answered.get("nextLink")) or not all(
+            isinstance(run, dict) and isinstance(run.get("properties"), dict) and isinstance(run["properties"].get("status"), str) for run in listed):
+        raise broken("Azure did not give a readable list of the job's runs.")
     ended = sorted(
-        ((moment((run.get("properties") or {}).get("startTime")), (run.get("properties") or {}).get("status")) for run in listed
-         if (run.get("properties") or {}).get("status") in ENDED),
+        ((moment(run["properties"].get("startTime")), run["properties"]["status"]) for run in listed if run["properties"]["status"] in ENDED),
         key=lambda pair: pair[0] or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc),
     )
     if not ended:
-        raise broken("the job has no run that ended.")
+        raise none("the job has no run that ended.")
     when, status = ended[-1]
     if when is None:
         raise broken("Azure gave the newest run of the job no time.")
@@ -69,12 +85,13 @@ def check(azure, group, version, now=None):
     """Reads the job and its runs, says what the newest ended one says, and is red if it failed or is too old, or if there is no
     job or no run that ended."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    when, status = newest(azure, group, version, JOB, "once", lambda why: Broken(f"once was not counted: {why}"))
+    when, status = newest(azure, group, version, JOB, "once", lambda why: Broken(f"once was not counted: {why}"),
+                          none=lambda why: NotYet(f"once was not counted: {why}"))
     print(f"once: the job counted at {said(when)}: {status}. Its three numbers are in its log in Azure.", flush=True)
     if when <= now - datetime.timedelta(hours=HOURS):
         raise Broken(f"once was not counted: the newest run of the job is older than {HOURS} hours.")
     if status != "Succeeded":
-        raise Broken(f"once does not hold, or could not be counted: the job's newest run says {status}. Its log in Azure says which.")
+        raise Broken(f"once was not counted, or does not hold: the job's newest run says {status}. It fails on a mismatch and, depending on its image, where it found no run. Its log in Azure says which. After an empty or restored database: once the first run has arrived, start {JOB} by hand (Azure portal, Run now), or wait for its run at 07:08 UTC.")
 
 
 def looked_for_lost(azure, group, version, now=None):

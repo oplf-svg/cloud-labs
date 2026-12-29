@@ -1359,7 +1359,7 @@ class Mails(unittest.TestCase):
 class Morning(unittest.TestCase):
     def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None, resend=None, on=True, **options):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"], **options)
-        once = once or (lambda aws: print(deploy.once.line(1, 1, 0)))
+        once = once or (lambda aws, expected=False: print(deploy.once.line(1, 1, 0)))
         items = None if stored is None else {"Items": [
             {"pk": {"S": f"r#oplf-svg/cloud-labs#{number}"}, "attempt": {"N": str(attempt)}, "status": {"S": status}} for number, attempt, status in stored]}
 
@@ -1392,7 +1392,7 @@ class Morning(unittest.TestCase):
                 self.assertNotIn(ADDRESS_OF_THE_OWNER, out)
 
     def test_a_red_once_does_not_hide_the_mails(self):
-        def broken(aws):
+        def broken(aws, expected=False):
             raise deploy.once.Broken("once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
 
         code, out, _ = self.look(plan(), once=broken, subscriptions=[])
@@ -1423,7 +1423,7 @@ class Morning(unittest.TestCase):
         self.assertIn("Stopped. Whether events were lost could not be checked", self.look(plan(), fetch=lambda path: None)[1])
 
     def test_every_reason_is_said(self):
-        def broken(aws):
+        def broken(aws, expected=False):
             raise deploy.once.Broken("once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
 
         def stops(*_, **__):
@@ -1444,8 +1444,15 @@ class Morning(unittest.TestCase):
     def test_the_look_says_once_from_the_store(self):
         self.assertIn("runs checked 1, seen==stored 1, mismatches 0", self.look(plan())[1])
 
+    def test_only_the_morning_of_a_receiver_that_is_on_expects_runs(self):
+        for event, on, expected in (("schedule", True, True), ("schedule", False, False), ("push", True, False), ("workflow_dispatch", True, False)):
+            with self.subTest(event=event, on=on):
+                said = []
+                self.look(plan(), once=lambda aws, expected=False: said.append(expected), event=event, on=on)
+                self.assertEqual(said, [expected])
+
     def test_once_broken_is_red(self):
-        def broken(aws):
+        def broken(aws, expected=False):
             raise deploy.once.Broken("once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
 
         code, out, _ = self.look(plan(), once=broken)

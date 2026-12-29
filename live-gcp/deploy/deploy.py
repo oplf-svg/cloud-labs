@@ -594,7 +594,11 @@ def morning(env, run, send, fetch, work, settings):
             raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
         print("What is live is what main says.")
 
-    return lost.every((events, lambda: once.check(google, project), as_main_says), (Stop, Unusable, once.Broken))
+    def counts():
+        # A receiver that is on has runs in its database: none counted is red. Nobody deploys what the clock started, so no red here blocks.
+        once.check(google, project, expected=settings["on"])
+
+    return lost.every((events, counts, as_main_says), (Stop, Unusable, once.Broken))
 
 
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):

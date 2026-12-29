@@ -864,7 +864,11 @@ def morning(env, run, send, fetch, work, settings):
             raise Stop(f"{NOT_THE_NEWEST}. Run this workflow, step deploy.")
         print("What is live is what main says.")
 
-    return lost.every((events, lambda: someone_hears_the_mails(aws, env["AWS_ACCOUNT_ID"]), lambda: once.check(aws), as_main_says),
+    def counts():
+        # A receiver that is on has runs in its table: none counted is red. Nobody deploys what the clock started, so no red here blocks.
+        once.check(aws, expected=settings["on"])
+
+    return lost.every((events, lambda: someone_hears_the_mails(aws, env["AWS_ACCOUNT_ID"]), counts, as_main_says),
                       (Stop, Unusable, once.Broken))
 
 
