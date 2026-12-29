@@ -56,7 +56,11 @@ export function fromRoot(path: string, here = "site/pages/src/pictures"): string
   }
   return parts.join("/");
 }
-export const STACK_FILES: Record<string, string> = Object.fromEntries(Object.entries(TF).map(([path, text]) => [fromRoot(path), text]));
+/** Stacks that are written but make nothing yet, so the pages, which show what lives on each cloud, leave them out. The arena makes
+ * nothing until arena.json names an image; map.test.ts then demands that it leaves this list and gets its place. */
+export const NOT_YET = ["arena/infra"];
+const there = (path: string) => !NOT_YET.some((stack) => path.startsWith(`${stack}/`));
+export const STACK_FILES: Record<string, string> = Object.fromEntries(Object.entries(TF).map(([path, text]) => [fromRoot(path), text] as const).filter(([path]) => there(path)));
 export const TERRAFORM: Stack[] = readStacks(STACK_FILES, IDS);
 
 /** The stacks that the night knows of, and on which clouds each one lives. */

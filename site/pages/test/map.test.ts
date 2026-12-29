@@ -3,7 +3,7 @@ import { ELSEWHERE } from "../src/pictures/pictures.ts";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { WIDTH } from "../src/pictures/draw.ts";
-import { BRANCH, RESOURCES, STACK_FILES, TERRAFORM, TIERS, tiers } from "../src/pictures/lab.ts";
+import { BRANCH, NOT_YET, RESOURCES, STACK_FILES, TERRAFORM, TIERS, tiers } from "../src/pictures/lab.ts";
 import { breakLines, mapSheet } from "../src/pictures/map.ts";
 import { mapFiles, maps, nightOf, placedOnce } from "../src/pictures/pictures.ts";
 import { kindOf, loadResources, readResources } from "../src/pictures/resources.ts";
@@ -26,6 +26,12 @@ describe("A3, what lives on each cloud", () => {
       "aws_acm_certificate.front", "aws_acm_certificate.site", "aws_cloudfront_distribution.site", "aws_cloudfront_function.edge", "aws_cloudfront_function.headers", "aws_cloudfront_origin_access_control.site", "aws_s3_bucket.site", "aws_s3_bucket_lifecycle_configuration.site",
       "aws_s3_bucket_ownership_controls.site", "aws_s3_bucket_policy.site", "aws_s3_bucket_public_access_block.site", "aws_s3_bucket_versioning.site",
     ]);
+  });
+
+  it("leaves out the arena exactly as long as it makes nothing", () => {
+    const { image } = JSON.parse(readFileSync(new URL("../../../arena/arena.json", import.meta.url), "utf8"));
+    expect(NOT_YET).toEqual(image === null ? ["arena/infra"] : []);
+    expect(Object.keys(STACK_FILES).some((path) => path.startsWith("arena/"))).toBe(image !== null);
   });
 
   it("gives every resource exactly one place on its cloud's map, and no place to anything else", () => {

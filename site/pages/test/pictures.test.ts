@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { alone, WITHOUT_STACK } from "../src/pictures/alone.ts";
 import { broken, crosses, runPlan, wrap, WIDTH, CHAR, type Plan } from "../src/pictures/draw.ts";
-import { DECLARED, ENVIRONMENTS, environments, FILES, fromRoot, workflowFiles, gated, gateHours, HOURS, NIGHT_TIMES, PRINTS, print, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
+import { DECLARED, ENVIRONMENTS, environments, FILES, fromRoot, workflowFiles, gated, gateHours, HOURS, NIGHT_TIMES, NOT_YET, PRINTS, print, STACK_FILES, TERRAFORM, WORKFLOWS, workflow } from "../src/pictures/lab.ts";
 import { ALONE, approves, run, stands } from "../src/pictures/pictures.ts";
 import { readStack } from "../src/pictures/stacks.ts";
 import { depths, readJobs, type Job } from "../src/pictures/workflows.ts";
@@ -10,9 +10,10 @@ import { WORDS } from "../src/text/recordings.ts";
 import { LANGS } from "../src/text/types.ts";
 
 const CLOUDS = ["aws", "azure", "gcp"];
-/** Every .tf file of the repo, read from the disk here, by its path from the root: not what installs or caches put there. */
+/** Every .tf file of the repo, read from the disk here, by its path from the root: not what installs or caches put there, and not
+ * the stacks that make nothing yet (map.test.ts says how long that holds). */
 const TF_ON_DISK = readdirSync(new URL("../../../", import.meta.url), { recursive: true, encoding: "utf8" })
-  .filter((path) => path.endsWith(".tf") && !/(?:^|\/)(?:node_modules|\.terraform|\.git)\//.test(path))
+  .filter((path) => path.endsWith(".tf") && !/(?:^|\/)(?:node_modules|\.terraform|\.git)\//.test(path) && !NOT_YET.some((stack) => path.startsWith(`${stack}/`)))
   .toSorted();
 /** The stacks on the disk: each folder with .tf files, but not a stack's tests. */
 const STACKS_ON_DISK = [...new Set(TF_ON_DISK.map((path) => path.slice(0, path.lastIndexOf("/"))))].toSorted();
