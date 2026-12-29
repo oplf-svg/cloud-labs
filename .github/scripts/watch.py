@@ -301,9 +301,9 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
     return {"problems": found, "green": green, "looked": looked}
 
 
-def everywhere(fetch, now, sleep=time.sleep):
-    """(problems, green checks) of main here and in the others. One of the others that cannot be read hides nothing of the rest."""
-    found, green = merges(fetch, now, sleep=sleep), []
+def elsewhere(fetch, now, sleep=time.sleep):
+    """(problems, green checks) of main in the others. One of them that cannot be read hides nothing of the rest."""
+    found, green = [], []
     for other in OTHERS:
         job = f"merges of {other}"
         try:
@@ -334,7 +334,7 @@ def merges(fetch, now, other="", sleep=time.sleep):
         raise Stop("GitHub named no commit of main.")
     if not all(re.fullmatch(r"[0-9a-f]{40}", one["sha"]) for one in commits):
         raise Stop("GitHub named a commit that is none.")
-    # If that commit is gone, somebody wrote the history anew, and all of it is looked at.
+    # It is not among them when enough commits came after it, or when somebody wrote the history anew: then nothing is cut off.
     names = [one["sha"] for one in commits]
     if OTHERS.get(other) in names:
         commits = commits[:names.index(OTHERS[other])]
@@ -434,9 +434,10 @@ def look(env=os.environ):
     fetch, log = reader(env["GH_TOKEN"])
     now = datetime.datetime.now(datetime.timezone.utc)
     found = problems(fetch, log, packages, now)
-    # First, so that a flood of other problems does not push them out of the issues that one run may open.
-    unapproved, green = everywhere(fetch, now)
-    found["problems"] = unapproved + found["problems"]
+    # One run may open only so many issues. So what went to main here comes first, before a flood of other problems, and the other
+    # repositories come last, so that a flood there does not hold up a problem here.
+    there, green = elsewhere(fetch, now)
+    found["problems"] = merges(fetch, now) + found["problems"] + there
     found["green"] += green
     checked(found)
     aside = pathlib.Path(env["RUNNER_TEMP"]) / "watch"

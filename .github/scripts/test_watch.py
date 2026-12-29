@@ -655,17 +655,13 @@ class Merges(unittest.TestCase):
         self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], base={"repo": {"full_name": watch.REPO}}, other="webhook-platform"), [("not-approved", "a" * 12, 0)])
 
     def test_one_that_cannot_be_read_hides_nothing_of_the_rest(self):
-        alarm = watch.problem("not-approved", "", "a" * 12, ago(5))
         there = watch.problem("not-approved", "webhook-platform", "b" * 12, ago(4))
         job = "merges of webhook-platform"
         for answer, wanted, green in ((watch.Stop("secret"), watch.problem("unknown", "watch", job, ago(0)), []), (KeyError("secret"), watch.problem("unknown", "watch", job, ago(0)), []),
                                       ([there], there, [["watch", job]])):
-            with self.subTest(answer=answer), unittest.mock.patch.object(watch, "merges", side_effect=[[alarm], answer]), contextlib.redirect_stdout(io.StringIO()) as said:
-                self.assertEqual(watch.everywhere(None, NOW), ([alarm, wanted], green))
+            with self.subTest(answer=answer), unittest.mock.patch.object(watch, "merges", side_effect=[answer]), contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(watch.elsewhere(None, NOW), ([wanted], green))
                 self.assertNotIn("secret", said.getvalue())
-        # But when this repository itself cannot be read, all of it is red.
-        with unittest.mock.patch.object(watch, "merges", side_effect=watch.Stop("x")), self.assertRaises(watch.Stop):
-            watch.everywhere(None, NOW)
         issues = Issues()
         told([wanted := watch.problem("unknown", "watch", job, ago(0))], issues)
         told([], issues, green=[["watch", job]])
@@ -680,13 +676,27 @@ class Merges(unittest.TestCase):
             self.assertIn(f"\nhttps://github.com/oplf-svg/{repo}/pull/7\n\nhttps://github.com/oplf-svg/{repo}/commit/{commit}\n", issue["body"])
         self.assertEqual(watch.title(watch.problem("not-approved", "webhook-platform", commit, ago(5))), f"A commit of webhook-platform went to main without your yes ({commit})")
 
-    def test_the_look_puts_them_before_all_others(self):
+    def test_it_is_the_other_repository_that_is_read_there(self):
+        self.assertEqual(watch.OTHERS, {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"})
+        asked = []
+
+        def fetch(path):
+            asked.append(path)
+            return [{"sha": "a" * 40, "parents": [{}]}] if "/commits?" in path else []
+        with contextlib.redirect_stdout(io.StringIO()):
+            (found,), green = watch.elsewhere(fetch, NOW, lambda _: None)
+        self.assertEqual((found["kind"], found["workflow"], green), ("not-approved", "webhook-platform", [["watch", "merges of webhook-platform"]]))
+        self.assertEqual({path.split("/commits")[0] for path in asked}, {"/repos/oplf-svg/webhook-platform"})
+
+    def test_the_look_puts_them_before_all_others_and_the_other_repository_last(self):
+        there = watch.problem("not-approved", "webhook-platform", "b" * 12, ago(5))
         alarm, other = watch.problem("not-approved", "", "a" * 12, ago(5)), watch.problem("did-not-run", "site", since=ago(5))
-        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(watch, "everywhere", return_value=([alarm], [["watch", "x"]])), contextlib.redirect_stdout(io.StringIO()), \
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(watch, "elsewhere", return_value=([there], [["watch", "x"]])), \
+                unittest.mock.patch.object(watch, "merges", return_value=[alarm]), contextlib.redirect_stdout(io.StringIO()), \
                 unittest.mock.patch.object(watch, "problems", return_value={"problems": [other], "green": [], "looked": []}):
             watch.look({"GH_TOKEN": "x", "RUNNER_TEMP": folder})
             put = json.loads(pathlib.Path(folder, "watch", watch.FILE).read_text())
-            self.assertEqual((put["problems"], put["green"]), ([alarm, other], [["watch", "x"]]))
+            self.assertEqual((put["problems"], put["green"]), ([alarm, other, there], [["watch", "x"]]))
 
 
 class Between(unittest.TestCase):
