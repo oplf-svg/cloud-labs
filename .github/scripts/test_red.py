@@ -30,6 +30,7 @@ TERRAFORM = [
 SCRIPTS = {
     # In the order of bash's */checks.sh, which sorts live-aws/ before live/, as a string does.
     ".github/scripts/more_checks.sh": [f"bash {name}" for name in sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("*/checks.sh"))],
+    "arena/checks.sh": ["shellcheck checks.sh", "python3 -m unittest discover --start-directory parts", "python3 parts/wrong.py"],
     "bootstrap/checks.sh": ["shellcheck checks.sh mac/setup.sh mac/clouds.command", "python3 -m unittest discover --start-directory mac"],
     "bootstrap/scripts/install-terraform.sh": None,  # Its lines depend on the machine.
     "site/checks.sh": [
@@ -365,7 +366,7 @@ class Site(unittest.TestCase):
                 continue
             folder = str(path.parent)
             if path.suffix == ".py":
-                runs = folder in ("bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
+                runs = folder in ("arena/parts", "bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
             elif path.suffix == ".hcl":
                 runs = folder in stacks and path.name.endswith(".tftest.hcl")
             elif path.suffix == ".mjs" and path.parts[0] != "site":
