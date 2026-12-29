@@ -84,7 +84,7 @@ morning at 07:08 UTC, 15 minutes before the look: webhook-platform's own program
 `id-live-look`, which may only read `inbox (feed, state, body)` and `runs (repository, run_id, attempt, status, seen)` (the job
 `roles` makes it).
 For each run it counts the worker's `seen` against the done deliveries of GitHub's feeds about it, writes `runs checked N,
-seen==stored N, mismatches N` to its log in Azure, and fails on any mismatch and (from the image that does so) where it found no run. The look only reads the job's runs: red when the
+seen==stored N, mismatches N` to its log in Azure, and fails on any mismatch and, depending on the image, where it found no run. The look only reads the job's runs: red when the
 newest one that ended did not succeed, or is older than 26 hours, and also when there is no job or no run of it that ended
 (what nobody counted does not pass as held). The three numbers stay in Azure's log, which the look's
 identity may not read; the job runs for seconds a day, so it costs nothing worth counting.
@@ -93,6 +93,12 @@ identity may not read; the job runs for seconds a day, so it costs nothing worth
 empty database. After an empty or restored database: wait until the first run has arrived (`/live.json` shows it), then in the
 portal `job-live-once` → Run now, or wait for its run at 07:08 UTC; then run the deploy again. Only where nothing can have been
 counted yet, with no job or no run of it that ended, the look says so and goes on, so a first deploy stays possible.
+
+**When a bad image broke the job `once` itself**, its failure also blocks the deploy that would repair it. The way out, never
+tried: save `az containerapp job show --name job-live-once --resource-group rg-cloud-labs-live --query properties.template
+--output yaml`, in it replace the digest after `@` with the last good one from the history of [live.json](live.json), and start that one run with `az containerapp
+job start --yaml` and the same name and group (the portal cannot change one run). Then deploy, before the job runs again at 07:08
+UTC. A real mismatch still fails.
 
 Each morning's look also asks what `once` cannot see: a delivery that never got into the database
 ([lost.py](../bootstrap/scripts/lost.py)). It takes from GitHub's public API every run of cloud-labs that finished in the last 30 days

@@ -33,8 +33,8 @@ class Pretended:
     """Azure's answers about the two jobs. It keeps what it was asked. `lost` is what job-live-lost ran, or None if there is no
     such job."""
 
-    def __init__(self, runs=(), made="2026-12-01T10:00:00.1234567Z", job=True, lost=(("Succeeded", "2026-12-08T07:12:02Z"),)):
-        self.runs, self.made, self.job, self.asked = list(runs), made, job, []
+    def __init__(self, runs=(), made="2026-12-01T10:00:00.1234567Z", job=True, lost=(("Succeeded", "2026-12-08T07:12:02Z"),), answer=...):
+        self.runs, self.made, self.job, self.asked, self.answer = list(runs), made, job, [], answer
         self.lost = None if lost is None else [ran(status, start, "job-live-lost-a1b2c3") for status, start in lost]
 
     def __call__(self, method, path, version, body=None, what="", missing=False):
@@ -48,7 +48,7 @@ class Pretended:
         if path == JOB:
             return {"name": "job-live-once", "systemData": {"createdAt": self.made}, "properties": {"configuration": {"triggerType": "Schedule"}}}
         if path == f"{JOB}/executions":
-            return {"value": self.runs}
+            return {"value": self.runs} if self.answer is ... else self.answer
         raise AssertionError(f"not asked for: {path}")
 
 
@@ -71,7 +71,7 @@ class Once(unittest.TestCase):
 
     def test_a_count_that_did_not_hold_is_red(self):
         out, broken = checked(Pretended([ran("Succeeded", "2026-12-07T07:08:02Z"), ran("Failed", "2026-12-08T07:08:02Z")]))
-        self.assertEqual(broken, "once was not counted, or does not hold: the job's newest run says Failed. It fails on a mismatch and where it found no run. Its log in Azure says which. After an empty or restored database: once the first run has arrived, start job-live-once by hand (Azure portal, Run now), or wait for its run at 07:08 UTC.")
+        self.assertEqual(broken, "once was not counted, or does not hold: the job's newest run says Failed. It fails on a mismatch and, depending on its image, where it found no run. Its log in Azure says which. After an empty or restored database: once the first run has arrived, start job-live-once by hand (Azure portal, Run now), or wait for its run at 07:08 UTC.")
         self.assertIn("2026-12-08 07:08 UTC: Failed", out)
 
     def test_a_run_that_has_not_ended_is_not_looked_at_yet(self):
@@ -237,6 +237,15 @@ class BeforeADeploy(unittest.TestCase):
         code, out, written = self.look(runs=[ran("Succeeded", "2026-12-01T07:08:02Z")])
         self.assertEqual((code, written), (1, ""), out)
         self.assertIn("Stopped. once was not counted: the newest run of the job is older than 26 hours.", out)
+
+    def test_a_list_of_runs_that_cannot_be_read_stops_the_deploy(self):
+        for name, answer in (("404", None), ("no value", {}), ("value is null", {"value": None}), ("value is no list", {"value": "none"}),
+                             ("an empty page of more", {"value": [], "nextLink": "https://example.invalid/next"}),
+                             ("a run that is no run", {"value": ["x"]}), ("a run without a status", {"value": [{"properties": {}}]})):
+            with self.subTest(name):
+                code, out, written = self.look(answer=answer)
+                self.assertEqual((code, written), (1, ""), out)
+                self.assertIn("Stopped. once was not counted: Azure did not give a readable list of the job's runs.\n", out)
 
     def test_a_count_that_cannot_exist_yet_does_not(self):
         for why, made in (("there is no job job-live-once.", dict(job=False)), ("the job has no run that ended.", dict()),

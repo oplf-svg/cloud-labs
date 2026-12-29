@@ -114,6 +114,15 @@ class Once(unittest.TestCase):
         _, broken = checked(Pretended(readings=[held(2, "a"), held(2, "ab"), held(3, "ab")]))
         self.assertEqual(broken, "once does not hold: runs checked 1, seen==stored 0, mismatches 1.")
 
+    def test_a_run_that_goes_off_while_another_is_read_again_is_red_too(self):
+        def held(seen41, names41, seen42):
+            return [run("oplf-svg/cloud-labs", 41, seen41), *(delivery(c * 64, "oplf-svg/cloud-labs", 41) for c in names41),
+                    run("oplf-svg/cloud-labs", 42, seen42), delivery("f" * 64, "oplf-svg/cloud-labs", 42)]
+
+        # 41 was only read between two pages, and settles. 42 is counted twice from the second reading on.
+        _, broken = checked(Pretended(readings=[held(1, "ab", 1), held(2, "ab", 2)]))
+        self.assertEqual(broken, "once does not hold: runs checked 2, seen==stored 1, mismatches 1.")
+
     def test_a_run_that_never_stands_still_is_not_green(self):
         readings = [[run("oplf-svg/cloud-labs", 41, n + 1), *(delivery(str(i).zfill(64), "oplf-svg/cloud-labs", 41) for i in range(n))]
                     for n in range(1, 20)]
