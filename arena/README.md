@@ -68,7 +68,9 @@ the owner has the visitors' 20 of the day as well as the own 5.
 The limits are not set lower, because they would switch the arena off on the very day that people come.
 
 **Still to come,** before visitors may start: the roles, the mail topic and the secret `/arena/signing` (bootstrap), the workflow
-([deploy/workflow.yml](deploy/workflow.yml), not yet added), and a judge that can tell a flood from outside from a lost round.
+([deploy/workflow.yml](deploy/workflow.yml), not yet added), and real rounds. The page that shows a round is ready
+([site/pages/src/arena](../site/pages/src/arena)), but the site has it only once a real round is in
+[site/evidence/arena](../site/evidence/arena). Its tests use rounds that [made_up.py](parts/made_up.py) plays with the real parts.
 
 The tests: `bash checks.sh`. In CI the rules of the table also run against DynamoDB's own local version, and [wrong.py](parts/wrong.py) makes
 one mistake after the other in a copy, each of which the tests have to notice.
