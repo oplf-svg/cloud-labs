@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LATE, events, frame, lengthOf } from "../src/arena/frame.ts";
 import { ATTACKS, END, MESSAGES, REASONS, RESULTS, WORDS_OF_HEALER, roundOf, unplayed, type Round } from "../src/arena/record.ts";
-import { choose, newest, tally, type Recording } from "../src/arena/recordings.ts";
+import { choose, mostDown, newest, tally, whyNot, type Recording } from "../src/arena/recordings.ts";
 import { ARENA } from "../src/text/arena.ts";
 import { LANGS } from "../src/text/types.ts";
 
@@ -178,6 +178,40 @@ describe("what the stage offers, and what is counted", () => {
   it("leaves no round out", () => {
     expect(tally(all)).toEqual([{ attack: "off", played: 4, survived: 1, won: 1, unjudged: 2, down: 60 }, { attack: "ten", played: 1, survived: 1, won: 0, unjudged: 0, down: 0 }]);
     expect(tally([])).toEqual([]);
+  });
+});
+
+describe("a round that broke off, or lost a part of its record", () => {
+  const IMAGE = "a".repeat(40);
+  const looks = (from: number) => Array.from({ length: END + 1 }, (_, second) => ({ kind: "second", at: 500_000 + second * 1000, second, taken: [], refused: second >= from ? 1 : 0, waiting: 0 }));
+  const file = (name: string, steps: object[], over: object) => ({ round: name, healer: [], steps, verdict: { attack: "off", image: IMAGE, by: "owner", result: "unjudged", why: ["part_died"], down: 0, sent: 0, stored: 0, ...over } });
+  const of = (...files: ReturnType<typeof file>[]) => choose(Object.fromEntries(files.map((one) => [`/x/${one.round}.json`, one])), {}, false);
+  const broke = file("20270101-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(20)], {});
+  const unbegun = file("20270102-101010-abc123", [], {});
+
+  it("counts in the table what its seconds show, though nobody judged it", () => {
+    const [one] = of(broke);
+    // Refused from second 20 to the last look, at second 110.
+    expect([frame(one!.round, Infinity).down, tally([one!])[0]!.down]).toEqual([90, 90]);
+    expect(tally(of(broke, unbegun))[0]!.down).toBe(90);
+  });
+  it("says that nothing was measured, and never 0 seconds, where no round began", () => {
+    const [row] = tally(of(unbegun, file("20270103-101010-abc123", [{ kind: "unready", at: 1, what: ["empty"] }], { why: ["not_ready"], sent: 51 })));
+    expect(row!.down).toBeNull();
+    expect(LANGS.map((lang) => mostDown(row!, ARENA[lang]))).toEqual(["not measured", "sin medir", "non mesuré"]);
+  });
+  it("is still a played one if only its beginning is not written down", () => {
+    const [one] = of(file("20270101-101010-abc123", looks(20), { result: "won", why: ["forged_accepted"], down: 91, sent: 51, stored: 20 }));
+    expect([one!.unplayed, one!.round.seconds.length, one!.round.seconds[0]!.at, frame(one!.round, Infinity).down]).toEqual([undefined, END + 1, 0, 91]);
+    const [struck] = of(file("20270101-101010-abc123", [{ kind: "struck", at: 520_000, landed: true, refused: 19, accepted: 1 }], { result: "won", why: ["forged_accepted"], sent: 51 }));
+    expect(struck!.unplayed).toBeUndefined();
+  });
+  it("does not say that a part died in the middle of a round of which nothing is written down", () => {
+    for (const lang of LANGS) {
+      expect(whyNot(of(unbegun)[0]!, ARENA[lang])).toBe(ARENA[lang].diedEarly);
+      expect(whyNot(of(broke)[0]!, ARENA[lang])).toBe(ARENA[lang].why.part_died);
+      expect(ARENA[lang].diedEarly).not.toBe(ARENA[lang].why.part_died);
+    }
   });
 });
 

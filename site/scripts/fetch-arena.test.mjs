@@ -61,7 +61,7 @@ test("saves nothing if the files would not add up to the arena's counts, and tak
   const at = folder();
   const older = roundNamed("20261231-101010-abc123");
   const { get } = arena([older, roundNamed(NEW)], { off: { survived: 3 } }, [roundNamed(NEW)]);
-  await assert.rejects(fetchRounds(get, at), /off survived: the arena counts 3, the files would be 2/);
+  await assert.rejects(fetchRounds(get, at), /off survived: the arena counts 3, the files would be 2\..*log of the run of the workflow arena/);
   assert.equal(readdirSync(at).length, 2);
   assert.equal((await fetchRounds(get, at, [older.round])).total, 3);
 });
@@ -79,15 +79,48 @@ test("saves nothing if one round is not in its form", async () => {
     { ...good, steps: [good.steps[0], { ...second(0), waiting: -1 }, second(1)] },
     { ...good, steps: [{ at: "x", kind: "begin" }] },
     { ...good, healer: [7] },
+    { ...good, steps: [good.steps[0], { ...second(0), waiting: -1 }] },
+    { ...good, healer: [{ at: "soon", word: "Refused", count: 1 }] },
+    { ...good, healer: [{ at: "2001-01-01T00:00:00.000Z", word: "Refused", count: 1 }] },
+    // Also of a round that never began, though none of its healer's times is drawn.
+    { ...good, steps: [{ at: 5, kind: "unready" }], healer: [{ at: "soon", word: "Refused", count: 1 }] },
   ].entries()) {
     assert.throws(() => check(NEW, JSON.stringify(bad)), /expected form/, String(i));
   }
   assert.throws(() => check(NEW, "<p>"), /expected form/);
+  // The page says that only the owner's rounds are shown.
+  for (const by of ["visitor", "again", undefined]) assert.throws(() => check(NEW, JSON.stringify(roundNamed(NEW, { by }))), /only the owner's/, String(by));
   assert.throws(() => check(NEW, JSON.stringify(good), verdictOf({ result: "won" })), /held against the list/);
   const at = folder();
   const third = { ...roundNamed("20270103-101010-abc123"), extra: 1 };
   await assert.rejects(fetchRounds(arena([good, third], { off: { survived: 3 } }).get, at), /expected form/);
   assert.equal(readdirSync(at).length, 2);
+});
+
+test("takes back what it wrote if it cannot write all", async () => {
+  const at = folder();
+  const two = [roundNamed(NEW), roundNamed("20270103-101010-abc123")];
+  let writes = 0;
+  const write = (path, body, how) => {
+    writeFileSync(path, writes++ ? body.subarray(0, 5) : body, how);
+    if (writes > 1) throw new Error("no room left");
+  };
+  await assert.rejects(fetchRounds(arena(two, { off: { survived: 3 } }).get, at, [], write), /no room left/);
+  assert.deepEqual(readdirSync(at).toSorted(), [`${OLD}.json`, "README.md"]);
+  // What was there before is left alone.
+  const taken = (path) => {
+    throw Object.assign(new Error(`${path} is there`), { code: "EEXIST" });
+  };
+  await assert.rejects(fetchRounds(arena(two, { off: { survived: 3 } }).get, at, [], taken), /is there/);
+  assert.equal(readdirSync(at).length, 2);
+});
+
+test("stops reading an answer at the size limit", async () => {
+  let pulled = 0;
+  const endless = new ReadableStream({ pull: (stream) => (++pulled > 100 ? stream.close() : stream.enqueue(new Uint8Array(100_000))) });
+  const get = door("https://abcdefghij.lambda-url.eu-west-2.on.aws", async () => new Response(endless));
+  await assert.rejects(get("/rounds"), /expected form/);
+  assert.ok(pulled < 20, `${pulled} pieces were read`);
 });
 
 test("never makes a path of what it was not sure of", async () => {

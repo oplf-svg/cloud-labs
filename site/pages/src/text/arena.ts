@@ -18,9 +18,11 @@ export interface ArenaWords {
   results: Record<Verdict["result"], string> & { none: string };
   verdict: (verdict: Verdict) => string;
   why: Record<Reason, string>;
+  /** In place of why.part_died, for a round of which nothing was written down. */
+  diedEarly: string;
   log: { title: string; caption: string; second: string; what: string };
   list: { title: string; lead: string };
-  tally: { title: string; sum: (rounds: number, day: string) => string; results: (survived: number, won: number, unjudged: number) => string; attack: string; survived: string; of: (some: number, all: number) => string; down: string; each: string };
+  tally: { title: string; sum: (rounds: number, day: string) => string; results: (survived: number, won: number, unjudged: number) => string; attack: string; survived: string; of: (some: number, all: number) => string; down: string; unmeasured: string; each: string };
   proof: { title: string; list: string[]; file: string; judge: string; healer: string; code: string };
   limits: { title: string; list: string[] };
   noScript: string;
@@ -82,13 +84,14 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       not_ready: "The arena was not ready when the round was to begin.", steps_missing: "A part of the record is missing.", too_many: "The round sent more than it may.", too_slow: "The sender was too slow to see every second.", healer_died: "The healer broke off.", down_before: "The server was in trouble before the attack.", attack_failed: "The attack did not work.", unsteady: "Single messages were refused at the end, but never three in a row.", crowded: "Somebody else kept every copy of the server busy.", part_died: "A part of the arena died in the middle of the round.",
       other: "For a reason that this page does not know.",
     },
+    diedEarly: "A part of the arena died before anything of the round was written down.",
     log: { title: "The round in words", caption: "Seconds since the round began. The healer's times come from its own clock.", second: "Second", what: "What happened" },
     list: { title: "The five attacks", lead: "Three do damage. Two have to bounce off." },
     tally: {
       title: "Every round so far",
       sum: (rounds, day) => `${s(rounds, "round", "rounds")} up to ${day}.`,
       results: (survived, won, unjudged) => `The platform survived ${s(survived, "time", "times")}. The attack won ${s(won, "time", "times")}. Could not be judged: ${unjudged}. For each attack, the stage shows the newest round that began.`,
-      attack: "Attack", survived: "Survived", of: (some, all) => `${some} of ${all}`, down: "Most seconds refused", each: "Each round, to download (JSON)",
+      attack: "Attack", survived: "Survived", of: (some, all) => `${some} of ${all}`, down: "Most seconds refused", unmeasured: "not measured", each: "Each round, to download (JSON)",
     },
     proof: {
       title: "Check it yourself",
@@ -154,13 +157,14 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       not_ready: "La arena no estaba lista cuando debía empezar la ronda.", steps_missing: "Falta una parte de las anotaciones.", too_many: "La ronda envió más de lo que puede.", too_slow: "El emisor fue demasiado lento para ver cada segundo.", healer_died: "El reparador se interrumpió.", down_before: "El servidor ya fallaba antes del ataque.", attack_failed: "El ataque no funcionó.", unsteady: "Al final se rechazaron mensajes sueltos, pero nunca tres seguidos.", crowded: "Otra persona mantuvo ocupadas todas las copias del servidor.", part_died: "Una parte de la arena murió en mitad de la ronda.",
       other: "Por un motivo que esta página no conoce.",
     },
+    diedEarly: "Una parte de la arena murió antes de que se anotara nada de la ronda.",
     log: { title: "La ronda en palabras", caption: "Segundos desde que empezó la ronda. Los tiempos del reparador vienen de su propio reloj.", second: "Segundo", what: "Qué pasó" },
     list: { title: "Los cinco ataques", lead: "Tres hacen daño. Dos tienen que rebotar." },
     tally: {
       title: "Todas las rondas hasta ahora",
       sum: (rounds, day) => `${s(rounds, "ronda", "rondas")} hasta el ${day}.`,
       results: (survived, won, unjudged) => `La plataforma resistió ${s(survived, "vez", "veces")}. El ataque ganó ${s(won, "vez", "veces")}. Sin poder juzgar: ${unjudged}. Para cada ataque, el escenario muestra la ronda más reciente que llegó a empezar.`,
-      attack: "Ataque", survived: "Superadas", of: (some, all) => `${some} de ${all}`, down: "Máximo de segundos con rechazo", each: "Cada ronda, para descargar (JSON)",
+      attack: "Ataque", survived: "Superadas", of: (some, all) => `${some} de ${all}`, down: "Máximo de segundos con rechazo", unmeasured: "sin medir", each: "Cada ronda, para descargar (JSON)",
     },
     proof: {
       title: "Compruébalo tú",
@@ -226,13 +230,14 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       not_ready: "L'arène n'était pas prête quand la manche devait commencer.", steps_missing: "Il manque une partie des notes.", too_many: "La manche a envoyé plus que permis.", too_slow: "L'émetteur a été trop lent pour voir chaque seconde.", healer_died: "Le réparateur s'est interrompu.", down_before: "Le serveur allait déjà mal avant l'attaque.", attack_failed: "L'attaque n'a pas fonctionné.", unsteady: "À la fin, des messages isolés ont été refusés, mais jamais trois de suite.", crowded: "Quelqu'un d'autre occupait toutes les copies du serveur.", part_died: "Une partie de l'arène est morte au milieu de la manche.",
       other: "Pour une raison que cette page ne connaît pas.",
     },
+    diedEarly: "Une partie de l'arène est morte avant que rien de la manche soit noté.",
     log: { title: "La manche en mots", caption: "Secondes depuis le début de la manche. Les heures du réparateur viennent de sa propre horloge.", second: "Seconde", what: "Ce qui s'est passé" },
     list: { title: "Les cinq attaques", lead: "Trois font des dégâts. Deux doivent rebondir." },
     tally: {
       title: "Toutes les manches jusqu'ici",
       sum: (rounds, day) => `${s(rounds, "manche", "manches")} jusqu'au ${day}.`,
       results: (survived, won, unjudged) => `La plateforme a tenu ${survived} fois. L'attaque a gagné ${won} fois. Impossible à juger : ${unjudged}. Pour chaque attaque, la scène montre la manche la plus récente qui a commencé.`,
-      attack: "Attaque", survived: "Tenues", of: (some, all) => `${some} sur ${all}`, down: "Maximum de secondes de refus", each: "Chaque manche, à télécharger (JSON)",
+      attack: "Attaque", survived: "Tenues", of: (some, all) => `${some} sur ${all}`, down: "Maximum de secondes de refus", unmeasured: "non mesuré", each: "Chaque manche, à télécharger (JSON)",
     },
     proof: {
       title: "Vérifiez vous-même",

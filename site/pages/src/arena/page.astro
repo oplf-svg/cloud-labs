@@ -1,6 +1,6 @@
 ---
 import { ATTACKS } from "./record.ts";
-import { RECORDINGS, STAGE, TRIAL, tally, type Recording } from "./recordings.ts";
+import { RECORDINGS, STAGE, TRIAL, mostDown, tally, whyNot, type Recording } from "./recordings.ts";
 import { say, view } from "./view.ts";
 import Arena from "../components/Arena.astro";
 import Part from "../components/Part.astro";
@@ -23,8 +23,6 @@ const sum = (key: "played" | "survived" | "won" | "unjudged") => rows.reduce((al
 const { events } = view(first.round, Infinity, words).frame;
 const CODE = "https://github.com/oplf-svg/cloud-labs/blob/main/arena";
 const data = first.file;
-/** Why, for a round that the platform did not survive: a loss or a round without a verdict is read here, not only in its file. */
-const whyNot = ({ round: { verdict } }: Recording) => (verdict && verdict.result !== "survived" ? verdict.why.map((why) => words.why[why]).join(" ") : "");
 ---
 
 <Page lang={lang} path="/arena/" title={words.name} description={`${words.title} ${words.lead}`}>
@@ -58,12 +56,12 @@ const whyNot = ({ round: { verdict } }: Recording) => (verdict && verdict.result
   <Part id="rounds" title={words.tally.title} lead={`${words.tally.sum(sum("played"), TRIAL ? words.trial : dayOf(RECORDINGS[0]!))} ${words.tally.results(sum("survived"), sum("won"), sum("unjudged"))}`}>
     <table id="arena-tally">
       <thead><tr><th scope="col">{words.tally.attack}</th><th scope="col">{words.tally.survived}</th><th scope="col">{words.tally.down}</th></tr></thead>
-      <tbody>{rows.map((row) => <tr><th scope="row">{words.attacks[row.attack].name}</th><td>{words.tally.of(row.survived, row.played)}</td><td>{words.clock.seconds(row.down)}</td></tr>)}</tbody>
+      <tbody>{rows.map((row) => <tr><th scope="row">{words.attacks[row.attack].name}</th><td>{words.tally.of(row.survived, row.played)}</td><td>{mostDown(row, words)}</td></tr>)}</tbody>
     </table>
     <details>
       <summary>{words.tally.each}</summary>
       <ul class="each" id="arena-each">
-        {RECORDINGS.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {words.round(one.round.attack, one.round.verdict)}{whyNot(one) && <span>{whyNot(one)}</span>}</li>)}
+        {RECORDINGS.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {words.round(one.round.attack, one.round.verdict)}{whyNot(one, words) && <span>{whyNot(one, words)}</span>}</li>)}
       </ul>
     </details>
   </Part>

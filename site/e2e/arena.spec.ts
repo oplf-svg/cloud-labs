@@ -118,6 +118,12 @@ test("says who won, also when it was the attack or nobody", async ({ page }) => 
     await expect(page.locator("#arena-log tr"), name).not.toHaveCount(0);
   }
   await expect(page.locator("#arena-log")).toContainText(EN.events.forged(20, 0));
+  // The list says why, too.
+  for (const [name, why] of [["lost-off", "too_late"], ["lost-record", "changed"], ["crowded", "crowded"], ["part-died", "part_died"]] as const) await expect(line(page, name), name).toContainText(EN.why[why]);
+  // Six refused seconds are written down of the round whose part died, though nobody judged it.
+  await choose(page, "part-died");
+  await last(page);
+  await expect(page.locator("#arena-clock")).toHaveText(EN.clock.seconds(6));
   await choose(page, "lost-record");
   await last(page);
   await expect(page.locator("#arena-cells .changed")).toHaveCount(1);
@@ -189,7 +195,9 @@ test("serves each round as it was written", async ({ request }) => {
 const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse()
   .map((name) => ({ name, file: JSON.parse(readFileSync(new URL(`../evidence/arena/${name}`, import.meta.url), "utf8")) }));
 /** The one that the stage offers: a round that never began cannot be played. */
-const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && file.steps.some(({ kind }: { kind: string }) => kind === "begin"))!;
+const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && file.steps.some(({ kind }: { kind: string }) => kind !== "unready"))!;
+/** The line of one round in the list of all of them. */
+const line = (page: Page, name: string) => page.locator("#arena-each li").filter({ has: page.locator(`a[href="/arena/${name}.json"]`) });
 
 test("is part of the site that is published only with real rounds, and counts all of them", async ({ page, request }) => {
   const answer = await page.goto("http://localhost:4330/arena/");
@@ -207,8 +215,19 @@ test("is part of the site that is published only with real rounds, and counts al
   await expect(page.locator("main")).toContainText(new RegExp(`The platform survived ${ended("survived")} times?\\. The attack won ${ended("won")} times?\\. Could not be judged: ${ended("unjudged")}\\.`));
   // The table and the list hold every round, also one that the attack won.
   const count = (attack: string, result?: string) => REAL.filter(({ file }) => file.verdict.attack === attack && (!result || file.verdict.result === result));
-  expect(await page.locator("#arena-tally tbody tr").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent)))).toEqual(
-    ATTACKS.filter((attack) => count(attack).length > 0).map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length), EN.clock.seconds(Math.max(...count(attack).map(({ file }) => file.verdict.down)))]));
+  const cells = await page.locator("#arena-tally tbody tr").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent!)));
+  const played = ATTACKS.filter((attack) => count(attack).length > 0);
+  expect(cells.map((row) => row.slice(0, 2))).toEqual(played.map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length)]));
+  for (const [i, attack] of played.entries()) {
+    // Where the judge counted every round, the cell is the most that the judge says. Where not, it is no less, or says that nothing was measured.
+    const judged = count(attack).filter(({ file }) => file.verdict.sent > 0 && file.steps.some(({ kind }: { kind: string }) => kind !== "unready"));
+    const most = Math.max(0, ...judged.map(({ file }) => file.verdict.down));
+    if (judged.length === count(attack).length) expect(cells[i]![2]).toBe(EN.clock.seconds(most));
+    else if (cells[i]![2] !== EN.tally.unmeasured) expect(parseInt(cells[i]![2]!, 10)).toBeGreaterThanOrEqual(most);
+  }
+  for (const { name, file } of REAL.filter(({ file }) => file.verdict.result !== "survived")) {
+    for (const why of file.verdict.why) await expect(line(page, name.replace(".json", ""))).toContainText(why === "part_died" && file.steps.length === 0 ? EN.diedEarly : EN.why[why as "lost"]);
+  }
   expect(await page.locator("#arena-each a").evaluateAll((all) => all.map((one) => one.getAttribute("href")))).toEqual(REAL.map(({ name }) => `/arena/${name}`));
   for (const { name, file } of [REAL[0]!, REAL.at(-1)!]) expect(await (await request.get(`http://localhost:4330/arena/${name}`)).json()).toEqual(file);
 });

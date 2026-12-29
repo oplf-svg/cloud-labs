@@ -7,13 +7,14 @@
 // and once for each new round. Nothing is saved if anything is not in its form, or if the files would not add up to the arena's own
 // counts. The list holds the newest 30 rounds; an older one that is missing can be asked for by its name.
 // It is not named import-*, since the weekly import does not run it.
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ATTACKS, END, MESSAGES, REASONS, RESULTS, roundOf, unplayed } from "../pages/src/arena/record.ts";
 
 export const ADDRESS = /^https:\/\/[a-z0-9]{10,64}\.lambda-url\.eu-west-2\.on\.aws\/?$/;
 const NAME = /^\d{8}-\d{6}-[a-z0-9]{6}$/;
+const WRITTEN = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const IMAGE = /^(?!0{40})[0-9a-f]{40}$/;
 /** No account, no address and no name of a person (pages/test/arena.test.ts). */
 const PRIVATE = /(?<!\d)\d{12}(?!\d)|https?:|arn:|@/;
@@ -55,11 +56,14 @@ export function check(name, text, listed) {
   const file = read(text, what);
   need(object(file) && Object.keys(file).toSorted().join() === "healer,round,steps,verdict" && file.round === name && !PRIVATE.test(text), what);
   need(Array.isArray(file.steps) && file.steps.length <= 500 && file.steps.every((step) => object(step) && whole(step.at, 4e12) && /^[a-z]+$/.test(step.kind)), what);
-  need(Array.isArray(file.healer) && file.healer.length <= 200 && file.healer.every((one) => object(one) && typeof one.word === "string" && typeof one.at === "string"), what);
+  need(Array.isArray(file.healer) && file.healer.length <= 200 && file.healer.every((one) => object(one) && typeof one.word === "string" && WRITTEN.test(one.at) && !Number.isNaN(Date.parse(one.at))), what);
   judged(file.verdict, what);
+  if (file.verdict.by !== "owner") throw new Error(`${what} is not only the owner's: the page says that only the owner's rounds are shown (limits, in pages/src/text/arena.ts). Change those words first. Nothing was saved`);
   const round = roundOf(file) ?? unplayed(file);
   // What the page could not read of a round would be left out without a word.
-  need(round && (round.seconds.length === 0 || round.seconds.length === file.steps.filter(({ kind }) => kind === "second").length), what);
+  need(round && round.seconds.length === file.steps.filter(({ kind }) => kind === "second").length, what);
+  // A round that never began has no start to place the healer's times after.
+  need(file.steps.every(({ kind }) => kind === "unready") || round.healer.length === file.healer.length, what);
   if (listed) need(["attack", "result", "down", "sent", "stored", "image"].every((key) => listed[key] === file.verdict[key]), `${what}, held against the list,`);
   return file;
 }
@@ -75,7 +79,7 @@ export function apart(counts, verdicts) {
 }
 
 /** Saves what is missing in `folder`, and gives the names. `get` asks the arena for a path, or is a stand-in for that. */
-export async function fetchRounds(get, folder, named = []) {
+export async function fetchRounds(get, folder, named = [], write = writeFileSync) {
   const have = new Map(readdirSync(folder).filter((one) => one.endsWith(".json")).map((one) => [one.slice(0, -5), read(readFileSync(join(folder, one), "utf8"), one).verdict]));
   const list = listOf((await get("/rounds")).toString("utf8"));
   const listed = new Map([...list.lost, ...list.rounds].map((entry) => [entry.round, entry]));
@@ -88,9 +92,22 @@ export async function fetchRounds(get, folder, named = []) {
     fresh.push({ name, body, verdict: check(name, body.toString("utf8"), listed.get(name)).verdict });
   }
   const wrong = apart(list.counts, [...have.values(), ...fresh.map(({ verdict }) => verdict)]);
-  if (wrong.length > 0) throw new Error(`Nothing was saved. ${wrong.join(". ")}. If a round has just ended, run it again. If more than 30 are new, give the older names after the address.`);
+  if (wrong.length > 0) {
+    throw new Error(`Nothing was saved. ${wrong.join(". ")}. If a round has just ended, run it again. The arena lists only its newest 30 rounds, and its newest 30 lost ones. An older name of the owner's rounds stands in the log of the run of the workflow arena that played it, in lines like "Round 1 of 5: off, <name>": give such names after the address.`);
+  }
   // "wx": a round on file is never written over.
-  for (const { name, body } of fresh) writeFileSync(join(folder, `${name}.json`), body, { flag: "wx" });
+  const written = [];
+  try {
+    for (const { name, body } of fresh) {
+      const path = join(folder, `${name}.json`);
+      written.push(path);
+      write(path, body, { flag: "wx" });
+    }
+  } catch (problem) {
+    // The one that was there already is not this run's to remove.
+    for (const path of problem.code === "EEXIST" ? written.slice(0, -1) : written) rmSync(path, { force: true });
+    throw problem;
+  }
   return { saved: names, total: have.size + fresh.length };
 }
 
@@ -100,9 +117,15 @@ export function door(address, ask = fetch) {
   return async (path) => {
     const answer = await ask(address.replace(/\/$/, "") + path, { method: "GET", redirect: "error", signal: AbortSignal.timeout(20_000) });
     if (answer.status !== 200) throw new Error(`the arena answered ${path} with HTTP ${answer.status}, so nothing was saved`);
-    const body = Buffer.from(await answer.arrayBuffer());
-    need(body.length <= 1_000_000, `the answer to ${path}`);
-    return body;
+    const pieces = [];
+    let size = 0;
+    // Leaving the loop by the error stops the reading.
+    for await (const piece of answer.body ?? []) {
+      size += piece.length;
+      need(size <= 1_000_000, `the answer to ${path}`);
+      pieces.push(piece);
+    }
+    return Buffer.concat(pieces);
   };
 }
 
