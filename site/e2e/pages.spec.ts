@@ -358,6 +358,27 @@ test("/proof/ 1: counts each stage, links to each claim, quotes the lines it sta
   }
 });
 
+test("/proof/: lists what is on it before the first of it, and nothing that a door has hidden", async ({ page }) => {
+  const list = page.locator(".page-head nav.contents");
+  const listed = () => list.locator("a:visible").evaluateAll((all) => all.map((one) => one.getAttribute("href")));
+  const headings = () => page.locator("main h2:visible").evaluateAll((all) => all.map((one) => `#${one.id}`));
+  for (const prefix of Object.values(PREFIXES)) {
+    await page.goto(`${prefix}/proof/`);
+    await expect(list.locator("a")).toHaveCount(7);
+    expect(await listed()).toEqual(await headings());
+    // Each says what its heading says.
+    for (const link of await list.locator("a").all()) await expect(link).toHaveText((await page.locator((await link.getAttribute("href"))!).textContent())!);
+  }
+  let hidden = 0;
+  for (const chip of await page.locator("#doors button").all()) {
+    await chip.click();
+    const now = await listed();
+    expect(now).toEqual(await headings());
+    hidden += 7 - now.length;
+  }
+  expect(hidden).toBeGreaterThan(0);
+});
+
 test("/proof/ 4: dates the evidence of each kind, and warns only when a date is more than seven days old", async ({ browser }) => {
   const DAY = 24 * 60 * 60 * 1000;
   for (const prefix of Object.values(PREFIXES)) {

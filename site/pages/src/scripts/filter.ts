@@ -6,7 +6,12 @@ const groups = [...document.querySelectorAll<HTMLElement>("[data-group]")];
 function show(door: string): void {
   for (const chip of chips) chip.setAttribute("aria-pressed", String(chip.value === door));
   for (const claim of claims) claim.hidden = door !== "" && !claim.dataset["doors"]!.split(" ").includes(door);
-  for (const group of groups) group.hidden = !group.querySelector("[data-doors]:not([hidden])");
+  for (const group of groups) {
+    group.hidden = !group.querySelector("[data-doors]:not([hidden])");
+    // The list at the head of the page names no part that is not there.
+    const listed = document.querySelector<HTMLElement>(`.contents a[href="#${group.getAttribute("aria-labelledby")}"]`);
+    if (listed) listed.parentElement!.hidden = group.hidden;
+  }
 }
 
 const asked = new URLSearchParams(location.search).get("for") ?? "";
