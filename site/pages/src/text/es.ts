@@ -323,7 +323,7 @@ export const es: SiteWords = {
       none: "Todavía no hay nada real que listar.",
       kinds: {
         release: "Una versión de un receptor", "lost-events": "Se perdieron eventos, o no se pudo comprobar", "package-notice": "Un aviso de seguridad nuevo sobre un paquete", "not-arrived": "Lo que envía GitHub no llegó después de un despliegue", undone: "Se deshizo una versión mala, y el código aún la nombra", "undo-failed": "La marcha atrás no funcionó",
-        "live-differs": "Lo publicado no era lo que decía el código", "once-broken": "Una entrega no se contó exactamente una vez", "firewall-open": "El firewall de una base de datos dejaba pasar demasiado", "zone-wrong": "Una comprobación del dominio no se cumplió", "waits-for-owner": "Algo esperaba al propietario", "did-not-run": "Una comprobación no corrió a tiempo", unknown: "Una ejecución en rojo que el vigilante no conoce",
+        "live-differs": "Lo publicado no era lo que decía el código", "once-broken": "Una entrega no se contó exactamente una vez", "firewall-open": "El firewall de una base de datos dejaba pasar demasiado", "zone-wrong": "Una comprobación del dominio no se cumplió", "waits-for-owner": "Algo esperaba al propietario", "not-approved": "Algo llegó a main sin el sí del propietario", "did-not-run": "Una comprobación no corrió a tiempo", unknown: "Una ejecución en rojo que el vigilante no conoce",
       },
       states: { alone: "reparado solo", not: "no reparado solo", open: "aún abierto" },
       open: "Abrir en GitHub",

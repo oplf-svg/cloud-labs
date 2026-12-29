@@ -527,6 +527,89 @@ class Tell(unittest.TestCase):
             told([], Issues(*({"number": n, "state": "open", "user": {"login": APP}, "body": ""} for n in range(100))))
 
 
+OWNER, AGENT = {"login": "oplf-svg"}, {"login": "oplf-svg-agent[bot]"}
+HEAD = "b" * 40
+
+
+class Merges(unittest.TestCase):
+    """Whatever is on main had the owner's yes to exactly that, or there is an issue."""
+
+    def look(self, reviews=(), pull=(), base=(), merged_by=AGENT, pulls=None, commits=("a" * 40,), before=0):
+        """One commit of main, from one pull request with these reviews: (who, state, of which commit)."""
+        made = {"number": 7, "user": AGENT, "merged_at": ago(5), "merge_commit_sha": "a" * 40, "head": {"sha": HEAD},
+                "base": {"ref": "main", "repo": {"full_name": watch.REPO}} | dict(base)} | dict(pull)
+        listed = [{"user": AGENT, "state": "COMMENTED", "commit_id": HEAD}] * before + [{"user": who, "state": state, "commit_id": sha} for who, state, sha in reviews]
+
+        def fetch(path):
+            if "/commits?" in path:
+                self.assertIn(f"sha=main&per_page={watch.COMMITS}", path)
+                return [{"sha": sha} for sha in commits]
+            if "/reviews?" in path:
+                page = int(path.rpartition("=")[2])
+                return listed[page * 100 - 100:page * 100]
+            if path.endswith("/pulls/7"):
+                return {"merged_by": merged_by}
+            self.assertRegex(path, r"/commits/[0-9a-f]{40}/pulls\?per_page=100\Z")
+            return [made] if pulls is None else pulls
+        found = watch.merges(fetch, NOW)
+        watch.checked({"problems": found, "green": [], "looked": []})
+        return [(one["kind"], one["job"], one["pull"]) for one in found]
+
+    ALARM = [("not-approved", "a" * 12, 7)]
+
+    def test_the_owners_yes_to_what_was_merged(self):
+        self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)]), [])
+        self.assertEqual(self.look([(OWNER, "CHANGES_REQUESTED", HEAD), (OWNER, "APPROVED", HEAD), (OWNER, "COMMENTED", HEAD), (AGENT, "CHANGES_REQUESTED", HEAD)]), [])
+        self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], before=150), [])
+
+    def test_anything_less_is_an_alarm(self):
+        for reviews in ([], [(AGENT, "APPROVED", HEAD)], [({"login": "oplf-svg-judge[bot]"}, "APPROVED", HEAD)], [(None, "APPROVED", HEAD)], [(OWNER, "COMMENTED", HEAD)],
+                        [(OWNER, "APPROVED", "c" * 40)], [(OWNER, "APPROVED", HEAD), (OWNER, "CHANGES_REQUESTED", HEAD)], [(OWNER, "DISMISSED", HEAD)], [(OWNER, "APPROVED", HEAD), (OWNER, "DISMISSED", HEAD)], [(OWNER, "APPROVED", HEAD), (OWNER, "APPROVED", "c" * 40)]):
+            with self.subTest(reviews=reviews):
+                self.assertEqual(self.look(reviews), self.ALARM)
+        self.assertEqual(self.look([(OWNER, "APPROVED", HEAD)], before=1000), self.ALARM)
+
+    def test_one_that_the_owner_opened_has_to_be_merged_by_the_owner(self):
+        self.assertEqual(self.look(pull={"user": OWNER}, merged_by=OWNER), [])
+        for more in ({"pull": {"user": OWNER}}, {"pull": {"user": OWNER}, "merged_by": None}, {"merged_by": OWNER}, {"pull": {"user": None}, "merged_by": OWNER}):
+            with self.subTest(more=more):
+                self.assertEqual(self.look(**more), self.ALARM)
+
+    def test_a_commit_that_no_pull_request_brought(self):
+        yes = [(OWNER, "APPROVED", HEAD)]
+        for more in ({"pulls": []}, {"pull": {"merged_at": None}}, {"pull": {"merge_commit_sha": "c" * 40}}, {"base": {"ref": "other"}}, {"base": {"repo": {"full_name": "someone/cloud-labs"}}}):
+            with self.subTest(more=more):
+                self.assertEqual(self.look(yes, **more), [("not-approved", "a" * 12, 0)])
+
+    def test_no_answer_is_no_yes(self):
+        for commits in ([], ["x"], ["a" * 39]):
+            with self.subTest(commits=commits), self.assertRaises(watch.Stop):
+                self.look(commits=commits)
+
+    def test_it_is_told_once_and_only_a_person_ends_it(self):
+        for pull in (7, 0):
+            one = watch.problem("not-approved", "", "a" * 12, ago(5), pull=pull)
+            issues = Issues()
+            told([one], issues)
+            (issue,) = issues.issues.values()
+            self.assertEqual(issue["title"], f"{'Pull request 7' if pull else 'A commit'} went to main without your yes (aaaaaaaaaaaa)")
+            self.assertIn(f"https://github.com/oplf-svg/cloud-labs/commit/{'a' * 12}\n", issue["body"])
+            self.assertIn("It stays open until a person closes it.", issue["body"])
+            # Still there when nothing is found any more, because the commit is no longer among the newest.
+            told([], issues, looked=sorted(watch.ASKED), green=[["", ""], ["watch", "pull requests"]])
+            self.assertEqual(issue["state"], "open")
+            issue |= {"state": "closed", "closed_at": ago(24 * 9)}
+            told([one], issues)
+            self.assertEqual(len(issues.issues), 1)
+
+    def test_the_look_puts_them_before_all_others(self):
+        alarm, other = watch.problem("not-approved", "", "a" * 12, ago(5)), watch.problem("did-not-run", "site", since=ago(5))
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(watch, "merges", return_value=[alarm]), contextlib.redirect_stdout(io.StringIO()), \
+                unittest.mock.patch.object(watch, "problems", return_value={"problems": [other], "green": [], "looked": []}):
+            watch.look({"GH_TOKEN": "x", "RUNNER_TEMP": folder})
+            self.assertEqual(json.loads(pathlib.Path(folder, "watch", watch.FILE).read_text())["problems"], [alarm, other])
+
+
 class Between(unittest.TestCase):
     """What tell takes from look: one strict form, or nothing is done."""
 

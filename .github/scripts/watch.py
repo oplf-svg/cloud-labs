@@ -8,7 +8,8 @@ The two halves run in two jobs. look has a token that can only read. tell holds 
 one strict form. The kind of a problem is decided by the fixed sentences that our own scripts print, never by a model. Nothing of a
 log is copied: an issue holds words of this file, names of workflows and jobs, and links to runs.
 
-An issue closes only when the same check ran again and is green, never because time has passed. One that a person closed is not
+An issue closes only when the same check ran again and is green, never because time has passed. One about a change that went to main
+without the owner's yes is never over by itself: a person closes it, and it is not opened again. One that a person closed is not
 opened again for the same run. Nothing reads comments: anybody could write one. An issue that somebody else opened is never read
 further than its author.
 """
@@ -36,6 +37,8 @@ DAILY, WEEKLY = datetime.timedelta(hours=36), datetime.timedelta(hours=204)
 WAITED = datetime.timedelta(hours=24)
 # How many runs of one workflow are looked at, from the newest, and how many issues one run may open.
 RUNS, NEW, PAGES = 10, 10, 10
+# How many of the newest commits of main are looked at each time. That is some days of work, so a run that was missed misses nothing.
+COMMITS = 50
 
 # What our own scripts print when a check is red, from the start of a line, and what kind of problem that is.
 SENTENCES = (
@@ -99,6 +102,9 @@ KINDS = {
                        "OSV names a package version of the site that nobody has looked at. The next build of the site is red until the package "
                        "has a new version, or a person has added the notice to `site/scripts/looked-at.json`."),
     "waits-for-owner": ("{what} waits for you", "It has waited for more than 24 hours. Nothing goes on without your yes or your no."),
+    "not-approved": ("{what} went to main without your yes ({job})",
+                     "The owner did not approve exactly what was merged, or it came without a pull request at all. If that was not you, somebody holds a key that can write to `main`: "
+                     "suspend the Apps in GitHub's settings, look at the change, and undo it. This cannot tell who used the owner's account."),
     "did-not-run": ("{workflow}: the check by the clock did not run",
                     "GitHub has not started it in time, or it is switched off. What it looks at is not looked at now. Start it by hand under Actions."),
     "unknown": ("{workflow}: {job} is red, and no known sentence says why",
@@ -291,6 +297,42 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
     return {"problems": found, "green": green, "looked": looked}
 
 
+def merges(fetch, now):
+    """The newest commits of main that the owner did not say yes to. There is no exception for software: none may merge by itself yet."""
+    base, found = f"/repos/{REPO}", []
+    # In the order of the branch, not by a date: whoever writes a commit can write any date.
+    commits = [one["sha"] for one in fetch(f"{base}/commits?sha=main&per_page={COMMITS}")]
+    if not commits:
+        raise Stop("GitHub named no commit of main.")
+    for sha in commits:
+        if not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise Stop("GitHub named a commit that is none.")
+        pulls = [one for one in fetch(f"{base}/commits/{sha}/pulls?per_page=100") if one["merged_at"] and one["merge_commit_sha"] == sha and one["base"]["ref"] == "main"
+                 and one["base"]["repo"]["full_name"] == REPO]
+        if any(agreed(fetch, one) for one in pulls):
+            continue
+        pull = pulls[0] if pulls else None
+        # Without a pull request, only the commit itself says when it was, and it can say anything.
+        found.append(problem("not-approved", "", sha[:12], written(moment(pull["merged_at"]) if pull else now), pull=pull["number"] if pull else 0))
+    return found
+
+
+def agreed(fetch, pull):
+    """Whether the owner's last word about a merged pull request is a yes to exactly the commit that was merged. Nobody can approve their
+    own: one that the owner opened needs the owner to have merged it."""
+    said = []
+    for page in range(1, PAGES + 1):
+        some = fetch(f"/repos/{REPO}/pulls/{pull['number']}/reviews?per_page=100&page={page}")
+        said += [one for one in some if (one["user"] or {}).get("login") == OWNER and one["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")]
+        if len(some) < 100:
+            break
+    else:
+        return False  # More than anybody reads. A person looks.
+    if said and said[-1]["state"] == "APPROVED" and said[-1]["commit_id"] == pull["head"]["sha"]:
+        return True
+    return (pull["user"] or {}).get("login") == OWNER and (fetch(f"/repos/{REPO}/pulls/{pull['number']}")["merged_by"] or {}).get("login") == OWNER
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """The token goes only to the address written here."""
 
@@ -354,7 +396,11 @@ def look(env=os.environ):
     if not env.get("GH_TOKEN"):
         raise Stop("GH_TOKEN is not set.")
     fetch, log = reader(env["GH_TOKEN"])
-    found = checked(problems(fetch, log, packages, datetime.datetime.now(datetime.timezone.utc)))
+    now = datetime.datetime.now(datetime.timezone.utc)
+    found = problems(fetch, log, packages, now)
+    # First, so that a flood of other problems does not push them out of the issues that one run may open.
+    found["problems"] = merges(fetch, now) + found["problems"]
+    checked(found)
     aside = pathlib.Path(env["RUNNER_TEMP"]) / "watch"
     aside.mkdir(parents=True, exist_ok=True)
     (aside / FILE).write_text(json.dumps(found, indent=1), encoding="utf-8")
@@ -384,7 +430,7 @@ def checked(found):
 
 
 def title(one):
-    what = f"Pull request {one['pull']}" if one["pull"] else f"A run of {one['workflow']}"
+    what = f"Pull request {one['pull']}" if one["pull"] else "A commit" if one["kind"] == "not-approved" else f"A run of {one['workflow']}"
     return KINDS[one["kind"]][0].format(workflow=one["workflow"], job=one["job"] or "the run", what=what)
 
 
@@ -399,19 +445,24 @@ def body(one, since, said):
     lines = [f"<!-- watch {key(one)} since {since} said {said} -->", KINDS[one["kind"]][1], "", f"First seen: {since}" + (" or earlier" if len(one["runs"]) == RUNS else "")]
     if one["pull"]:
         lines += ["", f"https://github.com/{REPO}/pull/{one['pull']}"]
+    if one["kind"] == "not-approved":
+        lines += ["", f"https://github.com/{REPO}/commit/{one['job']}"]
     if one["runs"]:
         more = f" ({RUNS} or more in a row)" if len(one["runs"]) == RUNS else ""
         lines += ["", f"Runs, newest first{more}:", ""] + [f"- https://github.com/{REPO}/actions/runs/{run}" for run in one["runs"]]
     if "live-differs" in one["also"]:
         lines += ["", "Its daily check also says that live is not what `main` says. That may be this same wait, and is looked at again after it."]
-    return "\n".join(lines + ["", "Written by `.github/scripts/watch.py`. It closes this issue when it finds that this is over."]) + "\n"
+    end = "It stays open until a person closes it." if one["kind"] == "not-approved" else "It closes this issue when it finds that this is over."
+    return "\n".join(lines + ["", f"Written by `.github/scripts/watch.py`. {end}"]) + "\n"
 
 
 OVER = "\nClosed by `.github/scripts/watch.py`: this is over.\n"
 
 
 def told_already(one, closed, today):
-    """The issue about this very run was closed; or, if it is about no single run, a person closed it today."""
+    """The issue about this very run or commit was closed; or, if it is about neither, a person closed it today."""
+    if one["kind"] == "not-approved":
+        return key(one) in closed
     if one["kind"] in ASKED or not one["runs"]:
         return any(str(issue["closed_at"])[:10] == today and OVER not in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
     return any(f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
