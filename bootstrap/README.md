@@ -28,7 +28,7 @@ owner and repo ids and ends with the branch.
 | `destroy` | the nightly job, in the `nightly-destroy` environment | Read configuration, delete, and update its own repo's state |
 
 GitHub lets only `main` into these environments, and the clouds trust nothing else. So no code gets a cloud token before
-a person has approved it into `main`.
+it has been approved into `main`.
 
 `cloud-labs` has one more, in the environment `cost`: it [reads costs and nothing else](#the-identity-that-reads-costs).
 
@@ -309,7 +309,7 @@ switches off every clock of the repo, the night run's and the watcher's together
 
 ## The agents' identity
 
-Coding agents do not use a person's GitHub sign-in. They work as a GitHub App, through
+Coding agents write to GitHub as a GitHub App, through
 [as_agent.py](scripts/as_agent.py), which gets a token for one repo and one hour at most, gives it to one command, and
 prints neither the token nor the App's key.
 
@@ -317,14 +317,16 @@ prints neither the token nor the App's key.
 |---|---|
 | Push branches and open pull requests | Change workflow files, settings, rules, environments or secrets |
 | Read checks and runs | Approve a deployment |
-| Merge what a person has approved | Approve its own pull request |
+| Merge what has been approved | Approve its own pull request |
 
 `main` needs one approval from someone other than whoever pushed last, and a new push cancels earlier approvals. So a
-change to a workflow file has to be pushed by a person, and everything an agent proposes has to be approved by one.
-Suspending the App stops every agent at once.
+change to a workflow file has to be pushed by a person, and everything the App proposes has to be approved from another
+account. Suspending the App stops everything that is written as the App.
 
-This holds only where agents run without a person's sign-in: no `gh` login, no GitHub credential in another program, and
-no signed-in browser that an agent can drive.
+This limits an agent only where it runs without a person's sign-in: no `gh` login, no GitHub credential in another program,
+and no signed-in browser that it can drive. Since 28 December 2026 that is no longer so for one agent: on the owner's
+instruction it approves merges and deploys in the owner's browser, from the owner's account, and says so there. For it, the
+table is a limit of the App and not of the agent.
 
 [drill_identity.py](scripts/drill_identity.py) tries it, on the Mac, with the App's key:
 - It asks GitHub for the App's own rights, which must be exactly those that as_agent.py asks for.

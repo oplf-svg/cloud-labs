@@ -54,7 +54,7 @@ as nobody uses it, delete it in the Lambda console (live-receiver â†’ Aliases â†
 ## Apart from the night
 
 - Its own role, `gha-cloud-labs-live-aws`, which trusts one subject: a job of this repo in the environment `live-aws`, on
-  `main`. A person approves every job there. It may manage the resources above, by name, and nothing else
+  `main`. Every job there needs an approval. It may manage the resources above, by name, and nothing else
   ([bootstrap/aws/live.tf](../bootstrap/aws/live.tf)). It makes and changes no role and no right: the receiver's three roles
   and what they may do are the bootstrap's, where the owner reads them in the plan. It may only hand each to its service.
 - AWS gives the night's role delete rights in the whole account. So a deny, `live-aws-apart`, on all 15 roles of the three tiers

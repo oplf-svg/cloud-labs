@@ -34,8 +34,8 @@ firewall, its tables and its roles exist before it starts.
 - Its own resource group, `rg-cloud-labs-live`, and its own state container, `cloud-labs-live`, both made by the bootstrap
   ([bootstrap/azure/live.tf](../bootstrap/azure/live.tf)). The identities of the night have no right on either, and the night lists
   only the container `cloud-labs`.
-- Its own identity, `id-gha-cloud-labs-live`, which trusts one subject: a job of this repo in the environment `live`, on `main`. A
-  person approves every job there. It may do in its own group what the apply identities may do in theirs, and nothing elsewhere.
+- Its own identity, `id-gha-cloud-labs-live`, which trusts one subject: a job of this repo in the environment `live`, on `main`.
+  Every job there needs an approval. It may do in its own group what the apply identities may do in theirs, and nothing elsewhere.
 - [stacks.json](../stacks.json) declares it as staying, on Azure only.
 - [test_live_apart.py](../bootstrap/scripts/test_live_apart.py) fails if the night could ever see or touch it.
 - A newer push to `main` ends the older runs of `live.yml` that still wait for an approval, and an older run stops before any
