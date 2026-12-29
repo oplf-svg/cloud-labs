@@ -364,7 +364,7 @@ export const en: SiteWords = {
         "Nothing here writes a fix by itself when something breaks.",
         "Every package update waits for an approval, of the site and of the receivers, base images included.",
         "When the owner is away, the watcher can only remind. What it found waits.",
-        "Lost events are not found at once, but when the next check runs, and a person has to get them sent again.",
+        "Lost events are not found at once, but when the next check runs. Since 29 December 2026 the software then asks GitHub by itself to send them again, at most three for each cloud per check. On that day this had not been needed for a real loss yet. What is still missing after that needs a person.",
         "The goal, any error fixed and deployed with no person, is not reached.",
       ],
     },
@@ -372,7 +372,7 @@ export const en: SiteWords = {
       title: "How this is counted",
       list: [
         "Troubles come from the issues that the watcher opens, as an app of its own, and, for the undo, from the runs that deploy a receiver with an undo. Anybody can read them.",
-        "Repaired by itself means that a step of the software put it right, that nobody approved that step, and that no person did anything on its issue. Today only the undo can do that.",
+        "Repaired by itself means that a step of the software put it right, that nobody approved that step, and that no person did anything on its issue. Today only the undo is counted that way.",
         "Not by itself means that no repair by the software is shown. It does not say who ended it, or whether anybody did.",
         "A rehearsal is told apart by the file that orders it, as it stood in the code of that run.",
         "The watcher looks at the cloud-labs repository only. It does not read the clouds' alarms, and does not count the errors in the receivers' logs.",

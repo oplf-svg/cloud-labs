@@ -364,7 +364,7 @@ export const fr: SiteWords = {
         "Rien ici n'écrit de correctif tout seul quand quelque chose casse.",
         "Chaque mise à jour de paquets attend une approbation, pour le site comme pour les récepteurs, images de base comprises.",
         "Quand le propriétaire est absent, le veilleur ne peut que rappeler. Ce qu'il a trouvé attend.",
-        "Les événements perdus ne sont pas trouvés tout de suite, mais quand tourne le contrôle suivant, et une personne doit les faire renvoyer.",
+        "Les événements perdus ne sont pas trouvés tout de suite, mais quand tourne le contrôle suivant. Depuis le 29 décembre 2026, le logiciel demande alors tout seul à GitHub de les renvoyer, au plus trois par cloud à chaque contrôle. Ce jour-là, cela n'avait encore servi pour aucune perte réelle. Ce qui manque encore ensuite demande une personne.",
         "Le but, que toute erreur soit corrigée et déployée sans personne, n'est pas atteint.",
       ],
     },
@@ -372,7 +372,7 @@ export const fr: SiteWords = {
       title: "Comment c'est compté",
       list: [
         "Les problèmes viennent des issues que le veilleur ouvre, en tant qu'app à part, et, pour le retour en arrière, des exécutions qui déploient un récepteur avec retour en arrière. Tout le monde peut les lire.",
-        "Réparé tout seul signifie qu'une étape du logiciel l'a corrigé, que personne n'a approuvé cette étape et qu'aucune personne n'a rien fait sur son issue. Aujourd'hui, seul le retour en arrière le peut.",
+        "Réparé tout seul signifie qu'une étape du logiciel l'a corrigé, que personne n'a approuvé cette étape et qu'aucune personne n'a rien fait sur son issue. Aujourd'hui, seul le retour en arrière est compté ainsi.",
         "Pas tout seul signifie qu'aucune réparation faite par le logiciel n'est établie. Cela ne dit pas qui y a mis fin, ni si quelqu'un l'a fait.",
         "Un essai se reconnaît au fichier qui l'ordonne, tel qu'il était dans le code de cette exécution.",
         "Le veilleur ne regarde que le dépôt cloud-labs. Il ne lit pas les alarmes des clouds, et ne compte pas les erreurs dans les journaux des récepteurs.",
