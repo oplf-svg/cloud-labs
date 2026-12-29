@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { OWNER } from "../pages/src/text/owner.ts";
 import { TYPED } from "../pages/test/typed.ts";
+import { isEasyToUse } from "../scripts/ease.ts";
 
 /** The real rounds of the arena, newest first. Its page is there only if there is one. */
 const ROUNDS = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse();
@@ -59,6 +60,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
         // Nothing wider than the window. The gutter kept for the scrollbar can make the page narrower than the window, never wider.
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}`).toBeLessThanOrEqual(0);
       }
+      await isEasyToUse(page);
       expect(problems).toEqual([]);
     });
   }

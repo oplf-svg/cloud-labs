@@ -36,12 +36,17 @@ const nightHeads = [how.nights.table.day, how.nights.table.due, how.nights.table
 const keyHeads = [how.keys.picture.table.repo, how.keys.picture.table.environment, how.keys.picture.table.aws, how.keys.picture.table.azure, how.keys.picture.table.gcp];
 const named_on = COPIES.filter(({ id, host }) => host && NAMES[id]);
 const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind, how.map.table.settings, how.map.table.part];
+/** The parts in their order on the page. A browser test compares the list with them. */
+const PARTS = ["keys", "agents", "ai", "builds", "places", "front", "run", "nights", "alone", "map", "rules"] as const;
 ---
 
 <Page lang={lang} path="/how/" title={how.title} description={how.lead}>
   <div class="wide page-head">
     <h1>{how.title}</h1>
     <p class="lead">{how.lead}</p>
+    <nav class="contents" aria-label={how.contents}>
+      <ul>{PARTS.map((id) => <li><a href={`#${id}`}>{how[id].title}</a></li>)}</ul>
+    </nav>
   </div>
   <Part id="keys" title={how.keys.title}>
     <div class="prose">
@@ -60,26 +65,32 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
       <div class="keyless">
         <Blueprint id="keys-outwards" plan={keyless.outwards} labelledby="keys" describedby="keys-lead" twin="keys-picture" />
         <Blueprint id="keys-picture" plan={keyless.plan} labelledby="keys" describedby="keys-lead" twin="keys-outwards" />
-        <p class="files">{how.map.steps}</p>
-        <ol class="steps">
-          {keyless.steps.map((step) => (
-            <li>
-              {step.from} → {step.to}{colon(lang)}<strong>{step.label}</strong>
-              <br /><span class="files">{how.map.evidence}</span> {step.evidence.map((said, i) => <>{i > 0 && " · "}<code>{said}</code></>)}
-            </li>
-          ))}
-        </ol>
+        <details class="behind">
+          <summary>{how.behind.links(how.keys.title)}</summary>
+          <p class="files">{how.map.steps}</p>
+          <ol class="steps">
+            {keyless.steps.map((step) => (
+              <li>
+                {step.from} → {step.to}{colon(lang)}<strong>{step.label}</strong>
+                <br /><span class="files">{how.map.evidence}</span> {step.evidence.map((said, i) => <>{i > 0 && " · "}<code>{said}</code></>)}
+              </li>
+            ))}
+          </ol>
+        </details>
       </div>
-      <table class="stack">
-        <thead><tr>{keyHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
-        <tbody>
-          {keyless.rows.map(([repo, ...rest]) => (
-            <tr><th scope="row"><code>{repo}</code></th>{rest.map((cell, i) => <td data-label={keyHeads[i + 1]}><code>{cell}</code></td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-      <p class="files">{how.run.files}</p>
-      <ul class="files">{keyless.files.map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
+      <details class="behind">
+        <summary>{how.behind.table}</summary>
+        <table class="stack">
+          <thead><tr>{keyHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+          <tbody>
+            {keyless.rows.map(([repo, ...rest]) => (
+              <tr><th scope="row"><code>{repo}</code></th>{rest.map((cell, i) => <td data-label={keyHeads[i + 1]}><code>{cell}</code></td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="files">{how.run.files}</p>
+        <ul class="files">{keyless.files.map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
+      </details>
       <p>{how.keys.picture.limits}</p>
     </div>
   </Part>
@@ -160,16 +171,19 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
     <div class="prose">
       <p id="run-lead">{how.run.lead}</p>
       <Drawing id="run-picture" plan={drawn.plan} labelledby="run" describedby="run-lead" />
-      <table class="stack">
-        <thead><tr>{heads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
-        <tbody>
-          {drawn.rows.map(([job, ...rest]) => (
-            <tr><th scope="row"><code>{job}</code></th>{rest.map((cell, i) => <td data-label={heads[i + 1]}>{cell}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-      <p class="files">{how.run.files}</p>
-      <ul class="files">{drawn.files.map(({ file, print }) => <li><code>{file}</code> <code>{print}</code></li>)}</ul>
+      <details class="behind">
+        <summary>{how.behind.table}</summary>
+        <table class="stack">
+          <thead><tr>{heads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+          <tbody>
+            {drawn.rows.map(([job, ...rest]) => (
+              <tr><th scope="row"><code>{job}</code></th>{rest.map((cell, i) => <td data-label={heads[i + 1]}>{cell}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="files">{how.run.files}</p>
+        <ul class="files">{drawn.files.map(({ file, print }) => <li><code>{file}</code> <code>{print}</code></li>)}</ul>
+      </details>
     </div>
   </Part>
   <Part id="nights" title={how.nights.title}>
@@ -177,16 +191,19 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
       <p id="nights-lead">{how.nights.lead}</p>
       <Nights id="nights-picture" plan={clock.plan} labelledby="nights" describedby="nights-lead" />
       <p class="files">{clock.asOf}</p>
-      <table class="stack">
-        <thead><tr>{nightHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
-        <tbody>
-          {clock.rows.map(([when, ...rest]) => (
-            <tr><th scope="row">{when}</th>{rest.map((cell, i) => <td data-label={nightHeads[i + 1]}>{cell}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-      <p class="files">{how.run.files}</p>
-      <ul class="files">{clock.files.map(({ file, print }) => <li><code>{file}</code> <code>{print}</code></li>)}</ul>
+      <details class="behind">
+        <summary>{how.behind.table}</summary>
+        <table class="stack">
+          <thead><tr>{nightHeads.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+          <tbody>
+            {clock.rows.map(([when, ...rest]) => (
+              <tr><th scope="row">{when}</th>{rest.map((cell, i) => <td data-label={nightHeads[i + 1]}>{cell}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="files">{how.run.files}</p>
+        <ul class="files">{clock.files.map(({ file, print }) => <li><code>{file}</code> <code>{print}</code></li>)}</ul>
+      </details>
       <p>{how.nights.limits}</p>
     </div>
   </Part>
@@ -196,16 +213,19 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
       <Bands id="alone-picture" plan={alone.plan} labelledby="alone" describedby="alone-lead" />
       {alone.orders.map((order) => <p>{order}</p>)}
       {alone.waiting && <p>{alone.waiting}</p>}
-      <table class="stack">
-        <thead><tr>{bands.map((head) => <th scope="col">{head}</th>)}</tr></thead>
-        <tbody>
-          {alone.rows.map(([cloud, ...rest]) => (
-            <tr><th scope="row">{cloud}</th>{rest.map((cell, i) => <td data-label={bands[i + 1]}>{cell}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-      <p class="files">{how.run.files}</p>
-      <ul class="files">{alone.files.map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
+      <details class="behind">
+        <summary>{how.behind.table}</summary>
+        <table class="stack">
+          <thead><tr>{bands.map((head) => <th scope="col">{head}</th>)}</tr></thead>
+          <tbody>
+            {alone.rows.map(([cloud, ...rest]) => (
+              <tr><th scope="row">{cloud}</th>{rest.map((cell, i) => <td data-label={bands[i + 1]}>{cell}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="files">{how.run.files}</p>
+        <ul class="files">{alone.files.map(({ file, print, words }) => <li>{words ? file : <code>{file}</code>} <code>{print}</code></li>)}</ul>
+      </details>
       <p>{how.alone.limits}</p>
     </div>
   </Part>
@@ -218,15 +238,18 @@ const columns = [how.map.table.resource, how.map.table.stack, how.map.table.kind
             <h3 id={`blueprint-${cloud}`}>{name}</h3>
             <Blueprint id={`blueprint-${cloud}-wide`} plan={wide} labelledby={`blueprint-${cloud}`} describedby="map-lead" twin={`blueprint-${cloud}-picture`} cloud={cloud} />
             <Blueprint id={`blueprint-${cloud}-picture`} plan={plan} labelledby={`blueprint-${cloud}`} describedby="map-lead" twin={`blueprint-${cloud}-wide`} cloud={cloud} />
-            <p class="files">{how.map.steps}</p>
-            <ol class="steps">
-              {steps.map((step) => (
-                <li>
-                  {step.from} → {step.to}{step.label ? <>{colon(lang)}<strong>{step.label}</strong></> : <> ({how.map.noLabel})</>}
-                  {step.evidence.length > 0 && <><br /><span class="files">{how.map.evidence}</span> {step.evidence.map((said, i) => <>{i > 0 && " · "}<code>{said}</code></>)}</>}
-                </li>
-              ))}
-            </ol>
+            <details class="behind">
+              <summary>{how.behind.links(name)}</summary>
+              <p class="files">{how.map.steps}</p>
+              <ol class="steps">
+                {steps.map((step) => (
+                  <li>
+                    {step.from} → {step.to}{step.label ? <>{colon(lang)}<strong>{step.label}</strong></> : <> ({how.map.noLabel})</>}
+                    {step.evidence.length > 0 && <><br /><span class="files">{how.map.evidence}</span> {step.evidence.map((said, i) => <>{i > 0 && " · "}<code>{said}</code></>)}</>}
+                  </li>
+                ))}
+              </ol>
+            </details>
             {notes.map((note) => <p>{note}</p>)}
           </section>
         ))}

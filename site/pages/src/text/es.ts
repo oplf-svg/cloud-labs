@@ -136,6 +136,8 @@ export const es: SiteWords = {
   how: {
     title: "Cómo está hecho",
     lead: "La manera de construirlo es parte de lo que muestra.",
+    contents: "En esta página",
+    behind: { table: "La tabla, y los archivos de los que sale este dibujo", links: (cloud) => `${cloud}, los enlaces numerados y el código de cada uno` },
     keys: {
       title: "Nadie tiene las llaves",
       text: ["GitHub inicia sesión en cada nube con un token de corta duración. En GitHub no hay guardada ninguna contraseña ni clave de nube. Cada proyecto tiene sus propias identidades en cada nube, una para cada tipo de trabajo."],

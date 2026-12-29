@@ -125,6 +125,9 @@ export interface SiteWords {
   };
   how: {
     title: string; lead: string;
+    contents: string;
+    /** What a door says that hides the long form of a picture. */
+    behind: { table: string; links: (cloud: string) => string };
     keys: {
       title: string; text: string[]; tiers: { name: string; who: string; can: string; state: "tested" | "used" }[]; tested: string; used: string;
       /** A1: how GitHub reaches each cloud without a key, drawn from the subjects and the bootstrap's code. */
