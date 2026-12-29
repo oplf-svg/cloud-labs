@@ -30,7 +30,14 @@ TERRAFORM = [
 SCRIPTS = {
     # In the order of bash's */checks.sh, which sorts live-aws/ before live/, as a string does.
     ".github/scripts/more_checks.sh": [f"bash {name}" for name in sorted(str(path.relative_to(ROOT)) for path in ROOT.glob("*/checks.sh"))],
-    "arena/checks.sh": ["shellcheck checks.sh", "python3 -m unittest discover --start-directory parts", "python3 parts/wrong.py"],
+    "arena/checks.sh": [
+        "install-terraform.sh ~/made",
+        "shellcheck checks.sh",
+        "python3 -m unittest discover --start-directory parts",
+        "python3 parts/wrong.py",
+        "python3 -m unittest discover --start-directory deploy",
+        *TERRAFORM,
+    ],
     "bootstrap/checks.sh": ["shellcheck checks.sh mac/setup.sh mac/clouds.command", "python3 -m unittest discover --start-directory mac"],
     "bootstrap/scripts/install-terraform.sh": None,  # Its lines depend on the machine.
     "site/checks.sh": [
@@ -359,14 +366,14 @@ class Site(unittest.TestCase):
     def test_every_test_file_is_found_by_its_runner(self):
         # A test file that no runner finds never runs, and nothing turns red. So each kind lies where its runner looks.
         vitest = [pattern_of(glob) for glob in re.findall(r'"([^"]+)"', VITEST[VITEST.index("include: ["):].split("]")[0])]
-        stacks = {f"{stack}/tests" for stack in ("bootstrap/aws", "bootstrap/azure", "bootstrap/gcp", "site/infra/aws", "site/infra/azure", "live/infra", "live-aws/infra", "live-gcp/infra", "dns/infra", "nothing-left/infra/aws", "nothing-left/infra/azure", "nothing-left/infra/gcp")}
+        stacks = {f"{stack}/tests" for stack in ("bootstrap/aws", "bootstrap/azure", "bootstrap/gcp", "site/infra/aws", "site/infra/azure", "live/infra", "live-aws/infra", "live-gcp/infra", "arena/infra", "dns/infra", "nothing-left/infra/aws", "nothing-left/infra/azure", "nothing-left/infra/gcp")}
         found = []
         for path in files():
             if str(path) == "site/vitest.config.ts" or not any(re.search(r"test|spec|e2e", part, re.I) for part in path.parts):
                 continue
             folder = str(path.parent)
             if path.suffix == ".py":
-                runs = folder in ("arena/parts", "bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
+                runs = folder in ("arena/parts", "arena/deploy", "bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
             elif path.suffix == ".hcl":
                 runs = folder in stacks and path.name.endswith(".tftest.hcl")
             elif path.suffix == ".mjs" and path.parts[0] != "site":

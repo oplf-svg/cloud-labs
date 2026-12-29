@@ -53,7 +53,11 @@ class Table:
         return int(inner) if kind == "N" else inner
 
     def _holds(self, item, condition, names, values):
-        for one in condition.split(" AND ") if condition else []:
+        # AND binds more than OR, as in DynamoDB. No part writes OR; deploy.py does, to hold the arena.
+        return not condition or any(self._all(item, some, names, values) for some in condition.split(" OR "))
+
+    def _all(self, item, condition, names, values):
+        for one in condition.split(" AND "):
             if one == "attribute_not_exists(pk)":
                 right = item is None
             else:

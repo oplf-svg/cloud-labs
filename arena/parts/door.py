@@ -51,7 +51,7 @@ def start(rounds, world, given, attack, by):
     """202 and the round's name, or why not. The place is taken before anything is started."""
     if given["ARENA_ON"] != "yes" and by != "owner":
         return 503, {"error": "off"}
-    name = rounds.start(attack, by, world.now())
+    name = rounds.start(attack, by, world.now(), alone=given["ARENA_ON"] != "yes")
     if name is None:
         now = rounds.now()
         return 409, {"error": "day" if now and now["state"] == FREE and now["next"] <= world.now() else "busy"}

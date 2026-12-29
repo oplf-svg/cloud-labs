@@ -616,6 +616,17 @@ class Door(Case):
         told = door.handler({"attack": "off"}, None, world, world.given)
         self.assertEqual((told["status"], self.now(world)["by"]), (202, "owner"))
 
+    def test_switched_off_the_owner_has_the_visitors_share_too_and_switched_on_only_the_own(self):
+        for on, most in (("no", 25), ("yes", 5)):
+            with self.subTest(on=on):
+                world = self.world(given={"ARENA_ON": on})
+                given = []
+                for _ in range(most + 1):
+                    given.append(door.handler({"attack": "forged"}, None, world, world.given)["status"])
+                    world.run()
+                    world.sleep(300)
+                self.assertEqual(given, [202] * most + [409])
+
     def test_what_comes_through_the_address_is_never_the_owners(self):
         world = self.world()
         told = door.handler({"attack": "off", "requestContext": {"http": {"method": "GET"}}, "rawPath": "/"}, None, world, world.given)
