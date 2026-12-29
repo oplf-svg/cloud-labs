@@ -22,7 +22,7 @@ All get the same bytes once their deploys are approved; each deploy is approved 
 approval moves the version from a preview to the live address.
 [Claims and their proof](https://d1uid3ba1puocj.cloudfront.net/proof/) says which claims are proven, and by which test.
 Its evidence is fetched again on Mondays by `import.yml`, which only offers a pull request of the App oplf-svg-import;
-nothing changes until the owner approves it, and a skipped week shows on the page as evidence more than 7 days old.
+nothing changes until it is approved, and a skipped week shows on the page as evidence more than 7 days old.
 [Live from GitHub](https://d1uid3ba1puocj.cloudfront.net/live/) shows what GitHub's scheduler and the pipelines of
 cloud-labs did, and what they should have done and did not. Each copy's `/live/` reads no receiver but its own cloud's.
 
@@ -69,8 +69,9 @@ site, one environment per receiver). Nothing is deployed from a pull request. Th
 
 ## Who made it
 
-I set the direction, design the checks, and approve every merge and every deploy. Claude, an AI agent, writes the code
-and tests under its own identity on GitHub.
+I set the direction, design the checks, and decide about payments, deletions and access rights. Claude, an AI agent,
+writes the code and tests under its own identity on GitHub. Since 28 December 2026 it also approves merges and deploys
+from my account, on my instruction, and says so there.
 
 ## Licence
 

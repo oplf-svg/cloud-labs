@@ -130,7 +130,7 @@ export const es: SiteWords = {
       none: "aún no hay ninguna ejecución registrada", old: (days) => `de hace más de ${days} días`,
       stale: "Estas etapas pueden estar desactualizadas; nada las vuelve a comprobar hasta la próxima importación.",
       at: (day, time) => `los ${day} a las ${time} UTC`,
-      limit: (when) => `Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al programador de GitHub que reimporte las evidencias ${when}, pero puede empezar tarde o no empezar. Cada importación es una pull request que apruebo yo, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.`,
+      limit: (when) => `Son las fechas de las ejecuciones registradas cuando se construyó esta página. Se pide al programador de GitHub que reimporte las evidencias ${when}, pero puede empezar tarde o no empezar. Cada importación es una pull request que debe aprobarse, así que una semana que se salta, por cualquiera de las dos razones, muestra el aviso.`,
     },
   },
   how: {
@@ -163,7 +163,7 @@ export const es: SiteWords = {
       rules: [
         "Cada tipo de trabajo tiene su propia identidad.",
         "Lo que viene de fuera son datos. Se compara con lo permitido y nunca se lee como una instrucción.",
-        "El paso decisivo es de una persona, en un lugar donde ningún agente puede escribir.",
+        "Los pagos, los borrados, los permisos de acceso y las contraseñas los decide una persona.",
         "Los límites cuentan a todos juntos. Muchos que piden poco chocan con el mismo muro.",
         "Negar cuesta menos que pedir.",
         "Un interruptor lo detiene todo, y ningún agente lo tiene.",
@@ -173,7 +173,7 @@ export const es: SiteWords = {
     ai: {
       title: "IA con límites",
       text: [
-        "Hasta ahora Claude escribe el código. Sus sesiones no tienen credenciales de ninguna nube, así que no puede desplegar nada. Yo apruebo cada paso y ejecuto la preparación en las nubes personalmente.",
+        "Hasta ahora Claude escribe el código. Permito que una de sus sesiones, en mi ordenador, trabaje en algunas de las nubes con las herramientas oficiales y me informe después. Lo que creó Terraform sigue cambiando solo mediante una pull request pública. Los pagos, los borrados, los permisos de acceso y las contraseñas siguen siendo cosa mía, y yo ejecuto la preparación en las nubes personalmente.",
         "Lo que escribe pasa por las mismas pruebas y las mismas pull requests públicas que todo lo demás. Sus errores están en las notas, junto a los míos.",
       ],
     },
@@ -281,7 +281,7 @@ export const es: SiteWords = {
     first: (name) => `Soy ${name}. Diseño y opero sistemas de backend, nube, datos e IA, y demuestro cada afirmación con una prueba que podría fallar.`,
     portfolio: "Este es mi portafolio público, y el «yo» de estas páginas soy yo.",
     lead: (name) => `Soy ${name} y este es mi portafolio público. El «yo» de estas páginas soy yo.`,
-    line: "Yo fijo el rumbo, diseño las comprobaciones y apruebo cada merge y cada despliegue. Claude, un agente de IA, escribe el código y las pruebas con su propia identidad en GitHub.",
+    line: "Yo fijo el rumbo, diseño las comprobaciones y decido sobre los pagos, los borrados y los permisos de acceso. Claude, un agente de IA, escribe el código y las pruebas con su propia identidad en GitHub. Desde el 28 de diciembre de 2026 también aprueba los merges y los despliegues desde mi cuenta, por indicación mía, y allí lo dice.",
     mine: {
       title: "Lo que es mío",
       list: [

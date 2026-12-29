@@ -130,7 +130,7 @@ export const en: SiteWords = {
       none: "none on file yet", old: (days) => `more than ${days} days old`,
       stale: "These stages may be out of date; nothing re-checks them until the next import.",
       at: (day, time) => `on ${day}s at ${time} UTC`,
-      limit: (when) => `These are the dates of the runs on file when this page was built. GitHub's scheduler is asked to re-import the evidence ${when}, but may start it late or not at all. Each import is a pull request that I approve, so a week that is skipped, for either reason, shows the warning.`,
+      limit: (when) => `These are the dates of the runs on file when this page was built. GitHub's scheduler is asked to re-import the evidence ${when}, but may start it late or not at all. Each import is a pull request that has to be approved, so a week that is skipped, for either reason, shows the warning.`,
     },
   },
   how: {
@@ -163,7 +163,7 @@ export const en: SiteWords = {
       rules: [
         "Each kind of work has an identity of its own.",
         "What comes from outside is data. It is compared with what is allowed, and never read as an instruction.",
-        "The decisive step belongs to a person, in a place where no agent can write.",
+        "Payments, deletions, access rights and passwords are decided by a person.",
         "Limits count everyone together. Many callers that each stay small still meet one wall.",
         "Refusing costs less than asking.",
         "One switch stops everything, and no agent holds it.",
@@ -173,7 +173,7 @@ export const en: SiteWords = {
     ai: {
       title: "AI with limits",
       text: [
-        "Claude writes the code so far. Its sessions hold no cloud credentials, so it cannot deploy anything. I approve each step, and I run the setup in the clouds myself.",
+        "Claude writes the code so far. I let one of its sessions, on my computer, work in some of the clouds through their official tools and tell me afterwards. What Terraform built still changes only through a public pull request. Payments, deletions, access rights and passwords stay with me, and I run the setup in the clouds myself.",
         "What it writes goes through the same tests and the same public pull requests as anything else. Its mistakes are in the notes, next to mine.",
       ],
     },
@@ -281,7 +281,7 @@ export const en: SiteWords = {
     first: (name) => `I'm ${name}. I design and run systems across backend, cloud, data and AI, and I prove each claim with a test that could fail.`,
     portfolio: "This is my public portfolio, and the “I” on these pages is me.",
     lead: (name) => `I am ${name}, and this is my public portfolio. The “I” on these pages is me.`,
-    line: "I set the direction, design the checks, and approve every merge and every deploy. Claude, an AI agent, writes the code and tests under its own identity on GitHub.",
+    line: "I set the direction, design the checks, and decide about payments, deletions and access rights. Claude, an AI agent, writes the code and tests under its own identity on GitHub. Since 28 December 2026 it also approves merges and deploys from my account, on my instruction, and says so there.",
     mine: {
       title: "What is mine",
       list: [
