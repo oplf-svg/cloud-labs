@@ -100,6 +100,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
+      changes: ${{ steps.quiet.outputs.changes }}
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       newer: ${{ steps.newer.outputs.newer }}
     env:
@@ -117,6 +118,12 @@ jobs:
           path: site/out
       - id: look
         run: python3 site/deploy/deploy.py look azure
+      # Whether the deploy would certainly change nothing. Then it is skipped, and nobody is asked.
+      - id: quiet
+        run: python3 site/deploy/quiet.py azure
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SAME: ${{ steps.look.outputs.same }}
       # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
       - id: newer
         run: python3 .github/scripts/superseded.py look
@@ -134,6 +141,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
+      changes: ${{ steps.quiet.outputs.changes }}
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       newer: ${{ steps.newer.outputs.newer }}
     env:
@@ -150,6 +158,12 @@ jobs:
           path: site/out
       - id: look
         run: python3 site/deploy/deploy.py look aws
+      # Whether the deploy would certainly change nothing. Then it is skipped, and nobody is asked.
+      - id: quiet
+        run: python3 site/deploy/quiet.py aws
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SAME: ${{ steps.look.outputs.same }}
       # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
       - id: newer
         run: python3 .github/scripts/superseded.py look
@@ -169,6 +183,7 @@ jobs:
       actions: read
       contents: read
     outputs:
+      changes: ${{ steps.quiet.outputs.changes }}
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       newer: ${{ steps.newer.outputs.newer }}
     env:
@@ -183,6 +198,12 @@ jobs:
           path: site/out
       - id: look
         run: python3 site/deploy/deploy.py look gcp
+      # Whether the deploy would certainly change nothing. Then it is skipped, and nobody is asked.
+      - id: quiet
+        run: python3 site/deploy/quiet.py gcp
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SAME: ${{ steps.look.outputs.same }}
       # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
       - id: newer
         run: python3 .github/scripts/superseded.py look
@@ -190,8 +211,9 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   # GitHub approves everything that waits for an environment at once. So the deploys never wait together.
+  # One that would certainly change nothing is skipped (quiet.py), and a look that says nothing about it counts as a change.
   deploy-azure:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-azure.result == 'success' && needs.look-azure.outputs.newer != 'true' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-azure.result == 'success' && needs.look-azure.outputs.changes != '0' && needs.look-azure.outputs.newer != 'true' }}
     needs: [look-azure, look-aws]
     # One deploy of each cloud at a time, and one that applies is never cancelled.
     concurrency:
@@ -224,7 +246,7 @@ jobs:
       - run: python3 site/deploy/deploy.py apply azure
 
   deploy-aws:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-aws.result == 'success' && needs.look-aws.outputs.newer != 'true' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-aws.result == 'success' && needs.look-aws.outputs.changes != '0' && needs.look-aws.outputs.newer != 'true' }}
     needs: [look-aws, deploy-azure]
     # One deploy of each cloud at a time, and one that applies is never cancelled.
     concurrency:
@@ -258,7 +280,7 @@ jobs:
   # To a preview channel that ends after a day; what is live on Google does not change here. As site-deploy, which may only
   # publish to Firebase Hosting in the site's project.
   deploy-gcp:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-gcp.result == 'success' && needs.look-gcp.outputs.newer != 'true' }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-gcp.result == 'success' && needs.look-gcp.outputs.changes != '0' && needs.look-gcp.outputs.newer != 'true' }}
     needs: [look-gcp, deploy-aws]
     # One deploy of each cloud at a time, and one that applies is never cancelled.
     concurrency:
