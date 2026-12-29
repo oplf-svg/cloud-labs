@@ -20,7 +20,7 @@ const when = ({ id }: Recording) => (TRIAL ? words.trial : words.recording(day(l
 const { events } = view(first.round, Infinity, words).frame;
 const CODE = "https://github.com/oplf-svg/cloud-labs/blob/main/arena";
 // The page needs neither the fingerprints nor who started it. They are in the file.
-const { fingerprints: _, ...data } = first.file as Record<string, unknown>;
+const { fingerprints: _, by: __, ...data } = first.file as Record<string, unknown>;
 ---
 
 <Page lang={lang} path="/arena/" title={words.name} description={`${words.title} ${words.lead}`}>
@@ -30,11 +30,11 @@ const { fingerprints: _, ...data } = first.file as Record<string, unknown>;
   </div>
   <div class="wide play">
     {RECORDINGS.length > 1 && (
-      <p class="choose"><label for="arena-choose">{words.controls.choose}</label>
+      <p class="choose" hidden><label for="arena-choose">{words.controls.choose}</label>
         <select id="arena-choose" autocomplete="off">{RECORDINGS.map((one) => <option value={one.id} data-when={when(one)}>{TRIAL ? one.id : `${day(lang, `${one.id.slice(0, 4)}-${one.id.slice(4, 6)}-${one.id.slice(6, 8)}T12:00:00Z`)}`}{colon(lang)}{words.round(one.round.attack, one.round.verdict)}</option>)}</select>
       </p>
     )}
-    <p class="when" id="arena-when">{when(first)}</p>
+    <p class="when" id="arena-when" role="status">{when(first)}</p>
     <Arena recording={first} words={words} />
     <noscript><p>{words.noScript}</p></noscript>
   </div>
@@ -71,6 +71,7 @@ const { fingerprints: _, ...data } = first.file as Record<string, unknown>;
 
 <style>
   .play { padding-top: 1.5rem; }
+  .choose[hidden] { display: none; }
   .choose { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; max-width: none; }
   .choose select { min-width: 0; max-width: 100%; min-height: 2.75rem; padding-inline: 0.5rem; border: 1px solid var(--ink); border-radius: 3px; background: var(--panel); color: var(--ink); font: inherit; }
   .when { padding-block: 0.5rem 0.75rem; color: var(--ink-2); }

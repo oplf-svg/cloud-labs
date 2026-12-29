@@ -95,6 +95,32 @@ describe("what is seen of a round", () => {
     expect(frame(round("lost-record"), Infinity).changed).toBe(0);
   });
 
+  it("shows also what is missing at the start and at the end", () => {
+    const one = round("off");
+    const short = { ...one, seconds: one.seconds.filter(({ second }) => second >= 7 && second < 80) };
+    expect(events(short).filter(({ kind }) => kind === "gap")).toEqual([{ at: second(one, 7), kind: "gap", from: 0, to: 7 }, { at: one.ended, kind: "gap", from: 79, to: END }]);
+    expect(frame(short, Infinity).server).toBe("missing");
+    // The last look was there, and the end is written a while after it.
+    expect(frame({ ...one, ended: one.ended! + 9000 }, one.ended! + 8000).server).toBe("takes");
+    expect(events({ ...one, ended: one.ended! + 9000 }).some(({ kind }) => kind === "gap")).toBe(false);
+    const died = round("part-died");
+    expect(frame({ ...died, seconds: died.seconds.slice(0, 50) }, Infinity).server).toBe("missing");
+  });
+
+  it("counts like the judge also if the end was never written down", () => {
+    const one = round("lost-off");
+    expect(frame({ ...one, ended: null }, Infinity).down).toBe(one.verdict!.down);
+    expect(frame({ ...one, ended: null, verdict: null }, Infinity).down).toBe(one.verdict!.down - 1);
+  });
+
+  it("says what became of forged messages also if some got no answer", () => {
+    const one = round("forged");
+    const some = (accepted: number) => events({ ...one, struck: { ...one.struck!, landed: false, refused: 18, accepted } }).map(({ kind }) => kind);
+    expect(some(1)).toContain("forged");
+    expect(some(1)).not.toContain("failed");
+    expect(some(0)).toEqual(expect.arrayContaining(["forged", "failed"]));
+  });
+
   it("counts a message once, however often it is sent", () => {
     const one = frame(round("ten"), Infinity);
     expect([one.accepted.size, one.seconds.flatMap(({ taken }) => taken).length]).toEqual([MESSAGES, 10 * MESSAGES]);

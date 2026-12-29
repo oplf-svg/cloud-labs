@@ -116,6 +116,40 @@ test("says who won, also when it was the attack or nobody", async ({ page }) => 
   await expect(page.locator("#arena-cells .changed")).toHaveCount(1);
 });
 
+test("keeps what it shows if another round does not come, and says so", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/arena/");
+  await choose(page, "off");
+  for (const answer of [{ status: 404, body: "no" }, { body: "{}" }, { body: "<p>" }, null]) {
+    await page.route("**/arena/ten.json", (route) => (answer ? route.fulfill(answer) : route.abort()));
+    await page.locator("#arena-choose").selectOption("ten");
+    await expect(page.locator("#arena-when")).toHaveText(EN.controls.failed);
+    await expect(page.locator("#arena-choose")).toHaveValue("off");
+    await expect(page.locator("#arena-file")).toHaveAttribute("href", "/arena/off.json");
+    await page.unroute("**/arena/ten.json");
+    await choose(page, "record");
+    await choose(page, "off");
+  }
+  expect(problems).toEqual([]);
+});
+
+test("plays from the very start, also if the first picture carries an earlier time", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.addInitScript(() => {
+    const ask = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (then) => ask((time) => then(time - 30));
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/arena/");
+  await at(page, 0);
+  await page.getByRole("button", { name: EN.controls.play }).click();
+  await expect(page.locator("#arena-place")).not.toHaveValue("0");
+  expect(problems).toEqual([]);
+});
+
 test("can be used with the keyboard alone", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/arena/");
@@ -134,6 +168,8 @@ test("tells the whole round without scripts", async ({ browser }) => {
   await page.goto("http://localhost:4331/arena/");
   await expect(page.locator("#arena-verdict")).toBeVisible();
   await expect(page.locator("#arena-controls")).toBeHidden();
+  await expect(page.locator("#arena-choose")).toBeHidden();
+  await expect(page.locator("#arena-attack")).toHaveAttribute("d", /^M20 0V/);
   await expect(page.locator("#arena-log tr").first()).toContainText(EN.events.begin);
   await expect(page.locator("noscript p")).toHaveText(EN.noScript);
   await context.close();

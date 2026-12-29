@@ -29,6 +29,9 @@ export interface Frame {
 /** Whether two looks lie so far apart that nobody can say what was between them. */
 export const gap = (before: Second, after: Second) => after.at - before.at > LATE;
 
+/** Whether the looks stopped before the end. After the last second there is nothing more to look at. */
+const cut = (last: Second, now: number) => last.second < END && now - last.at > LATE;
+
 /** Everything worth a sentence, in the order of the times. */
 export function events(round: Round): Event[] {
   const found: Event[] = [{ at: 0, kind: "begin" }];
@@ -38,10 +41,15 @@ export function events(round: Round): Event[] {
     if (second.refused !== (before?.refused ?? false)) found.push({ at: second.at, kind: second.refused ? "refuses" : "takes" });
     before = second;
   }
+  // Also before the first look, and after the last one.
+  const [first, last] = [round.seconds[0], round.seconds.at(-1)];
+  if (first && first.at > LATE) found.push({ at: first.at, kind: "gap", from: 0, to: first.second });
+  if (last && round.ended !== null && cut(last, round.ended)) found.push({ at: round.ended, kind: "gap", from: last.second, to: END });
   if (round.attacked !== null) found.push({ at: round.attacked, kind: "attack" });
   const { struck } = round;
-  if (struck && !struck.landed) found.push({ at: struck.at, kind: "failed" });
-  else if (struck && struck.refused !== null && struck.accepted !== null) found.push({ at: struck.at, kind: "forged", refused: struck.refused, accepted: struck.accepted });
+  // Of 20 forged messages some may get no answer. What became of the others counts all the same.
+  if (struck && struck.refused !== null && struck.accepted !== null) found.push({ at: struck.at, kind: "forged", refused: struck.refused, accepted: struck.accepted });
+  if (struck && !struck.landed && !struck.accepted) found.push({ at: struck.at, kind: "failed" });
   for (const { at, word, count } of round.healer) found.push({ at, kind: "healer", word, count });
   if (round.ended !== null) found.push({ at: round.ended, kind: "end" });
   return found.toSorted((a, b) => a.at - b.at);
@@ -59,18 +67,22 @@ export function frame(round: Round, now: number): Frame {
   const seconds = round.seconds.filter(({ at }) => at <= now);
   const last = seconds.at(-1);
   const ended = round.ended !== null && round.ended <= now;
+  const over = now >= lengthOf(round) && (ended || round.verdict !== null);
+  // A round whose part died has no end, and what it did not see it never will.
+  const missing = last && (cut(last, ended ? round.ended! : now) || (over && !ended && last.second < END));
   const accepted = new Set(seconds.flatMap(({ taken }) => taken));
   const { struck } = round;
   const hit = struck && struck.at <= now && struck.landed ? struck.number : null;
   const mended = hit !== null && round.healer.some(({ at, word }) => word === "Restored" && at <= now && at >= (round.attacked ?? 0) - 1000);
   return {
-    server: !last ? "waits" : !ended && now - last.at > LATE ? "missing" : last.refused ? "refuses" : "takes",
+    server: !last ? "waits" : missing ? "missing" : last.refused ? "refuses" : "takes",
     accepted,
     waiting: last?.waiting ?? 0,
     changed: mended ? null : hit,
-    down: downOf(seconds, ended),
+    // The judge counts a last refusal to the end, also if the end was not written down. If a part died, nobody counted.
+    down: downOf(seconds, ended || (over && round.verdict!.sent > 0)),
     seconds,
     events: events(round).filter(({ at }) => at <= now),
-    over: now >= lengthOf(round) && (ended || round.verdict !== null),
+    over,
   };
 }

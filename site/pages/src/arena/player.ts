@@ -31,10 +31,10 @@ const set = (id: string, text: string) => {
 };
 const speed = () => Number(document.querySelector<HTMLInputElement>("input[name=arena-speed]:checked")!.value);
 
-function mark(kind: string, at: number, text = ""): HTMLElement {
+/** The word beside the line of the attack. */
+function mark(at: number): HTMLElement {
   const element = document.createElement("b");
-  element.className = kind;
-  element.textContent = text;
+  element.textContent = words.strip.attack;
   element.style.insetInlineStart = `${(at / 1000 / STRIP.width) * 100}%`;
   return element;
 }
@@ -64,6 +64,8 @@ function draw(): void {
   set("clock", seen.clock);
   $("good").setAttribute("d", seen.line.good);
   $("bad").setAttribute("d", seen.line.bad);
+  $("attack").setAttribute("d", seen.line.attack);
+  $("healer-marks").setAttribute("d", seen.line.healer);
   for (const [number, cell] of [...$("cells").children].entries()) {
     cell.classList.toggle("in", seen.frame.accepted.has(number));
     cell.classList.toggle("changed", seen.frame.changed === number);
@@ -72,14 +74,15 @@ function draw(): void {
   const height = Math.min(seen.frame.waiting, 56);
   while (pile.childElementCount > height) pile.lastElementChild!.remove();
   while (pile.childElementCount < height) pile.append(document.createElement("i"));
-  $("marks").replaceChildren(...seen.frame.events.flatMap((event) => (event.kind === "attack" ? [mark("attack", event.at, words.strip.attack)] : event.kind === "healer" ? [mark("healer", event.at)] : [])));
+  $("marks").replaceChildren(...seen.frame.events.flatMap((event) => (event.kind === "attack" ? [mark(event.at)] : [])));
   $("verdict").hidden = !seen.verdict;
   stage.dataset["result"] = seen.verdict?.kind ?? "";
   if (seen.verdict) {
     set("verdict-text", seen.verdict.text.join(" "));
   }
-  place.value = String(Math.ceil(now / 1000));
-  place.setAttribute("aria-valuetext", `${words.controls.second(Math.floor(now / 1000))}${colon(lang)}${seen.now}`);
+  const second = now >= end ? Number(place.max) : Math.floor(now / 1000);
+  place.value = String(second);
+  place.setAttribute("aria-valuetext", `${words.controls.second(second)}${colon(lang)}${seen.now}`);
 }
 
 /** Draws only when something new was written down, or a second has passed: not sixty times a second. */
@@ -96,15 +99,16 @@ function button(): void {
 
 function tick(time: number): void {
   if (!playing) return;
-  // A tab that was hidden comes back where it was, and does not jump.
+  // A tab that was hidden comes back where it was, and does not jump. The first picture can carry a time from before the start.
   const before = now;
-  now = Math.min(end, now + Math.min(time - last, 250) * speed());
+  now = Math.min(end, now + Math.max(0, Math.min(time - last, 250)) * speed());
   last = time;
   if (!still.matches) {
-    for (const { at, taken, refused } of round.seconds) {
+    for (const { at, taken, refused, waiting } of round.seconds) {
       if (at <= before || at > now) continue;
       taken.slice(0, FLOCK).forEach((_, i) => fly(true, i * 60));
-      if (refused) fly(false, 0);
+      // With nothing waiting it was only asked whether it is there, and no message was refused.
+      if (refused && waiting > 0) fly(false, 0);
     }
   }
   show();
@@ -160,18 +164,34 @@ place.addEventListener("input", () => {
   show();
   button();
 });
-document.querySelector<HTMLSelectElement>("#arena-choose")?.addEventListener("change", async (event) => {
-  const choice = (event.target as HTMLSelectElement).value;
-  stop();
-  const next = roundOf(await (await fetch(`/arena/${choice}.json`)).json());
+const choose = document.querySelector<HTMLSelectElement>("#arena-choose");
+const when = document.querySelector<HTMLElement>("#arena-when")!;
+let asked = 0;
+let onStage = choose?.value ?? "";
+choose?.addEventListener("change", async () => {
+  const [choice, mine] = [choose.value, ++asked];
+  let next: Round | null = null;
+  try {
+    const answer = await fetch(`/arena/${choice}.json`);
+    if (answer.ok) next = roundOf(await answer.json());
+  } catch {
+    // Said below, as for every other round that does not come.
+  }
   // The reader may have chosen again in the meantime.
-  if (!next || (event.target as HTMLSelectElement).value !== choice) return;
+  if (mine !== asked) return;
+  if (!next) {
+    choose.value = onStage;
+    when.textContent = words.controls.failed;
+    return;
+  }
+  stop();
+  onStage = choice;
   $<HTMLAnchorElement>("file").href = `/arena/${choice}.json`;
-  const when = document.querySelector<HTMLElement>("#arena-when")!;
-  when.textContent = (event.target as HTMLSelectElement).selectedOptions[0]!.dataset["when"] ?? "";
+  when.textContent = choose.selectedOptions[0]!.dataset["when"] ?? "";
   open(next);
   if (!still.matches) go();
 });
+if (choose) choose.closest("p")!.hidden = false;
 
 open(roundOf(JSON.parse(document.querySelector("#arena-data")!.textContent!))!);
 $("controls").hidden = false;

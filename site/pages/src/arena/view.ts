@@ -4,7 +4,7 @@ import { frame, gap, type Event, type Frame } from "./frame.ts";
 import { END, MESSAGES, type Round } from "./record.ts";
 
 /** The strip: a unit for each second, and two heights. */
-export const STRIP = { width: END + 1, height: 20, up: 5, down: 15 };
+export const STRIP = { width: END + 1, height: 28, up: 7, down: 18, mark: 24 };
 
 export interface View {
   frame: Frame;
@@ -13,7 +13,7 @@ export interface View {
   /** The newest thing that happened, and at the end who won. */
   now: string;
   verdict: { text: string[]; kind: string } | null;
-  line: { good: string; bad: string };
+  line: { good: string; bad: string; attack: string; healer: string };
 }
 
 export function say(event: Event, round: Round, words: ArenaWords): string {
@@ -27,8 +27,9 @@ export function say(event: Event, round: Round, words: ArenaWords): string {
 }
 
 /** The line of the recorder. Up is accepted, down is refused, and between two looks that lie too far apart there is no line. */
-export function line(seconds: Frame["seconds"]): View["line"] {
-  const parts = { good: "", bad: "" };
+export function line({ seconds, events }: Pick<Frame, "seconds" | "events">): View["line"] {
+  const marks = (kind: string, from: number) => events.filter((event) => event.kind === kind).map(({ at }) => `M${at / 1000} ${from}V${STRIP.height}`).join("");
+  const parts = { good: "", bad: "", attack: marks("attack", 0), healer: marks("healer", STRIP.mark) };
   for (const [i, look] of seconds.entries()) {
     const { second, refused } = look;
     const next = seconds[i + 1];
@@ -55,6 +56,6 @@ export function view(round: Round, now: number, words: ArenaWords): View {
     now: verdict ? words.results[verdict.result] : say(seen.events.at(-1)!, round, words),
     // A round whose part died was never counted, so its zeros say nothing.
     verdict: verdict && { kind: verdict.result, text: [...(verdict.sent > 0 ? [words.verdict(verdict)] : []), ...verdict.why.map((why) => words.why[why])] },
-    line: line(seen.seconds),
+    line: line(seen),
   };
 }
