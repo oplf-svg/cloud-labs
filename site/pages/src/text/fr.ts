@@ -251,7 +251,7 @@ export const fr: SiteWords = {
       stays: "reste la nuit (stacks.json)", destroyed: "détruit la nuit (stacks.json)", unlisted: "absent de stacks.json", byHand: "appliqué à la main avec bootstrap/scripts/run.sh, pas par un pipeline ; absent de stacks.json",
       trust: (branch) => `Qui peut se connecter sous ces identités, selon ce que github_checks.py impose à GitHub : seulement depuis ${branch}`,
       tier: (tier, environment, approved) => `${tier} : depuis l'environnement ${environment} de GitHub${approved ? ", après une approbation" : ""}`,
-      money: "Les budgets et leurs alertes sont réglés dans la console de chaque cloud, pas dans ce code : ils ne figurent donc pas sur ces cartes.",
+      money: "Les budgets que ce code déclare figurent sur ces cartes. Celui du compte AWS lui-même n'y est pas : il a été créé à la main, pas par ce code.",
       limits: "Ce qu'une carte tirée du code ne peut pas montrer : ce qui existe dans un cloud sans être déclaré ici. L'exécution de nuit, quand le planificateur de GitHub la lance, cherche un état Terraform que personne n'a déclaré, et contrôle où s'arrêtent les droits de l'identité qui supprime :",
       table: { summary: (cloud) => `${cloud}, en tableau`, resource: "Ressource", stack: "Stack", kind: "Type", settings: "Réglages", part: "Partie de" },
       actor: { visitor: "Visiteur", github: "GitHub Actions", owner: "Relecteur requis" },
