@@ -260,12 +260,16 @@ run "the_front_doors_rules_are_the_free_plans" {
     error_message = "The free plan counts by address over 10 seconds and blocks for 10."
   }
   assert {
-    condition     = cloudflare_ruleset.cache.phase == "http_request_cache_settings" && length(cloudflare_ruleset.cache.rules) == 1 && cloudflare_ruleset.cache.rules[0].action_parameters.cache == false
-    error_message = "One rule, which keeps nothing: the free plan keeps an answer 2 hours at least, which would hide a deploy."
+    condition     = cloudflare_ruleset.cache.phase == "http_request_cache_settings" && length(cloudflare_ruleset.cache.rules) == 2 && cloudflare_ruleset.cache.rules[0].action_parameters.cache == false
+    error_message = "The first rule keeps nothing: the free plan keeps an answer 2 hours at least, which would hide a deploy."
   }
   assert {
     condition     = cloudflare_ruleset.cache.rules[0].expression == "(http.host eq \"example.com\" and not starts_with(http.request.uri.path, \"/_astro/\"))"
     error_message = "Only the build's hashed files under /_astro/ are left to Cloudflare's own caching."
+  }
+  assert {
+    condition     = cloudflare_ruleset.cache.rules[1].expression == "(http.host eq \"example.com\" and starts_with(http.request.uri.path, \"/_astro/\"))" && cloudflare_ruleset.cache.rules[1].action_parameters.browser_ttl.mode == "respect_origin" && cloudflare_ruleset.cache.rules[1].action_parameters.cache == null && cloudflare_ruleset.cache.rules[1].action_parameters.edge_ttl == null
+    error_message = "For the hashed files, only how long browsers keep them is said: as the copy says."
   }
 }
 

@@ -71,7 +71,8 @@ resource "cloudflare_workers_route" "front" {
 # What Cloudflare keeps at the apex: only the build's hashed files under /_astro/, whose name changes with their content, as long
 # as the copy says. Nothing else, pages and /files.txt included: the free plan keeps an answer for 2 hours at least, and the copy
 # on AWS asks shared caches to keep pages a year, so a page kept at the edge would hide a deploy. Browsers keep to the copy's
-# own Cache-Control.
+# own Cache-Control: without the second rule, Cloudflare's four hours for the whole zone would take the place of the zero with which
+# a copy answers for a file that it does not have, or not yet.
 resource "cloudflare_ruleset" "cache" {
   zone_id = local.zone
   name    = "front door: cache"
@@ -84,6 +85,14 @@ resource "cloudflare_ruleset" "cache" {
     action      = "set_cache_settings"
     action_parameters = {
       cache = false
+    }
+    }, {
+    ref         = "browsers_as_the_copy_says"
+    description = "Browsers keep a hashed file as long as the copy says"
+    expression  = "(http.host eq \"${var.domain}\" and starts_with(http.request.uri.path, \"${local.front.kept}\"))"
+    action      = "set_cache_settings"
+    action_parameters = {
+      browser_ttl = { mode = "respect_origin" }
     }
   }]
 }
