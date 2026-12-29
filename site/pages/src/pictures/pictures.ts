@@ -9,7 +9,7 @@ import { OFFICIAL } from "./icons.ts";
 import { checkEnvironments, hub, keyless, trustOf } from "./keyless.ts";
 import { wideBlueprint } from "./wide.ts";
 import { BOOTSTRAP_JSON, BOOTSTRAP_TEXT, NIGHTS, print } from "./lab.ts";
-import { matched, nightsPlan, type Nights } from "./nights.ts";
+import { axisHours, matched, nightsPlan, type Nights, type Start } from "./nights.ts";
 import { RESULTS } from "../live/feed.ts";
 import { day } from "../text/paths.ts";
 import { blueprint, linksOf, nodesOf, PLATFORM, stagesOf, type Blueprint, type Platform, type Project, type Region } from "./blueprint.ts";
@@ -218,15 +218,25 @@ export function keys(lang: Lang, resources = RESOURCES, official = OFFICIAL) {
   return { plan, outwards, steps, rows, files };
 }
 
-/** B1 and B2, the nights by GitHub's clock: the chart, the table that says the same, and up to which day. */
+/** How many days of nights stand in sight: one week, as long as "what changed" on /proof/ looks back. */
+export const NIGHTS_IN_SIGHT = 7;
+
+/** B1 and B2, the nights by GitHub's clock: the chart of the newest days, that of the older ones, if any, the table that says
+ * the same of all, and up to which day. */
 export function nights(lang: Lang, file: Nights = NIGHTS) {
   const { nights: words } = WORDS[lang].how;
   if (file.workflow !== "nightly-destroy.yml") throw new Error("nights.json is not of the night's workflow");
   const starts = matched(NIGHT_TIMES, file);
   // GitHub's words for how a run ended, as /live/ says them; a run not yet ended by what it is doing.
   const said = (conclusion: string) => WORDS[lang].live.results[(RESULTS as readonly string[]).includes(conclusion) ? (conclusion as (typeof RESULTS)[number]) : conclusion === "in_progress" ? "running" : ["queued", "waiting", "pending", "requested"].includes(conclusion) ? "waiting" : "unknown"];
-  const plan = nightsPlan(starts, { day: (iso) => day(lang, iso), late: words.late, ok: words.ok, red: words.red, none: words.none, notYet: words.notYet, other: said, unknown: words.unknown, axis: words.axis });
+  const drawn = { day: (iso: string) => day(lang, iso), late: words.late, ok: words.ok, red: words.red, none: words.none, notYet: words.notYet, other: said, unknown: words.unknown, axis: words.axis };
+  // Matched over the whole file first, then cut by whole days.
+  const days = [...new Set(starts.map((one) => one.due.slice(0, 10)))];
+  const first = days.slice(-NIGHTS_IN_SIGHT)[0]!;
+  const plot = (some: Start[]) => nightsPlan(some, drawn, undefined, axisHours(starts));
+  const plan = plot(starts.filter((one) => one.due >= first));
+  const older = days.length > NIGHTS_IN_SIGHT ? { days: days.length - NIGHTS_IN_SIGHT, plan: plot(starts.filter((one) => one.due < first)) } : null;
   const rows = starts.map((one) => [day(lang, one.due), one.due.slice(11, 16), one.run ? one.run.created.slice(11, 16) : "—", one.late === null ? "—" : words.late(one.late), one.run ? words.result(said(one.run.conclusion), one.run.red.join(", ")) : !one.final ? words.notYet : one.known ? words.none : `${words.none} (${words.unknown})`]);
   const last = new Date(Date.parse(file.until) - 1).toISOString();
-  return { plan, rows, asOf: words.asOf(day(lang, last)), files: PRINTS.nights };
+  return { plan, older, rows, asOf: words.asOf(day(lang, last)), files: PRINTS.nights };
 }

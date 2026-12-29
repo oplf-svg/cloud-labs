@@ -230,6 +230,7 @@ export const es: SiteWords = {
       unknown: "de cuál, no se sabe",
       axis: "horas de retraso",
       limits: "Muestra cuándo lanzó el programador de GitHub una ejecución y cómo terminó, no lo que destruyó la noche. Una hora de inicio que no llegó cuenta como perdida solo cuando su día terminó y pasaron 24 horas más; antes dice ninguna por ahora. Hoy no se muestra.",
+      older: (n) => `${n} ${n === 1 ? "noche anterior" : "noches anteriores"}`,
       table: { day: "Día", due: "Prevista (UTC)", came: "Llegó (UTC)", late: "Retraso", result: "Resultado" },
       result: (said: string, jobs: string) => `${said}${jobs ? `, en rojo: ${jobs}` : ""}`,
     },

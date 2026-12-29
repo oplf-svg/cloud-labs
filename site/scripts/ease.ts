@@ -51,7 +51,7 @@ export async function isEasyToUse(page: Page): Promise<void> {
       const listed = all("main .contents a").map((one) => one.getAttribute("href"));
       if (parts.length > 7 && listed.join() !== parts.map((one) => `#${one.getAttribute("aria-labelledby")}`).join()) wrong.push(`Miller: ${parts.length} parts, ${listed.length} listed`);
       if (parts.length > 7 && box(all("main .contents")[0] ?? parts[0]!).top >= box(parts[0]!).top) wrong.push("Miller: the list does not come before the parts");
-      // Pictures do not count: they are looked at, not read, and that of the nights grows with every night.
+      // Pictures do not count: they are looked at, not read.
       for (const part of parts) {
         const screens = (box(part).height - all("svg", part).reduce((sum, one) => sum + box(one).height, 0)) / innerHeight;
         if (screens > 4) wrong.push(`Progressive disclosure: "${part.querySelector("h2")!.textContent}" is ${screens.toFixed(1)} screens to read`);

@@ -230,6 +230,7 @@ export const en: SiteWords = {
       unknown: "whose, not known",
       axis: "hours late",
       limits: "It shows when GitHub's scheduler started a run and how it ended, not what the night destroyed. A start time that has not come counts as dropped only once its day is over and 24 hours more have passed; before that it says none so far. Today is not shown.",
+      older: (n) => `${n} older ${n === 1 ? "night" : "nights"}`,
       table: { day: "Day", due: "Due (UTC)", came: "Came (UTC)", late: "Late", result: "Result" },
       result: (said: string, jobs: string) => `${said}${jobs ? `, red: ${jobs}` : ""}`,
     },

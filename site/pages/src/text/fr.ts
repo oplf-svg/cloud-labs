@@ -230,6 +230,7 @@ export const fr: SiteWords = {
       unknown: "à laquelle, on ne sait pas",
       axis: "heures de retard",
       limits: "Il montre quand le planificateur de GitHub a lancé une exécution et comment elle a fini, pas ce que la nuit a détruit. Une heure de départ qui n'est pas venue ne compte comme perdue qu'une fois son jour fini et 24 heures de plus passées ; avant, il dit aucune pour l'instant. Aujourd'hui n'est pas montré.",
+      older: (n) => `${n} ${n === 1 ? "nuit plus ancienne" : "nuits plus anciennes"}`,
       table: { day: "Jour", due: "Prévue (UTC)", came: "Venue (UTC)", late: "Retard", result: "Résultat" },
       result: (said: string, jobs: string) => `${said}${jobs ? `, en rouge : ${jobs}` : ""}`,
     },

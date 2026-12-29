@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NIGHTS, NIGHT_TIMES } from "../src/pictures/lab.ts";
 import { label, matched, nightsPlan, startTimes, type Nights, type NightWords } from "../src/pictures/nights.ts";
 import { nights } from "../src/pictures/pictures.ts";
+import { WORDS as ALL_WORDS } from "../src/text/recordings.ts";
 import { LANGS } from "../src/text/types.ts";
 
 const FILE = NIGHTS as Nights;
@@ -74,21 +75,22 @@ describe("B1 and B2, the nights by GitHub's clock", () => {
 
   it("draws bars from 0 on one axis, as long as the clock was late, with their words inside the picture", () => {
     for (const lang of LANGS) {
-      const { plan, rows } = nights(lang);
+      const { plan, older, rows } = nights(lang);
+      const bars = [...(older?.plan.bars ?? []), ...plan.bars];
       expect(plan.ticks[0]).toMatchObject({ x: plan.x0, label: "0" });
       expect(Number(plan.ticks.at(-1)!.label) % 4).toBe(0);
       const most = Math.max(...matched(NIGHT_TIMES, FILE).map((one) => one.late ?? 0)) / 60;
       expect(Number(plan.ticks.at(-1)!.label)).toBeGreaterThanOrEqual(most);
-      expect(plan.bars).toHaveLength(rows.length);
-      for (const bar of plan.bars) {
+      expect(bars).toHaveLength(rows.length);
+      for (const bar of bars) {
         expect(bar.w).toBeLessThanOrEqual(plan.plotWidth);
         expect(bar.labelX + bar.label.length * 7.0, `${lang} ${bar.label}`).toBeLessThanOrEqual(plan.width - 4);
         // After its bar, or under it: never on it.
         expect(bar.labelY > bar.y + 14 || bar.labelX >= plan.x0 + bar.w, `${lang} ${bar.label}`).toBe(true);
       }
-      expect(plan.bars.filter((bar) => bar.kind === "none").map((bar) => bar.due)).toEqual(["2026-11-25T02:17:00Z", "2026-11-25T04:17:00Z", "2026-12-02T02:17:00Z", "2026-12-03T04:17:00Z"]);
+      expect(bars.filter((bar) => bar.kind === "none").map((bar) => bar.due)).toEqual(["2026-11-25T02:17:00Z", "2026-11-25T04:17:00Z", "2026-12-02T02:17:00Z", "2026-12-03T04:17:00Z"]);
       // Whose run it was, where that is not known and does not fit after the rest: on a line of its own, under it.
-      const more = plan.bars.filter((bar) => bar.more);
+      const more = bars.filter((bar) => bar.more);
       if (lang === "fr") expect(more.length).toBeGreaterThan(0);
       for (const bar of more) {
         expect(plan.x0 + bar.more!.label.length * 7.0, `${lang} ${bar.more!.label}`).toBeLessThanOrEqual(plan.width - 4);
@@ -96,6 +98,33 @@ describe("B1 and B2, the nights by GitHub's clock", () => {
         expect(bar.more!.label).toMatch(/^\(.+\)$/);
       }
     }
+  });
+
+  it("keeps the newest seven days in sight and the older ones for a fold, none lost or twice, on one axis", () => {
+    // The first whole day is 25 November, so a file that ends n days after its start holds n days.
+    const until = (n: number) => new Date(Date.parse("2026-11-25") + n * 86_400_000).toISOString().replace(".000Z", "Z");
+    for (const n of [1, 7]) {
+      const made = nights("en", file([], until(n)));
+      expect(made.older, `${n}`).toBeNull();
+      expect(made.plan.days, `${n}`).toHaveLength(n);
+    }
+    // The latest of all came on the oldest day, so it sets the axis of the newest days too.
+    const { plan, older, rows } = nights("en", file([run(1, "2026-11-25T23:00:00Z")], until(9)));
+    expect(plan.days).toHaveLength(7);
+    expect(older!.days).toBe(2);
+    expect(older!.plan.days.map((one) => one.label)).toEqual(["November 25, 2026", "November 26, 2026"]);
+    expect([...older!.plan.days, ...plan.days].map((one) => one.label)).toEqual([...new Set(rows.map((row) => row[0]))]);
+    expect([...older!.plan.bars, ...plan.bars].map((bar) => bar.due)).toEqual(startTimes(NIGHT_TIMES, "2026-11-24T23:11:58Z", until(9)));
+    expect(plan.ticks).toEqual(older!.plan.ticks);
+    expect(plan.ticks.at(-1)!.label).toBe("24");
+  });
+
+  it("says how many older nights there are, one or more, in every language", () => {
+    expect(LANGS.map((lang) => [ALL_WORDS[lang].how.nights.older(1), ALL_WORDS[lang].how.nights.older(3)])).toEqual([
+      ["1 older night", "3 older nights"],
+      ["1 noche anterior", "3 noches anteriores"],
+      ["1 nuit plus ancienne", "3 nuits plus anciennes"],
+    ]);
   });
 
   it("says up to which day it goes", () => {
