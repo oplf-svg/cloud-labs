@@ -188,7 +188,8 @@ test("serves each round as it was written", async ({ request }) => {
 
 const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse()
   .map((name) => ({ name, file: JSON.parse(readFileSync(new URL(`../evidence/arena/${name}`, import.meta.url), "utf8")) }));
-const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack)!;
+/** The one that the stage offers: a round that never began cannot be played. */
+const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && file.steps.some(({ kind }: { kind: string }) => kind === "begin"))!;
 
 test("is part of the site that is published only with real rounds, and counts all of them", async ({ page, request }) => {
   const answer = await page.goto("http://localhost:4330/arena/");
@@ -207,7 +208,7 @@ test("is part of the site that is published only with real rounds, and counts al
   // The table and the list hold every round, also one that the attack won.
   const count = (attack: string, result?: string) => REAL.filter(({ file }) => file.verdict.attack === attack && (!result || file.verdict.result === result));
   expect(await page.locator("#arena-tally tbody tr").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent)))).toEqual(
-    shown.map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length), EN.clock.seconds(Math.max(...count(attack).map(({ file }) => file.verdict.down)))]));
+    ATTACKS.filter((attack) => count(attack).length > 0).map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length), EN.clock.seconds(Math.max(...count(attack).map(({ file }) => file.verdict.down)))]));
   expect(await page.locator("#arena-each a").evaluateAll((all) => all.map((one) => one.getAttribute("href")))).toEqual(REAL.map(({ name }) => `/arena/${name}`));
   for (const { name, file } of [REAL[0]!, REAL.at(-1)!]) expect(await (await request.get(`http://localhost:4330/arena/${name}`)).json()).toEqual(file);
 });
@@ -223,6 +224,8 @@ test("plays each real attack to its end, as the judge counted it", async ({ page
     await expect(page.locator("#arena-verdict"), attack).toBeHidden();
     await last(page);
     await expect(page.locator("#arena-now"), attack).toHaveText(EN.results[file.verdict.result as "survived"]);
+    // A round whose part died was never counted, and its zeros are not shown.
+    if (file.verdict.sent === 0) continue;
     await expect(page.locator("#arena-clock"), attack).toHaveText(EN.clock.seconds(file.verdict.down));
     await expect(page.locator("#arena-store"), attack).toHaveText(EN.stored(file.verdict.stored, file.verdict.sent));
   }

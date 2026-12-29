@@ -23,6 +23,8 @@ const sum = (key: "played" | "survived" | "won" | "unjudged") => rows.reduce((al
 const { events } = view(first.round, Infinity, words).frame;
 const CODE = "https://github.com/oplf-svg/cloud-labs/blob/main/arena";
 const data = first.file;
+/** Why, for a round that the platform did not survive: a loss or a round without a verdict is read here, not only in its file. */
+const whyNot = ({ round: { verdict } }: Recording) => (verdict && verdict.result !== "survived" ? verdict.why.map((why) => words.why[why]).join(" ") : "");
 ---
 
 <Page lang={lang} path="/arena/" title={words.name} description={`${words.title} ${words.lead}`}>
@@ -61,7 +63,7 @@ const data = first.file;
     <details>
       <summary>{words.tally.each}</summary>
       <ul class="each" id="arena-each">
-        {RECORDINGS.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {words.round(one.round.attack, one.round.verdict)}</li>)}
+        {RECORDINGS.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {words.round(one.round.attack, one.round.verdict)}{whyNot(one) && <span>{whyNot(one)}</span>}</li>)}
       </ul>
     </details>
   </Part>
@@ -105,5 +107,6 @@ const data = first.file;
   #arena-tally td { font-variant-numeric: tabular-nums; }
   .each { list-style: none; margin: 0; padding: 0; }
   .each li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; max-width: none; margin: 0; border-bottom: 1px solid var(--hair); }
+  .each span { color: var(--ink-2); }
   .each a { display: inline-flex; align-items: center; min-height: 2.75rem; font-variant-numeric: tabular-nums; }
 </style>

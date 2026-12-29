@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LATE, events, frame, lengthOf } from "../src/arena/frame.ts";
-import { ATTACKS, END, MESSAGES, REASONS, RESULTS, WORDS_OF_HEALER, roundOf, type Round } from "../src/arena/record.ts";
+import { ATTACKS, END, MESSAGES, REASONS, RESULTS, WORDS_OF_HEALER, roundOf, unplayed, type Round } from "../src/arena/record.ts";
 import { choose, newest, tally, type Recording } from "../src/arena/recordings.ts";
 import { ARENA } from "../src/text/arena.ts";
 import { LANGS } from "../src/text/types.ts";
@@ -150,6 +150,17 @@ describe("what is published", () => {
     expect(() => choose({ "/x/other.json": { ...real, round: "20261230-101010-abc123" } }, made, false)).toThrow(/name/);
     expect(choose({}, made, true).map(({ id }) => id).toSorted()).toEqual([...FILES].toSorted());
   });
+  it("counts a round that never began, and keeps it off the stage", () => {
+    const verdict = { ...raw("off").verdict, attack: "off", image: real.image, result: "unjudged", why: ["not_ready"], down: 0, stored: 0 };
+    const [unready, died] = ["20270102-101010-abc123", "20270101-101010-abc123"].map((name, i) => ({ round: name, steps: i ? [] : [{ at: 1, kind: "unready", what: ["empty"] }], healer: [], verdict }));
+    const old = { ...real, round: "20261231-101010-abc123" };
+    const all = choose(Object.fromEntries([old, unready, died].map((file) => [`/x/${file!.round}.json`, file])), {}, false);
+    expect(all.map((one) => [one.id, one.unplayed ?? false])).toEqual([[unready!.round, true], [died!.round, true], [old.round, false]]);
+    expect(newest(all).map(({ id }) => id)).toEqual([old.round]);
+    expect(tally(all)[0]).toMatchObject({ played: 3, unjudged: 2 });
+    // One that began is never taken for one that did not.
+    expect(unplayed({ ...real, steps: [{ kind: "begin", at: "no" }] })).toBeNull();
+  });
   it("puts the newest first, and shows no made-up one beside a real one", () => {
     const names = ["20261230-101010-abc123", "20261231-101010-abc123"];
     expect(choose(Object.fromEntries(names.map((name) => [`/x/${name}.json`, { ...real, round: name }])), made, false).map(({ id }) => id)).toEqual(names.toReversed());
@@ -176,8 +187,10 @@ describe("the real rounds", () => {
   it("are drawn as the judge counted them, and hold nothing that is not public", () => {
     expect(real.length).toBeGreaterThanOrEqual(25);
     for (const { name, file } of real) {
-      expect(frame(roundOf(file)!, Infinity).down, name).toBe(file.verdict.down);
-      expect(roundOf(file)!.attack, name).not.toBe("other");
+      const round = (roundOf(file) ?? unplayed(file))!;
+      // A round whose part died was never counted, so there is nothing to hold its picture against.
+      if (file.verdict.sent > 0) expect(frame(round, Infinity).down, name).toBe(file.verdict.down);
+      expect(round.attack, name).not.toBe("other");
       expect(Object.keys(file).toSorted(), name).toEqual(["healer", "round", "steps", "verdict"]);
       // No account, no address and no name of a person.
       expect(JSON.stringify(file), name).not.toMatch(/(?<!\d)\d{12}(?!\d)|https?:|arn:|@/);

@@ -87,7 +87,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     tally: {
       title: "Every round so far",
       sum: (rounds, day) => `${s(rounds, "round", "rounds")} up to ${day}.`,
-      results: (survived, won, unjudged) => `The platform survived ${s(survived, "time", "times")}. The attack won ${s(won, "time", "times")}. Could not be judged: ${unjudged}. The stage shows the newest round of each attack.`,
+      results: (survived, won, unjudged) => `The platform survived ${s(survived, "time", "times")}. The attack won ${s(won, "time", "times")}. Could not be judged: ${unjudged}. For each attack, the stage shows the newest round that began.`,
       attack: "Attack", survived: "Survived", of: (some, all) => `${some} of ${all}`, down: "Most seconds refused", each: "Each round, to download (JSON)",
     },
     proof: {
@@ -159,7 +159,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     tally: {
       title: "Todas las rondas hasta ahora",
       sum: (rounds, day) => `${s(rounds, "ronda", "rondas")} hasta el ${day}.`,
-      results: (survived, won, unjudged) => `La plataforma resistió ${s(survived, "vez", "veces")}. El ataque ganó ${s(won, "vez", "veces")}. Sin poder juzgar: ${unjudged}. El escenario muestra la ronda más reciente de cada ataque.`,
+      results: (survived, won, unjudged) => `La plataforma resistió ${s(survived, "vez", "veces")}. El ataque ganó ${s(won, "vez", "veces")}. Sin poder juzgar: ${unjudged}. Para cada ataque, el escenario muestra la ronda más reciente que llegó a empezar.`,
       attack: "Ataque", survived: "Superadas", of: (some, all) => `${some} de ${all}`, down: "Máximo de segundos con rechazo", each: "Cada ronda, para descargar (JSON)",
     },
     proof: {
@@ -231,7 +231,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     tally: {
       title: "Toutes les manches jusqu'ici",
       sum: (rounds, day) => `${s(rounds, "manche", "manches")} jusqu'au ${day}.`,
-      results: (survived, won, unjudged) => `La plateforme a tenu ${survived} fois. L'attaque a gagné ${won} fois. Impossible à juger : ${unjudged}. La scène montre la manche la plus récente de chaque attaque.`,
+      results: (survived, won, unjudged) => `La plateforme a tenu ${survived} fois. L'attaque a gagné ${won} fois. Impossible à juger : ${unjudged}. Pour chaque attaque, la scène montre la manche la plus récente qui a commencé.`,
       attack: "Attaque", survived: "Tenues", of: (some, all) => `${some} sur ${all}`, down: "Maximum de secondes de refus", each: "Chaque manche, à télécharger (JSON)",
     },
     proof: {

@@ -101,3 +101,19 @@ export function roundOf(answer: unknown): Round | null {
     verdict: verdictOf(told["verdict"]),
   };
 }
+
+/** A round that has a verdict and never began: the arena was not ready, or a part died first. It is counted and listed like every
+    other one, and nothing of it can be played. */
+export function unplayed(answer: unknown): Round | null {
+  const told = fields(answer);
+  const verdict = verdictOf(told["verdict"]);
+  if (!verdict || !Array.isArray(told["steps"]) || told["steps"].some((step) => fields(step)["kind"] === "begin")) return null;
+  const judged = fields(told["verdict"]);
+  const image = told["image"] ?? judged["image"];
+  return {
+    attack: known(ATTACKS, told["attack"] ?? judged["attack"]),
+    image: typeof image === "string" && /^[0-9a-f]{40}$/.test(image) ? image : null,
+    seconds: [], attacked: null, struck: null, healer: [], ended: null,
+    verdict,
+  };
+}
