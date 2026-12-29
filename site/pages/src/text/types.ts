@@ -200,7 +200,7 @@ export interface SiteWords {
       release: { name: string; about: (where: string) => string };
       lost: { name: string; about: string }; packages: { name: string; about: string }; other: { name: string; about: string }; code: { name: string; about: string }; updates: { name: string; about: string };
     };
-    behind: { title: string; none: string; kinds: Record<"release" | "lost-events" | "package-notice" | "not-arrived" | "undone" | "undo-failed" | "live-differs" | "once-broken" | "firewall-open" | "zone-wrong" | "waits-for-owner" | "not-approved" | "did-not-run" | "unknown", string>; states: { alone: string; not: string; open: string }; open: string; issues: string; runsOn: (cloud: string) => string };
+    behind: { title: string; none: string; kinds: Record<"release" | "lost-events" | "package-notice" | "not-arrived" | "undone" | "undo-failed" | "live-differs" | "once-broken" | "firewall-open" | "zone-wrong" | "waits-for-owner" | "not-approved" | "did-not-run" | "resend-broken" | "unknown", string>; states: { alone: string; not: string; open: string }; open: string; issues: string; runsOn: (cloud: string) => string };
     rehearsals: { title: string; lead: string; count: string; alone: string; numbered: (n: number, cloud: string) => string; fails: { arrival: string; deploy: string }; after: (seconds: number) => string; not: string; approved: string; run: string; issue: string; limit: string };
     undo: { title: string; text: string[]; has: (clouds: string) => string; google: (day: string) => string };
     person: { title: string; list: string[] };

@@ -47,6 +47,7 @@ WRONG = {
     "a twin that was taken or sent again": ("            if others[other[\"id\"]] == (run, attempt):", "            if False:"),
     "a resent twin is no twin": ('(len(group) > 1 or group[0]["redelivery"] or taken(group[0]))', "taken(group[0])"),
     # How many.
+    "green with nothing asked": ("    if not chosen:\n", "    if False:\n"),
     "no cap": ("if len(chosen) == MOST_ASKED:", "if False:"),
     "the newest first": ('matched.sort(key=lambda entry: entry[0]["at"])', 'matched.sort(key=lambda entry: entry[0]["at"], reverse=True)'),
     "any number of failed ones is read": ("if len(failed) > MOST_READ:", "if False:"),

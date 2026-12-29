@@ -111,6 +111,15 @@ class Asking(unittest.TestCase):
         self.assertIn("resend: asking GitHub to send the delivery of run 41, attempt 1, again.\n", out)
         self.assertIn("resend: GitHub took 1 request.", out)
 
+    def test_a_job_that_asked_for_nothing_is_not_green(self):
+        # The watcher takes a green job as a sign that resend works again: GitHub has to have taken a request.
+        for deliveries, missing in (((sent(7, at=ago(hours=71, minutes=1)), WELL), "41:1"), ((sent(7, code=202), WELL), "41:1"), ((WELL,), "41:1 42:1")):
+            github = GitHub(*deliveries)
+            code, out = go(github, missing=missing)
+            self.assertEqual((code, github.asked()), (1, []), out)
+            self.assertIn("resend: nothing more is asked: no missing run has a delivery that can be asked for.\n", out)
+            self.assertNotIn("GitHub took", out)
+
     def test_each_cloud_asks_only_its_own_hook(self):
         for cloud, hook in HOOKS.items():
             github = GitHub(sent(7), WELL)
@@ -130,7 +139,7 @@ class Asking(unittest.TestCase):
         # Also when a person pressed Redeliver, and when the second one failed too.
         for code in (502, 202):
             github = GitHub(sent(7, guid="g", at=ago(hours=30)), sent(8, guid="g", again=True, code=code, at=ago(hours=6)), WELL)
-            self.assertEqual(go(github)[0], 0)
+            self.assertEqual(go(github)[0], 1)
             self.assertEqual(github.asked(), [])
 
     def test_a_guid_that_is_there_twice_is_not_sent_again_whatever_it_says(self):
@@ -141,7 +150,7 @@ class Asking(unittest.TestCase):
     def test_a_delivery_that_the_receiver_took_is_not_sent_again(self):
         github = GitHub(sent(7, code=202), WELL)
         code, out = go(github)
-        self.assertEqual((code, github.asked()), (0, []))
+        self.assertEqual((code, github.asked()), (1, []))
         self.assertIn("resend: run 41, attempt 1: not asked.", out)
 
     def test_nothing_that_is_not_that_run_that_attempt_and_its_end(self):
