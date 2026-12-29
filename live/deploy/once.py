@@ -11,6 +11,10 @@ not succeed, or is older than HOURS hours, so that a job that stopped running ca
 there, or has no run that ended, is red too: what nobody counted must not pass as held. The numbers stay in Azure's log, which
 the look may not read.
 
+The job also fails when it found no run to count, and there is no job before the first deploy. So in the look before a deploy
+this red stops the deploy only where the receiver's public list shows a run (deploy.py, count_before_a_deploy). Else it says so
+and goes on. The morning's look is red either way.
+
 A second job, LOST_JOB, is read the same way, by the look that the clock starts and by no other: webhook-platform's program
 `lost` (`Platform.Worker.dll lost`), which compares GitHub's finished runs with the database. It ends with 1 when a run is
 missing and also when it could not tell, and the look cannot see which. It is a job of its own, so that a lost event never turns

@@ -210,6 +210,57 @@ class Morning(unittest.TestCase):
         self.assertNotIn(LOST, [path for _, path, _, _ in azure.asked])
 
 
+class BeforeADeploy(unittest.TestCase):
+    """The job fails on an empty database, and there is none before the first deploy. Then nothing may stop the deploy."""
+
+    HOST = "https://ca-live.example.uksouth.azurecontainerapps.io"
+    NOTHING = {"no job": dict(job=False), "no run of it": dict(), "a job that failed": dict(runs=[ran("Failed", "2026-12-08T07:08:02Z")])}
+
+    def look(self, azure, address, listed=(), image=True):
+        world = World()
+
+        def send(method, url, headers=None, body=None):
+            if url != f"{self.HOST}/live.json":
+                return world.send(method, url, headers, body)
+            if listed is None:
+                return 500, {}, b""
+            return 200, {}, json.dumps({"repository": "oplf-svg/cloud-labs", "runs": [
+                {"run": number, "attempt": 1, "status": "completed", "created_at": "2026-12-08T06:00:00Z"} for number in listed]}).encode()
+
+        azure.address = lambda: address
+        out = io.StringIO()
+        settings = {"on": True, "image": {"digest": test_deploy.DIGEST, "commit": test_deploy.COMMIT} if image else None}
+        with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (azure, None, {"resource_changes": []}, "f" * 64)), \
+                mock.patch.object(deploy, "Azure", lambda *a: azure), \
+                mock.patch.object(deploy, "read_settings", lambda: settings), \
+                mock.patch.object(deploy, "say_way_back", lambda *a: False), \
+                mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(once.datetime, "datetime", Fixed):
+            env = test_deploy.ENV | {"GITHUB_EVENT_NAME": "push", "GITHUB_OUTPUT": output.name}
+            code = deploy.main(["look"], env=env, send=send, fetch=lambda path: None, sleep=lambda _: None)
+            written = pathlib.Path(output.name).read_text()
+        return code, out.getvalue(), written
+
+    def test_where_the_receiver_shows_no_run_the_count_does_not_stop_the_deploy(self):
+        shows = {"no receiver yet": dict(address=None, image=False), "off the internet": dict(address=None),
+                 "an empty list": dict(address=self.HOST), "no list": dict(address=self.HOST, listed=None)}
+        for job, made in self.NOTHING.items():
+            for name, receiver in shows.items():
+                with self.subTest(job=job, receiver=name):
+                    code, out, written = self.look(Pretended(**made), **receiver)
+                    self.assertEqual((code, written), (0, f"fingerprint={'f' * 64}\n"), out)
+                    self.assertRegex(out, r"(?m)^once: nothing shows that there is anything to count, so this does not stop the deploy: once ")
+                    self.assertNotIn("Stopped", out)
+
+    def test_where_the_receiver_shows_runs_the_count_still_stops_the_deploy(self):
+        for job, made in self.NOTHING.items():
+            with self.subTest(job=job):
+                code, out, written = self.look(Pretended(**made), address=self.HOST, listed=(41,))
+                self.assertEqual((code, written), (1, ""), out)
+                self.assertIn("Stopped. once ", out)
+
+
 class Fixed(datetime.datetime):
     @classmethod
     def now(cls, tz=None):

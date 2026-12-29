@@ -44,11 +44,11 @@ class Pretended:
         return answer
 
 
-def checked(store):
+def checked(store, **options):
     out = io.StringIO()
     with redirect_stdout(out):
         try:
-            once.check(store, PROJECT)
+            once.check(store, PROJECT, **options)
         except once.Broken as problem:
             return out.getvalue(), str(problem)
     return out.getvalue(), None
@@ -80,7 +80,20 @@ class Once(unittest.TestCase):
     def test_no_database_yet_is_nothing_to_check(self):
         out, broken = checked(Pretended(missing=True))
         self.assertIsNone(broken)
-        self.assertIn("no database yet", out)
+        self.assertEqual(out, "once: nothing was checked: there is no database yet.\n")
+
+    def test_a_database_without_a_run_is_nothing_checked_and_no_three_numbers(self):
+        # A ping is stored too: still no run.
+        for deliveries in ((), (delivery("e" * 64),)):
+            out, broken = checked(Pretended([], deliveries))
+            self.assertIsNone(broken)
+            self.assertEqual(out, "once: nothing was checked: the database holds no run.\n")
+
+    def test_where_runs_are_expected_nothing_checked_is_red(self):
+        for store, why in ((Pretended(missing=True), "there is no database yet"), (Pretended(), "the database holds no run")):
+            out, broken = checked(store, expected=True)
+            self.assertEqual(broken, f"once was not counted: {why}.")
+            self.assertNotIn("runs checked", out)
 
     def test_it_only_reads_and_only_one_field_of_each(self):
         store = Pretended([run("oplf-svg/cloud-labs", 41, 1)], [delivery("a" * 64, "oplf-svg/cloud-labs", 41)])

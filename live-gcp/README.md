@@ -21,7 +21,9 @@ It lives in the project showcase-live, where no tier of the night has any role, 
 - `deploy/once.py`: every look reads the claim `once` from Firestore as `live-look`: `seen` of each run and `about` of each
   delivery, and compares each run's count with the deliveries stored about it. It prints only `runs checked N,
   seen==stored N, mismatches N`; any mismatch makes the look red. `live-look` needs `datastore.entities.get` and
-  `datastore.entities.list`, a custom role that the bootstrap gives.
+  `datastore.entities.list`, a custom role that the bootstrap gives. Where there is no database, or it holds no run, it says
+  `once: nothing was checked: …`. That is red (`once was not counted`) only in the morning's look of a receiver that is on, so a
+  first deploy and a rebuild can happen.
 - Each morning's look reads four more fields of each run with the same account (repository, number, attempt, status): see below.
 - `deploy/workflow.yml`: the workflow, which the owner copies to `.github/workflows/live-gcp.yml` unchanged.
 
