@@ -58,6 +58,20 @@ class Find(unittest.TestCase):
     def test_what_we_ask_for_ourselves(self):
         self.lock["packages"][""].setdefault("devDependencies", {})["css-what"] = "7.0.0"
         self.assertEqual(self.find()[0], CSS | {"how": "direct"})
+        # Ours is fine, and the one with the notice lies below another package.
+        packages = self.lock["packages"]
+        packages["node_modules/a/node_modules/css-what"] = packages["node_modules/css-what"]
+        packages["node_modules/css-what"] = packages["node_modules/css-what"] | {"version": "8.1.0"}
+        self.assertEqual(self.find()[0], CSS)
+
+    def test_an_early_version_goes_to_a_person(self):
+        self.lock["packages"]["node_modules/css-what"]["version"] = "7.0.0-rc.4"
+        self.notices["css-what 7.0.0-rc.4"] = ["GHSA-x"]
+        self.assertEqual(self.find()[0], CSS | {"from": "7.0.0-rc.4", "to": None, "state": "early"})
+
+    def test_a_copy_under_another_name_and_a_link(self):
+        packages = {"node_modules/b": {"name": "css-what", "version": "7.0.0"}, "node_modules/ours": {"link": True}}
+        self.assertEqual(packages_find.locked({"packages": packages})[0], [("css-what", "7.0.0")])
 
     def test_an_answer_about_another_package(self):
         self.registry["css-what"]["name"] = "css-who"
@@ -65,7 +79,7 @@ class Find(unittest.TestCase):
             self.find()
 
     def test_a_lock_that_is_not_one(self):
-        for packages in ({}, {"": {}}, {"node_modules/a": {}}, {"node_modules/a b": {"version": "1.0.0"}}, {"node_modules/a": {"version": "file:../x"}}):
+        for packages in ({}, {"": {}}, {"node_modules/a": {}}, {"node_modules/a b": {"version": "1.0.0"}}, {"node_modules/a": {"version": "file:../x"}}, {"node_modules/a": {"version": "\uff17.0.0"}}):
             with self.subTest(packages), self.assertRaises(package_rules.Broken):
                 packages_find.locked({"packages": packages})
 
@@ -109,6 +123,11 @@ class Asked(unittest.TestCase):
     def test_every_package_is_asked_about_also_past_the_first_five_hundred(self):
         packages = [(f"p{i}", "1.0.0") for i in range(1201)]
         self.assertEqual(packages_find.asked(packages, self.osv({"p1200 1.0.0": ["GHSA-1"]})), [("p1200", "1.0.0")])
+
+    def test_an_answer_with_more_pages_is_a_notice(self):
+        def get(url, body):
+            return {"results": [{"vulns": [{"id": "MAL-1"}]}, {"next_page_token": "x"}]}
+        self.assertEqual(packages_find.asked([("a", "1.0.0")], get), [("a", "1.0.0")])
 
     def test_what_goes_wrong_is_never_nothing_found_and_quotes_nothing(self):
         def broken(problem):

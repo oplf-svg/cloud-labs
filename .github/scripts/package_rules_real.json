@@ -71,6 +71,14 @@
      "dist": {
       "tarball": "https://registry.npmjs.org/css-what/-/css-what-8.1.0.tgz",
       "integrity": "sha512-P7VMq265N8+Qgb8o6dPpyGgq4oPa8kLaLKOadQva5Tk+JwPALXRh9TIqN3U4moxXJIUFrMFbgqg9D54FuWpGgQ=="
+     },
+     "license": "BSD-2-Clause",
+     "engines": {
+      "node": ">=20.19.0"
+     },
+     "funding": {
+      "url": "https://github.com/sponsors/fb55",
+      "type": "github"
      }
     }
    }
@@ -747,6 +755,10 @@
      "dist": {
       "tarball": "https://registry.npmjs.org/semver/-/semver-7.8.6.tgz",
       "integrity": "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="
+     },
+     "license": "ISC",
+     "engines": {
+      "node": ">=10"
      }
     }
    }

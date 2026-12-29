@@ -14,7 +14,7 @@ import re
 LOCK = "site/package-lock.json"
 PACKAGE = re.compile(r"site/(?:[a-z0-9-]+/){0,2}package\.json")
 NAME = re.compile(r"(?:@[a-z0-9~][a-z0-9~._-]*/)?[a-z0-9~][a-z0-9~._-]*")
-VERSION = re.compile(r"(\d{1,9})\.(\d{1,9})\.(\d{1,9})")
+VERSION = re.compile(r"([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})")
 PLACE = "node_modules/"
 AGE = datetime.timedelta(days=7)
 LINES = 20
@@ -24,8 +24,9 @@ ENTRY = {"version", "resolved", "integrity", "license", "engines", "funding", "b
          "dependencies", "optionalDependencies", "peerDependencies", "peerDependenciesMeta", "hasInstallScript"}
 # What may differ in a package that changes. Its commands (bin), where it runs and whether it is needed stay as they were.
 DIFFERS = {"version", "resolved", "integrity", "license", "engines", "funding", "dependencies", "optionalDependencies", "peerDependencies"}
+SAYS = ("license", "engines", "funding")  # Words of the package itself. They have to be npm's.
 NEEDS = ("dependencies", "optionalDependencies", "peerDependencies")
-RANGE = re.compile(r"[0-9.^~<>=|*x -]{1,100}")  # Only versions: no address, no other name, no tag.
+RANGE = re.compile(r"(?=.*[0-9*])[0-9.^~<>=|*x -]{1,100}")  # Only versions: no address, no other name, no tag.
 # What npm says of a package that hides something from the lock, or builds something.
 HIDES = ("bundleDependencies", "bundledDependencies", "_hasShrinkwrap", "gypfile", "deprecated")
 # What may differ in a package.json: versions of what is there already, and overrides.
@@ -62,6 +63,11 @@ def same(one, other):
     return one is other or GONE not in (one, other) and json.dumps(one, sort_keys=True) == json.dumps(other, sort_keys=True)
 
 
+def in_order(one, other):
+    """The same, and in the same order: in "exports" and in "overrides" the order decides."""
+    return one is other or GONE not in (one, other) and json.dumps(one) == json.dumps(other)
+
+
 def name_of(place):
     return place.rpartition(PLACE)[2]
 
@@ -82,8 +88,10 @@ def package_files(before, after, broken):
             broken.append(f"{path} is new or gone.")
             continue
         old, new = read(before[path]), read(after[path])
+        if [key for key in old if key in new] != [key for key in new if key in old]:
+            broken.append(f"{path}: the order differs.")
         for key in sorted(set(old) | set(new)):
-            if same(old.get(key, GONE), new.get(key, GONE)):
+            if in_order(old.get(key, GONE), new.get(key, GONE)):
                 continue
             was, now = old.get(key, {}), new.get(key, {})
             if key not in VERSIONS + ("overrides",) or not isinstance(was, dict) or not isinstance(now, dict):
@@ -91,13 +99,17 @@ def package_files(before, after, broken):
                 continue
             if key != "overrides" and set(was) != set(now):
                 broken.append(f"{path}: a package was added or taken away.")
+            if [name for name in was if name in now] != [name for name in now if name in was]:
+                broken.append(f"{path}: the order differs.")
             for name in sorted(set(was) | set(now)):
-                if same(was.get(name, GONE), now.get(name, GONE)):
+                if in_order(was.get(name, GONE), now.get(name, GONE)):
                     continue
                 lines += 1
                 target = re.sub(r"(?<=.)@[0-9.]+\Z", "", name)
                 if name not in now:
                     broken.append(f"{path}: an override was taken away.")
+                elif name in was and not (isinstance(was[name], str) and VERSION.fullmatch(was[name])):
+                    broken.append(f"{path}: what stood there was more than one exact version.")
                 elif not (NAME.fullmatch(target) and VERSION.fullmatch(str(now[name]))):
                     broken.append(f"{path}: a version is not one exact version.")
                 else:
@@ -151,8 +163,10 @@ def lock_rules(old, new, asked, registry, notices, now):
     # The notice has to end: no other copy of the same package may keep one.
     changed = {name_of(place) for place in theirs}
     for place in after:
-        if name_of(place) in changed and PLACE in place and noted(notices, name_of(place), after[place]["version"]):
-            return [f"{name_of(place)}: a copy of it still has a notice."]
+        # A copy can lie under another name. Then the lock says its own.
+        name = after[place].get("name", name_of(place))
+        if name in changed and PLACE in place and noted(notices, name, after[place]["version"]):
+            return [f"{name}: a copy of it still has a notice."]
     return []
 
 
@@ -196,6 +210,12 @@ def entry_rules(name, was, entry, registry, notices, now):
         broken.append(f"{shown}: it does not come from npm's own address.")
     if not re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", str(entry["integrity"])) or entry["integrity"] != known["dist"]["integrity"]:
         broken.append(f"{shown}: its fingerprint is not npm's.")
+    for key in SAYS:
+        theirs = known.get(key)
+        if key == "funding" and isinstance(theirs, str):
+            theirs = {"url": theirs}  # As npm writes it in the lock.
+        if not same(entry.get(key), theirs):
+            broken.append(f"{shown}: its {key} is not what npm says.")
     for key in NEEDS:
         theirs = {one: wanted for one, wanted in known.get(key, {}).items() if key != "dependencies" or one not in known.get("optionalDependencies", {})}
         if entry.get(key, {}) != theirs:

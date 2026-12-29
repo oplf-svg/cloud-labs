@@ -119,6 +119,66 @@ class Rules(unittest.TestCase):
                 self.update.lock[WHAT][key]["debug"] = self.known()[key]["debug"] = wanted
                 self.refused("needs something that the version before it did not")
 
+    def test_a_version_has_plain_digits(self):
+        for version in ("\uff18.1.0", "8.1.\u0660"):
+            with self.assertRaises(package_rules.Broken):
+                package_rules.number(version)
+
+    def test_only_the_lists_of_what_is_installed_may_differ(self):
+        self.update.before[FILE]["peerDependencies"], self.update.after[FILE]["peerDependencies"] = {"css-what": "7.0.0"}, {"css-what": "8.1.0"}
+        self.refused("more than versions differ")
+        for key in ("dependencies", "devDependencies", "optionalDependencies"):
+            for side in ("before", "after"):
+                self.update = Update()
+                self.update.before[FILE][key], self.update.after[FILE][key] = {}, {}
+                getattr(self.update, side)[FILE][key]["css-what"] = "8.1.0"
+                self.refused("a package was added or taken away")
+
+    def test_a_range_says_a_version(self):
+        for wanted in ("..", ".", "~", "x", " "):
+            self.update = Update()
+            for entry in (self.update.lock[WHAT], self.known(), self.update.before[LOCK]["packages"][WHAT]):
+                entry["dependencies"] = {"debug": wanted}
+            self.refused("needs something that the version before it did not")
+
+    def test_what_it_says_of_itself_is_what_npm_says(self):
+        for key, value in (("funding", {"url": "https://example.org"}), ("license", "x"), ("engines", {"node": "<1"})):
+            self.update = Update()
+            self.update.lock[WHAT][key] = value
+            self.refused(f"its {key} is not what npm says")
+            del self.update.lock[WHAT][key]
+            self.refused(f"its {key} is not what npm says")
+        self.update = Update()
+        self.known()["funding"], self.update.lock[WHAT]["funding"] = "https://a.test", {"url": "https://a.test"}
+        self.assertEqual(self.update.broken(), [])
+
+    def test_the_order_counts_in_our_own_files(self):
+        before, after = self.update.before[FILE], self.update.after[FILE]
+        before["exports"], after["exports"] = {".": {"node": "./a.js", "default": "./b.js"}}, {".": {"default": "./b.js", "node": "./a.js"}}
+        self.refused("more than versions differ")
+        self.update = Update()
+        before, after = self.update.before[FILE], self.update.after[FILE]
+        before["overrides"] = {"debug": "4.4.3", "ms": "2.1.3"}
+        after["overrides"] = {"ms": "2.1.3", "debug": "4.4.3"} | after["overrides"]
+        self.refused("the order differs")
+        self.update = Update()
+        self.update.after[FILE] = dict(reversed(self.update.after[FILE].items()))
+        self.refused("the order differs")
+
+    def test_an_override_with_more_in_it_is_not_replaced(self):
+        for was in ({"debug": "4.4.3"}, "^7.0.0", None, 7):
+            self.update = Update()
+            self.update.before[FILE]["overrides"] = {"css-what": was}
+            self.refused("more than one exact version")
+        self.update = Update()
+        self.update.before[FILE]["overrides"] = {"css-what": "7.0.0"}
+        self.assertEqual(self.update.broken(), [])
+
+    def test_a_copy_under_another_name_keeps_its_notice(self):
+        for side in (self.update.before, self.update.after):
+            side[LOCK]["packages"]["node_modules/other-name"] = self.update.before[LOCK]["packages"][WHAT] | {"name": "css-what"}
+        self.refused("a copy of it still has a notice")
+
     def test_what_npm_says_it_needs(self):
         for key in ("dependencies", "optionalDependencies", "peerDependencies"):
             self.update = Update()
@@ -126,7 +186,7 @@ class Rules(unittest.TestCase):
             self.refused("what it needs is not what npm says")
 
     def test_more_than_its_version(self):
-        for part in ({"bin": {"tsc": "x.js"}}, {"os": ["win32"]}, {"optional": True}, {"dev": True}, {"peerDependenciesMeta": {}}, {"deprecated": "x"}):
+        for part in ({"bin": {"tsc": "x.js"}}, {"os": ["win32"]}, {"optional": True}, {"dev": True}, {"peer": True}, {"devOptional": True}, {"cpu": ["x64"]}, {"libc": ["musl"]}, {"hasInstallScript": True}, {"peerDependenciesMeta": {}}, {"deprecated": "x"}):
             self.update = Update()
             self.update.lock[WHAT].update(part)
             self.refused("css-what 8.1.0: more than its version differs")
@@ -202,6 +262,9 @@ class Rules(unittest.TestCase):
     def test_not_the_lowest(self):
         self.update.notices["semver 7.8.5"] = []
         self.refused("semver 7.8.6: a lower version ends the notice too")
+        self.update = Update()
+        self.update.notices["semver 7.8.1"] = []
+        self.refused("semver 7.8.6: a lower version ends the notice too")
 
     def test_older_or_with_a_notice_itself(self):
         self.update.notices["css-what 8.1.0"] = ["GHSA-2222-2222-2222"]
@@ -223,7 +286,7 @@ class Rules(unittest.TestCase):
     def test_another_source_or_fingerprint(self):
         for part, words in (({"resolved": "https://example.org/css-what-8.1.0.tgz"}, "npm's own address"), ({"resolved": "https://registry.npmjs.org/other/-/other-8.1.0.tgz"}, "npm's own address"),
                             ({"integrity": "sha512-" + "A" * 86 + "=="}, "fingerprint"), ({"integrity": "sha1-abc"}, "fingerprint"), ({"dependencies": {"evil": "1.0.0"}}, "not what npm says"),
-                            ({"name": "other"}, "not a plain package"), ({"link": True}, "not a plain package"), ({"inBundle": True}, "not a plain package"), ({"version": "8.1.1"}, "npm does not have it")):
+                            ({"name": "other"}, "not a plain package"), ({"link": True}, "not a plain package"), ({"inBundle": True}, "not a plain package"), ({"scripts": {}}, "not a plain package"), ({"version": "8.1.1"}, "npm does not have it")):
             with self.subTest(part=part):
                 self.update = Update()
                 self.update.lock[WHAT].update(part)

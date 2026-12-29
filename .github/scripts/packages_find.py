@@ -6,7 +6,8 @@
 It holds no key and changes nothing. It asks OSV about every package version in the lock, and npm about those that have a notice.
 For each it names the lowest newer version without one, which is the only one that package_rules.py lets through. If that version is
 younger than seven days, it waits: a hijacked package is usually found within days. Sends only public names and versions, and prints
-nothing that is not in a known form. No answer is an error, never "nothing found".
+nothing that is not in a known form. No answer is an error, never "nothing found". "ready" says only that the version is there and old
+enough: package_rules.py has the last word, and refuses more (one that npm calls deprecated, or another copy that keeps its notice).
 """
 
 import datetime
@@ -30,30 +31,34 @@ LARGEST = 100_000_000
 
 
 def locked(lock):
-    """Every (name, version) of npm in the lock, once, and the names that our own package.json files ask for."""
-    found, ours = set(), set()
+    """Every (name, version) of npm in the lock, once, and those of them that our own package.json files ask for."""
+    found, ours, first = set(), set(), set()
     for place, entry in lock["packages"].items():
         if PLACE not in place:
             ours |= {name for key in VERSIONS for name in entry.get(key, {})}
         elif not entry.get("link"):
             name = entry.get("name", name_of(place))
-            if not NAME.fullmatch(name) or not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?", str(entry.get("version"))):
+            if not NAME.fullmatch(name) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?", str(entry.get("version"))):
                 raise Broken("The lock holds something that is not a package with a version.")
             found.add((name, entry["version"]))
+            if place.count(PLACE) == 1:
+                first.add((name_of(place), entry["version"]))
     if not found:
         raise Broken("The lock holds no package.")
-    return sorted(found), ours
+    return sorted(found), {one for one in first if one[0] in ours}
 
 
 def find(lock, noticed, registry, notices, now):
     """What to do about each noticed package version. noticed(packages): those of them that have a notice. registry and notices as in
-    package_rules.py. state is ready, young (the version is there, and has to wait) or none (no newer version is without a notice)."""
+    package_rules.py. state is ready, young (the version is there, and has to wait), none (no newer version is without a notice) or
+    early (what we have is no plain version, such as 1.0.0-rc.4, so a person looks)."""
     packages, ours = locked(lock)
     found = []
     for name, version in noticed(packages):
-        one = {"package": name, "from": version, "to": None, "how": "direct" if name in ours else "override", "state": "none"}
+        one = {"package": name, "from": version, "to": None, "how": "direct" if (name, version) in ours else "override", "state": "none"}
         found.append(one)
         if not VERSION.fullmatch(version):
+            one["state"] = "early"
             continue
         document = registry(name)
         if document["name"] != name:
