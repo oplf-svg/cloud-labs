@@ -82,7 +82,7 @@ SCRIPTS = {
         "shellcheck checks.sh",
         *TERRAFORM * 3,
     ],
-    "packages/checks.sh": ["shellcheck packages/checks.sh", "python3 .github/scripts/packages_try.py --twice"],
+    "packages/checks.sh": ["shellcheck packages/checks.sh", "python3 .github/scripts/packages_wrong.py", "python3 .github/scripts/packages_try.py --twice"],
     "site/deploy/build.sh": ["node scripts/ask-osv.mjs package-lock.json scripts/looked-at.json", "npm ci --no-audit --no-fund", "npm run build", "cp -R pages/dist out", "node scripts/list-files.mjs out"],
 }
 # Started by a person, not by a workflow. Each has tests of its own.
