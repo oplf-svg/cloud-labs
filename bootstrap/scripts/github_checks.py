@@ -32,9 +32,9 @@ for _file in LIVE_FILES:
 UNDO = json.loads((BOOTSTRAP / "undo.json").read_text())
 # The one that may ask a model for a fix (repair.json): nobody approves its jobs either, because it can change nothing.
 THINK = json.loads((BOOTSTRAP / "repair.json").read_text())
-# The environments that hold no cloud's identity but the key of an App of GitHub: the watcher's, the import's and that of the
+# The environments that hold no cloud's identity but the key of an App of GitHub: the watcher's, the import's, the resend's and that of the
 # repair, which opens pull requests in webhook-platform. Nobody approves their jobs, because the clock or an issue starts them, so all that keeps a key in is that only main gets it.
-APP_KEYS = {"cloud-labs": ("watch", "import", "repair")}
+APP_KEYS = {"cloud-labs": ("watch", "import", "repair", "resend")}
 DESTROY_WORKFLOW = ".github/workflows/nightly-destroy.yml"
 
 # What each tier trusts: the environment that its subject names, and whether a person has to approve every job in it.

@@ -125,7 +125,7 @@ class Kinds(unittest.TestCase):
                      "Stopped. The arrival test did not pass: ", "Stopped. The arrival test could not start: ", "This is rehearsal {", " of the undo lets this deploy fail here, on purpose.",
                      "no-dangling-names: does not hold.", "no-dangling-names: not checked. ", "daily: not checked. ", "do not all hold", "The looks could not run: ",
                      "What is in the zone is ", "not what main says: somebody changed it", " package versions: ", "still waits to be merged or closed.",
-                     "of this workflow, started by a newer push to main, exists;"):
+                     "of this workflow, started by a newer push to main, exists;", "resend: nothing more is asked: "):
             with self.subTest(part=part):
                 self.assertIn(part, text)
         if (ROOT / "bootstrap/scripts/lost.py").exists():
@@ -135,6 +135,12 @@ class Kinds(unittest.TestCase):
     def test_two_reasons_are_two_problems(self):
         self.assertEqual(kinds(GitHub(("schedule", 3, {"look": f"{LOST}\n2027-01-20T07:00:00.0Z {DIFFERS}"})).look()),
                          [("live-differs", "check", "look"), ("lost-events", "check", "look")])
+
+    def test_a_resend_that_asks_nothing_has_no_issue_beside_the_lost_event(self):
+        refused = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down."
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": LOST, "resend": refused})).look()), [("lost-events", "check", "look")])
+        # One that did not get as far as our script is a problem of its own.
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": LOST, "resend": "timed_out"})).look()), [("lost-events", "check", "look"), ("unknown", "check", "resend")])
 
     def test_one_that_is_not_known_does_not_hide_behind_one_that_is(self):
         for more in ("Stopped by OSError.", "Stopped. Something new."):
