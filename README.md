@@ -30,8 +30,8 @@ cloud-labs did, and what they should have done and did not. Each copy's `/live/`
 
 [watch.py](.github/scripts/watch.py) looks twice a day at what is wrong in this repository and keeps one issue open for each
 problem: events that were lost, a deploy after which GitHub's message did not arrive, `once` not holding, a cloud or the domain not being what `main` says, a database open wider
-than it has to be, a security notice about a package, a check that did not run, any red that it does not know, and an approval
-or a bot's pull request that has waited for more than a day. It also looks at each of the newest 50 commits of `main`: one that
+than it has to be, a security notice about a package, a check that did not run, a resend of a lost event that is broken, any red
+that it does not know, and an approval or a bot's pull request that has waited for more than a day. It also looks at each of the newest 50 commits of `main`: one that
 the owner did not approve, exactly as it was merged, is an issue that only the owner ends. It does the same for `webhook-platform`, from here, so that whoever can write
 there cannot switch it off; there it begins after the last merge of 25 November 2026, since older ones were not squashed. An issue about anything else closes when the same check is green again, never because
 time has passed, and one that a person closed is not opened again for the same run. The kinds come from fixed sentences of our
@@ -56,6 +56,7 @@ laws that a test or the code holds and how far, and those that no code can pass 
 | [live-gcp](live-gcp) | The same receiver for the Google copy: webhook-platform on Cloud Run, with Firestore. Live since 4 December 2026, and destroyed with both Google projects by 14 February 2027 |
 | [arena](arena) | A small copy of the platform on AWS that visitors may take down, to watch it come back. Deployed since 29 December 2026 and closed to visitors: only the owner can start a round. It stays through the night, with an automatic stop |
 | [dns](dns) | The domain oplf.dev on Cloudflare: DNSSEC, the CAs that may issue for it, a name for each copy of the site, and the looks that no name dangles. Live. Its workflow, [dns.yml](.github/workflows/dns.yml), looks each morning and applies only after the owner's approval |
+| [packages](packages) | The check of the scripts that try an update of the site's packages: each planted mistake has to be noticed, and the site built twice has to come out the same, byte for byte. Nothing runs an update by itself yet; the scripts are in [.github/scripts](.github/scripts) |
 | [nothing-left](nothing-left) | One empty thing per cloud that costs nothing, for the night to destroy. The code is here; nothing is built yet |
 | [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, the site's deploy and the receivers' deploys |
 | [stacks.json](stacks.json) | Every stack, the clouds it is on, and whether it stays or is destroyed. The site's Google copy has no Terraform stack, so it is not listed there |

@@ -9,9 +9,9 @@ The two halves run in two jobs. look has a token that can only read. tell holds 
 one strict form. The kind of a problem is decided by the fixed sentences that our own scripts print, never by a model. Nothing of a
 log is copied: an issue holds words of this file, names of workflows and jobs, and links to runs.
 
-An issue closes only when the same check ran again and is green, never because time has passed. One about a change that went to main
-without the owner's yes is never over by itself, and is opened again unless the owner closed it. One that a person closed is not
-opened again for the same run. Nothing reads comments: anybody could write one. An issue that somebody else opened is never read
+An issue closes only when the same check ran again and is green, never because time has passed. The job resend runs only when an event
+is lost, so the owner may have to close what is about it. One about a change that went to main without the owner's yes is never over
+by itself, and is opened again unless the owner closed it. One that a person closed is not opened again for the same run. Nothing reads comments: anybody could write one. An issue that somebody else opened is never read
 further than its author.
 """
 
@@ -44,6 +44,10 @@ COMMITS = 50
 # merged in other ways, and would be an alarm for ever. No date, since whoever writes a commit can write any.
 OTHERS = {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"}
 
+# Why the job resend asks nothing while nothing of its own is broken (bootstrap/scripts/resend.py). Any other reason, and one that is
+# added there later, is a broken resend.
+QUIET = (r"(?:the receiver did not take the newest delivery, so it may be down\.|this is a later attempt of the run\."
+         r"|there are (?:too many (?:failed )?deliveries to tell which is which|more deliveries than can be read)\.)")
 # What our own scripts print when a check is red, from the start of a line, and what kind of problem that is.
 SENTENCES = (
     ("lost-events", r"Stopped\. Events were lost\."),
@@ -61,11 +65,12 @@ SENTENCES = (
     ("zone-wrong", r"no-dangling-names: (?:does not hold\.|not checked\.)"),
     ("zone-wrong", r"daily: (?:.* do not all hold\.|not checked\.)"),
     ("zone-wrong", r"The looks could not run: "),
+    ("resend-broken", r"resend: nothing more is asked: (?!" + QUIET + ")"),
     # Three that are said elsewhere. The first two: the watcher asks about the packages itself, and the open pull request has its own issue.
     ("package-notice", r"\d+ package versions: [1-9]\d* new,"),
     ("waits-for-owner", r"Stopped\. The import on import/[\d-]+ still waits to be merged or closed\."),
-    # The lost event has its issue already. The job resend is skipped on a good day, so an issue of its own would never be over.
-    ("not-asked-again", r"resend: nothing more is asked: "),
+    # The lost event has its issue already, and that says enough while the resend itself works.
+    ("not-asked-again", r"resend: nothing more is asked: " + QUIET),
 )
 # A run that a newer one replaced: its job is red on purpose, and the newer run says how it stands.
 REPLACED = r"Run \d+ of this workflow, started by a newer push to main, exists;"
@@ -85,6 +90,9 @@ KINDS = {
     "lost-events": ("{workflow}: events of GitHub's are not in the store",
                     "Finished runs that GitHub has are missing in this cloud's store, or that could not be checked. The run's log names them. "
                     "GitHub sends a delivery again for 3 days only: the stack's README says how. While resend is on, the job resend of the same run says whether GitHub was asked."),
+    "resend-broken": ("{workflow}: the job resend could not ask GitHub for a lost delivery",
+                      "Its token, the App, its settings, GitHub's answer or the script: the run's log says which. Until it is mended, send what is "
+                      "lost again by hand, within 3 days: the stack's README says how."),
     "once-broken": ("{workflow}: a delivery was not counted exactly once",
                     "The claim `once` does not hold in this cloud's store, or nobody counted it lately. The run's log has the three numbers."),
     "live-differs": ("{workflow}: live is not what main says ({job})",
@@ -140,6 +148,9 @@ def reasons(log):
         return None
     found = {kind for kind, sentence in SENTENCES for line in lines if re.match(sentence, line)}
     if any(re.match(REASON, line) and not any(re.match(sentence, line) for _, sentence in SENTENCES) for line in lines):
+        found.add("unknown")
+    # A step says one such line when it fails. A second one is a second trouble, which the reason of a quiet resend does not cover.
+    if "not-asked-again" in found and sum(line.startswith("##[error]") for line in lines) > 1:
         found.add("unknown")
     if any(re.match(REHEARSED, line) for line in lines):
         found = {"rehearsal" if kind in ON_PURPOSE else kind for kind in found}
@@ -284,7 +295,9 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
                 red = []
             if not red:
                 green.append([name, job])
-            kinds = {kind: one for one in reversed(red) for kind in one["kinds"] if kind not in ELSEWHERE}
+            # Whatever else makes the job resend red, such as a token that is refused, is a broken resend.
+            kinds = {"resend-broken" if (job, kind) == ("resend", "unknown") else kind: one
+                     for one in reversed(red) for kind in one["kinds"] if kind not in ELSEWHERE}
             for kind, one in sorted(kinds.items()):
                 if kind == "live-differs" and name in waiting:
                     also.setdefault(name, []).append(kind)
@@ -497,6 +510,9 @@ def body(one, since, said):
     if "live-differs" in one["also"]:
         lines += ["", "Its daily check also says that live is not what `main` says. That may be this same wait, and is looked at again after it."]
     end = "It stays open until the owner closes it." if one["kind"] == "not-approved" else "It closes this issue when it finds that this is over."
+    if one["job"] == "resend":
+        end = ("It closes this issue only when the job resend runs again and is green, which needs a morning with a lost event. On other days it is "
+               "skipped, and that shows nothing: after you have mended it, close this issue yourself.")
     return "\n".join(lines + ["", f"Written by `.github/scripts/watch.py`. {end}"]) + "\n"
 
 

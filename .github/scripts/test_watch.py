@@ -1,5 +1,6 @@
 """watch.py against a pretended GitHub, and against the real one's answers as of 21 December 2026. Nothing real is called."""
 
+import ast
 import contextlib
 import copy
 import datetime
@@ -139,8 +140,39 @@ class Kinds(unittest.TestCase):
     def test_a_resend_that_asks_nothing_has_no_issue_beside_the_lost_event(self):
         refused = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down."
         self.assertEqual(kinds(GitHub(("schedule", 3, {"look": LOST, "resend": refused})).look()), [("lost-events", "check", "look")])
-        # One that did not get as far as our script is a problem of its own.
-        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": LOST, "resend": "timed_out"})).look()), [("lost-events", "check", "look"), ("unknown", "check", "resend")])
+        # One that did not get as far as our script is a broken resend.
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"look": LOST, "resend": "timed_out"})).look()), [("lost-events", "check", "look"), ("resend-broken", "check", "resend")])
+
+    def test_a_broken_resend_is_a_trouble_of_its_own(self):
+        for reason in ("GitHub answered 403.", "there is no token.", "stopped by KeyError.", "a reason that somebody adds later."):
+            found = GitHub(("schedule", 3, {"look": LOST, "resend": f"resend: nothing more is asked: {reason}"})).look()
+            self.assertEqual(kinds(found), [("lost-events", "check", "look"), ("resend-broken", "check", "resend")], reason)
+
+    def test_only_these_reasons_of_resend_are_left_to_the_lost_event(self):
+        """Each reason that resend.py can give, read from its source. One that is added, or a wider pattern, shows here."""
+        source = ast.parse((ROOT / "bootstrap/scripts/resend.py").read_text())
+        said = ["".join(part.value if isinstance(part, ast.Constant) else "403" for part in getattr(call.args[0], "values", call.args))
+                for call in ast.walk(source) if isinstance(call, ast.Call) and getattr(call.func, "id", "") == "Unclear"]
+        self.assertGreater(len(set(said)), 10)
+        folded = {reason for reason in [*said, "stopped by OSError."] if watch.reasons(f"resend: nothing more is asked: {reason}") == ["not-asked-again"]}
+        self.assertEqual(folded, {"the receiver did not take the newest delivery, so it may be down.", "this is a later attempt of the run.",
+                                  "there are too many failed deliveries to tell which is which.", "there are too many deliveries to tell which is which.",
+                                  "there are more deliveries than can be read."})
+        for reason in {*said, "stopped by OSError."} - folded:
+            self.assertEqual(watch.reasons(f"resend: nothing more is asked: {reason}"), ["resend-broken"], reason)
+        for line in ("resend: asking GitHub to send the delivery of run 41, attempt 1, again.", "resend: run 41, attempt 1: not asked. Words.",
+                     "echo resend: nothing more is asked: GitHub answered 403.",
+                     "echo resend: nothing more is asked: this is a later attempt of the run.", "resend: GitHub took 0 requests."):
+            self.assertEqual(watch.reasons(line), [], line)
+
+    def test_a_second_error_does_not_hide_behind_a_resend_that_asks_nothing(self):
+        quiet = "resend: nothing more is asked: this is a later attempt of the run."
+        ended = "##[error]Process completed with exit code 1."
+        self.assertEqual(watch.reasons(f"{quiet}\n{ended}"), ["not-asked-again"])
+        self.assertEqual(watch.reasons(f"{quiet}\n{ended}\n##[error]Something else."), ["not-asked-again", "unknown"])
+        self.assertEqual(kinds(GitHub(("schedule", 3, {"resend": f"{quiet}\n2027-01-20T07:00:00.0Z ##[error]Something else."})).look()), [("resend-broken", "check", "resend")])
+        # Other jobs give their reasons as before.
+        self.assertEqual(watch.reasons(f"{LOST}\n{ended}\n{ended}"), ["lost-events"])
 
     def test_one_that_is_not_known_does_not_hide_behind_one_that_is(self):
         for more in ("Stopped by OSError.", "Stopped. Something new."):
@@ -509,6 +541,27 @@ class Tell(unittest.TestCase):
         self.assertEqual(issues.issues[1]["state"], "open")
         told([], issues)
         self.assertEqual(issues.issues[1]["state"], "closed")
+
+    def test_a_broken_resend_says_who_closes_it_and_a_good_day_does_not(self):
+        issues = Issues()
+
+        def day(days, *runs):
+            found = GitHub(*runs).look()
+            told(found["problems"], issues, days=days, green=found["green"])
+            return [one["state"] for one in issues.issues.values()]
+
+        broken, good = ("schedule", 27, {"look": "success", "resend": "failure"}), ("schedule", 3, {"look": "success", "resend": "skipped"})
+        self.assertEqual(day(0, broken), ["open"])
+        self.assertIn("On other days it is skipped, and that shows nothing: after you have mended it, close this issue yourself", issues.issues[1]["body"])
+        self.assertNotIn("when it finds that this is over", issues.issues[1]["body"])
+        self.assertEqual(day(1, good, broken), ["open"])
+        self.assertEqual(day(2, ("schedule", 1, {"look": "success", "resend": "success"}), good, broken), ["closed"])
+        # Closed by the owner, it is not opened again for the same run.
+        issues = Issues()
+        day(0, broken)
+        issues.close()
+        self.assertEqual(day(1, good, broken), ["closed"])
+        self.assertIn("It closes this issue when it finds that this is over.", watch.body(self.RED, ago(3), "2027-01-20"))
 
     def test_issues_of_others_are_left_alone(self):
         text = watch.body(self.RED, ago(3), "2027-01-20")

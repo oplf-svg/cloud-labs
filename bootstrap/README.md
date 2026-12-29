@@ -14,7 +14,7 @@ reach AWS, Azure and Google Cloud with short-lived tokens and no stored keys, an
 | Resources created | 150 | 115 | 59 |
 
 Account, subscription and project ids are inputs at run time. None of them is in this repo. Budgets are not part of
-these stacks, except the live feed's own on AWS and Azure.
+these stacks, except the live feed's own on each cloud, and the arena's on AWS.
 
 ## Identities
 
