@@ -127,7 +127,8 @@ The cache and the rate rule hold for the apex only. The copies stay reachable at
   ([Cloudflare](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/)), and CloudFront asks shared caches to
   keep a page a year, so a page or `/files.txt` kept there would hide a deploy: the looks would then compare a copy's
   `/files.txt` with itself and stay green. So pages show a deploy at once, with no purge. Browsers keep to the copy's own
-  `Cache-Control`. What a Worker answers is not kept, but its own requests to a copy's name fall under Cloudflare's default
+  `Cache-Control`; a second rule says so for the hashed files, since Cloudflare would else make it four hours for a file that a
+  copy does not have yet. What a Worker answers is not kept, but its own requests to a copy's name fall under Cloudflare's default
   caching, which keeps `.js` and `.css` by their headers; `/files.txt` and pages are not among them.
 - **Rate**: the free plan's one rule, by address in each data centre: more than `front.rate.requests` requests in 10 seconds
   are blocked for 10 seconds. The free plan allows nothing longer.
