@@ -917,21 +917,14 @@ def look_at_lost(azure):
     once.looked_for_lost(azure, GROUP, APPS)
 
 
-def count_before_a_deploy(azure, send, sleep):
-    """The claim once in the look before a deploy. The job fails on a database with no run, and there is none before the first
-    deploy, so its red stops the deploy only where the receiver shows a run. Else a first deploy, a rebuild after a loss or a
-    repair could never happen. The morning's look is red all the same."""
+def count_before_a_deploy(azure):
+    """The claim once in the look before a deploy: said, and never a reason to stop. The job's red does not say why: it counted a
+    mismatch, or it found no run (an empty or restored database; before the first deploy there is no job at all), or the job itself
+    is broken. A stop here would block the deploy that repairs it. The morning's look is red all the same."""
     try:
         look_at_once(azure)
     except once.Broken as problem:
-        try:
-            address = azure.address()
-            listed = address and shown.runs(address, direct if send is answer else send, f"{OWNER}/{REPO}", sleep)[0]
-        except (Stop, shown.Unread):
-            listed = None  # No app yet, or no list.
-        if listed:
-            raise
-        print(f"once: nothing shows that there is anything to count, so this does not stop the deploy: {problem}")
+        print(f"once: red, which does not stop a deploy: {problem}")
 
 
 def register(azure, sleep):
@@ -1050,8 +1043,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if "rehearsal" in settings and not can_go_back:
                 raise Stop("The undo could not go back, so there is nothing to rehearse.")
             if args.step == "look":
-                # The claim once, as the job in Azure counted it: red if its newest run failed or is too old, where the receiver shows runs.
-                count_before_a_deploy(azure, send, sleep)
+                # The claim once, as the job in Azure counted it. It stops no deploy.
+                count_before_a_deploy(azure)
             if args.step == "look":
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"fingerprint={mark}\n")

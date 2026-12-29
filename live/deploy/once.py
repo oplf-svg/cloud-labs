@@ -4,16 +4,17 @@ The database takes only Azure's own addresses, and the look runs on GitHub. So t
 JOB, every morning before the look (live/infra/apps.tf). The job is webhook-platform's own program (`Platform.Worker.dll once`,
 db/once.sql there): signed in as the role id-live-look, which may read only inbox (feed, state, body) and runs (repository,
 run_id, seen), it counts for each run the worker's `seen` against the done deliveries of GitHub's feeds about it, writes
-`runs checked N, seen==stored N, mismatches N` to its log in Azure, and ends with 1 on any mismatch.
+`runs checked N, seen==stored N, mismatches N` to its log in Azure, and ends with 1 on any mismatch, and (from the image that
+does so) when it found no run to check.
 
 The look only reads the job's runs (its identity reads configuration, never logs or data): red when the newest finished run did
 not succeed, or is older than HOURS hours, so that a job that stopped running cannot look like one that holds. A job that is not
 there, or has no run that ended, is red too: what nobody counted must not pass as held. The numbers stay in Azure's log, which
 the look may not read.
 
-The job also fails when it found no run to count, and there is no job before the first deploy. So in the look before a deploy
-this red stops the deploy only where the receiver's public list shows a run (deploy.py, count_before_a_deploy). Else it says so
-and goes on. The morning's look is red either way.
+The look cannot tell an empty database from a mismatch or a broken job, and there is no job before the first deploy. So the look
+before a deploy says the red and goes on (deploy.py, count_before_a_deploy): it must not block the deploy that repairs it. The
+morning's look is red.
 
 A second job, LOST_JOB, is read the same way, by the look that the clock starts and by no other: webhook-platform's program
 `lost` (`Platform.Worker.dll lost`), which compares GitHub's finished runs with the database. It ends with 1 when a run is
@@ -78,7 +79,7 @@ def check(azure, group, version, now=None):
     if when <= now - datetime.timedelta(hours=HOURS):
         raise Broken(f"once was not counted: the newest run of the job is older than {HOURS} hours.")
     if status != "Succeeded":
-        raise Broken(f"once does not hold, or could not be counted: the job's newest run says {status}. Its log in Azure says which.")
+        raise Broken(f"once was not counted, or does not hold: the job's newest run says {status}. It fails on a mismatch and where it found no run. Its log in Azure says which.")
 
 
 def looked_for_lost(azure, group, version, now=None):
