@@ -60,7 +60,8 @@ def settle(world, given, rounds, now):
         told = judge.decide(world, given, rounds, now)
     elif told is None:
         told = judge.publish(world, given, now, {"result": UNJUDGED, "why": ["part_died"], "down": 0, "sent": 0, "stored": 0}, judge.steps_of(rounds, now["round"]))
-    if told["result"] == WON:
+    # The table says which image lost: after a deploy the last round stands here again, and a new image has not lost anything yet.
+    if told["result"] == WON and rounds.verdict(now["round"])["image"] == given["ARENA_IMAGE"]:
         rounds.first_loss(now["attack"], given["ARENA_IMAGE"])
     return True
 

@@ -78,6 +78,29 @@ class Rules:
         self.assertTrue(self.rounds.start("off", "visitor", at + 300))
         self.assertEqual(self.rounds.now()["owners"], 1)
 
+    def many(self, by, at, most=40, **more):
+        """How many rounds this one gets from then on, and when the last try was."""
+        for given in range(most):
+            if not self.rounds.start("off", by, at, **more):
+                return given, at
+            self.free(at + 130)
+            at += 300
+        return most, at
+
+    def test_alone_the_owner_has_both_shares_and_the_day_no_more(self):
+        self.free()
+        given, at = self.many("owner", NOON, alone=True)
+        self.assertEqual(given, 25)
+        self.assertEqual(self.many("visitor", at)[0], 0)
+        self.assertEqual((self.rounds.now()["owners"], self.rounds.now()["visitors"]), (5, 20))
+        self.assertEqual(self.many("owner", NOON + 86400, alone=True)[0], 25)
+
+    def test_what_visitors_have_used_the_owner_does_not_get_again(self):
+        self.free()
+        given, at = self.many("visitor", NOON)
+        self.assertEqual(given, 20)
+        self.assertEqual(self.many("owner", at, alone=True)[0], 5)
+
     def test_a_clock_that_goes_back_a_day_gives_no_new_rounds(self):
         self.free()
         self.assertTrue(self.rounds.start("off", "visitor", NOON))

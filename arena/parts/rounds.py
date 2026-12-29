@@ -43,11 +43,15 @@ class Rounds:
             "pk": "now", "sk": "now", "state": STUCK, "round": "none", "attack": "none", "by": "none", "started": 0, "lease": 0, "next": 0,
             "day": "0000-00-00", "visitors": 0, "owners": 0})))
 
-    def start(self, attack, by, now, image=None):
-        """Takes the one place for a round. Gives its name, or None if it is not free, if it is too soon, or if the day is used up."""
+    def start(self, attack, by, now, image=None, alone=False):
+        """Takes the one place for a round. Gives its name, or None if it is not free, if it is too soon, or if the day is used up.
+        alone: visitors cannot start, so the owner may take their share as well as the own one."""
         day, name = common.day_of(now), common.name_of(now)
         name += "".join(random.SystemRandom().choices(string.ascii_lowercase + string.digits, k=6))
-        count, most, other = ("owners", common.OWNERS, "visitors") if by == "owner" else ("visitors", common.VISITORS, "owners")
+        shares = [("owners", common.OWNERS, "visitors") if by == "owner" else ("visitors", common.VISITORS, "owners")]
+        if alone and by == "owner":
+            # Each share keeps its own count, so the day's total stays the same, also if visitors are let in or shut out during a day.
+            shares.append(("visitors", common.VISITORS, "owners"))
         values = {":starting": STARTING, ":free": FREE, ":round": name, ":attack": attack, ":by": by, ":now": int(now), ":lease": int(now) + common.START_LEASE,
                   ":next": int(now) + common.APART, ":day": day, ":one": 1}
         put = "#state = :starting, #round = :round, #attack = :attack, #by = :by, #started = :now, #lease = :lease, #next = :next"
@@ -55,10 +59,11 @@ class Rounds:
         # A repeat that nobody asked for takes one of those that are left, together with the place or not at all.
         also = {"TableName": self.table, "Key": packed({"pk": f"again#{image}", "sk": attack}), "UpdateExpression": "SET #left = #left - :one", "ConditionExpression": "#left > :none",
                 "ExpressionAttributeNames": {"#left": "left"}, "ExpressionAttributeValues": packed({":one": 1, ":none": 0})} if by == "again" else None
-        return name if (
-            self._change(f"SET {put}, #{count} = #{count} + :one", f"{may} AND #day = :day AND #{count} < :most", values | {":most": most}, also)
-            or self._change(f"SET {put}, #day = :day, #{count} = :one, #{other} = :zero", f"{may} AND #day < :day", values | {":zero": 0}, also)
-        ) else None
+        for count, most, other in shares:
+            if (self._change(f"SET {put}, #{count} = #{count} + :one", f"{may} AND #day = :day AND #{count} < :most", values | {":most": most}, also)
+                    or self._change(f"SET {put}, #day = :day, #{count} = :one, #{other} = :zero", f"{may} AND #day < :day", values | {":zero": 0}, also)):
+                return name
+        return None
 
     def play(self, round_, attack, now):
         """The round takes the arena. False if it comes a second time, or too late."""

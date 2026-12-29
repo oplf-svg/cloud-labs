@@ -1,7 +1,7 @@
 # The arena
 
-A small copy of the platform on AWS that visitors may take down, to watch it come back. **It does not run yet:** here are only its parts,
-and tests that play whole rounds without a cloud.
+A small copy of the platform on AWS that visitors may take down, to watch it come back. **It does not run yet:** here are its parts, the
+stack and the deploy, and tests without a cloud.
 
 | Part | Does |
 |---|---|
@@ -21,10 +21,46 @@ message that is accepted has won, whatever else went wrong.
 write, for a fixed time, and AWS ends the part before that time is over. So a part that AWS starts twice, or late, does nothing. The result
 goes first to a file that nobody can write over, and the table says what the file says.
 
-**Limits.** One round at a time, five minutes from start to start, 20 a day for all visitors together and 5 for the owner. A round sends at most
+**Limits.** One round at a time, five minutes from start to start, 20 a day for all visitors together and 5 for the owner (all 25 for the owner while visitors may not
+start). A round sends at most
 1,500 requests of its own, and fewer than 2,000 with the healer's and the reset's.
 
 **When an attack wins,** it is tried three times more by itself, once for each attack and version of the platform.
+
+## The stack
+
+[infra/](infra) makes the six functions, four tables, the bucket of results, the two addresses and the automatic stop, in London, once
+[arena.json](arena.json) names webhook-platform's image. `on` there only says whether visitors may start a round.
+
+[deploy/deploy.py](deploy/deploy.py) has the steps of live-aws (look, apply, stop, start). A deploy first takes the arena for itself, so
+no round is under way, and waits at the end until the reset has tried it. Before anything is made, it checks that the account has
+room for the reserved copies. The broken version for the second attack is published before
+the good one.
+
+**The stop** has to win against the parts that may set the receiver's copies: the healer and the reset, which give them back, and the
+round, which holds the same right. So it takes the copies of the reset, the healer and the round first, then those of the door and the
+receiver, waits 210 seconds until whatever still ran is gone, and sets the receiver to 0 once more. A switch-off that fails is tried
+three times.
+
+**A stop always wins.** A deploy that finds a part switched off since it looked applies nothing more and does not arm the automatic
+stop again. One that comes during the last apply has not reached what Terraform set after it, so the deploy takes everything off
+again, and so it does if an apply fails while a part is off. `start` watches for longer than a stop takes, and takes everything off again if it sees one. One case cannot be told from
+the copies: a second stop during a deploy that was itself switching a stopped arena on, before its first apply.
+
+**The owner's rounds** are the step `rounds`: one attack up to five times, or all five once. While `on` is false nobody else plays, and
+the owner has the visitors' 20 of the day as well as the own 5.
+
+**Cost** (AWS's London prices, free amounts not counted; how long and how often things run in a round is estimated, not measured):
+
+| | A month |
+|---|---|
+| Expected, at 25 rounds a day | about 3.50 USD |
+| Ceiling: the door (100,000 calls a day) and the receiver (60,000) both just under their limits every single day | about 7.80 USD |
+
+The limits are not set lower, because they would switch the arena off on the very day that people come.
+
+**Still to come,** before visitors may start: the roles, the mail topic and the secret `/arena/signing` (bootstrap), the workflow
+([deploy/workflow.yml](deploy/workflow.yml), not yet added), and a judge that can tell a flood from outside from a lost round.
 
 The tests: `bash checks.sh`. In CI the rules of the table also run against DynamoDB's own local version, and [wrong.py](parts/wrong.py) makes
 one mistake after the other in a copy, each of which the tests have to notice.

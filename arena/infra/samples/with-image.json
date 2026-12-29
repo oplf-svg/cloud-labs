@@ -1,0 +1,11 @@
+{
+  "image": {
+    "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "commit": "2222222222222222222222222222222222222222"
+  },
+  "on": false,
+  "stop_door_in_5_minutes": 10000,
+  "stop_door_in_a_day": 100000,
+  "stop_target_in_5_minutes": 10000,
+  "stop_target_in_a_day": 60000
+}
