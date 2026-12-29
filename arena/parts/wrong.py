@@ -118,6 +118,9 @@ def noticed(what):
     with tempfile.TemporaryDirectory() as folder:
         copy = pathlib.Path(folder) / "parts"
         shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        # What test_arena.py reads from beside the parts.
+        (copy.parent / "infra").mkdir()
+        shutil.copy(HERE.parent / "infra" / "stop.tf", copy.parent / "infra")
         text = (copy / file).read_text()
         if what:
             if text.count(old) != 1:

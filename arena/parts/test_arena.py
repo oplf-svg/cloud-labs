@@ -2,6 +2,8 @@
 healer, or the healer proves nothing."""
 
 import json
+import pathlib
+import re
 import unittest
 
 import common
@@ -12,6 +14,8 @@ import play
 import reset
 from rounds import FREE, JUDGING, RESETTING, RUNNING, STARTING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
 from stand_in import GIVEN, Refused, World
+
+STOP = (pathlib.Path(__file__).resolve().parent.parent / "infra" / "stop.tf").read_text()
 
 
 class Case(unittest.TestCase):
@@ -448,23 +452,34 @@ class WhenAPartDies(Case):
         world.clock()
         self.assertEqual(self.now(world)["state"], FREE)
 
-    def test_while_it_stays_stuck_two_errors_fall_into_a_quarter_of_an_hour(self):
-        """That is what the alarm arena-stuck mails on."""
-        world = self.world()
-        ask, world.ask = world.ask, lambda *_, wait=2, **__: world.sleep(wait) or (0, b"")  # The slowest way to fail.
-        world.start("off")
-        world.run()
-        self.assertEqual(len(world.errors), 1)
-        while len(world.errors) < 4:
-            world.sleep(60)
-            world.clock()
-            self.assertEqual(self.now(world)["state"], STUCK)
-        self.assertTrue(all(after - before < 900 / 2 + 60 for before, after in zip(world.errors, world.errors[1:])), world.errors)
-        world.ask = ask
-        for _ in range(20):
-            world.sleep(60)
-            world.clock()
-        self.assertEqual((len(world.errors), self.now(world)["state"]), (4, FREE))
+    def test_while_it_stays_stuck_the_alarm_stays_on(self):
+        """The alarm arena-stuck, looked at each minute as AWS does: more than one error among the calls that began in its window. AWS
+        knows of an error only once the call has ended, and up to two minutes later. An alarm that went off and on would mail each time."""
+        window = int(re.search(r'"arena-stuck".*?period += ([0-9]+)', STOP, re.S)[1])
+        slow, quick = lambda world: lambda *_, wait=2, **__: world.sleep(wait) or (0, b""), lambda world: lambda *_, **__: (503, b"")
+        for how in (slow, quick):
+            for late in (0, 120):
+                with self.subTest(how=how, late=late):
+                    world = self.world()
+                    ask, world.ask = world.ask, how(world)
+                    world.start("off")
+                    world.run()
+                    while len(world.errors) < 12:
+                        world.sleep(60)
+                        world.clock()
+                        self.assertEqual(self.now(world)["state"], STUCK)
+
+                    def on(moment):
+                        return sum(began > moment - window and ended + late <= moment for began, ended in world.errors) > 1
+                    first, second, last = world.errors[0][1], world.errors[1][1] + late, world.errors[-1][1]
+                    self.assertFalse(any(on(moment) for moment in range(int(first), int(second), 60)))
+                    self.assertLess(second - first, 720)
+                    self.assertTrue(all(on(moment) for moment in range(int(second) + 1, int(last), 60)))
+                    world.ask = ask
+                    for _ in range(20):
+                        world.sleep(60)
+                        world.clock()
+                    self.assertEqual((len(world.errors), self.now(world)["state"]), (12, FREE))
 
     def test_one_failure_that_the_next_try_repairs_and_a_held_arena_are_no_second_error(self):
         world = self.world()

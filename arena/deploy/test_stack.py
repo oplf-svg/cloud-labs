@@ -65,7 +65,7 @@ class Stack(unittest.TestCase):
 
     def test_a_stuck_arena_mails_and_stops_nothing(self):
         stuck = block(STOP, 'resource "aws_cloudwatch_metric_alarm" "stuck"')
-        for line in (r'metric_name += "Errors"', r'dimensions += \{ FunctionName = "arena-reset" \}', r'statistic += "Sum"', r"period += 900", r"evaluation_periods += 1", r"threshold += 1",
+        for line in (r'metric_name += "Errors"', r'dimensions += \{ FunctionName = "arena-reset" \}', r'statistic += "Sum"', r"period += 1800", r"evaluation_periods += 1", r"threshold += 1",
                      r'comparison_operator += "GreaterThanThreshold"', r'treat_missing_data += "notBreaching"', r"alarm_actions += \[local.mail\]"):
             self.assertRegex(stuck, rf"(?m)^ +{line}$")
         # The rule that starts the stop listens to the alarms of too many calls only.

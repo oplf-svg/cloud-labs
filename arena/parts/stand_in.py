@@ -149,7 +149,7 @@ class World:
         self.copies, self.pointer, self.told = COPIES, "7", []
         self.really = (COPIES, "7")
         self.started, self.files, self.questions, self.warm = [], {}, 0, set()
-        self.errors = []  # When each call of the reset began that ended in an error.
+        self.errors = []  # When each call of the reset began and ended that ended in an error.
         self.dead, self.moments = set(), 0
         self.lands = True
         self.crowd = range(0)  # The seconds in which somebody else keeps every copy busy.
@@ -300,7 +300,7 @@ class World:
         try:
             reset.handler(message, None, self, self.given)
         except reset.Stuck:
-            self.errors.append(began)
+            self.errors.append((began, self.time))
 
     def clock(self):
         self.reset({})

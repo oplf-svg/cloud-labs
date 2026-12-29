@@ -164,10 +164,10 @@ run "with_an_image" {
     condition = (
       aws_cloudwatch_metric_alarm.stuck["one"].namespace == "AWS/Lambda" && aws_cloudwatch_metric_alarm.stuck["one"].metric_name == "Errors"
       && aws_cloudwatch_metric_alarm.stuck["one"].dimensions == tomap({ FunctionName = "arena-reset" })
-      && aws_cloudwatch_metric_alarm.stuck["one"].period == 900 && aws_cloudwatch_metric_alarm.stuck["one"].threshold == 1
+      && aws_cloudwatch_metric_alarm.stuck["one"].period == 1800 && aws_cloudwatch_metric_alarm.stuck["one"].threshold == 1
       && aws_cloudwatch_metric_alarm.stuck["one"].alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:arena-mail"])
     )
-    error_message = "Two errors of the reset in a quarter of an hour mail."
+    error_message = "Two errors of the reset in half an hour mail."
   }
 }
 

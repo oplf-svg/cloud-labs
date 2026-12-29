@@ -17,7 +17,7 @@ TRY = 90  # Seconds, from the start of the reset. AWS takes a few to follow.
 
 
 class Stuck(Exception):
-    """Nobody can start a round until a later try goes well. AWS counts it as an error of this function, and two in a row mail (stop.tf)."""
+    """Nobody can start a round until a later try goes well. AWS counts it as an error of this function, and two in half an hour mail (stop.tf)."""
 
 
 def empty(world, table):

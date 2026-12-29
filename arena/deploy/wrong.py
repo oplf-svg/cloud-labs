@@ -51,6 +51,7 @@ WRONG = {
     "the runbook tries once": ("infra/stop.tf", "    maxAttempts = 3\n    onFailure", "    maxAttempts = 1\n    onFailure"),
     "the rule listens for OK": ("infra/stop.tf", "state = { value = [\"ALARM\"] }", "state = { value = [\"OK\"] }"),
     "a stuck arena mails at the third error": ("infra/stop.tf", "threshold           = 1\n", "threshold           = 2\n"),
+    "a stuck arena is lost from sight": ("infra/stop.tf", "period              = 1800", "period              = 900"),
     "a stuck arena mails nobody": ("infra/stop.tf", "threshold           = 1\n  comparison_operator = \"GreaterThanThreshold\"\n  treat_missing_data  = \"notBreaching\"\n  alarm_actions       = [local.mail]", "threshold           = 1\n  comparison_operator = \"GreaterThanThreshold\"\n  treat_missing_data  = \"notBreaching\"\n  alarm_actions       = []"),
     "the alarms count errors": ("infra/stop.tf", "metric_name         = \"Invocations\"", "metric_name         = \"Errors\""),
 }

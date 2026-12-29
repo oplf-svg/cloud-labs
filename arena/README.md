@@ -56,8 +56,8 @@ a stopped arena on watches in the same way, because Terraform may have written o
 the arena is never given back to the reset: it stays held, for an hour at most, and the run says to stop it again.
 
 **An arena that stays stuck** sends a mail. After each round the reset puts everything back and tries it. If that goes wrong nobody can
-start a round, and it tries again after five minutes. The second failure within a quarter of an hour mails. A reset that is never
-started mails nobody.
+start a round, and it tries again, five to eight minutes later. The second failure within half an hour mails, once for as long as it
+lasts. Nothing mails if the reset or a round is never started, or while a deploy that died still holds the arena, for an hour at most.
 
 **The owner's rounds** are the step `rounds`: one attack up to five times, or all five once. While `on` is false nobody else plays, and
 the owner has the visitors' 20 of the day as well as the own 5.
