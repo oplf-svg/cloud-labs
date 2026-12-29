@@ -102,7 +102,7 @@ CI = {
         "python3 -m unittest discover --start-directory bootstrap/scripts",
         "python3 -m unittest discover --start-directory .github/scripts",
     ],
-    "more": ["bash .github/scripts/more_checks.sh"],
+    "more": ["bash .github/scripts/more_checks.sh ${{ matrix.part }}"],
     "blocked-terms": [
         'cp .github/scripts/blocked_terms.py "$RUNNER_TEMP/blocked_terms.py"',
         'gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" > "$RUNNER_TEMP/pull.json"',
@@ -250,6 +250,8 @@ class Workflows(unittest.TestCase):
         self.assertEqual({name: commands(job) for name, job in jobs(text).items() if name != "ci"}, CI, "ci.yml runs something else: say so in CI.")
         # For every cloud, each in its folder, at the commit that is to be merged, and whatever the reason for the run.
         self.assertIn("        stack: [aws, azure, gcp]\n", text)
+        # Every folder: test_more_checks.py holds that these three are all of them.
+        self.assertIn("        part: [arena, site, others]\n", text)
         self.assertIn("        working-directory: bootstrap/${{ matrix.stack }}\n", text)
         self.assertNotRegex(text, r"(?:exclude|include)\s*:|uses\s*:\s*[\"']?\./")
         self.assertEqual([name for name, job in jobs(text).items() if re.search(r"(?m)^ +ref\s*:", job)], ["blocked-terms"])
