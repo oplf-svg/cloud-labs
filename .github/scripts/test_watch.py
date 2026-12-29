@@ -157,7 +157,7 @@ class Kinds(unittest.TestCase):
         folded = {reason for reason in [*said, "stopped by OSError."] if watch.reasons(f"resend: nothing more is asked: {reason}") == ["not-asked-again"]}
         self.assertEqual(folded, {"the receiver did not take the newest delivery, so it may be down.", "this is a later attempt of the run.",
                                   "there are too many failed deliveries to tell which is which.", "there are too many deliveries to tell which is which.",
-                                  "there are more deliveries than can be read."})
+                                  "there are more deliveries than can be read.", "no missing run has a delivery that can be asked for."})
         for reason in {*said, "stopped by OSError."} - folded:
             self.assertEqual(watch.reasons(f"resend: nothing more is asked: {reason}"), ["resend-broken"], reason)
         for line in ("resend: asking GitHub to send the delivery of run 41, attempt 1, again.", "resend: run 41, attempt 1: not asked. Words.",
@@ -552,7 +552,7 @@ class Tell(unittest.TestCase):
 
         broken, good = ("schedule", 27, {"look": "success", "resend": "failure"}), ("schedule", 3, {"look": "success", "resend": "skipped"})
         self.assertEqual(day(0, broken), ["open"])
-        self.assertIn("On other days it is skipped, and that shows nothing: after you have mended it, close this issue yourself", issues.issues[1]["body"])
+        self.assertIn("No other day shows anything: after you have mended it, close this issue yourself", issues.issues[1]["body"])
         self.assertNotIn("when it finds that this is over", issues.issues[1]["body"])
         self.assertEqual(day(1, good, broken), ["open"])
         self.assertEqual(day(2, ("schedule", 1, {"look": "success", "resend": "success"}), good, broken), ["closed"])

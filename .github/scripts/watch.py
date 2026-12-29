@@ -47,7 +47,8 @@ OTHERS = {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"}
 # Why the job resend asks nothing while nothing of its own is broken (bootstrap/scripts/resend.py). Any other reason, and one that is
 # added there later, is a broken resend.
 QUIET = (r"(?:the receiver did not take the newest delivery, so it may be down\.|this is a later attempt of the run\."
-         r"|there are (?:too many (?:failed )?deliveries to tell which is which|more deliveries than can be read)\.)")
+         r"|there are (?:too many (?:failed )?deliveries to tell which is which|more deliveries than can be read)\."
+         r"|no missing run has a delivery that can be asked for\.)")
 # What our own scripts print when a check is red, from the start of a line, and what kind of problem that is.
 SENTENCES = (
     ("lost-events", r"Stopped\. Events were lost\."),
@@ -511,8 +512,8 @@ def body(one, since, said):
         lines += ["", "Its daily check also says that live is not what `main` says. That may be this same wait, and is looked at again after it."]
     end = "It stays open until the owner closes it." if one["kind"] == "not-approved" else "It closes this issue when it finds that this is over."
     if one["job"] == "resend":
-        end = ("It closes this issue only when the job resend runs again and is green, which needs a morning with a lost event. On other days it is "
-               "skipped, and that shows nothing: after you have mended it, close this issue yourself.")
+        end = ("It closes this issue only when the job resend is green again, which is when GitHub takes a request from it, on a morning with a lost "
+               "event. No other day shows anything: after you have mended it, close this issue yourself.")
     return "\n".join(lines + ["", f"Written by `.github/scripts/watch.py`. {end}"]) + "\n"
 
 

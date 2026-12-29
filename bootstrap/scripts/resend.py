@@ -19,7 +19,8 @@ such job of a cloud at a time. That is not "once" for certain: if GitHub does no
 asks, it is sent twice. A receiver knows a delivery by the SHA-256 of its body, not by its GUID, and answers a repeat with
 "already here". GitHub promises the same GUID, not the same body byte for byte.
 
-It reads, and asks for a resend. It writes to no store and uses no cloud. A run stays red until a later look finds it stored.
+It reads, and asks for a resend. It writes to no store and uses no cloud. A run stays red until a later look finds it stored. The job
+is green only when GitHub took a request.
 
 Printed are fixed words and numbers of runs: the job log is public.
 """
@@ -240,6 +241,9 @@ def ask(cloud, missing, webhooks, now):
                 break
         else:
             chosen.append((one, run, attempt))
+    if not chosen:
+        # Not green: green says that GitHub took a request, and the watcher closes what it said about resend on it.
+        raise Unclear("no missing run has a delivery that can be asked for.")
     for one, run, attempt in chosen:
         # Said first: a request whose answer is lost may have been taken. It is never made twice.
         print(f"resend: asking GitHub to send the delivery of run {run}, attempt {attempt}, again.", flush=True)
