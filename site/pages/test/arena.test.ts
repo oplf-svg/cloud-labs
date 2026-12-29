@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { LATE, events, frame, lengthOf } from "../src/arena/frame.ts";
 import { ATTACKS, END, MESSAGES, REASONS, RESULTS, WORDS_OF_HEALER, roundOf, type Round } from "../src/arena/record.ts";
-import { choose } from "../src/arena/recordings.ts";
+import { choose, newest, tally, type Recording } from "../src/arena/recordings.ts";
 import { ARENA } from "../src/text/arena.ts";
 import { LANGS } from "../src/text/types.ts";
 
@@ -153,6 +153,35 @@ describe("what is published", () => {
   it("puts the newest first, and shows no made-up one beside a real one", () => {
     const names = ["20261230-101010-abc123", "20261231-101010-abc123"];
     expect(choose(Object.fromEntries(names.map((name) => [`/x/${name}.json`, { ...real, round: name }])), made, false).map(({ id }) => id)).toEqual(names.toReversed());
+  });
+});
+
+describe("what the stage offers, and what is counted", () => {
+  const as = (id: string, attack: string, result: string | null, down = 0) =>
+    ({ id, file: null, round: { ...round("off"), attack, verdict: result ? { result, why: [], down, sent: MESSAGES, stored: MESSAGES } : null } }) as Recording;
+  // Newest first, as choose() gives them.
+  const all = [as("5", "ten", "survived"), as("4", "off", "won", 60), as("3", "off", "survived", 3), as("2", "off", null), as("1", "off", "unjudged", 1)];
+  it("is the newest of each attack, also if the attack won it", () => {
+    expect(newest(all).map(({ id }) => id)).toEqual(["4", "5"]);
+  });
+  it("leaves no round out", () => {
+    expect(tally(all)).toEqual([{ attack: "off", played: 4, survived: 1, won: 1, unjudged: 2, down: 60 }, { attack: "ten", played: 1, survived: 1, won: 0, unjudged: 0, down: 0 }]);
+    expect(tally([])).toEqual([]);
+  });
+});
+
+describe("the real rounds", () => {
+  const folder = new URL("../../evidence/arena/", import.meta.url);
+  const real = readdirSync(folder).filter((name) => name.endsWith(".json")).map((name) => ({ name, file: JSON.parse(readFileSync(new URL(name, folder), "utf8")) }));
+  it("are drawn as the judge counted them, and hold nothing that is not public", () => {
+    expect(real.length).toBeGreaterThanOrEqual(25);
+    for (const { name, file } of real) {
+      expect(frame(roundOf(file)!, Infinity).down, name).toBe(file.verdict.down);
+      expect(roundOf(file)!.attack, name).not.toBe("other");
+      expect(Object.keys(file).toSorted(), name).toEqual(["healer", "round", "steps", "verdict"]);
+      // No account, no address and no name of a person.
+      expect(JSON.stringify(file), name).not.toMatch(/(?<!\d)\d{12}(?!\d)|https?:|arn:|@/);
+    }
   });
 });
 

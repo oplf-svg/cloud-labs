@@ -1,4 +1,4 @@
-// Each round that the page plays, as the judge wrote it, to download and to compare.
+// Each round, as the arena gives it out, to download and to compare.
 import type { APIRoute } from "astro";
 import { RECORDINGS } from "./recordings.ts";
 

@@ -57,6 +57,7 @@ const end = view(round, Infinity, words);
   </figure>
   <div class="controls" id="arena-controls" hidden>
     <button type="button" id="arena-play">{words.controls.play}</button>
+    <button type="button" class="second" id="arena-skip">{words.controls.skip}</button>
     <fieldset><legend>{words.controls.speed}</legend>
       <label><input type="radio" name="arena-speed" value="1" checked />{words.controls.real}</label>
       <label><input type="radio" name="arena-speed" value="4" />{words.controls.fast}</label>
@@ -114,8 +115,10 @@ const end = view(round, Infinity, words);
   .paper .bad { stroke: var(--pen-red); stroke-width: 4; }
   .paper :global(b) { position: absolute; top: 0; padding-inline-start: 0.4rem; font-size: 0.875rem; font-weight: 600; line-height: 1.4; white-space: nowrap; }
   .strip input { display: block; width: 100%; height: 2.75rem; margin: 0; accent-color: var(--ink); }
-  .controls { margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; }
+  .controls { margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
   .controls button { min-width: 9rem; min-height: 3rem; padding-inline: 1.25rem; border: 1px solid var(--ink); border-radius: 3px; background: var(--ink); color: var(--paper); font: inherit; font-weight: 600; cursor: pointer; }
+  .controls .second { background: none; color: var(--ink); }
+  .controls .second:disabled { border-color: var(--hair); color: var(--ink-2); cursor: default; }
   .controls fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.25rem; margin: 0; padding: 0; border: 0; }
   .controls legend { float: left; padding: 0; color: var(--ink-2); }
   .controls label { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }

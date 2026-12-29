@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { ATTACKS } from "../pages/src/arena/record.ts";
 import { ARENA } from "../pages/src/text/arena.ts";
 import { TYPED } from "../pages/test/typed.ts";
 import { isEasyToUse } from "../scripts/ease.ts";
@@ -11,9 +12,13 @@ const EN = ARENA.en;
 const raw = (name: string) => JSON.parse(readFileSync(new URL(`../pages/fixtures/arena/${name}.json`, import.meta.url), "utf8"));
 
 async function choose(page: Page, name: string): Promise<void> {
-  const answer = page.waitForResponse(`**/arena/${name}.json`);
-  await page.locator("#arena-choose").selectOption(name);
-  await answer;
+  const one = page.locator(`#arena-choose input[value="${name}"]`);
+  // The one that is on the stage already is not asked for again.
+  if (!(await one.isChecked())) {
+    const answer = page.waitForResponse(`**/arena/${name}.json`);
+    await one.check();
+    await answer;
+  }
   await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${name}.json`);
 }
 /** Puts the round at a second, as a reader does it with the slider. */
@@ -126,9 +131,9 @@ test("keeps what it shows if another round does not come, and says so", async ({
   await choose(page, "off");
   for (const answer of [{ status: 404, body: "no" }, { body: "{}" }, { body: "<p>" }, null]) {
     await page.route("**/arena/ten.json", (route) => (answer ? route.fulfill(answer) : route.abort()));
-    await page.locator("#arena-choose").selectOption("ten");
+    await page.locator('#arena-choose input[value="ten"]').click();
     await expect(page.locator("#arena-when")).toHaveText(EN.controls.failed);
-    await expect(page.locator("#arena-choose")).toHaveValue("off");
+    await expect(page.locator("#arena-choose input:checked")).toHaveValue("off");
     await expect(page.locator("#arena-file")).toHaveAttribute("href", "/arena/off.json");
     await page.unroute("**/arena/ten.json");
     await choose(page, "record");
@@ -181,14 +186,64 @@ test("serves each round as it was written", async ({ request }) => {
   for (const name of ["off", "part-died"]) expect(await (await request.get(`/arena/${name}.json`)).json()).toEqual(raw(name));
 });
 
-test("is part of the site that is published only with real rounds", async ({ page }) => {
-  const rounds = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse();
+const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse()
+  .map((name) => ({ name, file: JSON.parse(readFileSync(new URL(`../evidence/arena/${name}`, import.meta.url), "utf8")) }));
+const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack)!;
+
+test("is part of the site that is published only with real rounds, and counts all of them", async ({ page, request }) => {
   const answer = await page.goto("http://localhost:4330/arena/");
-  expect(answer!.status()).toBe(rounds.length > 0 ? 200 : 404);
-  if (rounds.length === 0) return;
+  expect(answer!.status()).toBe(REAL.length > 0 ? 200 : 404);
+  if (REAL.length === 0) return;
   await expect(page.locator("#arena-when")).not.toHaveText(EN.trial);
-  await expect(page.locator("#arena-when")).toContainText(rounds[0]!.slice(0, 4));
-  await expect(page.locator("#arena-choose option")).toHaveCount(rounds.length > 1 ? rounds.length : 0);
-  await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${rounds[0]}`);
-  await expect(page.locator("#arena-controls")).toBeVisible();
+  const shown = ATTACKS.filter(newestOf);
+  // The newest of each attack, in the order of the attacks, and no word of how it ended.
+  expect(await page.locator("#arena-choose input").evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value + ".json"))).toEqual(shown.length > 1 ? shown.map((attack) => newestOf(attack).name) : []);
+  expect(await page.locator("#arena-choose label").allTextContents()).toEqual(shown.length > 1 ? shown.map((attack) => EN.attacks[attack].name) : []);
+  await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${newestOf(shown[0]!).name}`);
+  // The headline of the table, in words of its own.
+  const ended = (result: string) => REAL.filter(({ file }) => file.verdict.result === result).length;
+  await expect(page.locator("main")).toContainText(`${REAL.length} rounds up to `);
+  await expect(page.locator("main")).toContainText(new RegExp(`The platform survived ${ended("survived")} times?\\. The attack won ${ended("won")} times?\\. Could not be judged: ${ended("unjudged")}\\.`));
+  // The table and the list hold every round, also one that the attack won.
+  const count = (attack: string, result?: string) => REAL.filter(({ file }) => file.verdict.attack === attack && (!result || file.verdict.result === result));
+  expect(await page.locator("#arena-tally tbody tr").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent)))).toEqual(
+    shown.map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length), EN.clock.seconds(Math.max(...count(attack).map(({ file }) => file.verdict.down)))]));
+  expect(await page.locator("#arena-each a").evaluateAll((all) => all.map((one) => one.getAttribute("href")))).toEqual(REAL.map(({ name }) => `/arena/${name}`));
+  for (const { name, file } of [REAL[0]!, REAL.at(-1)!]) expect(await (await request.get(`http://localhost:4330/arena/${name}`)).json()).toEqual(file);
+});
+
+test("plays each real attack to its end, as the judge counted it", async ({ page }) => {
+  test.skip(REAL.length === 0);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("http://localhost:4330/arena/");
+  for (const attack of ATTACKS.filter(newestOf)) {
+    const { name, file } = newestOf(attack);
+    await choose(page, name.replace(".json", ""));
+    // Until it has been played, the stage does not tell how it ends.
+    await expect(page.locator("#arena-verdict"), attack).toBeHidden();
+    await last(page);
+    await expect(page.locator("#arena-now"), attack).toHaveText(EN.results[file.verdict.result as "survived"]);
+    await expect(page.locator("#arena-clock"), attack).toHaveText(EN.clock.seconds(file.verdict.down));
+    await expect(page.locator("#arena-store"), attack).toHaveText(EN.stored(file.verdict.stored, file.verdict.sent));
+  }
+});
+
+test("shows the stage when an attack is chosen on a phone, and nobody has to wait for the judge", async ({ page }) => {
+  // The real page: the trial offers nine rounds, and their names alone fill a phone.
+  const broken = newestOf("broken");
+  test.skip(!broken);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("http://localhost:4330/arena/");
+  await expect(page.locator("#arena-server")).not.toBeInViewport();
+  await choose(page, broken.name.replace(".json", ""));
+  await expect(page.locator("#arena-server")).toBeInViewport();
+  await expect(page.locator('#arena-choose input:checked')).toBeInViewport();
+  await expect(page.locator("#arena-verdict")).toBeHidden();
+  const skip = page.getByRole("button", { name: EN.controls.skip });
+  await skip.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#arena-now")).toHaveText(EN.results[broken.file.verdict.result as "survived"]);
+  await expect(skip).toBeDisabled();
+  await expect(page.getByRole("button", { name: EN.controls.again })).toBeFocused();
 });
