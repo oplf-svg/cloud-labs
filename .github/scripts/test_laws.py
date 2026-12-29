@@ -1,5 +1,6 @@
-"""LAWS.md names a file or a test for each law that is held. Here: that each one of this repo is still there, that the numbers in its
-first lines are those of its tables, and that no law stands there twice. Whether a test is enough for its law is for a reader."""
+"""LAWS.md names a file or a test for each law that is held. Here: that each one of this repo is still there, that every row has one,
+that the numbers in its first lines are those of its tables, and that no law stands there twice. Whether a test is enough for its law
+is for a reader, and so is whatever is in the other repo."""
 
 import pathlib
 import re
@@ -8,34 +9,67 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TEXT = (ROOT / "LAWS.md").read_text()
 OTHER = "https://github.com/oplf-svg/webhook-platform"
+LINK = re.compile(r"\[(`?)([^\]`]+)`?\]\(([^)]+)\)")
+
+
+def part(title):
+    """What stands under a heading, up to the next one."""
+    return re.split(r"^## ", TEXT.split(f"\n## {title}\n")[1], flags=re.M)[0]
+
+
+def rows(title):
+    """The cells of each row of the only table under a heading, without its first two lines."""
+    return [[cell.strip() for cell in line.strip("|").split("|")] for line in part(title).splitlines() if line.startswith("|")][2:]
 
 
 def names(text):
-    return [one.strip() for one in text.split(", ")]
+    return [one.strip().lower() for one in text.split(", ")]
+
+
+def anchors(path):
+    """The addresses inside a page, as GitHub makes them from its headings."""
+    return [re.sub(r"[^\w\- ]", "", line.lstrip("# ").lower()).replace(" ", "-") for line in path.read_text().splitlines() if line.startswith("#")]
 
 
 class Laws(unittest.TestCase):
-    def test_what_holds_a_law_is_there(self):
-        found = re.findall(r"\[`([^`]+)`\]\(([^)]+)\)", TEXT)
-        self.assertGreater(len(found), 50)
-        for name, link in found:
+    def test_every_link_leads_to_what_it_names(self):
+        commits = set()
+        for code, name, link in LINK.findall(TEXT):
             with self.subTest(name=name, link=link):
-                if link.startswith(OTHER):
-                    # Not looked at from here, so it has to name the commit at which it was.
-                    self.assertRegex(link, r"/blob/[0-9a-f]{40}/")
+                if link.startswith("https://"):
+                    if link != OTHER:
+                        # Not looked at from here, so it has to name the commit at which it was.
+                        found = re.fullmatch(re.escape(OTHER) + r"/blob/([0-9a-f]{40})/[\w./-]+", link)
+                        self.assertTrue(found)
+                        commits.add(found[1])
                     continue
-                path = ROOT / link
+                file, _, anchor = link.partition("#")
+                path = ROOT / file
                 self.assertTrue(path.is_file())
-                self.assertTrue(name == path.name or re.search(rf"\b{re.escape(name)}\b", path.read_text()))
+                self.assertTrue(path.read_text().strip())
+                if anchor:
+                    self.assertIn(anchor, anchors(path))
+                if code and name != path.name:
+                    text = path.read_text()
+                    self.assertRegex(text, rf"def {re.escape(name)}\(" if name.startswith("test_") else rf"(?<!\w){re.escape(name)}(?!\w)")
+                    self.assertNotRegex(text, rf"@unittest\.skip.*\n\s*def {re.escape(name)}\(")
+        self.assertEqual(len(commits), 1)
 
-    def test_the_numbers_are_those_of_the_tables(self):
-        held = re.findall(r"^\| ([^|]+) \| \[`", TEXT, re.M)
-        questions = re.findall(r"^\d+\. \*\*.+\*\* \((.+)\)$", TEXT, re.M)
-        asked = [law for line in questions for law in names(line)]
-        apart = [law for line in re.findall(r"^\| [^|]+ \| ([^|`\[]+) \|$", TEXT.split("## Nothing to pass or fail")[1], re.M) if line != "Laws" and "---" not in line for law in names(line)]
+    def test_every_law_is_sorted_once_and_counted(self):
+        held = rows("Held")
+        for law, by, _ in held:
+            self.assertTrue(any(code for code, _, _ in LINK.findall(by)), law)
+        lines = [line for line in part("Questions for every change").splitlines() if re.match(r"\d", line)]
+        questions = [re.fullmatch(r"(\d+)\. \*\*.+\?\*\* \((.+)\)", line) for line in lines]
+        self.assertNotIn(None, questions)
+        self.assertEqual([int(one[1]) for one in questions], list(range(1, len(questions) + 1)))
+        asked = [law for one in questions for law in names(one[2])]
+        apart = [law for _, laws in rows("Nothing to pass or fail") for law in names(laws)]
+        other = re.findall(r"[^,()]+ \([^)]+\)", part("Other names").split(": ", 1)[1])
+        others = [law for one in other for law in re.split(r" and (?!leaky|coupling)", one.split(" (")[0].strip())]
+        laws = [law.lower() for law, *_ in held] + asked + apart
+        self.assertEqual(sorted({law for law in laws + [one.lower() for one in others] if (laws + [one.lower() for one in others]).count(law) > 1}), [])
+        total = len(laws) + len(others)
         said = [int(number) for number in re.findall(r"\d+", TEXT.split("\n\n")[1])]
-        total, *parts = said[:6]
-        self.assertEqual(parts[:1] + parts[1:4], [len(held), len(asked), len(questions), len(apart)])
-        self.assertEqual(total, len(held) + len(asked) + len(apart) + parts[4])
-        laws = [law.lower() for law in held + asked + apart]
-        self.assertEqual(sorted(law for law in set(laws) if laws.count(law) > 1), [])
+        self.assertEqual(said, [total, len(held), len(asked), len(questions), len(apart), len(others), total, len(questions)])
+        self.assertIn(f"sorts {total} laws of engineering by what can be done with them: {len(questions)} questions", (ROOT / "README.md").read_text())

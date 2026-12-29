@@ -42,8 +42,8 @@ counts, which need new rights to read.
 
 ## What a change is asked
 
-[LAWS.md](LAWS.md) sorts 164 laws of engineering by what can be done with them: the questions that a reviewer answers for every
-change, the laws that a test or the code holds, with where they do not hold, and those that no code can pass or fail.
+[LAWS.md](LAWS.md) sorts 164 laws of engineering by what can be done with them: 15 questions for the review of every change, the
+laws that a test or the code holds and how far, and those that no code can pass or fail.
 
 ## What lives where
 
