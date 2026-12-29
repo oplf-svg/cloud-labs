@@ -200,6 +200,10 @@ test("is part of the site that is published only with real rounds, and counts al
   expect(await page.locator("#arena-choose input").evaluateAll((all) => all.map((one) => (one as HTMLInputElement).value + ".json"))).toEqual(shown.length > 1 ? shown.map((attack) => newestOf(attack).name) : []);
   expect(await page.locator("#arena-choose label").allTextContents()).toEqual(shown.length > 1 ? shown.map((attack) => EN.attacks[attack].name) : []);
   await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${newestOf(shown[0]!).name}`);
+  // The headline of the table, in words of its own.
+  const ended = (result: string) => REAL.filter(({ file }) => file.verdict.result === result).length;
+  await expect(page.locator("main")).toContainText(`${REAL.length} rounds up to `);
+  await expect(page.locator("main")).toContainText(new RegExp(`The platform survived ${ended("survived")} times?\\. The attack won ${ended("won")} times?\\. Could not be judged: ${ended("unjudged")}\\.`));
   // The table and the list hold every round, also one that the attack won.
   const count = (attack: string, result?: string) => REAL.filter(({ file }) => file.verdict.attack === attack && (!result || file.verdict.result === result));
   expect(await page.locator("#arena-tally tbody tr").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent)))).toEqual(

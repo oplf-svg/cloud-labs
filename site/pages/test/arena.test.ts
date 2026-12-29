@@ -174,6 +174,7 @@ describe("the real rounds", () => {
   const folder = new URL("../../evidence/arena/", import.meta.url);
   const real = readdirSync(folder).filter((name) => name.endsWith(".json")).map((name) => ({ name, file: JSON.parse(readFileSync(new URL(name, folder), "utf8")) }));
   it("are drawn as the judge counted them, and hold nothing that is not public", () => {
+    expect(real.length).toBeGreaterThanOrEqual(25);
     for (const { name, file } of real) {
       expect(frame(roundOf(file)!, Infinity).down, name).toBe(file.verdict.down);
       expect(roundOf(file)!.attack, name).not.toBe("other");

@@ -22,8 +22,7 @@ const rows = tally(RECORDINGS);
 const sum = (key: "played" | "survived" | "won" | "unjudged") => rows.reduce((all, row) => all + row[key], 0);
 const { events } = view(first.round, Infinity, words).frame;
 const CODE = "https://github.com/oplf-svg/cloud-labs/blob/main/arena";
-// The page needs neither the fingerprints nor who started it. They are in the file.
-const { fingerprints: _, by: __, ...data } = first.file as Record<string, unknown>;
+const data = first.file;
 ---
 
 <Page lang={lang} path="/arena/" title={words.name} description={`${words.title} ${words.lead}`}>
@@ -92,6 +91,8 @@ const { fingerprints: _, by: __, ...data } = first.file as Record<string, unknow
   .choose legend { padding: 0 0 0.5rem; font-weight: 600; }
   .choose label { position: relative; display: inline-flex; align-items: center; min-height: 2.75rem; padding-inline: 0.9rem; border: 1px solid var(--ink); border-radius: 3px; background: var(--panel); color: var(--ink); cursor: pointer; }
   .choose label:has(:checked) { background: var(--ink); color: var(--paper); }
+  /* Where the system chooses the colours, black on white and white on black look the same. */
+  @media (forced-colors: active) { .choose label:has(:checked) { outline: 3px solid Highlight; outline-offset: -5px; } }
   .choose label:has(:focus-visible) { outline: 3px solid var(--pen-blue); outline-offset: 2px; }
   .choose input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .when { padding-block: 0.5rem 0.75rem; color: var(--ink-2); }
