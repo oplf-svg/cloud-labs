@@ -1,7 +1,8 @@
-"""As arena/parts/wrong.py, for the package finder and the fixed rules: makes one mistake after the other in a copy, and the tests have to
-notice each."""
+"""As arena/parts/wrong.py, for everything that decides about a package update: makes one mistake after the other in a copy, and the tests
+have to notice each."""
 
 import concurrent.futures
+import os
 import pathlib
 import shutil
 import subprocess
@@ -10,8 +11,11 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 RULES, FIND, APPLY = "package_rules.py", "packages_find.py", "packages_apply.py"
+TRY, COMPARE = "packages_try.py", "packages_compare.py"
 TESTS = ("test_package_rules", "test_packages_find", "test_packages_apply")
-NEEDED = (RULES, FIND, APPLY, "package_rules_real.json", *(f"{name}.py" for name in TESTS))
+# The build and the comparison have tests of their own.
+BUILDS = ("test_packages_try",)
+NEEDED = (RULES, FIND, APPLY, TRY, COMPARE, "package_rules_real.json", *(f"{name}.py" for name in TESTS + BUILDS))
 WRONG = {
     # What cannot be read.
     "a version may go on after three numbers": (RULES, "match = VERSION.fullmatch(str(version))", "match = VERSION.match(str(version))"),
@@ -135,14 +139,67 @@ WRONG = {
             path.write_text(text, encoding="utf-8")
         raise
 """),
+    # Two builds are the same only if every byte is.
+    "a different byte is no difference": (COMPARE, " or one[name] != other[name])", ")"),
+    "a new file is no difference": (COMPARE, "for name in set(one) | set(other) if", "for name in set(one) if"),
+    "a lost file is no difference": (COMPARE, "for name in set(one) | set(other) if", "for name in set(other) if"),
+    "only sizes are compared": (COMPARE, "one[name] != other[name]", "len(one[name] or b\"\") != len(other[name] or b\"\")"),
+    "differences end well": (COMPARE, "return 1 if found else 0", "return 0"),
+    "folders are not compared": (COMPARE, "                found[name + \"/\"] = None\n", ""),
+    "a link is left out": (COMPARE, "                raise Unsure(\"Something in a folder is neither a file nor a folder.\")", "                pass"),
+    "a folder that is a link is read": (COMPARE, "    if os.path.islink(folder):\n", "    if False:\n"),
+    "anything is a whole site": (COMPARE, "    if not all(found.get(name) for name in HAS_TO):\n", "    if False:\n"),
+    "one page makes a site": (COMPARE, "HAS_TO = (\"index.html\", \"es/index.html\", \"fr/index.html\")", "HAS_TO = (\"index.html\",)"),
+    "a folder is compared with itself": (COMPARE, "        if os.path.samefile(first, second):\n", "        if False:\n"),
+    "not being sure is a yes": (COMPARE, "        say(f\"Could not tell: {problem}\")\n        return 2", "        say(f\"Could not tell: {problem}\")\n        return 0"),
+    "not being able to read is a yes": (COMPARE, "        say(f\"Could not tell: {type(problem).__name__}.\")\n        return 2", "        say(f\"Could not tell: {type(problem).__name__}.\")\n        return 0"),
+    "a name gives the log an order": (COMPARE, "{name if PLAIN.fullmatch(name) else 'a file with an unusual name'}", "{name}"),
+    # The builds.
+    "a no of the rules is built all the same": (TRY, "                if no:\n                    return no\n", ""),
+    "the changed files are kept after a no": (TRY, "            if not differ and not twice:\n", "            if not twice:\n"),
+    "a difference ends well": (TRY, "            return differ\n", "            return 0\n"),
+    "the same folder is built twice": (TRY, "for repo in (one, other)]", "for repo in (one, one)]"),
+    "not being told is a yes": (TRY, "        say(f\"Could not tell: {problem}\")\n    except", "        say(f\"Could not tell: {problem}\")\n        return 0\n    except"),
+    "a failure is a yes": (TRY, "        say(f\"Could not tell: {type(problem).__name__}.\")\n    return 2", "        say(f\"Could not tell: {type(problem).__name__}.\")\n    return 0"),
+    "a build shows what lies elsewhere": (TRY, " or built.resolve() != repo.resolve() / \"site/pages/dist\":", ":"),
+    "packages run their scripts while the network is there": (TRY, "CI = [\"npm\", \"ci\", \"--ignore-scripts\", ", "CI = [\"npm\", \"ci\", "),
+    "the build has a network": (TRY, "inside(repo, BUILD, network=False)", "inside(repo, BUILD, network=True)"),
+    "no network is asked for and one is given": (TRY, "\"bridge\" if network else \"none\"", "\"bridge\""),
+    "the build does not look for a way out": (TRY, "'test \"$(ls /sys/class/net)\" = lo && exec npm run build'", "'exec npm run build'"),
+    "the container keeps its rights": (TRY, "\"--cap-drop\", \"ALL\", ", ""),
+    "the container may gain rights": (TRY, "\"--security-opt\", \"no-new-privileges\",", ""),
+    "the container may write anywhere": (TRY, "\"--read-only\", ", ""),
+    "the container gets the keys of the machine": (TRY, "\"--env\", \"CI=true\",", "\"--env\", \"CI=true\", \"--env\", \"GITHUB_TOKEN\","),
+    "the container gets another folder": (TRY, "\"--workdir\", \"/work/site\",", "\"--workdir\", \"/work/site\", \"--volume\", \"/:/host\","),
+    "a container has no end": (TRY, "timeout=MINUTES * 60)", "timeout=None)"),
+    "a container that hangs stays": (TRY, "        run([\"docker\", \"kill\", name],", "        run([\"docker\", \"ps\"],"),
+    "a command that failed is well": (TRY, "    if done.returncode:\n", "    if False:\n"),
+    "the image may change under its name": (TRY, "bookworm-slim@sha256:b506e7321f176aae77317f99d67a24b272c1f09f1d10f1761f2773447d8da26c", "bookworm-slim"),
+    "what is not committed is built": (TRY, "[\"git\", \"archive\", \"HEAD\"]", "[\"tar\", \"-c\", \".\"]"),
+    "a copy that failed is used": (TRY, "    if archive.wait() or unpacked.returncode:\n", "    if False:\n"),
 }
 
 
+def repository(folder):
+    """The smallest repository that the tests of the copy need: one commit, and nothing of this machine's settings."""
+    (folder / "site").mkdir()
+    (folder / "site/package-lock.json").write_text("{}")
+    shutil.copy(HERE.parents[1] / ".node-version", folder)
+    env = {"PATH": os.environ["PATH"], "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1"}
+    for words in (["init", "-q"], ["add", "site"], ["-c", "user.name=none", "-c", "user.email=none@invalid", "commit", "-qm", "one"]):
+        subprocess.run(["git", *words], cwd=folder, env=env, check=True)
+
+
 def noticed(what):
+    tests = TESTS + BUILDS if what is None else BUILDS if WRONG[what][0] in (TRY, COMPARE) else TESTS
     with tempfile.TemporaryDirectory() as folder:
-        copy = pathlib.Path(folder)
+        top = pathlib.Path(folder).resolve()
+        copy = top / ".github/scripts"
+        copy.mkdir(parents=True)
         for name in NEEDED:
             shutil.copy(HERE / name, copy / name)
+        if BUILDS[0] in tests:
+            repository(top)
         if what:
             file, old, new = WRONG[what]
             text = (copy / file).read_text(encoding="utf-8")
@@ -155,7 +212,7 @@ def noticed(what):
             except SyntaxError:
                 return f"{what}: the mistake is not Python"
             (copy / file).write_text(changed, encoding="utf-8")
-        run = subprocess.run([sys.executable, "-B", "-m", "unittest", "--failfast", *TESTS], cwd=copy, capture_output=True, text=True, timeout=300)
+        run = subprocess.run([sys.executable, "-B", "-m", "unittest", "--failfast", *tests], cwd=copy, capture_output=True, text=True, timeout=300)
     if what is None:
         return None if run.returncode == 0 else f"the tests are red without any mistake:\n{run.stderr[-3000:]}"
     return f"{what}: nobody noticed" if run.returncode == 0 else None
