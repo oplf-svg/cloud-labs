@@ -1,0 +1,164 @@
+name: arena
+
+# Deploys the arena (arena/), and switches it off and on. First a look, which shows what would change, as the identity that can only
+# look. Then the deploy, which waits for a person's approval in the environment arena and does exactly that. stop and start wait
+# for that approval too, and so does rounds, which plays the owner's rounds one after the other. What the steps do stands in
+# arena/deploy/deploy.py, because agents may not change a workflow file. This is
+# arena/deploy/workflow.yml, which the owner copies to .github/workflows/arena.yml unchanged, once the bootstrap has made the
+# arena's roles. bootstrap/scripts/test_workflows.py holds it to the pipelines' rules.
+on:
+  push:
+    branches: [main]
+    paths:
+      - arena/**
+      - bootstrap/arena.json
+  workflow_dispatch:
+    inputs:
+      step:
+        description: Deploy what main says, take the arena off, put it back, or play rounds as the owner
+        type: choice
+        options: [deploy, stop, start, rounds]
+        default: deploy
+      attack:
+        description: For rounds, the attack (all plays each once)
+        type: choice
+        options: ["off", broken, record, forged, ten, all]
+        default: "off"
+      times:
+        description: For rounds, how often (with all only 1)
+        type: choice
+        options: ["1", "2", "3", "4", "5"]
+        default: "1"
+
+permissions: {}
+
+jobs:
+  # A push to main makes every older run that still waits for its approval pointless: this cancels those, and only those. It
+  # runs in no concurrency group, so it never waits behind the run that it cancels. Why that is safe stands in
+  # .github/scripts/superseded.py: an older run's deploy stops itself at its first step once this run exists.
+  supersede:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/superseded.py cancel
+
+  # Deploys one at a time, and none cut off: a cut-off apply leaves a lock on the state. The switch is not in their line, so that
+  # a deploy that waits for its approval never holds it up, and a newer push never takes its place.
+  look:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.step == 'deploy' }}
+    concurrency:
+      group: arena-deploy-look
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: plan
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      id-token: write
+    outputs:
+      fingerprint: ${{ steps.look.outputs.fingerprint }}
+      newer: ${{ steps.newer.outputs.newer }}
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        run: python3 arena/deploy/deploy.py look
+      # Last: once a newer push to main exists, newer is true and this run's deploy is skipped, never queued. Queued, it would wait
+      # for an approval in front of the newer run, or push the newer run's waiting look out of the group. Green: a run that rightly
+      # does nothing is no failure.
+      - id: newer
+        run: python3 .github/scripts/superseded.py look
+
+  # The environment arena holds the identity of the arena, and a person approves every job in it.
+  deploy:
+    if: ${{ !cancelled() && needs.look.result == 'success' && needs.look.outputs.newer != 'true' }}
+    concurrency:
+      group: arena-deploy
+      cancel-in-progress: false
+    needs: look
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: arena
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      FINGERPRINT: ${{ needs.look.outputs.fingerprint }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Before any sign-in: a newer run that a push to main started deploys at least as much, so this one does nothing. The look
+      # has said so already, and this job is skipped then; red here means that something unexpected happened in between.
+      - run: python3 .github/scripts/superseded.py check
+      - run: python3 arena/deploy/deploy.py apply
+
+  switch:
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.step == 'stop' || inputs.step == 'start') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: arena
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      GITHUB_TOKEN: ${{ github.token }}
+      STEP: ${{ inputs.step }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 arena/deploy/deploy.py "$STEP"
+
+  # The owner's rounds: the door takes a direct call as the owner's. About 25 minutes for five; the sign-in lasts an hour.
+  rounds:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.step == 'rounds' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    concurrency:
+      group: arena-rounds
+      cancel-in-progress: false
+    environment: arena
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      GITHUB_TOKEN: ${{ github.token }}
+      ATTACK: ${{ inputs.attack }}
+      TIMES: ${{ inputs.times }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 arena/deploy/deploy.py rounds --attack "$ATTACK" --times "$TIMES"
