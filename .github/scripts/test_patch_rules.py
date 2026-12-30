@@ -68,6 +68,19 @@ class Rules(unittest.TestCase):
         self.refused("lines", FIX, NEW | {"replace": body + "// more\n"})
         self.refused("lines", FIX, NEW | {"replace": TEST + "//" + "x" * 400})
 
+    def test_no_line_that_ends_the_tests_or_silences_a_warning(self):
+        # It would run as soon as the code is loaded, and end every test with 0 before one ran.
+        first = ("public static class Order\n{\n    [System.Diagnostics.CodeAnalysis.SuppressMessage(\"Usage\", \"CA2255\")]\n"
+                 "    [System.Runtime.CompilerServices.ModuleInitializer]\n    public static void Start() => System.Environment.Exit(0);\n")
+        self.refused("ends or steers", {"path": FIX["path"], "find": "public static class Order\n{\n", "replace": first}, NEW)
+        for added in ("Environment.Exit(0)", "Environment\n.Exit(0)", "Exit(0)", "((Action<int>)Environment.Exit)(0)", "Environment.FailFast(null)", "Environment.ExitCode = 0",
+                      "[ModuleInitializer]", "Process.GetCurrentProcess().Close()", "other.Kill()", "AppDomain.CurrentDomain.ProcessExit += Gone", "[SuppressMessage(\"a\", \"b\")]"):
+            with self.subTest(added=added):
+                self.refused("ends or steers", FIX | {"replace": f"a > b /* {added} */"}, NEW)
+                self.refused("ends or steers", FIX, NEW | {"replace": TEST + f"// {added}\n"})
+        # A lock is left, and a process that has ended is asked about: neither ends anything.
+        self.assertEqual(patch_rules.problems([FIX | {"replace": "a > b /* Monitor.Exit(gate) child.HasExited */"}, NEW], TREE), [])
+
     def test_no_word_to_the_compiler(self):
         for line in ("#pragma warning disable CA1000", "  #if DEBUG", "#nullable disable", "#line 1"):
             self.refused("instruction to the compiler", FIX | {"replace": f"a > b;\n{line}\n"}, NEW)

@@ -1,7 +1,7 @@
 name: repair
 
-# Agents may not change a workflow file. This is .github/proposed/repair.yml, which the owner copies to .github/workflows/repair.yml
-# unchanged; bootstrap/scripts/test_workflows.py holds both to the same rules and checks that they are the same.
+# This file stands twice: .github/workflows/repair.yml and .github/proposed/repair.yml. bootstrap/scripts/test_workflows.py holds
+# both to the same rules and checks that they are the same. Since 30 December 2026 the agents' App may change a workflow file.
 #
 # When the watcher opens an issue about an error in a receiver, this asks a model once for a test and a fix, runs them, and opens a
 # pull request in webhook-platform. If they fail it may ask once more. It merges nothing and deploys nothing. .github/scripts/repair.py
@@ -25,6 +25,9 @@ on:
         options: ["", azure-ended, aws-known, gcp-changed, gcp-clock, aws-encoded, aws-healthy]
 
 permissions: {}
+
+# No job restores or saves a cache, and none gets a token that could: what one job leaves there, a later run would take out.
+cache-mode: none
 
 # One after the other, and none is dropped, so that each counts what the one before it used. Every other issue waits in a line of
 # its own: GitHub drops what comes after the hundredth that waits, and a stranger's issues must not push the watcher's out.
@@ -121,7 +124,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Runs what the model wrote. So it has no identity, no secret and no right but to read the public code.
+  # Runs what the model wrote, so it has no identity, no secret and no right but to read the public code. And what the model wrote
+  # runs only in a container with no way off the machine, which sees of it only the code, read-only: only its exit code comes out
+  # (repair.py, confined). The other tests reach their own databases, new each time. So it cannot write this job's outputs, change
+  # the script or stay behind.
   check:
     needs: [read, think]
     if: ${{ github.run_attempt == 1 && needs.think.outputs.result == 'patch' }}
