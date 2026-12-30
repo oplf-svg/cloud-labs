@@ -16,6 +16,10 @@ NAMES = ("ARENA_ROUNDS", "ARENA_RECORDS", "ARENA_COPY", "ARENA_TARGET", "ARENA_A
 TRY = 90  # Seconds, from the start of the reset. AWS takes a few to follow.
 
 
+class Stuck(Exception):
+    """Nobody can start a round until a later try goes well. AWS counts it as an error of this function, and two in half an hour mail (stop.tf)."""
+
+
 def empty(world, table):
     for item in common.all_of(world.dynamo.scan, TableName=table):
         world.dynamo.delete_item(TableName=table, Key={"pk": item["pk"]})
@@ -100,3 +104,5 @@ def handler(event, _context=None, world=None, given=None):
             well = False
     rounds.finish(round_, lease, well, world.now())
     common.say("info" if well else "error", json.dumps({"round": round_, "well": well}))
+    if not well:
+        raise Stuck(round_)  # Last: everything is written down by now, and AWS does not repeat a call of this one.

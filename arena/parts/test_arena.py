@@ -2,6 +2,8 @@
 healer, or the healer proves nothing."""
 
 import json
+import pathlib
+import re
 import unittest
 
 import common
@@ -12,6 +14,8 @@ import play
 import reset
 from rounds import FREE, JUDGING, RESETTING, RUNNING, STARTING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
 from stand_in import GIVEN, Refused, World
+
+STOP = (pathlib.Path(__file__).resolve().parent.parent / "infra" / "stop.tf").read_text()
 
 
 class Case(unittest.TestCase):
@@ -447,6 +451,99 @@ class WhenAPartDies(Case):
         world.sleep(300)
         world.clock()
         self.assertEqual(self.now(world)["state"], FREE)
+
+    def test_while_it_stays_stuck_the_alarm_stays_on(self):
+        """The alarm arena-stuck, looked at each minute as AWS does: more than one error among the calls that began in its window. AWS
+        knows of an error only once the call has ended, and up to two minutes later. An alarm that went off and on would mail each time."""
+        window = int(re.search(r'"arena-stuck".*?period += ([0-9]+)', STOP, re.S)[1])
+        slow, quick = lambda world: lambda *_, wait=2, **__: world.sleep(wait) or (0, b""), lambda world: lambda *_, **__: (503, b"")
+        for how in (slow, quick):
+            for late in (0, 120):
+                with self.subTest(how=how, late=late):
+                    world = self.world()
+                    ask, world.ask = world.ask, how(world)
+                    world.start("off")
+                    world.run()
+                    while len(world.errors) < 12:
+                        world.sleep(60)
+                        world.clock()
+                        self.assertEqual(self.now(world)["state"], STUCK)
+
+                    def on(moment):
+                        return sum(began > moment - window and ended + late <= moment for began, ended in world.errors) > 1
+                    first, second, last = world.errors[0][1], world.errors[1][1] + late, world.errors[-1][1]
+                    self.assertFalse(any(on(moment) for moment in range(int(first), int(second), 60)))
+                    self.assertLess(second - first, 720)
+                    self.assertTrue(all(on(moment) for moment in range(int(second) + 1, int(last), 60)))
+                    world.ask = ask
+                    for _ in range(20):
+                        world.sleep(60)
+                        world.clock()
+                    self.assertEqual((len(world.errors), self.now(world)["state"]), (12, FREE))
+
+    def test_after_a_long_hold_a_stuck_arena_turns_the_alarm_on_anew(self):
+        """So it mails a second time, and the README says so."""
+        window = int(re.search(r'"arena-stuck".*?period += ([0-9]+)', STOP, re.S)[1])
+        world = self.world()
+        world.ask = lambda *_, **__: (503, b"")
+        world.start("off")
+        world.run()
+
+        def minutes(many):
+            for _ in range(many):
+                world.sleep(60)
+                world.clock()
+
+        def on():
+            return sum(began > world.time - window for began, _ended in world.errors) > 1
+        minutes(20)
+        self.assertTrue(on())
+        world.dynamo.tables["arena-rounds"]["now", "now"].update(common.packed({"state": STUCK, "lease": int(world.now()) + 40 * 60}))
+        minutes(39)
+        self.assertFalse(on())
+        minutes(20)
+        self.assertTrue(on())
+
+    def test_a_reset_that_dies_is_tried_again_well_within_the_window(self):
+        """AWS counts a timeout as an error, at the second when the call began. So two deaths have to begin close together."""
+        window = int(re.search(r'"arena-stuck".*?period += ([0-9]+)', STOP, re.S)[1])
+        world, began = self.world(), []
+
+        class Died(BaseException):
+            pass
+
+        def die(*_, **__):
+            raise Died
+        world.clock()
+        world.ask = die
+        world.dynamo.tables["arena-rounds"]["now", "now"].update(common.packed({"state": STUCK, "lease": 0}))
+        for _ in range(20):
+            world.sleep(60)
+            moment = world.time
+            try:
+                world.clock()
+            except Died:
+                began.append(moment)
+                self.assertEqual(self.now(world)["state"], RESETTING)
+        self.assertGreater(len(began), 2)
+        self.assertTrue(all(after - before < window / 2 for before, after in zip(began, began[1:])), began)
+
+    def test_one_failure_that_the_next_try_repairs_and_a_held_arena_are_no_second_error(self):
+        world = self.world()
+        ask, world.ask = world.ask, lambda *_, **__: (503, b"")
+        world.start("off")
+        world.run()
+        world.ask = ask
+        for _ in range(15):
+            world.sleep(60)
+            world.clock()
+        self.assertEqual((len(world.errors), self.now(world)["state"]), (1, FREE))
+        # As a deploy holds it.
+        world.dynamo.tables["arena-rounds"]["now", "now"].update(common.packed({"state": STUCK, "lease": int(world.now()) + 3000}))
+        for _ in range(40):
+            world.sleep(60)
+            world.clock()
+        self.assertEqual((len(world.errors), self.now(world)["state"]), (1, STUCK))
 
     def test_a_record_that_somebody_still_writes_keeps_it_closed(self):
         world = self.world()

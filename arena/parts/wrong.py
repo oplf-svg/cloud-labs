@@ -95,6 +95,8 @@ WRONG = {
     "a reset without a verdict": ("reset.py", " or rounds.verdict(round_) is None", ""),
     "the copy is not emptied": ("reset.py", 'tables = given["ARENA_RECORDS"], given["ARENA_COPY"]', 'tables = given["ARENA_RECORDS"],'),
     "the pointer stays where it is": ("reset.py", '    functions.update_alias(FunctionName=target, Name=given["ARENA_ALIAS"], FunctionVersion=given["ARENA_GOOD"])\n', ""),
+    "a try that went wrong is no error": ("reset.py", "        raise Stuck(round_)", "        pass"),
+    "every reset is an error": ("reset.py", "    if not well:\n        raise", "    if True:\n        raise"),
     "the number of copies stays": ("reset.py", '    functions.put_function_concurrency(FunctionName=target, ReservedConcurrentExecutions=int(given["ARENA_COPIES"]))\n', ""),
     "somebody who still writes is overlooked": ("reset.py", "    return well and not any(", "    return well or not any("),
     "a loss is not tried again": ("reset.py", '        rounds.first_loss(now["attack"], given["ARENA_IMAGE"])\n', "        pass\n"),
@@ -116,6 +118,9 @@ def noticed(what):
     with tempfile.TemporaryDirectory() as folder:
         copy = pathlib.Path(folder) / "parts"
         shutil.copytree(HERE, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        # What test_arena.py reads from beside the parts.
+        (copy.parent / "infra").mkdir()
+        shutil.copy(HERE.parent / "infra" / "stop.tf", copy.parent / "infra")
         text = (copy / file).read_text()
         if what:
             if text.count(old) != 1:

@@ -22,7 +22,7 @@ messages. That is not judged ("crowded"), and it must not hide a loss: every ref
 AWS's own 429 with every copy switched on and the good version in place, and nothing that was taken may be missing or wrong. Copies that
 hang also lead to 429s, but then many requests get no answer at all; one or two of those are let pass, three are a loss. So a flood can
 keep a round from being judged. What is not measured yet: if AWS needs more than ten seconds until copies that were given back answer, a
-healer that is just too late could look crowded. The first rounds on AWS will show how long that takes.
+healer that is just too late could look crowded. How long AWS takes there at most is not settled yet.
 
 **Who may do what, and when.** A round is starting, running, judging, resetting. Each part takes it from the one before with one conditional
 write, for a fixed time, and AWS ends the part before that time is over. So a part that AWS starts twice, or late, does nothing. The result
@@ -55,6 +55,12 @@ again, and so it does if an apply fails while a part is off. `start` watches for
 a stopped arena on watches in the same way, because Terraform may have written over such a stop. If it fails, the arena goes back to off. While a part is off and the reset is on,
 the arena is never given back to the reset: it stays held, for an hour at most, and the run says to stop it again.
 
+**An arena that stays stuck** sends a mail. After each round the reset puts everything back and tries it. If that goes wrong nobody can
+start a round, and it tries again, five to eight minutes later. The second failure within half an hour mails, once for as long as it
+goes on failing. If a deploy holds a stuck arena for so long that those failures are over half an hour old, and it is still stuck
+afterwards, it mails again. Nothing mails if the reset or a round is never started, while a deploy that died still holds the arena, for
+an hour at most, or if the door is broken, so that nobody can ask for a round.
+
 **The owner's rounds** are the step `rounds`: one attack up to five times, or all five once. While `on` is false nobody else plays, and
 the owner has the visitors' 20 of the day as well as the own 5.
 
@@ -62,14 +68,15 @@ the owner has the visitors' 20 of the day as well as the own 5.
 
 | | A month |
 |---|---|
-| Expected, at 25 rounds a day | about 3.50 USD |
-| Ceiling: the door (100,000 calls a day) and the receiver (60,000) both just under their limits every single day | about 7.80 USD |
+| Expected, at 25 rounds a day | about 3.60 USD |
+| Ceiling: the door (100,000 calls a day) and the receiver (60,000) both just under their limits every single day | about 7.90 USD |
 
 The limits are not set lower, because they would switch the arena off on the very day that people come.
 
-**Still to come,** before visitors may start: real rounds on AWS, every attack ten times. The page that shows a round is ready
-([site/pages/src/arena](../site/pages/src/arena)), but the site has it only once a real round is in
-[site/evidence/arena](../site/evidence/arena). Its tests use rounds that [made_up.py](parts/made_up.py) plays with the real parts.
+**Before visitors may start,** every attack had to be played ten times on AWS. That was done by 30 December 2026: 50 rounds, all
+survived. What is left is the owner's yes. [site/evidence/arena](../site/evidence/arena) holds one file a round, with every round up to
+its newest one; rounds played later may not be there yet. The site's page ([site/pages/src/arena](../site/pages/src/arena)) counts all of those and plays the newest of each
+attack. Its tests use rounds that [made_up.py](parts/made_up.py) plays with the real parts.
 
 The tests: `bash checks.sh`. In CI the rules of the table also run against DynamoDB's own local version, and [wrong.py](parts/wrong.py) makes
 one mistake after the other in a copy, each of which the tests have to notice.

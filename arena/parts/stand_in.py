@@ -149,6 +149,7 @@ class World:
         self.copies, self.pointer, self.told = COPIES, "7", []
         self.really = (COPIES, "7")
         self.started, self.files, self.questions, self.warm = [], {}, 0, set()
+        self.errors = []  # When each call of the reset began and ended that ended in an error.
         self.dead, self.moments = set(), 0
         self.lands = True
         self.crowd = range(0)  # The seconds in which somebody else keeps every copy busy.
@@ -288,10 +289,21 @@ class World:
         while self.started:
             function, message = self.started.pop(0)
             if function not in self.dead:
-                {"arena-round": play, "arena-judge": judge, "arena-reset": reset}[function].handler(message, None, self, self.given)
+                if function == "arena-reset":
+                    self.reset(message)
+                else:
+                    {"arena-round": play, "arena-judge": judge}[function].handler(message, None, self, self.given)
+
+    def reset(self, message):
+        """As AWS does it: an error is counted, at the second when the call began, and nothing else happens."""
+        began = self.time
+        try:
+            reset.handler(message, None, self, self.given)
+        except reset.Stuck:
+            self.errors.append((began, self.time))
 
     def clock(self):
-        reset.handler({}, None, self, self.given)
+        self.reset({})
         self.run()
 
     def door(self, method, path, body=None, origin="https://aws.example.org"):

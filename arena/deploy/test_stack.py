@@ -63,6 +63,14 @@ class Stack(unittest.TestCase):
         self.assertIn('role_arn = "${local.role}start-stop"', target)
         self.assertIn('input    = jsonencode({ AutomationAssumeRole = ["${local.role}stop"] })', target)
 
+    def test_a_stuck_arena_mails_and_stops_nothing(self):
+        stuck = block(STOP, 'resource "aws_cloudwatch_metric_alarm" "stuck"')
+        for line in (r'metric_name += "Errors"', r'dimensions += \{ FunctionName = "arena-reset" \}', r'statistic += "Sum"', r"period += 1800", r"evaluation_periods += 1", r"threshold += 1",
+                     r'comparison_operator += "GreaterThanThreshold"', r'treat_missing_data += "notBreaching"', r"alarm_actions += \[local.mail\]"):
+            self.assertRegex(stuck, rf"(?m)^ +{line}$")
+        # The rule that starts the stop listens to the alarms of too many calls only.
+        self.assertIn("[for alarm in aws_cloudwatch_metric_alarm.requests : alarm.arn]", block(STOP, 'resource "aws_cloudwatch_event_rule" "stop"'))
+
     def test_each_timeout_is_its_lease_minus_ten_seconds(self):
         leases = {"round": common.ROUND_LEASE, "judge": common.JUDGE_LEASE, "reset": common.RESET_LEASE}
         self.assertEqual({name: numbers(name)["timeout"] for name in leases}, {name: lease - 10 for name, lease in leases.items()})
