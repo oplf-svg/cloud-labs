@@ -1,4 +1,7 @@
 name: live
+# The step of a run that a person started stands in its title, so that live-restart can tell a stop by hand from the other
+# steps. Empty for the other runs: they keep GitHub's own title.
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('live step {0}', inputs.step) || '' }}
 
 # Deploys the live feed (live/) to Azure, and switches it off and on. First a look, which shows what would change, as the
 # identity that can only look. Then the deploy, which does exactly that. Since 30 December 2026 nobody approves it: it starts by
