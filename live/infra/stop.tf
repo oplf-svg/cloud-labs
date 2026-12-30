@@ -2,8 +2,9 @@
 # stop_after_requests_in_5_minutes or stop_after_requests_in_a_day (live.json) takes the API off the internet within minutes
 # or within the hour, without a person: an alert calls
 # a Logic App, which acts as id-live-stop (made by the bootstrap, it may only read and change the container apps of this group)
-# and makes the app's ingress internal and lets it scale to 0, the worker with it. The owners of the subscription get a mail. On again only by the
-# workflow live, started by hand: step "start" or "deploy".
+# and makes the app's ingress internal and lets it scale to 0, the worker with it. The owners of the subscription get a mail. On again by the
+# workflow live, started by hand (step "start" or "deploy"), or, while the variable RESTART is on, by itself once it is quiet
+# (the workflow live-restart).
 
 locals {
   # The same change as `deploy.py stop` makes. A request merges it into what is there.

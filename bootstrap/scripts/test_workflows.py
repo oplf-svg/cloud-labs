@@ -26,6 +26,7 @@ ENVIRONMENTS |= SITE
 PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT / "live-aws/deploy/workflow.yml", "live-gcp.yml": ROOT / "live-gcp/deploy/workflow.yml",
             # Brings a receiver back after the automatic stop for its cost, in the environment of its deploy.
             "live-aws-restart.yml": ROOT / "live-aws/deploy/restart-workflow.yml",
+            "live-restart.yml": ROOT / "live/deploy/restart-workflow.yml",
             # The domain's zone on Cloudflare (dns/), whose identity is the bootstrap's dns.json.
             "dns.yml": ROOT / "dns/deploy/workflow.yml",
             # The arena, the small copy of the platform that visitors may take down.
@@ -140,7 +141,7 @@ def resend(file):
 
 # After the automatic stop for its cost (bootstrap/scripts/after_stop.py): the workflow of each cloud that brings its receiver
 # back, and the deploy workflow that it must leave alone.
-RESTARTS = {"live-aws-restart.yml": "live-aws.yml"}
+RESTARTS = {"live-aws-restart.yml": "live-aws.yml", "live-restart.yml": "live.yml"}
 
 
 def block(text):
@@ -166,7 +167,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"arena.yml", "ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-aws-restart.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "repair.yml", "sign-in.yml", "site.yml", "watch.yml"})
+        self.assertEqual(set(self.texts), {"arena.yml", "ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-aws-restart.yml", "live-gcp.yml", "live-restart.yml", "nightly-destroy.yml", "probe.yml", "repair.yml", "sign-in.yml", "site.yml", "watch.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -257,7 +258,8 @@ class Workflows(unittest.TestCase):
         domain = ['- cron: "11 8 * * *"']
         watch = ['- cron: "47 8 * * *"', '- cron: "47 20 * * *"']
         expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp, "import.yml": weekly, "dns.yml": domain, "watch.yml": watch,
-                    "live-aws-restart.yml": ['- cron: "37 */4 * * *"']}
+                    "live-aws-restart.yml": ['- cron: "37 */4 * * *"'],
+                    "live-restart.yml": ['- cron: "17 */4 * * *"']}
         self.assertEqual(starts, dict.fromkeys(self.workflows, never) | expected)
 
     def test_the_rules_are_looked_at_without_an_identity(self):
@@ -444,7 +446,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"arena.yml": live | {"rounds"}, "ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-aws-restart.yml": {"restart"}, "live-gcp.yml": live, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"arena.yml": live | {"rounds"}, "ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-aws-restart.yml": {"restart"}, "live-gcp.yml": live, "live-restart.yml": {"restart"}, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 

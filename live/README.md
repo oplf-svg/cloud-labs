@@ -54,7 +54,7 @@ Azure bills each request that reaches a container app, also with one replica, an
    group, nothing else). It makes the API's ingress internal and
    lets the API scale to 0. The owners of the subscription get a mail. The Logic App does nothing when the alert says it is over.
 2. **By hand:** the workflow `live`, step `stop`: the same. It asks for no approval. Whoever has write access to the repo can start it.
-3. **On again:** the workflow `live`, step `start`, or step `deploy`, started by hand by whoever has write access. A merge does
+3. **On again by hand:** the workflow `live`, step `start`, or step `deploy`, started by hand by whoever has write access. A merge does
    not switch it on: a deploy that a push started stops, red, when the receiver is off and `live.json` says on. The look names what a
    deploy changes, path by path: `body.properties.configuration.ingress.external` means that it turns the API on again.
    Both refuse to switch it on, and change nothing, while the last five minutes or the last day hold more requests than
@@ -73,7 +73,30 @@ Azure bills each request that reaches a container app, also with one replica, an
    - Last resort, with `live.json` on true, in the portal: give `ca-live` ingress from anywhere and a minimum of one replica,
      then run `live`, step `start`, which skips the check when the receiver is fully on. The automatic stop may not work while that alert is stuck: watch the
      requests until it reads `Healthy`.
-4. **A stop that failed is not silent.** The mail of step 1 says only that the stop was started. If `logic-live-stop` runs and
+4. **On again by itself,** only while the variable `RESTART` is exactly `on`: the workflow `live-restart` looks every four
+   hours ([deploy/restart.py](deploy/restart.py), [after_stop.py](../bootstrap/scripts/after_stop.py)) and does what `start`
+   does: on, the database's firewall put right, then it asks as a stranger. It does so only if all of this holds:
+   - `live.json` says `on`, the API is off the internet and may scale to 0, and Azure does not show the app as stopped.
+   - **The stop was for the cost.** The newest version without a replica was made while a run of `logic-live-stop` switched the
+     API off, and shortly before that run the requests were above a limit of `live.json`. Azure keeps runs for 90 days.
+   - **Nobody stopped it by hand since those requests began:** no run of the step `stop`. A run that a person started counts
+     as one unless its title says `step deploy` or `step start`. And the last change of the app is the stop's own identity's:
+     after a change by anyone else, in the portal too, it stays off. **One case cannot be seen: ingress changed by hand in the
+     portal in the minutes before the automatic stop. Who wants the receiver to stay off uses the workflow's step `stop`, or
+     sets `RESTART` to `off`.**
+   - It is quiet, as for `start`: the requests of the last five minutes and of the last day are within the limits, and both
+     alerts read `Healthy`. A fired alert can take hours; until then the runs wait.
+   - No deploy or switch of the workflow `live` is at work or queued.
+   - No run of the last 24 hours began to switch it on, also one that broke off.
+   - No release was undone that `main` still names.
+
+   The alerts, their action group and `logic-live-stop` have to be switched on and as `live.json` says, before it switches on
+   and again after. A stop that arrives while it switches wins: it is off again. It is also off again, and the run red, if the
+   automatic stop is then not as it should be. A run that only waits, or leaves it off, is green and says why in one line.
+   After a try that did not work, the runs of the next 24 hours are red while it is off, so that the watcher sees it. It does not
+   try again: after that the runs leave it off, and a person switches it on with the step `start`. A run is red too when Azure
+   refuses to show what these conditions need.
+5. **A stop that failed is not silent.** The mail of step 1 says only that the stop was started. If `logic-live-stop` runs and
    fails, for example because `id-live-stop` may no longer change the app, the app is locked, or Azure refused the change, the
    API is NOT off: `alert-live-stop-failed` (failed runs of the Logic App, more than 0 in five minutes, checked every minute)
    mails the owners through `ag-live-mail`, which only mails and never starts the stop again. Then run the workflow `live`, step
@@ -91,7 +114,7 @@ Azure bills each request that reaches a container app, also with one replica, an
    themselves switched off or deleted (`alert-live-requests-*`, `alert-live-stop-failed`, `alert-live-stop-gone`, `ag-live-stop`,
    `ag-live-mail`): watching their deletes as well would mail on every deploy that has to make one of them again. The morning
    look sees all of these as a change against `main` and turns red, so they are found within a day, not minutes.
-5. **The budget,** 10 a month on the group, mails the owners at 80 % spent and at 100 % expected. It stops nothing.
+6. **The budget,** 10 a month on the group, mails the owners at 80 % spent and at 100 % expected. It stops nothing.
 
 Two watches that stop nothing: more than two answers with an error (5xx) in 15 minutes mail the owners (`alert-live-errors`), and
 each morning the workflow `live` looks once by itself and turns red if what is live is not what `main` says (also when it is
@@ -341,5 +364,8 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 - Whether the read back (`check`) fails a stop that left the API on: tested against a stand-in only, until its rehearsal (the
   Logic App's change set by hand to one that keeps the API on, a run, the mail, a deploy that puts the Logic App back).
 - Whether `alert-live-stop-gone` mails when the Logic App is switched off: until its rehearsal (Disable, the mail, Enable).
+- Whether Azure answers the look before a return (`live-restart`) as it is written here: tested against a stand-in only. In
+  particular which of the stop's identity's two ids Azure records as the last to change the app, and that each change of the
+  replicas makes a new version. Where it answers otherwise, the receiver stays off.
 - GitHub's deliveries that fail while the API is off are lost until somebody sends them again; a morning check of lost deliveries
   needs a new right of the App and comes later.
