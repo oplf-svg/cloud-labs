@@ -6,7 +6,7 @@ It takes one word from a fixed list and nothing else, and gives numbers and fixe
 import json
 
 import common
-from rounds import FREE, STUCK, Rounds
+from rounds import FREE, STUCK, Rounds, used_up
 
 NAMES = ("ARENA_ROUNDS", "ARENA_MOMENTS", "ARENA_PLAY", "ARENA_ON", "ARENA_ORIGINS")
 KEPT = {}  # What was read within the last second, for everybody.
@@ -67,8 +67,9 @@ def start(rounds, world, given, attack, by, address=None):
     if name is False:
         return 429, {"error": "yours"}
     if name is None:
-        now = rounds.now()
-        return 409, {"error": "day" if now and now["state"] == FREE and now["next"] <= world.now() else "busy"}
+        now, time = rounds.now(), world.now()
+        free = now and now["state"] == FREE and now["next"] <= time
+        return 409, {"error": "day" if free and used_up(now, by, given["ARENA_ON"] != "yes", time) else "busy"}
     world.begin(given["ARENA_PLAY"], {"round": name, "attack": attack})
     KEPT.clear()
     return 202, {"round": name}

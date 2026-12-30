@@ -864,6 +864,14 @@ class Door(Case):
         self.assertEqual(world.start("off")[:2], (409, {"error": "day"}))
         self.assertEqual(world.door("GET", "/state")[1]["left"], 0)
 
+    def test_a_clash_does_not_say_that_the_day_is_used_up(self):
+        world = self.world()
+        def clash(**_):
+            raise Refused("TransactionConflictException")
+        world.dynamo.transact_write_items = clash
+        self.assertEqual(world.start("off")[:2], (409, {"error": "busy"}))
+        self.assertEqual((world.started, self.now(world)["state"]), ([], FREE))
+
     def test_switched_off_only_the_owner_can_start(self):
         world = self.world(given={"ARENA_ON": "no"})
         self.assertEqual(world.start("off")[:2], (503, {"error": "off"}))

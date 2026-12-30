@@ -43,6 +43,19 @@ def mark(key, address):
     return hmac.new(bytes.fromhex(key), str(ip).encode(), "sha256").hexdigest()
 
 
+def shares_of(by, alone):
+    """What a start may take of the day: (its count, the most, the other count)."""
+    shares = [("owners", common.OWNERS, "visitors") if by == "owner" else ("visitors", common.VISITORS, "owners")]
+    if alone and by == "owner":
+        # Each share keeps its own count, so the day's total stays the same, also if visitors are let in or shut out during a day.
+        shares.append(("visitors", common.VISITORS, "owners"))
+    return shares
+
+
+def used_up(item, by, alone, now):
+    return item["day"] == common.day_of(now) and all(item[count] >= most for count, most, _ in shares_of(by, alone))
+
+
 class Rounds:
     def __init__(self, dynamo, table):
         self.dynamo, self.table = dynamo, table
@@ -63,13 +76,10 @@ class Rounds:
         as the own one. address: a visitor's, and needed for a visitor."""
         day, name = common.day_of(now), common.name_of(now)
         name += "".join(random.SystemRandom().choices(string.ascii_lowercase + string.digits, k=6))
-        shares = [("owners", common.OWNERS, "visitors") if by == "owner" else ("visitors", common.VISITORS, "owners")]
-        if alone and by == "owner":
-            # Each share keeps its own count, so the day's total stays the same, also if visitors are let in or shut out during a day.
-            shares.append(("visitors", common.VISITORS, "owners"))
+        shares = shares_of(by, alone)
         # Looked at before anything is written; the write's condition still decides.
         item = self.now()
-        if not item or item["state"] != FREE or item["next"] > now or all(item["day"] == day and item[count] >= most for count, most, _ in shares):
+        if not item or item["state"] != FREE or item["next"] > now or used_up(item, by, alone, now):
             return None
         values = {":starting": STARTING, ":free": FREE, ":round": name, ":attack": attack, ":by": by, ":now": int(now), ":lease": int(now) + common.START_LEASE,
                   ":next": int(now) + common.APART, ":day": day, ":one": 1}
