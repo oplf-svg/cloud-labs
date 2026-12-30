@@ -1,7 +1,8 @@
 # The repair (.github/scripts/repair.py) asks one model for a fix when a receiver has an error. This is the only identity of GitHub that
-# may call a model: this one, in London, in this one way. It reads nothing of the account and changes nothing in it, so whoever got hold
-# of it could only spend money. How much one call may cost is the script's part, how many there are is counted from GitHub's own list of
-# runs. AWS has no condition for either. The account's budget of 20 USD a month, which was made by hand, mails the owner, but late.
+# may call a model: this one, through AWS's EU profile from London, in this one way. The profile runs it in London or in an EU
+# region. It reads nothing of the account and changes nothing in it, so whoever got hold of it could only spend money. How much one call
+# may cost is the script's part, how many there are is counted from GitHub's own list of runs.
+# AWS has no condition for either. The account's budget of 20 USD a month, which was made by hand, mails the owner, but late.
 # Only a job of cloud-labs in the environment think on main can use it. That environment has no reviewer, on purpose.
 
 locals {
@@ -9,7 +10,12 @@ locals {
 
   # The only call that this role may make, and the only model.
   think_actions = ["bedrock:InvokeModelWithResponseStream"]
-  think_model   = "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5"
+  think_profile = "arn:aws:bedrock:eu-west-2:${var.account_id}:inference-profile/eu.anthropic.claude-opus-5-5"
+  # AWS asks for the right to the account's default project too when a model is called. A project is not a model.
+  think_project = "arn:aws:bedrock:eu-west-2:${var.account_id}:project/default"
+  # Where the EU profile can send a call from eu-west-2 (the model's card in AWS's documentation). AWS asks for the model in each.
+  think_regions = ["eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-2", "eu-west-3"]
+  think_models  = [for region in local.think_regions : "arn:aws:bedrock:${region}::foundation-model/anthropic.claude-opus-5-5"]
 
   # For the environment of the same name in cloud-labs.
   think_secrets = { think = { AWS_ROLE_ARN = aws_iam_role.think.arn } }
@@ -47,7 +53,7 @@ resource "aws_iam_role" "think" {
   depends_on = [aws_iam_openid_connect_provider.github]
 }
 
-# No managed policy, and not the guardrails: they deny every model. Its own two denies are narrower than those.
+# No managed policy, and not the guardrails: they deny every model. Its own three denies are narrower than those.
 resource "aws_iam_role_policy" "think" {
   name = "ask-one-model"
   role = aws_iam_role.think.name
@@ -56,13 +62,21 @@ resource "aws_iam_role_policy" "think" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "AskOneModel"
+        Sid      = "AskThroughTheProfile"
         Effect   = "Allow"
         Action   = local.think_actions
-        Resource = local.think_model
+        Resource = [local.think_profile, local.think_project]
       },
       {
-        # Both hold even if someone attaches more to this role.
+        # AWS names the profile only when it checks the model, not when it checks the profile itself.
+        Sid       = "AndItsModel"
+        Effect    = "Allow"
+        Action    = local.think_actions
+        Resource  = local.think_models
+        Condition = { StringEquals = { "bedrock:InferenceProfileArn" = local.think_profile } }
+      },
+      {
+        # This deny and the two below hold even if someone attaches more to this role.
         Sid       = "NothingElse"
         Effect    = "Deny"
         NotAction = local.think_actions
@@ -72,7 +86,15 @@ resource "aws_iam_role_policy" "think" {
         Sid         = "NoOtherModel"
         Effect      = "Deny"
         Action      = "*"
-        NotResource = local.think_model
+        NotResource = concat([local.think_profile, local.think_project], local.think_models)
+      },
+      {
+        # Without the profile the key is missing, and a missing key matches StringNotEquals.
+        Sid       = "NotWithoutTheProfile"
+        Effect    = "Deny"
+        Action    = local.think_actions
+        Resource  = local.think_models
+        Condition = { StringNotEquals = { "bedrock:InferenceProfileArn" = local.think_profile } }
       },
     ]
   })

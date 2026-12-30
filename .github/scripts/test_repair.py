@@ -7,6 +7,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import unittest
@@ -256,6 +257,21 @@ class Code(Outputs):
         (self.folder / name).mkdir(exist_ok=True)
         (self.folder / name / repair.FILE).write_bytes(data)
         return repair.fingerprint(data)
+
+
+class OneModelThroughEurope(unittest.TestCase):
+    # What the role may do is held word for word by bootstrap/aws/tests. This only holds the script and the role to the same names.
+    def test_the_script_asks_the_eu_profile_from_london_and_the_role_names_the_same(self):
+        self.assertEqual((repair.MODEL, repair.REGION), ("eu.anthropic.claude-opus-5-5", "eu-west-2"))
+        role = (repair.ROOT / "bootstrap/aws/repair.tf").read_text()
+        self.assertIn(f"arn:aws:bedrock:{repair.REGION}:${{var.account_id}}:inference-profile/{repair.MODEL}", role)
+        # The regions that AWS's model card names for this profile, from this source. No wildcard, no global profile.
+        listed = re.search(r"think_regions\s*=\s*\[([^\]]*)\]", role)
+        self.assertIsNotNone(listed)
+        self.assertEqual(re.findall(r'"([^"]+)"', listed.group(1)),
+                         ["eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-2", "eu-west-3"])
+        self.assertNotIn("global.", role)
+        self.assertNotIn("arn:aws:bedrock:*", role)
 
 
 class Thinks(Code):

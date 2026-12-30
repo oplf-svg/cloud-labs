@@ -151,9 +151,10 @@ has no condition for which version, so whoever got hold of it could also bring b
 
 `gha-cloud-labs-think` ([aws/repair.tf](aws/repair.tf)) asks a model for a fix when a receiver has an error
 ([repair.py](../.github/scripts/repair.py)). It trusts only a job of cloud-labs in the environment `think`, on `main`
-([repair.json](repair.json)). It may call one model, Claude Opus 5.5 in London, in one way, and nothing else: it reads nothing of the
-account and changes nothing. It is the only identity of GitHub that may call a model, so it does not carry the guardrails, which
-deny all of them. What it could do in wrong hands is spend money. The script sends at most 2.90 USD of work at a time and
+([repair.json](repair.json)). It may call one model, Claude Opus 5.5, through AWS's EU profile from London, in one way, and
+nothing else: the model may run in London or in an EU region. It reads nothing of the account and changes nothing. It is the only
+identity of GitHub that may call a model, so it does not carry the guardrails, which deny all of them. What it could do in wrong
+hands is spend money. The script sends at most 2.90 USD of work at a time and
 counts what was started: 2 tries for one issue, 2 a day, 6 a month. `think` has no reviewer. Another job opens the pull request, with
 the key of an App that is only in `webhook-platform`, in the environment `repair`. By itself it works only while the owner has the
 variable `REPAIR` on `on`.
