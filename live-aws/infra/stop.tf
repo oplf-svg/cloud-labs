@@ -29,14 +29,15 @@ resource "aws_cloudwatch_metric_alarm" "requests" {
   alarm_actions       = [local.mail]
 }
 
-# Not a stop, a mail: the function fails, for example because it cannot reach its table or its secret.
+# Not a stop, a mail: the address answers 5xx, for example because the function cannot reach its table or its secret. It catches
+# that and answers 503, so Lambda's own metric Errors does not count it. A 429 (off, or too busy) is not a 5xx.
 resource "aws_cloudwatch_metric_alarm" "errors" {
   for_each = local.function
 
   alarm_name          = "live-errors"
-  alarm_description   = "The receiver fails: it may not reach its table or its secret."
+  alarm_description   = "The receiver answers 5xx: it may not reach its table or its secret."
   namespace           = "AWS/Lambda"
-  metric_name         = "Errors"
+  metric_name         = "Url5xxCount"
   dimensions          = { FunctionName = "live-receiver" }
   statistic           = "Sum"
   period              = 900

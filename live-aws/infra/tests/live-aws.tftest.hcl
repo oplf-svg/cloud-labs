@@ -201,8 +201,15 @@ run "the_automatic_stop" {
   }
 
   assert {
-    condition     = aws_cloudwatch_metric_alarm.errors["one"].metric_name == "Errors" && aws_cloudwatch_metric_alarm.errors["one"].alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:live-aws-mail"])
-    error_message = "Failures of the function mail the owners, and stop nothing."
+    condition = (
+      aws_cloudwatch_metric_alarm.errors["one"].namespace == "AWS/Lambda" && aws_cloudwatch_metric_alarm.errors["one"].metric_name == "Url5xxCount"
+      && aws_cloudwatch_metric_alarm.errors["one"].dimensions == tomap({ FunctionName = "live-receiver" }) && aws_cloudwatch_metric_alarm.errors["one"].statistic == "Sum"
+      && aws_cloudwatch_metric_alarm.errors["one"].period == 900 && aws_cloudwatch_metric_alarm.errors["one"].evaluation_periods == 1
+      && aws_cloudwatch_metric_alarm.errors["one"].threshold == 2 && aws_cloudwatch_metric_alarm.errors["one"].comparison_operator == "GreaterThanThreshold"
+      && aws_cloudwatch_metric_alarm.errors["one"].treat_missing_data == "notBreaching"
+      && aws_cloudwatch_metric_alarm.errors["one"].alarm_actions == toset(["arn:aws:sns:eu-west-2:111122223333:live-aws-mail"])
+    )
+    error_message = "More than two answers of 5xx in 15 minutes mail the owners, and stop nothing: a store that fails is answered with 503, which is no error of the function."
   }
 }
 

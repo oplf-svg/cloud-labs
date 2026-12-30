@@ -19,7 +19,7 @@ the tests say so.
 | `/aws/lambda/live-receiver` | The function's logs, JSON, kept 7 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
 | role `live-receiver` | The function's role, made by the bootstrap, under the workload boundary: write and check items of its table, query its index, read its one parameter (and decrypt it through SSM only), write its logs. Nothing else, no reads of single items, no scans | |
 | `live-requests-five-minutes`, `live-requests-day`, `live-stop` | The automatic stop. Its roles `live-stop` and `live-start-stop` are the bootstrap's too | |
-| `live-errors` | A mail when the function fails more than twice in 15 minutes | |
+| `live-errors` | A mail when the address answers 5xx more than twice in 15 minutes (`Url5xxCount`): a 503 of the function itself when it cannot reach its table or its secret, and its crashes and timeouts. Not a 429 | |
 
 The function's files come from webhook-platform's signed image, `ghcr.io/oplf-svg/webhook-platform`, by the fingerprint and
 commit named in [live-aws.json](live-aws.json). Before each look and deploy, `gh attestation verify` has to show that
@@ -207,7 +207,7 @@ step only.
 |---|---|---|
 | Lambda | 0.20 per million requests, 0.0000166667 per GB-second; 1 million requests and 400,000 GB-seconds free each month | 0 below the free amounts. The day's stop limit, 300,000 calls, is about 9 million in a month at most |
 | DynamoDB, 15 read and 15 write units | 0.00013 per read unit-hour, 0.00065 per write unit-hour; 25 and 25 free, and 25 GB | 0 within the free units |
-| Three alarms | 0.10 each; 10 free | 0 |
+| Four alarms | 0.10 each; 10 free | 0 |
 | Logs | 0.50 per GB; 5 GB free | 0 |
 | SSM parameter (standard) | free; Automation 0.002 per step | 0, a fraction of a cent when the stop fires |
 | EventBridge, AWS's own events | free | 0 |
@@ -264,6 +264,8 @@ They are written into the release's windows B to D.
   the pointer shows it; if it is refused, the old address goes on answering, and the deploy can run again once the right is there.
 
 - Whether AWS takes everything as it is written here: it is tested against a stand-in only. The first look shows it.
+- Whether `live-errors` fires: no 5xx answer of the address has been seen to set it off yet. AWS's page of the URL's metrics does
+  not name their namespace. On 30 December 2026 the account showed them under Lambda, and this function's requests in `AWS/Lambda`.
 - Whether the account's Lambda concurrency allows 5 reserved (step 1).
 - Whether the function needs the `kms:Decrypt` right with AWS's own SSM key; it is given, held to SSM and to that parameter.
 - Whether EventBridge may start the Automation with the roles as written, and whether the alarm may publish to the topic; the
