@@ -13,8 +13,14 @@ ENV = {"GITHUB_RUN_ID": "50", "GITHUB_RUN_ATTEMPT": "1"}
 ON_AGAIN = after_stop.SWITCH_STEP
 
 
-def run(number, title="x-deploy step stop", updated=-3600, event="workflow_dispatch", status="completed"):
-    return {"id": number, "display_title": title, "updated_at": WHEN(updated), "created_at": WHEN(updated), "event": event, "status": status}
+def run(number, title="x-deploy step stop", updated=-3600, event="workflow_dispatch", status="completed", conclusion="success"):
+    return {"id": number, "display_title": title, "updated_at": WHEN(updated), "created_at": WHEN(updated), "event": event, "status": status,
+            "conclusion": conclusion}
+
+
+def earlier(number, conclusion="failure", updated=-14400, status="completed"):
+    """A run of the restart's own workflow, as GitHub lists it."""
+    return run(number, updated=updated, event="schedule", status=status, conclusion=conclusion)
 
 
 def restarted(when, conclusion="success", step=ON_AGAIN, started=True, run_attempt=1):
@@ -23,8 +29,9 @@ def restarted(when, conclusion="success", step=ON_AGAIN, started=True, run_attem
 
 
 class GitHub:
-    def __init__(self, dispatched=(), working=(), restarts=None, silent=""):
+    def __init__(self, dispatched=(), working=(), restarts=None, silent="", history=None):
         self.dispatched, self.working, self.restarts, self.silent, self.asked = list(dispatched), list(working), restarts or {}, silent, []
+        self.history = history
 
     def fetch(self, path):
         answer = self.answered(path)
@@ -39,6 +46,8 @@ class GitHub:
             return None
         if "/jobs" in path:
             return {"jobs": self.restarts[int(path.split("/runs/")[1].split("/")[0])]}
+        if "x-restart.yml" in path and self.history is not None:
+            return {"workflow_runs": self.history if path.endswith("&page=1") else []}
         if "x-restart.yml" in path:
             return {"workflow_runs": [run(number, updated=-60, event="schedule") for number in self.restarts] if path.endswith("&page=1") else []}
         if "status=" in path:
@@ -194,6 +203,52 @@ class Look(unittest.TestCase):
         github.fetch = lambda path: {"workflow_runs": [run(n, title="x-deploy step start") for n in range(100)]}
         with self.assertRaises(after_stop.Cannot):
             look(Cloud(), github)
+
+
+class OnAfterARunThatFailed(unittest.TestCase):
+    """It is on. Green would close the watcher's issue about the run that failed."""
+
+    def test_red_while_a_stranger_gets_wrong_answers_however_old_the_failure_is(self):
+        for updated in (-3600, -100_000, -20 * 86400):
+            for conclusion in ("failure", "cancelled", "timed_out"):
+                with self.subTest(updated=updated, conclusion=conclusion), self.assertRaisesRegex(after_stop.Cannot, "wrong answer"):
+                    look(Cloud("on", wrong="a stranger gets a wrong answer"), GitHub(history=[earlier(40, conclusion, updated)]))
+
+    def test_green_once_the_answers_are_right_again(self):
+        cloud = Cloud("on")
+        go, words = look(cloud, GitHub(history=[earlier(40)]))
+        self.assertEqual((go, cloud.done), (False, ["asked"]))
+        self.assertIn("nothing to do", words)
+
+    def test_green_once_a_person_has_run_start_or_deploy(self):
+        for step in ("start", "deploy"):
+            github = GitHub(history=[earlier(40)], dispatched=[run(1, title=f"x-deploy step {step}", updated=-60)])
+            self.assertIn("nothing to do", look(Cloud("on", wrong="wrong"), github)[1])
+
+    def test_a_start_that_failed_or_came_before_or_another_step_does_not_count(self):
+        for dispatched in (run(1, title="x-deploy step start", updated=-60, conclusion="failure"),
+                           run(1, title="x-deploy step start", updated=-20_000), run(1, title="x-deploy step stop", updated=-60)):
+            with self.subTest(dispatched=dispatched), self.assertRaises(after_stop.Cannot):
+                look(Cloud("on", wrong="wrong"), GitHub(history=[earlier(40)], dispatched=[dispatched]))
+
+    def test_only_the_newest_earlier_run_that_did_something_counts(self):
+        for history in ([], [earlier(40, "success")], [earlier(40, updated=-20_000), earlier(41, "success")], [earlier(50)]):
+            with self.subTest(history=history):
+                cloud = Cloud("on", wrong="wrong")
+                self.assertIn("nothing to do", look(cloud, GitHub(history=history))[1])
+                self.assertEqual(cloud.done, [])
+        # This run, one at work and one that was skipped say nothing.
+        for later in (earlier(50, None, -60, "in_progress"), earlier(41, "skipped", -60), earlier(41, None, -60, "queued")):
+            with self.subTest(later=later), self.assertRaises(after_stop.Cannot):
+                look(Cloud("on", wrong="wrong"), GitHub(history=[later, earlier(40)]))
+
+    def test_red_when_the_asking_breaks(self):
+        class Breaks(Cloud):
+            def wrong_answers(self):
+                raise RuntimeError("secret address")
+        with self.assertRaises(after_stop.Cannot) as said:
+            look(Breaks("on"), GitHub(history=[earlier(40)]))
+        self.assertNotIn("secret", str(said.exception))
 
 
 class ComeBack(unittest.TestCase):

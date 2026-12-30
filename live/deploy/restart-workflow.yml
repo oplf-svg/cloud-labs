@@ -1,0 +1,47 @@
+name: live-restart
+
+# After the automatic stop for its cost, the Azure receiver comes back by itself (approved by the owner, 30 December 2026). By
+# the clock, only while the variable RESTART is exactly on. Never after a stop by hand, only once it is quiet, and at most once
+# in 24 hours: live/deploy/restart.py and bootstrap/scripts/after_stop.py, where the tests hold it. It has the identity of the
+# deploy and the switch (environment live), and no line in common with them: it looks at GitHub for one of theirs at work and
+# then waits. live/deploy/restart-workflow.yml is this file, byte for byte.
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+
+permissions: {}
+
+# Its own group, so that it never takes the place of a deploy that is queued.
+concurrency:
+  group: live-restart
+  cancel-in-progress: false
+
+jobs:
+  restart:
+    if: ${{ vars.RESTART == 'on' }}
+    runs-on: ubuntu-24.04
+    # Room for the waits of a switch, of two changes of the firewall and of switching off again: a job that is cut off leaves it
+    # as it is.
+    timeout-minutes: 90
+    environment: live
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_STATE_ACCOUNT: ${{ secrets.AZURE_STATE_ACCOUNT }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      GITHUB_TOKEN: ${{ github.token }}
+      RESTART: ${{ vars.RESTART }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: decide
+        run: python3 live/deploy/restart.py decide
+      # Its name is the record that a try began (after_stop.py): GitHub lists it as begun before anything is switched.
+      - name: Switch the receiver on again
+        if: ${{ steps.decide.outputs.go == 'yes' }}
+        run: python3 live/deploy/restart.py switch

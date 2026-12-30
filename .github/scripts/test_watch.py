@@ -593,7 +593,7 @@ class Late(unittest.TestCase):
 
     def test_the_real_clocks(self):
         self.assertEqual(watch.clocks(watch.WORKFLOWS) | {"watch": watch.DAILY}, {
-            "dns": watch.DAILY, "import": watch.WEEKLY, "live": watch.DAILY, "live-aws": watch.DAILY, "live-aws-restart": watch.DAILY, "live-gcp": watch.DAILY,
+            "dns": watch.DAILY, "import": watch.WEEKLY, "live": watch.DAILY, "live-aws": watch.DAILY, "live-aws-restart": watch.DAILY, "live-gcp": watch.DAILY, "live-restart": watch.DAILY,
             "nightly-destroy": watch.DAILY, "site": watch.DAILY, "watch": watch.DAILY})
 
 

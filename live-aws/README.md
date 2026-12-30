@@ -116,7 +116,8 @@ A deploy that a merge started runs only while the variable `UNDO` is exactly `on
    - No release was undone that `main` still names.
    The alarms are armed and looked at before it switches on, and again after. A stop that arrives while it switches wins: it
    is off again. It is also off again, and the run red, if the automatic stop is then not as it should be. A run that only waits, or leaves it off, is green and says why in one line. After a try that did not work, the runs
-   of the next 24 hours are red while it is off, so that the watcher sees it.
+   of the next 24 hours are red while it is off, so that the watcher sees it. Where it is on and a stranger does not get the right
+   answers, the runs stay red until the answers are right or a person has run `start` or `deploy`.
 5. **The budget,** 2 USD a month on what carries the tag `stack = live-aws`, mails at 50 % spent and at 100 % expected. It stops
    nothing.
 

@@ -154,7 +154,7 @@ class Armed(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    def go(self, step="switch", cloud=None, env=None, settings=None, fetch=None, deliver=None, dispatched=()):
+    def go(self, step="switch", cloud=None, env=None, settings=None, fetch=None, deliver=None, dispatched=(), history=()):
         cloud = cloud or Cloud()
         output = tempfile.NamedTemporaryFile("r")
         self.addCleanup(output.close)
@@ -164,6 +164,8 @@ class Main(unittest.TestCase):
             if "/commits?" in path:
                 return [{"sha": "b" * 40}]
             runs = list(dispatched) if "event=workflow_dispatch" in path else []
+            if "live-aws-restart.yml" in path:
+                runs = list(history)
             return {"total_count": len(runs), "workflow_runs": runs}
 
         def answers(url, body, headers, timeout=30):
@@ -236,6 +238,15 @@ class Main(unittest.TestCase):
             self.assertNotIn(["lambda", "put-function-concurrency"], cloud.changed())
             self.assertTrue(said.splitlines()[-1].startswith("Stopped. Coming back after the stop did not work: "), said)
             self.assertNotRegex(said, "(?i)alarm|armed|live-stop|rule")
+
+    def test_on_after_a_run_that_failed_is_red_until_the_answers_are_right(self):
+        failed = {"id": 40, "status": "completed", "conclusion": "failure", "created_at": stamp(NOW - 100_000), "updated_at": stamp(NOW - 99_000)}
+        for answered, expected in ((500, 1), (None, 0)):
+            def refused(url, body, headers, timeout=30):
+                return 500, b"{}"
+            code, said, output, cloud = self.go("decide", cloud=Cloud(concurrency=deploy.CONCURRENCY), history=(failed,),
+                                                deliver=refused if answered else None)
+            self.assertEqual((code, output, cloud.changed()), (expected, "", []), said)
 
     def test_red_when_a_stranger_gets_a_wrong_answer(self):
         code, said, _, _ = self.go(deliver=lambda *arguments, **more: (200, b"{}"))
