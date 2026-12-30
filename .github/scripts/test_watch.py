@@ -280,6 +280,57 @@ class Runs(unittest.TestCase):
         self.assertEqual(kinds(github.look()), [])
 
 
+class Attempts(unittest.TestCase):
+    """A run that a person started again. GitHub's list of jobs shows the last attempt only, unless it is asked for all."""
+
+    REFUSED = "resend: nothing more is asked: GitHub answered 403."
+    LATER = "resend: nothing more is asked: this is a later attempt of the run."
+
+    def again(self, *attempts, more=0):
+        """One run by the clock. Each attempt: {job: end}."""
+        github = GitHub(*(("schedule", 3, jobs) for jobs in attempts))
+        entries = [entry | {"run_attempt": number, "id": entry["id"]} for number, (_, _, jobs) in enumerate(github.runs, 1) for entry in jobs]
+        last = [entry for entry in entries if entry["run_attempt"] == len(attempts)]
+        run = github.runs[-1][0] | {"id": 1, "run_attempt": len(attempts)}
+        github.runs = [(run, "schedule", last)]
+        fetch = github.fetch
+
+        def answered(path):
+            if "/runs/1/jobs" in path and "filter=all" in path:
+                page = int(path.rpartition("=")[2])
+                return {"total_count": len(entries) + more, "jobs": entries[page * 100 - 100:page * 100]}
+            return fetch(path)
+
+        github.fetch = answered
+        return github.look()
+
+    def test_a_refused_resend_is_not_hidden_by_running_the_run_again(self):
+        first = {"look": LOST, "resend": self.REFUSED}
+        for then in ({"look": LOST, "resend": self.LATER}, {"look": "success", "resend": "skipped"}, {"look": "success", "resend": self.LATER}):
+            found = self.again(first, then)
+            self.assertIn(("resend-broken", "check", "resend"), kinds(found), then)
+            self.assertNotIn(["check", "resend"], found["green"])
+            self.assertEqual([one["runs"] for one in found["problems"] if one["kind"] == "resend-broken"], [[1]])
+        # However many times it was started.
+        self.assertIn(("resend-broken", "check", "resend"), kinds(self.again(first, {"resend": self.LATER}, {"resend": "skipped"})))
+
+    def test_a_resend_that_worked_at_first_stays_green(self):
+        found = self.again({"look": LOST, "resend": "success"}, {"look": "success", "resend": "skipped"})
+        self.assertEqual(found["problems"], [])
+        self.assertIn(["check", "resend"], found["green"])
+
+    def test_a_resend_that_asked_nothing_for_a_quiet_reason_stays_quiet(self):
+        quiet = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down."
+        self.assertEqual(kinds(self.again({"look": LOST, "resend": quiet}, {"look": LOST, "resend": self.LATER})), [("lost-events", "check", "look")])
+
+    def test_other_jobs_are_green_when_the_last_attempt_is(self):
+        self.assertEqual(kinds(self.again({"look": LOST, "deploy": "Stopped. Busy."}, {"look": "success", "deploy": "success"})), [])
+
+    def test_fewer_jobs_than_github_has_is_not_green(self):
+        with self.assertRaises(watch.Stop):
+            self.again({"resend": "skipped"}, {"resend": "skipped"}, more=1)
+
+
 class Late(unittest.TestCase):
     GREEN = {"look": "success"}
 

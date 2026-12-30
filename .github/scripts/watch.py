@@ -169,13 +169,15 @@ def problem(kind, workflow, job="", since="", runs=(), also=(), pull=0, young=Fa
 
 def results(name, clock, runs, jobs, log):
     """{job: (green, when it ended, first moment and numbers of its red runs in a row, kinds)} from the newest runs of one workflow,
-    either those that the clock started or the others. What was skipped, replaced or is not over says nothing."""
+    either those that the clock started or the others. What was skipped, replaced or is not over says nothing. jobs(run) gives the
+    jobs of a run, newest attempt first."""
     found, done, unsure = {}, set(), set()
     for place, run in enumerate(runs[:RUNS]):
         if run["conclusion"] == "startup_failure":
             entries = [("", "failure", run["updated_at"], 0, True)]
         else:
-            entries = [(job["name"], job["conclusion"], job["completed_at"], job["id"], bool(job.get("steps"))) for job in jobs(run["id"])]
+            entries = [(job["name"], job["conclusion"], job["completed_at"], job["id"], bool(job.get("steps"))) for job in jobs(run)
+                       if not (job["name"] == "resend" and job.get("run_attempt", 1) > 1 and job["conclusion"] == "failure" and reasons(log(job["id"])) == ["not-asked-again"])]
             if run["conclusion"] in ("success", "failure"):
                 entries.append(("", "success", run["updated_at"], 0, True))  # It could start.
         for job, conclusion, ended, number, began in entries:
@@ -193,12 +195,18 @@ def results(name, clock, runs, jobs, log):
                     found.setdefault(job, {"green": True, "ended": ended, "started": run["run_started_at"]})
                 done.add(job)
                 continue
-            if job not in found:
+            # Of the job resend every attempt of a run counts: a later one never asks, so it takes nothing back.
+            another = job == "resend" and job in found and found[job]["runs"][-1] == run["id"]
+            if job not in found or another:
                 kinds = reasons(log(number)) if number and conclusion == "failure" else []
                 if kinds is None:
                     continue
+                if another:
+                    found[job]["kinds"] = sorted({*found[job]["kinds"], *(kinds or ["unknown"])})
+                    continue
                 found[job] = {"green": False, "ended": ended, "kinds": kinds or ["unknown"], "runs": []}
-            found[job]["runs"].append(run["id"])
+            if run["id"] not in found[job]["runs"]:
+                found[job]["runs"].append(run["id"])
             found[job]["since"] = run["created_at"]
         # Every job of it went well: older runs have nothing to add. By the clock the deploys are always left out.
         if run["conclusion"] == "success" and (clock or all(conclusion == "success" for _, conclusion, *_ in entries)):
@@ -226,6 +234,24 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
 
     def jobs(number):
         return fetch(f"{base}/actions/runs/{number}/jobs?per_page=100")["jobs"]
+
+    def attempts(run):
+        """The jobs of a run's last attempt, and for the job resend those of the attempts before it as well. A run that was
+        started again would else hide what the first attempt was refused."""
+        last = jobs(run["id"])
+        if run.get("run_attempt", 1) <= 1:
+            return last
+        every = []
+        for page in range(1, PAGES + 1):
+            answer = fetch(f"{base}/actions/runs/{run['id']}/jobs?filter=all&per_page=100&page={page}")
+            every += answer["jobs"]
+            if len(answer["jobs"]) < 100:
+                break
+        if len(every) < answer["total_count"]:
+            raise Stop("GitHub gave fewer jobs of a run than it has.")
+        shown = {job["id"] for job in last}
+        before = [job for job in every if job["name"] == "resend" and job["id"] not in shown]
+        return last + sorted(before, key=lambda job: job["run_attempt"], reverse=True)
 
     def waits(since, **more):
         since = min(map(moment, since))
@@ -275,7 +301,7 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
                 found.append(problem("did-not-run", name, since=written(moment(last)), runs=[run["id"] for run in by_clock[:1]]))
         pushes = newest("push")
         others = sorted(pushes + newest("workflow_dispatch"), key=lambda run: run["created_at"], reverse=True)
-        clock, other = results(name, True, by_clock, jobs, log), results(name, False, others, jobs, log)
+        clock, other = results(name, True, by_clock, attempts, log), results(name, False, others, attempts, log)
         if name in waiting:
             # A newer push takes the place of a run that waits, and the owner is waited for all along: so it counts from the first of
             # them in a row. One that was cancelled before the next began was not replaced, but stopped by somebody. One that skipped
