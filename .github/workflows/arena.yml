@@ -3,9 +3,8 @@ name: arena
 # Deploys the arena (arena/), and switches it off and on. First a look, which shows what would change, as the identity that can only
 # look. Then the deploy, which waits for a person's approval in the environment arena and does exactly that. stop and start wait
 # for that approval too, and so does rounds, which plays the owner's rounds one after the other. What the steps do stands in
-# arena/deploy/deploy.py, because agents may not change a workflow file. This is
-# arena/deploy/workflow.yml, which the owner copies to .github/workflows/arena.yml unchanged, once the bootstrap has made the
-# arena's roles. bootstrap/scripts/test_workflows.py holds it to the pipelines' rules.
+# arena/deploy/deploy.py, where the tests hold it. arena/deploy/workflow.yml is this file, byte for byte.
+# bootstrap/scripts/test_workflows.py holds it to the pipelines' rules.
 on:
   push:
     branches: [main]

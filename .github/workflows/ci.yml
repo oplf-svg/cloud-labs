@@ -62,8 +62,8 @@ jobs:
       - run: python3 -m unittest discover --start-directory bootstrap/scripts
       - run: python3 -m unittest discover --start-directory .github/scripts
 
-  # Whatever else can be checked without a cloud. What that is stands in scripts and not here, because agents may not
-  # change a workflow file. The two folders that take longest have a job each; others is every folder but these two, so
+  # Whatever else can be checked without a cloud. What that is stands in scripts and not here, where the tests
+  # hold it. The two folders that take longest have a job each; others is every folder but these two, so
   # a new one is in it by itself.
   more:
     name: more (${{ matrix.part }})
