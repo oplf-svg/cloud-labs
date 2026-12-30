@@ -454,20 +454,103 @@ test("/hands-off/: every number above zero is a link, rehearsals stand apart, an
   }
 });
 
-// A link to a place jumps before the site's own letters have arrived. Once they have, the lines above break anew. Chrome keeps the
-// place by itself. What other browsers do is not tried here.
-test.describe("on a phone", () => {
+// A link to a place jumps before the site's own letters have arrived. Once they have, the lines above break anew.
+// Without the site's script the first test fails in CI, on Linux, and holds on a Mac, where Chrome keeps the place by itself.
+// The others say that the script never pulls a reader back.
+test.describe("a link to a place", () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
-  test("a link to a place stands there, also when the letters arrive after the jump", async ({ page }) => {
+  /** Opens a link to a place while the letters are held back, and gives how to let them come. */
+  async function open(page: Page) {
     let arrive = () => {};
     const held = new Promise<void>((resolve) => (arrive = resolve));
     await page.route("**/*.woff2", async (route) => (await held, route.continue()));
     await page.goto("/es/at-a-glance/#standing", { waitUntil: "domcontentloaded" });
     const top = () => page.locator("#standing").evaluate((element) => Math.round(element.getBoundingClientRect().top));
     await expect.poll(top).toBe(16);
-    arrive();
-    await page.evaluate(() => document.fonts.ready.then(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown)))));
+    const settled = async () => {
+      arrive();
+      await page.evaluate(() => document.fonts.ready.then(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(shown))))));
+    };
+    return { top, settled };
+  }
+
+  test("stands at the place that a link names, also when the letters arrive after the jump", async ({ page }) => {
+    const { top, settled } = await open(page);
+    await settled();
     await expect.poll(top).toBe(16);
+  });
+
+  // A scrollbar that is dragged, a screen reader and a search in the page move the window and send no key, wheel or touch.
+  for (const [how, move] of [["with the wheel", (page: Page) => page.mouse.wheel(0, -300)], ["in a way that sends the page no input", (page: Page) => page.evaluate(() => scrollBy(0, -300))]] as const) {
+    test(`leaves a reader where they went ${how}, while the letters were still coming`, async ({ page }) => {
+      const { top, settled } = await open(page);
+      await move(page);
+      await expect.poll(top).toBeGreaterThan(200);
+      await settled();
+      expect(await top()).toBeGreaterThan(150);
+    });
+  }
+
+  // A browser that does not hold on to a place lets it move when the lines above break anew. Chrome does, so here it is
+  // switched off, the letters' arrival is in the test's hand, and a new line above the place stands for their breaking.
+  for (const early of [false, true]) {
+    test(`goes to the place again when it has moved${early ? ", also before the news of the jump has come" : ""}`, async ({ page }) => {
+      await page.addInitScript((early) => {
+        const held = new Promise<void>((resolve) => Object.assign(window, { arrive: resolve }));
+        Object.defineProperty(document.fonts, "ready", { get: () => held });
+        const shift = () => {
+          document.documentElement.style.overflowAnchor = "none";
+          const line = document.createElement("div");
+          line.style.height = "100px";
+          document.getElementById("standing")!.before(line);
+        };
+        Object.assign(window, { shift });
+        if (!early) return;
+        // The browser holds on to the place until the page has loaded. So the news of the jump is kept from the site until
+        // then, and told after the lines have broken anew.
+        let told = false;
+        const keep = (event: Event) => (told ? undefined : event.stopImmediatePropagation());
+        addEventListener("scroll", keep, { capture: true });
+        addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => {
+          shift();
+          told = true;
+          dispatchEvent(new Event("scroll"));
+        })));
+      }, early);
+      // No letters come at all, so nothing but the new line moves the place.
+      await page.route("**/*.woff2", (route) => route.abort());
+      await page.goto("/es/at-a-glance/#standing");
+      const top = () => page.locator("#standing").evaluate((element) => Math.round(element.getBoundingClientRect().top));
+      if (!early) {
+        await expect.poll(top).toBe(16);
+        await page.evaluate(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown))));
+        await page.evaluate(() => (window as unknown as { shift: () => void }).shift());
+      }
+      await expect.poll(top).toBeGreaterThan(100);
+      await page.evaluate(() => (window as unknown as { arrive: () => void }).arrive());
+      await expect.poll(top).toBe(16);
+    });
+  }
+
+  test("leaves a reader where the browser puts them on the way back", async ({ page }) => {
+    await page.goto("/es/at-a-glance/#standing");
+    await page.evaluate(() => document.fonts.ready);
+    await page.mouse.wheel(0, -300);
+    await expect.poll(() => page.locator("#standing").evaluate((element) => element.getBoundingClientRect().top)).toBeGreaterThan(200);
+    const stood = await page.evaluate(() => scrollY);
+    await page.goto("/es/how/");
+    await page.goBack();
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => page.evaluate((before) => Math.abs(scrollY - before), stood)).toBeLessThan(100);
+  });
+
+  test("leaves a reader where the browser puts them on a reload", async ({ page }) => {
+    await page.goto("/es/at-a-glance/#standing");
+    await page.evaluate(() => scrollBy(0, -300));
+    const stood = await page.evaluate(() => scrollY);
+    await page.reload();
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => page.evaluate((before) => Math.abs(scrollY - before), stood)).toBeLessThan(100);
   });
 });
