@@ -131,12 +131,30 @@ class Rules(unittest.TestCase):
         may change, and nothing up to the check of a signature."""
         path = "src/Platform.Receiving/Receiver.cs"
         text = ("class Receiver(byte[] secret)\n{\n    void Take()\n    {\n        var size = 1;\n        if (!delivery.IsSignedBy([secret], body))\n"
-                "            return Refuse(401, \"wrong signature\");\n        Keep(size);\n    }\n}\n")
+                "            return Refuse(401, \"wrong signature\");\n\n        Keep(size);\n    }\n}\n")
         tree = TREE | {path: text}
         self.assertEqual(patch_rules.problems([{"path": path, "find": "Keep(size);", "replace": "Keep(size + 1);"}, NEW], tree), [])
         for find, replace in (("var size = 1;", "var size = 1;\n        return;"), ("    void Take()\n", "    void Take()\n    // x\n")):
             self.refused("up to the check of the signature", {"path": path, "find": find, "replace": replace}, NEW, tree=tree)
         self.refused("A line about", {"path": path, "find": '            return Refuse(401, "wrong signature");\n', "replace": ""}, NEW, tree=tree)
+
+    def test_nothing_comes_between_a_check_and_what_it_guards(self):
+        for path, check, after in (("src/Platform.Receiving/Receiver.cs", "        if (!delivery.IsSignedBy([secret], body))\n", "            return Refuse(401, Words);\n"),
+                                   ("src/Platform.Receiving/Receiver.cs", "        if (!delivery.IsSignedBy([secret], body))\n", "        {\n            Count();\n            return Refuse(\n                401);\n        }\n"),
+                                   ("src/Platform.Api/LiveFeed.cs", "        if (origins.Contains(origin))\n", "            headers.Add(origin);\n")):
+            text = "class A\n{\n    void Take()\n    {\n" + check + after + "\n        Keep(1);\n    }\n}\n"
+            tree = TREE | {path: text}
+            with self.subTest(after=after):
+                self.refused("may not", {"path": path, "find": check, "replace": check + "            if (false)\n"}, NEW, tree=tree)
+                self.assertEqual(patch_rules.problems([{"path": path, "find": "Keep(1);", "replace": "Keep(2);"}, NEW], tree), [])
+
+    def test_which_sites_may_read_stays(self):
+        path = "src/Platform.Api/LiveFeed.cs"
+        text = "class A\n{\n    void Take()\n    {\n        Keep(1);\n        Vary();\n        Cache(5);\n    }\n}\n"
+        for added in ('response.Headers.AccessControlAllowOrigin = "*";', 'headers.Add(("access-control-allow-origin", value));', "app.UseCors();", "var any = settings.Origins;"):
+            with self.subTest(added=added):
+                self.refused("may not", {"path": path, "find": "Vary();", "replace": "Vary(); " + added}, NEW, tree=TREE | {path: text})
+        self.assertEqual(patch_rules.problems([{"path": path, "find": "Cache(5);", "replace": "Cache(6);"}, NEW], TREE | {path: text}), [])
 
     def test_every_planted_error_can_still_be_mended(self):
         """The fix that puts back what was planted, in a file that holds no more than that. repair/rehearse.py does the same with the real files."""

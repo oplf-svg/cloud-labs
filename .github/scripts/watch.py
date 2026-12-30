@@ -17,8 +17,8 @@ further than its author.
 repair.yml is also started by each issue of the watcher's, and a failed run of those would be seen by nobody, so they are looked at
 too. Its issue is of the kind unknown, which repair.py does not answer: a failed repair starts no other.
 
-repair.py puts a label on an issue that it refused for the limit of a day or a month. tell takes it off an issue that is still so,
-which starts repair.yml for it again.
+repair.py puts a label on an issue that it refused for the limit of a day or a month. tell takes it off one issue that is still so
+in each run, which starts repair.yml for it again.
 """
 
 import datetime
@@ -661,8 +661,9 @@ def tell(found, call, app, now):
         for issue, _, _ in issues if (kind in found["looked"] if kind in ASKED else (workflow, job) in green) else ():
             call("PATCH", f"/issues/{issue['number']}", {"state": "closed", "state_reason": "completed", "body": issue["body"].replace("\r\n", "\n") + OVER}, 200)
             print(f"Closed issue {issue['number']}.")
-    # Last, when each issue says what is so now. A release that was undone goes first.
-    for _, number in sorted(waiting):
+    # Last, when each issue says what is so now. One in a run: each repair asks GitHub much, and its token may only so often in an
+    # hour. A release that was undone goes first, as it has tries that lost events do not get, then the oldest.
+    for _, number in sorted(waiting)[:1]:
         call("DELETE", f"/issues/{number}/labels/{WAITS}", None, 200)
         print(f"Issue {number} is taken up again.")
     if opened > NEW:

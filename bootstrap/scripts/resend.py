@@ -24,6 +24,10 @@ A question that GitHub answers badly for a moment is asked again (patient.py). T
 It reads, and asks for a resend. It writes to no store and uses no cloud. A run stays red until a later look finds it stored. The job
 is green only when GitHub took a request.
 
+Where a failed delivery was answered 503 with our receiver's own `not stored`, that is said too, for the run or for the newest
+delivery: the repair (.github/scripts/repair.py) takes it as a sign that the receiver was up and could not keep what it was sent.
+It changes nothing in what is asked for.
+
 Printed are fixed words and numbers of runs: the job log is public.
 """
 
@@ -192,9 +196,22 @@ def sendable(found, since):
     return sorted((one for one in right if ends(one) and one["at"] > since), key=lambda one: one["at"])
 
 
-def carried(webhooks, hook, one):
-    """(run, attempt) whose end this delivery told of, or None."""
+def not_stored(one, said):
+    """Whether the receiver answered this delivery with its own `not stored`: that status and exactly that body."""
+    try:
+        body = said["response"]["payload"]
+        if isinstance(body, str):
+            body = json.loads(body)
+        return one["status_code"] == 503 and body == {"result": "not stored"}
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return False
+
+
+def carried(webhooks, hook, one, unkept=None):
+    """(run, attempt) whose end this delivery told of, or None. unkept: gets the number of a delivery that was not stored."""
     said = webhooks.delivery(hook, one["id"])
+    if unkept is not None and not_stored(one, said):
+        unkept.add(one["id"])
     if said["guid"] != one["guid"]:
         raise Unclear("GitHub answered about another delivery.")
     payload = said["request"]["payload"]
@@ -210,17 +227,29 @@ def twins(found, one):
             and (len(group) > 1 or group[0]["redelivery"] or taken(group[0]))]
 
 
+def say_newest(webhooks, hook, found):
+    """Says so if the newest delivery was not stored. Whatever goes wrong here, the job stops in the words it would have used."""
+    try:
+        newest = max(found, key=lambda one: one["at"])
+        if newest["status_code"] == 503 and not_stored(newest, webhooks.delivery(hook, newest["id"])):
+            print("resend: the receiver answered the newest delivery: not stored.", flush=True)
+    except Exception:
+        pass
+
+
 def ask(cloud, missing, webhooks, now):
     """missing: [(run, attempt)]. Asks for at most MOST_ASKED of them, and says what it does."""
     since = now - WINDOW + MARGIN
     hook = hook_of(cloud, webhooks.hooks())
     found = deliveries(webhooks, hook, since, now)
     if not found or not taken(max(found, key=lambda one: one["at"])):
+        say_newest(webhooks, hook, found)
         raise Unclear("the receiver did not take the newest delivery, so it may be down.")
     failed = sendable(found, since)
     if len(failed) > MOST_READ:
         raise Unclear("there are too many failed deliveries to tell which is which.")
-    told = [(carried(webhooks, hook, one), one) for one in failed]
+    unkept = set()
+    told = [(carried(webhooks, hook, one, unkept), one) for one in failed]
 
     def not_asked(run, attempt):
         print(f"resend: run {run}, attempt {attempt}: not asked. GitHub shows not exactly one failed delivery of its end that was "
@@ -229,6 +258,8 @@ def ask(cloud, missing, webhooks, now):
     matched = []
     for run, attempt in missing:
         those = [one for what, one in told if what == (run, attempt)]
+        if any(one["id"] in unkept for one in those):
+            print(f"resend: run {run}, attempt {attempt}: the receiver answered not stored.", flush=True)
         if len(those) == 1:
             matched.append((those[0], run, attempt))
         else:

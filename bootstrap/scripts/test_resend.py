@@ -35,6 +35,14 @@ def sent(number, run=41, attempt=1, code=502, at=None, guid=None, again=False, e
             "payload": {"action": action, "repository": {"full_name": repo}, "workflow_run": {"id": run, "run_attempt": attempt}}}
 
 
+# What our receiver answers where it could not store a delivery.
+NOT_STORED = '{"result":"not stored"}'
+
+
+def refused(number, payload=NOT_STORED, code=503, **more):
+    return sent(number, code=code, **more) | {"response": {"headers": {}, "payload": payload}}
+
+
 # The receiver takes what GitHub sends now.
 WELL = sent(900, run=999, code=202, at=ago(minutes=5))
 
@@ -249,6 +257,45 @@ class Asking(unittest.TestCase):
         go(github)
         for method, path in github.calls:
             self.assertTrue(method == "GET" or (method, path.endswith("/attempts")) == ("POST", True), (method, path))
+
+
+class NotStored(unittest.TestCase):
+    LINE = "resend: run 41, attempt 1: the receiver answered not stored.\n"
+    NEWEST = "resend: the receiver answered the newest delivery: not stored.\n"
+
+    def test_our_own_answer_is_said(self):
+        for payload in (NOT_STORED, '{"result": "not stored"}', {"result": "not stored"}):
+            out = go(GitHub(refused(7, payload), WELL))[1]
+            self.assertIn(self.LINE, out, payload)
+        # Also for a run that is not asked for.
+        self.assertIn(self.LINE, go(GitHub(refused(7), refused(8), WELL))[1])
+
+    def test_nothing_else_counts_and_nothing_of_it_is_printed(self):
+        for payload, code in ((NOT_STORED, 500), (NOT_STORED, 502), (NOT_STORED, 429), ("", 503), (None, 503), ("Service Unavailable", 503), ('{"result":"not stored","more":1}', 503),
+                              ('["not stored"]', 503), ('{"Message":null}', 503), (5, 503), ("[" * 100_000, 503)):
+            with self.subTest(payload=str(payload)[:40], code=code):
+                out = go(GitHub(refused(7, payload, code), WELL))[1]
+                self.assertNotIn("not stored", out)
+                self.assertIn("asking GitHub", out)
+        for response in (None, "x", [], {}):
+            self.assertNotIn("not stored", go(GitHub(sent(7, code=503) | {"response": response}, WELL))[1])
+
+    def test_the_newest_delivery_too(self):
+        github = GitHub(sent(7), refused(9, run=50, at=ago(minutes=1)), WELL)
+        code, out = go(github)
+        self.assertEqual((code, github.asked()), (1, []), out)
+        self.assertEqual(out, self.NEWEST + "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down.\n")
+        # Where it cannot be read, the stop says the same as ever: the watcher knows it by its words.
+        github = GitHub(refused(9, run=50, at=ago(minutes=1)), broken=lambda method, path: path.endswith("/9"))
+        self.assertEqual(go(github)[1], "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down.\n")
+
+    def test_what_is_asked_is_the_same_with_and_without(self):
+        calls = []
+        for payload in (NOT_STORED, "x"):
+            github = GitHub(refused(7, payload), refused(8, payload, run=42), WELL)
+            go(github, missing="41:1 42:1")
+            calls.append(github.calls)
+        self.assertEqual(calls[0], calls[1])
 
 
 class Trouble(unittest.TestCase):

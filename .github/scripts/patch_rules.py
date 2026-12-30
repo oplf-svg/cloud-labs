@@ -27,8 +27,9 @@ GUARD_WORDS = (r"HMAC|CryptographicOperations|\bIsSignedBy\b|\bIsRight\b|(?i:sec
 # The only files that may change although their code says such a word: an error in what is kept is mostly there. Their lines that say
 # one stay as they are, and so does everything up to the check of a signature.
 REACHED = ("src/Platform.Receiving/Receiver.cs", "src/Platform.Google/Firestore.cs")
-# In a line that is added or taken away, these words too.
-GUARD_LINE = GUARD_WORDS + r"|(?i:(?<!\.)\btokens?\b|bearer)"
+# In a line that is added or taken away, these words too, among them those about which sites may read in a browser (CORS). Such a
+# line also keeps the lines beside it, so that nothing comes between a check and what it guards.
+GUARD_LINE = GUARD_WORDS + r"|(?i:(?<!\.)\btokens?\b|bearer|access-?control|cors|\borigins?\b)"
 CHECK = r"\b(?:IsSignedBy|IsRight)\s*\("
 
 
@@ -53,12 +54,19 @@ def guarded(path, text):
     return path not in REACHED and bool(re.search(GUARD_WORDS, re.sub(r"(?m)^\s*//.*$", "", text)))
 
 
+def beside(text):
+    """Each two neighbouring lines of which one is about what guards the way in."""
+    lines = text.split("\n")
+    return [(one, next_) for one, next_ in zip(lines, lines[1:]) if re.search(GUARD_LINE, one) or re.search(GUARD_LINE, next_)]
+
+
 def past_the_check(old, new):
-    """Whether everything up to the last line that checks a signature is as it was."""
+    """Whether everything is as it was up to the last check of a signature, and on to the end of the statement that it guards."""
     ends = [match.end() for match in re.finditer(CHECK, old)]
     if not ends:
         return True
-    line_end = old.find("\n", ends[-1])
+    refusal = old.find(";", ends[-1])
+    line_end = old.find("\n", ends[-1] if refusal < 0 else refusal)
     return new.startswith(old[:len(old) if line_end < 0 else line_end + 1])
 
 
@@ -129,8 +137,8 @@ def examined(changes, tree):
         changed = [line for line in list(difflib.unified_diff(old.split("\n"), new.split("\n"), n=0, lineterm=""))[2:] if line[0] in "+-"]
         count += len(changed)
         if SOURCE.fullmatch(path):
-            if re.search(GUARD_LINE, "\n".join(line[1:] for line in changed)):
-                broken.append("A line about a signature, a secret, a token, a database role or sign-in may not be added or changed.")
+            if re.search(GUARD_LINE, "\n".join(line[1:] for line in changed)) or beside(old) != beside(new):
+                broken.append("A line about a signature, a secret, a token, a database role, sign-in or which sites may read, or one beside such a line, may not be added or changed.")
             if not past_the_check(old, new):
                 broken.append("Nothing up to the check of the signature may be changed.")
         if re.search(STEERS, "\n".join(line[1:] for line in changed if line[0] == "+")):
