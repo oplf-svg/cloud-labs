@@ -9,14 +9,25 @@ import unittest
 NIGHT = pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/nightly-destroy.yml"
 GH = """#!/bin/bash
 printf '%s\\n' "$(printf '%s|' "$@")" >> "$LOG"
-[ "$2" = list ] && printf '%s' "$OPEN"
+if [ "$2" = list ]; then
+  while [ $# -gt 1 ] && [ "$1" != --jq ]; do shift; done
+  printf '%s' "$OPEN" | jq --raw-output "$2"
+  set -- issue list
+fi
 [ "$2" != "$FAILS" ]
 """
 JOBS = ("github", "aws", "azure", "gcp")
+# The login of GitHub's own token as gh shows it: what the job itself writes with.
+OURS = "app/github-actions"
+
+
+def issues(*found):
+    """gh's list of open issues: (number, author)."""
+    return json.dumps([{"number": number, "title": "The night run is red", "author": {"is_bot": author.startswith("app/"), "login": author}} for number, author in found])
 
 
 class Tell(unittest.TestCase):
-    def go(self, results, open_issue="", **more):
+    def go(self, results, open_issue="[]", **more):
         script = NIGHT.read_text().partition("\n  tell:\n")[2].partition("        run: |\n")[2]
         with tempfile.TemporaryDirectory() as folder:
             folder = pathlib.Path(folder)
@@ -49,9 +60,20 @@ class Tell(unittest.TestCase):
         self.assertIn("|aws, gcp. @oplf-svg:", calls[1])
 
     def test_an_open_issue_gets_a_comment(self):
-        code, calls = self.go(dict.fromkeys(JOBS, "failure"), "12")
+        code, calls = self.go(dict.fromkeys(JOBS, "failure"), issues((12, OURS)))
         self.assertEqual((code, len(calls)), (0, 2))
         self.assertTrue(calls[1].startswith("issue|comment|12|--repo|oplf-svg/cloud-labs|--body|github, aws, azure, gcp. @oplf-svg"), calls)
+
+    def test_only_its_own_issue_gets_the_comment(self):
+        failed = dict.fromkeys(JOBS, "failure")
+        code, calls = self.go(failed, issues((15, "someone"), (14, "app/another-app"), (13, "github-actions"), (12, OURS)))
+        self.assertEqual(code, 0)
+        self.assertTrue(calls[1].startswith("issue|comment|12|"), calls)
+        # And GitHub is asked for this author's alone, so that others do not fill the list.
+        self.assertIn("|--app|github-actions|", calls[0])
+        code, calls = self.go(failed, issues((15, "someone"), (14, "app/another-app")))
+        self.assertEqual(code, 0)
+        self.assertTrue(calls[1].startswith("issue|create|"), calls)
 
     def test_what_it_cannot_read_makes_it_red(self):
         one_more = json.dumps({name: {"result": "success"} for name in (*JOBS, "more")})
@@ -60,7 +82,8 @@ class Tell(unittest.TestCase):
                 self.assertNotEqual(self.go(strange)[0], 0)
 
     def test_what_github_refuses_makes_it_red(self):
-        for fails, open_issue in (("list", ""), ("list", "12"), ("create", ""), ("comment", "12")):
+        none, one = "[]", issues((12, OURS))
+        for fails, open_issue in (("list", none), ("list", one), ("create", none), ("comment", one)):
             with self.subTest(fails=fails, open_issue=open_issue):
                 self.assertNotEqual(self.go(dict.fromkeys(JOBS, "failure"), open_issue, FAILS=fails)[0], 0)
 

@@ -186,13 +186,16 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    outputs:
+      slowed: ${{ steps.wait.outputs.slowed }}
     env:
       PROBE_RUN: ${{ needs.probe.outputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 bootstrap/scripts/arrived.py wait azure
+      - id: wait
+        run: python3 bootstrap/scripts/arrived.py wait azure
 
   # Takes a bad release back without a person, while the owner has the variable UNDO on: live/deploy/undo.py. Its environment has
   # no reviewer, and its identity can switch an earlier version of the app on and nothing else. It comes after every deploy of this run, asks the
@@ -219,6 +222,7 @@ jobs:
       BEFORE: ${{ needs.deploy.outputs.before }}
       DEPLOY: ${{ needs.deploy.result }}
       PROBE_RUN: ${{ needs.probe.outputs.number }}
+      SLOWED: ${{ needs.arrived.outputs.slowed }}
       UNDO: ${{ vars.UNDO }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

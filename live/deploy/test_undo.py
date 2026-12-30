@@ -138,6 +138,11 @@ class Undo(unittest.TestCase):
 
     RED = {"DEPLOY": "failure", "ARRIVED": "skipped", "PROBE_RUN": ""}
 
+    def test_the_workflow_hands_the_arrival_tests_word_to_the_undo(self):
+        text = (pathlib.Path(__file__).resolve().parent / "workflow.yml").read_text()
+        for line in ("      slowed: ${{ steps.wait.outputs.slowed }}", "      - id: wait\n        run: python3 bootstrap/scripts/arrived.py wait azure", "      SLOWED: ${{ needs.arrived.outputs.slowed }}"):
+            self.assertIn(line + "\n", text)
+
     def test_a_missing_delivery_is_no_reason_after_calls_were_turned_away(self):
         self.left(*self.go(SLOWED="yes"), "Nothing was undone: the receiver turned calls away while it was tested, so a missing delivery does not show that this version is at fault.")
         # Wrong answers to strangers are still taken back.
