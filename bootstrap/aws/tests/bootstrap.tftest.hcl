@@ -846,12 +846,70 @@ run "think" {
     condition = jsondecode(aws_iam_role_policy.think.policy) == {
       Version = "2012-10-17"
       Statement = [
-        { Sid = "AskOneModel", Effect = "Allow", Action = ["bedrock:InvokeModelWithResponseStream"], Resource = "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5" },
-        { Sid = "NothingElse", Effect = "Deny", NotAction = ["bedrock:InvokeModelWithResponseStream"], Resource = "*" },
-        { Sid = "NoOtherModel", Effect = "Deny", Action = "*", NotResource = "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5" },
+        {
+          Sid    = "AskThroughTheProfile"
+          Effect = "Allow"
+          Action = ["bedrock:InvokeModelWithResponseStream"]
+          Resource = [
+            "arn:aws:bedrock:eu-west-2:111122223333:inference-profile/eu.anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-2:111122223333:project/default",
+          ]
+        },
+        {
+          Sid    = "AndItsModel"
+          Effect = "Allow"
+          Action = ["bedrock:InvokeModelWithResponseStream"]
+          Resource = [
+            "arn:aws:bedrock:eu-central-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-north-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-south-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-south-2::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-3::foundation-model/anthropic.claude-opus-5-5",
+          ]
+          Condition = { StringEquals = { "bedrock:InferenceProfileArn" = "arn:aws:bedrock:eu-west-2:111122223333:inference-profile/eu.anthropic.claude-opus-5-5" } }
+        },
+        {
+          Sid       = "NothingElse"
+          Effect    = "Deny"
+          NotAction = ["bedrock:InvokeModelWithResponseStream"]
+          Resource  = "*"
+        },
+        {
+          Sid    = "NoOtherModel"
+          Effect = "Deny"
+          Action = "*"
+          NotResource = [
+            "arn:aws:bedrock:eu-west-2:111122223333:inference-profile/eu.anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-2:111122223333:project/default",
+            "arn:aws:bedrock:eu-central-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-north-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-south-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-south-2::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-3::foundation-model/anthropic.claude-opus-5-5",
+          ]
+        },
+        {
+          Sid    = "NotWithoutTheProfile"
+          Effect = "Deny"
+          Action = ["bedrock:InvokeModelWithResponseStream"]
+          Resource = [
+            "arn:aws:bedrock:eu-central-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-north-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-south-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-south-2::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-1::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-2::foundation-model/anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:eu-west-3::foundation-model/anthropic.claude-opus-5-5",
+          ]
+          Condition = { StringNotEquals = { "bedrock:InferenceProfileArn" = "arn:aws:bedrock:eu-west-2:111122223333:inference-profile/eu.anthropic.claude-opus-5-5" } }
+        },
       ]
     }
-    error_message = "The repair's role may ask one model in London, and nothing else."
+    error_message = "The repair's role may ask one model, through the EU profile, and nothing else."
   }
 
   # Every other role keeps the deny of every model, but for the costs', whose own policy denies all but one question about costs.

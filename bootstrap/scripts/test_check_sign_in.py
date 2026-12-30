@@ -258,6 +258,11 @@ class Aws(Base):
         )
         self.assert_private(output)
 
+    def test_the_repairs_model_stays_shut_to_workloads_in_every_way_of_calling_it(self):
+        names = {resource.rpartition("/")[2] for resource in checks.UNLISTED}
+        for prefix in ("", "eu.", "global."):
+            self.assertIn(f"{prefix}anthropic.claude-opus-5-5", names)
+
     def test_every_model_in_the_list_and_none_besides(self):
         for resource in LISTED:
             result = run("aws", FakeAws({f"--resource-arns {resource}": decide("explicitDeny", "explicitDeny")}))

@@ -39,9 +39,11 @@ FOR_ONE, A_DAY, A_MONTH, FOR_CASES = 2, 2, 6, 10
 THINKING = ("think", "think-again")
 WINDOW, PAGES = datetime.timedelta(days=100), 10
 
-# The most that is sent and the most that may come back. With London's prices for Opus 5.5 of 28 December 2026, 4.40 and 22 USD for a
-# million tokens, and never more tokens than bytes, one try costs at most 2.11 + 0.79 = 2.90 USD.
-MODEL, REGION, IN, OUT = "anthropic.claude-opus-5-5", "eu-west-2", 480_000, 36_000
+# The EU profile of the model, called from London: it may run in London or in an EU region.
+# The most that is sent and the most that may come back. AWS's price list for London of 22 December 2026 says 4.40 and 22 USD for a
+# million tokens of Opus 5.5 where the call is not global, and names no other price for the EU profile. At that price, and with never
+# more tokens than bytes, one try costs at most 2.11 + 0.79 = 2.90 USD.
+MODEL, REGION, IN, OUT = "eu.anthropic.claude-opus-5-5", "eu-west-2", 480_000, 36_000
 
 # How the tests can end, and what is said about it.
 FAILED = {
@@ -393,7 +395,7 @@ def think(env=os.environ, ask=ask_bedrock):
         say("result", "large")
         return
     text, stop, came_in, came_out = heard(ask(body))
-    print(f"Tokens: {came_in} in, {came_out} out. That is {came_in * 4.40 / 1e6 + came_out * 22 / 1e6:.2f} USD at London's prices.")
+    print(f"Tokens: {came_in} in, {came_out} out. That is {came_in * 4.40 / 1e6 + came_out * 22 / 1e6:.2f} USD at the prices for London.")
     result, answer, broken = judged(text, stop, files)
     data = json.dumps(answer, sort_keys=True).encode("utf-8")
     aside.mkdir(parents=True, exist_ok=True)

@@ -45,10 +45,13 @@ AWS_DECISIONS = {"allowed": ALLOWED, "explicitDeny": DENIED, "implicitDeny": "no
 EVERYTHING = {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "*", "Resource": "*"}]}
 CALL_MODEL = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
 OTHER_MODEL_WORK = ["bedrock-mantle:CreateInference", "bedrock:CallWithBearerToken", "bedrock:CreateModelInvocationJob", "bedrock:InvokeAgent"]
-# These must never be listed: another seller's model, a larger one, and the listed one through another group of regions.
+# These must never be listed: another seller's model, the repair's larger one however it is called (only its own role may, repair.tf),
+# and the listed one through another group of regions.
 UNLISTED = [
     "arn:aws:bedrock:{region}::foundation-model/openai.gpt-oss-20b-1:0",
+    "arn:aws:bedrock:{region}::foundation-model/anthropic.claude-opus-5-5",
     "arn:aws:bedrock:{region}:{account}:inference-profile/eu.anthropic.claude-opus-5-5",
+    "arn:aws:bedrock:{region}:{account}:inference-profile/global.anthropic.claude-opus-5-5",
     "arn:aws:bedrock:{region}:{account}:inference-profile/global.anthropic.claude-haiku-5-5",
 ]
 
