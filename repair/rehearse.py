@@ -25,6 +25,7 @@ from unittest import mock
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / ".github/scripts"))
+import patch_rules  # noqa: E402
 import repair  # noqa: E402
 
 COMMIT = "81ebe3cefa9ebf0978f5fa27fbefd5a341a9519a"
@@ -87,6 +88,18 @@ def fetched(folder):
         raise Wrong("webhook-platform's quick.sh on main is not the one that repair.py stands in for: compare contained() with it, then change QUICK, and COMMIT in rehearse.py.")
     git(folder, "fetch", "--quiet", "--depth=1", ADDRESS, COMMIT)
     return folder
+
+
+def mendable(code):
+    """Whether the fix that puts back each planted error obeys the rules, in the real files: a rule must not close what a case needs."""
+    new = {"path": "tests/Platform.Tests/MendedTests.cs", "find": "", "replace": "namespace Platform.Tests;\npublic class MendedTests\n{\n    [Fact]\n    public void A() { }\n}\n"}
+    for name, case in json.loads(repair.CASES.read_text(encoding="utf-8")).items():
+        if not case["plant"]:
+            continue
+        changes = [{"path": one["path"], "find": one["replace"], "replace": one["find"]} for one in case["plant"]]
+        broken = patch_rules.problems([*changes, new], repair.planted(repair.tree(code), name))
+        if broken:
+            raise Wrong(f"The planted error {name} can no longer be mended by the rules: {' '.join(broken)}")
 
 
 def part(words):
@@ -157,6 +170,8 @@ def sdk(code):
 
 def rehearse(code, base):
     step, script = pathlib.Path(os.environ.get("GITHUB_OUTPUT") or base / "none"), pathlib.Path(repair.__file__)
+    git(code, "checkout", "--quiet", "--force", COMMIT)
+    mendable(code)
     wrong = []
     for number, (name, test, fix, wanted) in enumerate(CASES):
         git(code, "checkout", "--quiet", "--force", COMMIT)

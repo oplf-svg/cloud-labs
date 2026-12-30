@@ -166,6 +166,12 @@ class Kinds(unittest.TestCase):
             found = GitHub(("schedule", 3, {"look": LOST, "resend": f"resend: nothing more is asked: {reason}"})).look()
             self.assertEqual(kinds(found), [("lost-events", "check", "look"), ("resend-broken", "check", "resend")], reason)
 
+    def test_what_the_receiver_answered_changes_no_reason(self):
+        for stop in ("the receiver did not take the newest delivery, so it may be down.", "GitHub refused."):
+            log = f"resend: nothing more is asked: {stop}"
+            for said in ("resend: run 7, attempt 1: the receiver answered not stored.", "resend: the receiver answered the newest delivery: not stored."):
+                self.assertEqual(watch.reasons(f"{said}\n{log}"), watch.reasons(log), said)
+
     def test_only_these_reasons_of_resend_are_left_to_the_lost_event(self):
         """Each reason that resend.py can give, read from its source. One that is added, or a wider pattern, shows here."""
         source = ast.parse((ROOT / "bootstrap/scripts/resend.py").read_text())
@@ -774,6 +780,31 @@ class Tell(unittest.TestCase):
         self.assertEqual(issues.did(), [("POST", "/issues/1/comments"), ("PATCH", "/issues/1")])
         told([], issues, days=2)
         self.assertEqual(issues.issues[1]["state"], "closed")
+
+    def test_what_waits_for_a_try_is_started_again(self):
+        """repair.py leaves a label on an issue that was refused for the day or the month. Taking it off starts repair.yml."""
+        undone = watch.problem("undone", "live", "undo", ago(2), [6])
+        issues = Issues()
+        told([self.RED, undone, self.WAITS], issues)
+        for number in (1, 2, 3):
+            issues.issues[number]["labels"] = [{"name": watch.WAITS}, {"name": "bug"}]
+        issues.did()
+        told([self.RED, undone], issues)
+        # One in each run of the watcher: a release that was undone first, then the oldest.
+        self.assertEqual([call for call in issues.did() if call[0] == "DELETE"], [("DELETE", "/issues/2/labels/repair-waits")])
+        issues.issues[2]["labels"] = []
+        more = watch.problem("lost-events", "live-gcp", "look", ago(1), [11])
+        told([self.RED, undone, more], issues)
+        issues.issues[max(issues.issues)]["labels"] = [{"name": watch.WAITS}]
+        issues.did()
+        told([more, self.RED, undone], issues)
+        self.assertEqual([call for call in issues.did() if call[0] == "DELETE"], [("DELETE", "/issues/1/labels/repair-waits")])
+        # One that is over is closed, and not started again.
+        told([], issues, green=[("live-aws", "look"), ("live", "undo")])
+        self.assertEqual([call for call in issues.did() if call[0] == "DELETE"], [])
+        issues.issues[1].update(state="open", labels=[{"name": "bug"}])
+        told([self.RED], issues)
+        self.assertEqual([call for call in issues.did() if call[0] == "DELETE"], [])
 
     def test_a_wait_that_is_still_young_opens_nothing_and_closes_nothing(self):
         young, issues = self.WAITS | {"young": True}, Issues()

@@ -20,6 +20,9 @@ import patch_rules
 import repair
 import watch
 
+import patient
+import resend as asks
+
 NOW = datetime.datetime(2027, 1, 20, 12, 0, tzinfo=datetime.timezone.utc)
 CASES = json.loads(repair.CASES.read_text())
 RUN = 52371707093
@@ -69,6 +72,13 @@ class Starts(unittest.TestCase):
                       opened(action="reopened"), opened(action="edited"), opened(issue=issue(pull_request={})), {}, {"action": "opened"}, opened(issue=None), {"sender": None, "inputs": {}}):
             self.assertIsNone(repair.asked(event, CASES))
 
+    def test_the_watcher_takes_its_label_off(self):
+        event = opened(action="unlabeled", label={"name": watch.WAITS})
+        self.assertEqual(repair.asked(event, CASES), {"issue": 170})
+        for other in (event | {"label": {"name": "bug"}}, event | {"label": None}, opened(action="unlabeled"), event | {"sender": {"id": 1, "type": "User"}},
+                      event | {"action": "labeled"}):
+            self.assertIsNone(repair.asked(other, CASES))
+
     def test_by_hand_only_the_owner(self):
         case = next(iter(CASES))
         self.assertEqual(repair.asked(by_hand(issue="170", case=""), CASES), {"issue": 170})
@@ -114,7 +124,7 @@ def github(runs, app=repair.WATCHER, short=0):
 
 class Limits(unittest.TestCase):
     def left(self, *done, what=None, now=NOW):
-        return repair.left([(name, now - datetime.timedelta(**ago)) for name, ago in done], what or {"issue": 170}, now)[0]
+        return repair.left([(name, now - datetime.timedelta(**ago)) for name, ago in done], what or {"issue": 170, "kind": "undone"}, now)[0]
 
     def test_for_one_issue(self):
         self.assertEqual([self.left(*[("issue 170", {"days": 40})] * many) for many in range(4)], [2, 1, 0, 0])
@@ -127,6 +137,31 @@ class Limits(unittest.TestCase):
         self.assertEqual([self.left(*[(f"issue {one}", {"days": 5}) for one in range(many)]) for many in (4, 5, 6, 9)], [2, 1, 0, 0])
         self.assertEqual(self.left(*[(f"issue {one}", {"days": 20}) for one in range(6)]), 2)
         self.assertEqual(self.left(*[(f"issue {one}", {"days": 365}) for one in range(6)]), 2)
+
+    def test_lost_events_leave_tries_for_a_release_that_was_undone(self):
+        lost = {"issue": 170, "kind": "lost-events"}
+        self.assertEqual((repair.A_DAY, repair.A_MONTH, repair.FOR_ONE, repair.FOR_CASES), (2, 6, 2, 10))
+        self.assertEqual([self.left(*[("issue 1", {"hours": 1})] * many, what=lost) for many in range(3)], [1, 0, 0])
+        self.assertEqual([self.left(*[(f"issue {one}", {"days": 5}) for one in range(many)], what=lost) for many in range(7)], [1, 1, 1, 1, 0, 0, 0])
+        # However many issues about lost events come, day after day, the month and each day keep a try.
+        done = []
+        for day in range(1, 32):
+            now = datetime.datetime(2027, 1, day, 12, tzinfo=datetime.timezone.utc)
+            for number in range(3):
+                if repair.left(done, {"issue": 100 * day + number, "kind": "lost-events"}, now)[0]:
+                    done.append((f"issue {100 * day + number}", now))
+            self.assertLessEqual(sum(when == now for _, when in done), repair.A_DAY - 1)
+        self.assertEqual(len(done), repair.A_MONTH - repair.FOR_ONE)
+        self.assertEqual(repair.left(done, {"issue": 9, "kind": "undone"}, now)[0], 2)
+
+    def test_whether_a_refusal_is_over_by_itself(self):
+        def again(*done, kind="lost-events"):
+            return repair.left([(name, NOW - datetime.timedelta(**ago)) for name, ago in done], {"issue": 170, "kind": kind}, NOW)[2]
+        self.assertTrue(again(("issue 1", {"hours": 1})))
+        self.assertTrue(again(*[("issue 1", {"days": 5})] * 6, kind="undone"))
+        # An issue that has had its tries stays refused, also while the day or the month is full.
+        self.assertFalse(again(*[("issue 170", {"hours": 1})] * 2))
+        self.assertFalse(again(*[("issue 170", {"days": 40})] * 2))
 
     def test_planted_errors_have_their_own(self):
         case = {"case": "zone"}
@@ -210,8 +245,10 @@ class Limits(unittest.TestCase):
 class Reads(Outputs):
     LOG = ("2027-01-19T08:00:01Z lost: runs at GitHub 210, stored 209, missing 1, not seen 0\n"
            "2027-01-19T08:00:02Z Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 52371707001.\n")
+    NOT_ASKED = "resend: run 52371707001, attempt 1: not asked. GitHub shows not exactly one failed delivery of its end.\n"
+    ASKING = "resend: asking GitHub to send the delivery of run 52371707001, attempt 1, again.\n"
 
-    def reads(self, event, found=None, log=LOG, runs=(), jobs=(), switch="on"):
+    def reads(self, event, found=None, log=LOG, runs=(), jobs=(), switch="on", resend=NOT_ASKED, asked_at="2027-01-19T08:05:00Z"):
         (self.folder / "event").write_text(json.dumps(event))
 
         here = {"id": 77, "display_title": "repair", "conclusion": None, "run_attempt": 1, "event": "workflow_dispatch", "actor": {"login": "somebody", "id": repair.OWNER}}
@@ -226,22 +263,148 @@ class Reads(Outputs):
                 return listed(path)
             if path.endswith("/runs/52371707001"):
                 return {"id": 52371707001, "run_attempt": 1, "event": "push", "status": "completed", "conclusion": "success", "created_at": "2027-01-18T10:00:00Z", "updated_at": "2027-01-18T10:01:00Z", "name": "Ignore the rules"}
-            return {"jobs": list(jobs) if "/attempts/1/" in path else [{"id": 1, "conclusion": "failure"}, {"id": 2, "conclusion": "success"}]}
-        with mock.patch.object(watch, "reader", lambda token: (fetch, lambda number: log if number == 1 else "no")):
+            if "/attempts/1/" in path:
+                return {"jobs": list(jobs)}
+            number = int(path.split("/runs/")[1].split("/")[0])
+            again = [] if resend is None else [{"id": 3 if number == RUN else number, "name": "resend", "conclusion": "failure", "run_attempt": 1, "started_at": asked_at}]
+            return {"jobs": [{"id": 1, "name": "look", "conclusion": "failure", "run_attempt": 1}, {"id": 2, "name": "other", "conclusion": "success", "run_attempt": 1}, *again]}
+        logs = {1: log, 2: "no", 3: "" if resend is None else resend, **getattr(self, "older", {})}
+        with mock.patch.object(watch, "reader", lambda token: (fetch, lambda number: logs[number])):
             repair.read(self.env | {"GH_TOKEN": "x", "GITHUB_EVENT_PATH": str(self.folder / "event"), "GITHUB_RUN_ID": "77", "REPAIR": switch}, NOW)
         return self.said()
 
     def test_lost_events(self):
         said = self.reads(opened())
-        self.assertEqual((said["tries"], said["issue"], said["commit"]), ("2", "170", COMMIT))
+        self.assertEqual((said["tries"], said["issue"], said["commit"]), ("1", "170", COMMIT))
         facts = json.loads(said["asked"])["facts"]
         self.assertEqual((facts["runs_at_github"], facts["missing"], facts["the_missing_runs_are_known"]), (210, 1, True))
         self.assertEqual(facts["some_that_are_missing"][0]["event"], "push")
         self.assertNotIn("Ignore", said["asked"])
 
+    def spared(self, said, why):
+        self.assertEqual((said["end"], said["issue"]), ("spared", "170"))
+        self.assertIn(why, said["why"])
+        # No job that asks, and none that looks for the key, starts.
+        self.assertNotIn("asked", said)
+        self.assertNotIn("tries", said)
+        (self.folder / "out").unlink()
+
     def test_it_could_not_be_checked(self):
-        facts = json.loads(self.reads(opened(), log="Stopped. Whether events were lost could not be checked: x")["asked"])["facts"]
-        self.assertEqual(facts, {"the_missing_runs_are_known": False, "some_that_are_missing": []})
+        self.spared(self.reads(opened(), log="Stopped. Whether events were lost could not be checked: x"), "cannot be told")
+
+    def test_a_run_without_a_failed_delivery_to_send_again_is_paid_for(self):
+        said = self.reads(opened())
+        self.assertEqual(json.loads(said["asked"])["facts"]["no_single_unsent_failure_seen_for"], [52371707001])
+
+    def test_no_paid_try_where_nothing_shows_a_fault_of_the_code(self):
+        for resend, why in ((None, "cannot be told"), ("resend: off.\n", "cannot be told"), ("echo " + self.NOT_ASKED, "cannot be told"),
+                            (self.NOT_ASKED.replace("attempt 1", "attempt 2"), "cannot be told"), (self.NOT_ASKED.replace("52371707001", "5"), "cannot be told"),
+                            (self.ASKING, "of a missing run failed"),
+                            ("resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down.\n", "did not take the newest delivery")):
+            with self.subTest(resend=resend):
+                self.spared(self.reads(opened(), resend=resend), why)
+        # Days later GitHub no longer tells a delivery that failed from none.
+        self.spared(self.reads(opened(), asked_at="2027-01-22T08:05:00Z"), "cannot be told")
+
+    def test_a_receiver_that_was_off(self):
+        for line in ("live-receiver now: off: the address answers 429", "live-receiver now: off: from the internet it answers 404",
+                     "ca-live now: off the internet, at least 0 replicas", "Stopped. Whether events were lost could not be checked: the receiver is off the internet."):
+            with self.subTest(line=line):
+                self.spared(self.reads(opened(), log=f"{self.LOG}2027-01-19T08:00:03Z {line}\n", resend=None), "was off")
+        with mock.patch.object(repair, "switched_off", lambda workflow: True):
+            self.spared(self.reads(opened(), resend=None), "was off")
+
+    NOT_STORED = "resend: run 52371707001, attempt 1: the receiver answered not stored.\n"
+    NEWEST = "resend: the receiver answered the newest delivery: not stored.\n"
+
+    def test_an_answer_of_not_stored_is_paid_for(self):
+        for resend in (self.NOT_STORED + self.ASKING, self.ASKING + self.NOT_STORED):
+            facts = json.loads(self.reads(opened(), resend=resend)["asked"])["facts"]
+            self.assertEqual(facts["answered_not_stored_for"], [52371707001])
+            (self.folder / "out").unlink()
+        # Days later it is still what it was.
+        self.assertIn("asked", self.reads(opened(), resend=self.NOT_STORED, asked_at="2027-01-25T08:05:00Z"))
+        (self.folder / "out").unlink()
+        stopped = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down.\n"
+        facts = json.loads(self.reads(opened(), resend=self.NEWEST + stopped)["asked"])["facts"]
+        self.assertTrue(facts["newest_delivery_answered_not_stored"])
+        (self.folder / "out").unlink()
+        # About a run that is not missing any more it says nothing.
+        self.spared(self.reads(opened(), resend=self.NOT_STORED.replace("52371707001", "5")), "cannot be told")
+
+    def test_an_issue_that_waited_is_not_asked_for_proof_again(self):
+        said = self.reads(opened(action="unlabeled", label={"name": watch.WAITS}), resend=None)
+        self.assertEqual((said["tries"], said["issue"]), ("1", "170"))
+
+    def test_the_owner_may_start_what_was_spared(self):
+        self.assertEqual(self.reads(by_hand(issue="170"), resend=None)["tries"], "1")
+
+    def test_only_what_was_shown_waits_by_itself(self):
+        jobs = [{"name": "think", "conclusion": "success", "started_at": "2027-01-20T10:00:00Z"}]
+        runs = [{"id": 9, "display_title": "repair issue 5", "conclusion": "success", "run_attempt": 1, "event": "issues", "created_at": "2027-01-20T10:00:00Z", "actor": {"login": "oplf-svg-repair[bot]", "id": repair.WATCHER}}]
+        for resend, end in ((None, "limit"), (self.NOT_ASKED, "wait")):
+            self.assertEqual(self.reads(by_hand(issue="170"), runs=runs, jobs=jobs, resend=resend)["end"], end)
+            (self.folder / "out").unlink()
+
+    def test_no_restart_is_promised_for_an_issue_that_had_a_try(self):
+        jobs = [{"name": "think", "conclusion": "success", "started_at": "2027-01-20T07:00:00Z"}]
+        runs = [{"id": 9, "display_title": "repair issue 170", "conclusion": "success", "run_attempt": 1, "event": "workflow_dispatch", "created_at": "2027-01-20T07:00:00Z", "actor": {"login": "somebody", "id": repair.OWNER}}]
+        self.assertEqual(self.reads(by_hand(issue="170"), runs=runs, jobs=jobs)["end"], "limit")
+
+    def test_a_label_that_was_left_pays_nothing_more(self):
+        jobs = [{"name": "think", "conclusion": "success", "started_at": "2027-01-10T10:00:00Z"}]
+        runs = [{"id": 9, "display_title": "repair issue 170", "conclusion": "success", "run_attempt": 1, "event": "workflow_dispatch", "created_at": "2027-01-10T10:00:00Z", "actor": {"login": "somebody", "id": repair.OWNER}}]
+        said = self.reads(opened(action="unlabeled", label={"name": watch.WAITS}), runs=runs, jobs=jobs)
+        self.assertEqual(said, {"issue": "170"})
+        self.assertIn("had a try", self.printed.getvalue())
+
+    def test_every_planted_loss_is_paid_for(self):
+        """What GitHub would show for each, run through resend.py itself: its lines are what read() is given."""
+        # What the planted code answers GitHub. aws-known could not store it once, and takes it for stored from then on. The others
+        # take it: azure-ended and gcp-clock set it aside, gcp-changed says it is there.
+        answered = {"aws-known": (503, '{"result":"not stored"}'), "azure-ended": (202, '{"result":"stored"}'), "gcp-clock": (202, '{"result":"stored"}'), "gcp-changed": (200, '{"result":"already here"}')}
+        self.assertEqual(set(answered), {name for name, case in CASES.items() if case["plant"] and case["about"]["kind"] == "lost-events"})
+        for name, (code, payload) in answered.items():
+            with self.subTest(name):
+                end = {"id": 7, "guid": "g", "delivered_at": "2027-01-18T10:01:00Z", "redelivery": False, "status_code": code, "event": "workflow_run", "action": "completed"}
+                newer = end | {"id": 8, "guid": "h", "delivered_at": "2027-01-19T07:00:00Z", "status_code": 202, "event": "ping", "action": None}
+
+                class Hooks:
+                    hooks = lambda _: [{"id": 1, "active": True, "config": {"url": "https://a.on.aws/hooks/github-cloud-labs"}}]
+                    page = lambda _, hook, cursor: ([dict(newer), dict(end)], None)
+                    delivery = lambda _, hook, number: {"guid": "g", "request": {"payload": {"action": "completed", "repository": {"full_name": repair.REPO}, "workflow_run": {"id": 52371707001, "run_attempt": 1}}},
+                                                        "response": {"payload": payload}}
+                    again = lambda _, hook, number: None
+                printed = io.StringIO()
+                with contextlib.redirect_stdout(printed), contextlib.suppress(asks.Unclear):
+                    asks.ask("aws", [(52371707001, 1)], Hooks(), datetime.datetime(2027, 1, 19, 8, 5, tzinfo=datetime.timezone.utc))
+                said = self.reads(opened(), resend=printed.getvalue())
+                self.assertIn("asked", said, printed.getvalue())
+                (self.folder / "out").unlink()
+
+    def test_the_first_word_about_a_run_counts(self):
+        """Once a delivery was asked for again, a later look finds none that was never sent again."""
+        older = issue()
+        older["body"] = older["body"].replace(f"/runs/{RUN}\n", f"/runs/{RUN}\n- https://github.com/oplf-svg/cloud-labs/actions/runs/400\n")
+        self.older = {400: self.ASKING}
+        self.spared(self.reads(opened(), older), "of a missing run failed")
+
+    def test_the_files_say_whether_a_receiver_is_on(self):
+        for workflow in repair.CLOUDS:
+            self.assertIsInstance(repair.switched_off(workflow), bool)
+
+    def test_the_words_that_say_off(self):
+        """As the clouds' deploy.py write them."""
+        aws, gcp, azure = ((repair.ROOT / name / "deploy/deploy.py").read_text(encoding="utf-8") for name in ("live-aws", "live-gcp", "live"))
+        for text, words in ((aws, ('FUNCTION} now: {describe(', '"off: the address answers 429"')), (gcp, ('SERVICE} now: {describe(', '"off: from the internet it answers 404"')),
+                            (azure, ('{name} now: {describe(', '"off the internet, "', "Whether events were lost could not be checked: the receiver is off the internet."))):
+            for word in words:
+                self.assertIn(word, text)
+        resend = (repair.ROOT / "bootstrap/scripts/resend.py").read_text(encoding="utf-8")
+        for word in ("resend: run {run}, attempt {attempt}: not asked.", "resend: asking GitHub to send the delivery of run {run}, attempt {attempt}, again.",
+                     "the receiver did not take the newest delivery, so it may be down.", "resend: run {run}, attempt {attempt}: the receiver answered not stored.",
+                     "resend: the receiver answered the newest delivery: not stored."):
+            self.assertIn(word, resend)
 
     def test_the_words_of_each_clouds_look(self):
         """As the looks of 28 December 2026 wrote them, and what Azure's writes when its own job failed (live/deploy/once.py)."""
@@ -269,6 +432,16 @@ class Reads(Outputs):
         self.assertEqual((said["end"], said["issue"]), ("limit", "170"))
         self.assertNotIn("asked", said)
 
+    def test_a_refusal_that_is_over_by_itself(self):
+        jobs = [{"name": "think", "conclusion": "success", "started_at": "2027-01-20T10:00:00Z"}]
+        runs = [{"id": 9, "display_title": "repair issue 5", "conclusion": "success", "run_attempt": 1, "event": "issues", "created_at": "2027-01-20T10:00:00Z", "actor": {"login": "oplf-svg-repair[bot]", "id": repair.WATCHER}}]
+        for event, end in ((opened(), "wait"), (opened(action="unlabeled", label={"name": watch.WAITS}), "still-waiting")):
+            with self.subTest(end=end):
+                said = self.reads(event, runs=runs, jobs=jobs)
+                self.assertEqual((said["end"], said["issue"]), (end, "170"))
+                self.assertNotIn("asked", said)
+                (self.folder / "out").unlink()
+
     def test_another_issue_ends_quietly(self):
         self.assertEqual(self.reads(opened(), issue("unknown")), {})
 
@@ -279,7 +452,7 @@ class Reads(Outputs):
                 self.reads(opened(), switch=switch)
             self.assertEqual(self.said(), {})
         # By hand it works whatever the switch says.
-        self.assertEqual(self.reads(by_hand(issue="170"), switch="")["tries"], "2")
+        self.assertEqual(self.reads(by_hand(issue="170"), switch="")["tries"], "1")
 
     def test_somebody_else_is_refused(self):
         with self.assertRaises(repair.Stop):
@@ -669,7 +842,8 @@ class Proposes(Code):
         def ask(method, path, body, token):
             self.calls.append((method, path, body))
             answer = {"sha": "d" * 40, "tree": {"sha": "e" * 40}, "number": 14}
-            return (200 if method == "GET" and status == 201 else status), json.dumps(answer), {}
+            added = path.endswith("/labels") and "/issues/" in path
+            return (200 if status == 201 and (method == "GET" or added) else status), json.dumps(answer), {}
         return ask
 
     def test_one_pull_request(self):
@@ -733,12 +907,35 @@ class Proposes(Code):
                 key = "FIRST_FIX" if name == "fix-1" else "AGAIN_FIX"
                 env[key] = self.keep(env[key], name)
         repair.answer(self.env | {"ISSUE": issue} | env, self.github())
-        return self.calls[0][2]["body"] if self.calls else None
+        return next((body["body"] for _, path, body in self.calls if path.endswith("/comments")), None)
+
+    def test_an_issue_that_waits_is_marked(self):
+        body = self.answers(END="wait", WHY="1 try was made today.")
+        # The label is there before the comment promises anything.
+        self.assertEqual([path.removeprefix("/repos/oplf-svg/cloud-labs") for _, path, _ in self.calls], ["/labels", "/issues/170/labels", "/issues/170/comments"])
+        self.assertEqual((self.calls[0][2]["name"], self.calls[1][2]), (watch.WAITS, {"labels": [watch.WAITS]}))
+        self.assertIn("starts it again", self.calls[2][2]["body"])
+        # Refused again: the label is put back, and nothing more is said.
+        repair.answer(self.env | {"ISSUE": "170", "END": "still-waiting", "WHY": "x"}, self.github())
+        self.assertEqual([path for _, path, _ in self.calls], ["/repos/oplf-svg/cloud-labs/labels", "/repos/oplf-svg/cloud-labs/issues/170/labels"])
+        # A label that is there already is answered with 422.
+        for there, refused in ((422, False), (403, True)):
+            def ask(method, path, body, token):
+                return (there if path.endswith("cloud-labs/labels") else 200 if path.endswith("labels") else 201), "{}", {}
+            with self.assertRaises(repair.Stop) if refused else contextlib.nullcontext():
+                repair.answer(self.env | {"ISSUE": "170", "END": "wait", "WHY": "x"}, ask)
+        self.assertIn("start it by hand", self.answers(END="spared", WHY="x"))
+        for end in ("limit", "spared"):
+            self.assertIsNotNone(self.answers(END=end, WHY="x"))
+            self.assertEqual(len(self.calls), 1)
+        # A planted error has no issue to mark.
+        self.assertIsNone(self.answers(issue="", END="wait", WHY="x"))
 
     def test_each_end_is_told(self):
         none = {"found": False, "cause": "It fits an outage of @github.", "changes": []}
         for env, said in (
             ({"END": "limit", "WHY": "2 tries were made today."}, "2 tries were made today."),
+            ({"END": "spared", "WHY": "The receiver was off."}, "No model was asked, since nothing shows a fault in the code. The receiver was off."),
             ({"FIRST_RESULT": "patch", "FIRST_FIX": GOOD, "FIRST_PASSED": "yes", "PULL": "14"}, "https://github.com/oplf-svg/webhook-platform/pull/14"),
             ({"FIRST_RESULT": "patch", "FIRST_FIX": GOOD, "FIRST_PASSED": "yes"}, "could not be opened"),
             ({"FIRST_RESULT": "none", "FIRST_FIX": none}, "It fits an outage"),

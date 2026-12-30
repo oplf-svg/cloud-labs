@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Proposes a fix for an error in a receiver. repair.yml runs it, one part in each job, and no two parts share a key.
 
-  repair.py read      looks at who started it, at the issue and at the limits. Can only read
+  repair.py read      looks at who started it, at the issue, at whether a loss shows a fault and at the limits. Can only read
   repair.py packages  fetches what think needs, each file by its fingerprint
   repair.py think     asks one model once for a new test and a fix. May call that model and nothing else, and runs nothing it says
   repair.py check     runs the new test without the fix, the other tests with it, then the new test with it, each in a container
@@ -14,6 +14,11 @@ its fingerprint comes from the job that asked the model. The job that runs it ca
 What the model wrote is compiled on the runner and run only in a container (confined), so it cannot write how the tests ended itself.
 It can still choose the exit code of the process that it runs in. So a person reads the new test and the fix.
 The log is public: it gets words of this file and numbers, never the model's. Nobody merges but the owner.
+
+Lost events that the watcher reports are asked about only if the job resend of the morning's look shows that the receiver was up:
+a delivery that it answered with its own `not stored`, or, the first time the job names a missing run, no single failed delivery of
+its end that was never sent again. Without that job (RESEND off) nothing shows it. The owner can start any issue by hand.
+An issue that is refused for the limit of a day or a month gets a label, and the watcher takes it off later, which starts this again.
 """
 
 import datetime
@@ -31,6 +36,8 @@ import urllib.parse
 import patch_rules
 import watch
 
+import resend  # Found because watch.py has added bootstrap/scripts to the path.
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REPO, CODE = "oplf-svg/cloud-labs", "oplf-svg/webhook-platform"
 # By number: a name can be given up and taken by somebody else.
@@ -44,6 +51,8 @@ FILE = "fix.json"
 
 # The limits. A try is a thinking job that started, whatever came of it.
 FOR_ONE, A_DAY, A_MONTH, FOR_CASES = 2, 2, 6, 10
+# Of a day's and of a month's tries, those that lost events leave for a release that was undone.
+KEPT_A_DAY, KEPT_A_MONTH = 1, FOR_ONE
 THINKING = ("think", "think-again")
 WINDOW, PAGES = datetime.timedelta(days=100), 10
 
@@ -52,6 +61,17 @@ WINDOW, PAGES = datetime.timedelta(days=100), 10
 # million tokens of Opus 5.5 where the call is not global, and names no other price for the EU profile. At that price, and with never
 # more tokens than bytes, one try costs at most 2.11 + 0.79 = 2.90 USD.
 MODEL, REGION, IN, OUT = "eu.anthropic.claude-opus-5-5", "eu-west-2", 480_000, 36_000
+
+# What the job resend prints about a run that the look found missing.
+NOT_ASKED = r"resend: run (\d{1,19}), attempt (\d{1,4}): not asked\."
+ASKING = r"resend: asking GitHub to send the delivery of run (\d{1,19}), attempt (\d{1,4}), again\."
+NOT_STORED = r"resend: run (\d{1,19}), attempt (\d{1,4}): the receiver answered not stored\."
+NEWEST = r"resend: the receiver answered the newest delivery: not stored\."
+DOWN = r"resend: nothing more is asked: the receiver did not take the newest delivery,"
+# What a cloud's look prints about a receiver that is off (the deploy.py of each).
+OFF = (r"live-receiver now: off: ", r"ca-live now: off the internet", r"Stopped\. Whether events were lost could not be checked: the receiver is off the internet\.")
+# GitHub keeps a failed delivery apart for 3 days. Only a look well before that can tell that there was none.
+SEEN_IN_TIME = resend.WINDOW - datetime.timedelta(days=1)
 
 # How the tests can end, and what is said about it.
 FAILED = {
@@ -70,6 +90,9 @@ ENDS = {
     "failed": "The fix that was tried did not pass its tests. No fix is proposed. {why}",
     "large": "The code is too large to be sent within the limit of one try. No model was asked.",
     "limit": "No model was asked: {why} You can start it by hand later: Actions, repair, with the number of this issue.",
+    "wait": "No model was asked: {why} The watcher starts it again when it next looks, until there is a try.",
+    "still-waiting": "Still no try left: {why}",
+    "spared": "No model was asked, since nothing shows a fault in the code. {why} You can start it by hand all the same: Actions, repair, with the number of this issue.",
     "broken": "The tests could not run, so nothing is known about the fix. No fix is proposed.",
     "unasked": "The step that asks the model did not finish, so there is no fix. The run's log says why.",
 }
@@ -98,7 +121,8 @@ def asked(event, cases):
             if case:
                 return {"case": case} if case in cases else None
             return {"issue": int(issue)} if re.fullmatch(r"[1-9][0-9]{0,8}", issue) else None
-        if event["action"] != "opened" or sender["id"] != WATCHER or sender["type"] != "Bot" or not written(event["issue"]):
+        started = event["action"] == "opened" or event["action"] == "unlabeled" and event["label"]["name"] == watch.WAITS
+        if not started or sender["id"] != WATCHER or sender["type"] != "Bot" or not written(event["issue"]):
             return None
         return {"issue": event["issue"]["number"]}
     except (AttributeError, KeyError, TypeError):
@@ -168,35 +192,95 @@ def tries(fetch, now, own):
 
 
 def left(done, what, now):
-    """(how many tries are left, why no more)."""
+    """(how many tries are left, why no more, whether a later day or month will have one)."""
     if "case" in what:
         count = FOR_CASES - sum(name.startswith("case ") for name, _ in done)
-        return min(FOR_ONE, max(count, 0)), f"all {FOR_CASES} tries for planted errors are used."
+        return min(FOR_ONE, max(count, 0)), f"all {FOR_CASES} tries for planted errors are used.", False
     mine = [(name, when) for name, when in done if not name.startswith("case ")]
-    limits = (
-        (FOR_ONE - sum(name == f"issue {what['issue']}" for name, _ in mine), f"{FOR_ONE} tries were made for this issue."),
-        (A_DAY - sum(when.date() == now.date() for _, when in mine), f"{A_DAY} tries were made today."),
-        (A_MONTH - sum((when.year, when.month) == (now.year, now.month) for _, when in mine), f"{A_MONTH} tries were made this month."),
-    )
-    count, why = min(limits, key=lambda one: one[0])
-    return max(count, 0), why
+    day, month = (0, 0) if what.get("kind") == "undone" else (KEPT_A_DAY, KEPT_A_MONTH)
+    of_one = FOR_ONE - sum(name == f"issue {what['issue']}" for name, _ in mine)
+    today = sum(when.date() == now.date() for _, when in mine)
+    this_month = sum((when.year, when.month) == (now.year, now.month) for _, when in mine)
+    count = max(0, min(of_one, A_DAY - day - today, A_MONTH - month - this_month))
+    if of_one <= 0:
+        return count, f"{FOR_ONE} tries were made for this issue.", False
+    used, span, kept, of = (this_month, "this month", month, A_MONTH) if A_MONTH - month - this_month <= 0 else (today, "today", day, A_DAY)
+    reserve = f" Of the {of}, {kept} {'is' if kept == 1 else 'are'} kept for a release that was undone." if kept else ""
+    return count, f"{used} {'try was' if used == 1 else 'tries were'} made {span}.{reserve}", True
+
+
+def named(log):
+    """The numbers of every missing run that the look printed."""
+    found = re.search(r"Finished runs of GitHub's that are not in the store: (\d{1,15}(?:, \d{1,15}){0,999})\.", log)
+    return [int(number) for number in found[1].split(", ")] if found else []
 
 
 def lost(log, fetch):
     """What the daily check printed about lost events: numbers, and what GitHub says of those runs. No name, which anybody may choose."""
     counts = re.search(r"lost: runs at GitHub (\d{1,6}), stored (\d{1,6}), missing (\d{1,6})(?:, not seen (\d{1,6}))?", log)
-    named = re.search(r"Finished runs of GitHub's that are not in the store: (\d{1,15}(?:, \d{1,15}){0,999})\.", log)
-    found = {"the_missing_runs_are_known": bool(named)}
+    missing = named(log)
+    found = {"the_missing_runs_are_known": bool(missing)}
     if counts:
         # Azure's look sees only the newest runs from outside; a job inside looks at all of them, and its numbers stay there.
         found |= {name: int(count) for name, count in zip(("runs_at_github", "stored", "missing", "not_seen_from_outside"), counts.groups()) if count}
     if re.search(r"Whether events were lost could not be checked, or some were: ", log):
         found["the_job_inside_azure"] = "failed: events are missing, or it could not tell"
     runs = []
-    for number in named[1].split(", ")[:5] if named else ():
+    for number in missing[:5]:
         run = fetch(f"/repos/{REPO}/actions/runs/{number}")
         runs.append({name: run[name] if re.fullmatch(r"[A-Za-z0-9_:.-]{1,40}", str(run[name])) else None for name in ("id", "run_attempt", "event", "status", "conclusion", "created_at", "updated_at")})
     return found | {"some_that_are_missing": runs}
+
+
+def switched_off(workflow):
+    """Whether the receiver's own file on main says so."""
+    settings = json.loads((ROOT / workflow / f"{workflow}.json").read_text(encoding="utf-8"))
+    return settings["on"] is not True or settings.get("tearing_down") is True
+
+
+def resends(runs, fetch, log):
+    """What the job resend said in the issue's runs (newest first in runs):
+    words {(run, attempt): ("unasked" or "asked", when)}, from the first job that named the run, replaced by "stored not" wherever a
+    job said so; whether it found the newest delivery not taken; and whether, the first time it said anything, the newest delivery
+    had been answered with `not stored`."""
+    words, down, newest, spoke = {}, False, False, False
+    for number in reversed(runs):
+        jobs = fetch(f"/repos/{REPO}/actions/runs/{number}/jobs?filter=all&per_page=100")["jobs"]
+        for job in sorted((one for one in jobs if one["name"] == "resend" and one["conclusion"] not in (None, "skipped")), key=lambda one: one["run_attempt"]):
+            lines = watch.said(log(job["id"]))
+            down = down or any(re.match(DOWN, line) for line in lines)
+            if not spoke and any(line.startswith("resend: ") for line in lines):
+                spoke, newest = True, any(re.match(NEWEST, line) for line in lines)
+            here = {}
+            for sentence, word in ((NOT_STORED, "not stored"), (NOT_ASKED, "unasked"), (ASKING, "asked")):
+                for found in filter(None, (re.match(sentence, line) for line in lines)):
+                    here.setdefault((int(found[1]), int(found[2])), word)
+            for run, word in here.items():
+                if run not in words or word == "not stored":
+                    words[run] = (word, watch.moment(job["started_at"]))
+    return words, down, newest
+
+
+def unasked(words, missing):
+    """The missing runs for which resend, soon enough, found no single failed delivery that was never sent again. That is so where the
+    receiver took the delivery or GitHub never sent one, and also where several failed or one was sent again since."""
+    found = []
+    for run in missing:
+        word, when = words.get((run["id"], run["run_attempt"]), (None, None))
+        if word == "unasked" and when - watch.moment(run["updated_at"]) <= SEEN_IN_TIME:
+            found.append(run["id"])
+    return found
+
+
+def why_not(workflow, lines, words, down):
+    """Why nothing shows a fault in the code."""
+    if switched_off(workflow) or any(re.match(sentence, line) for sentence in OFF for line in lines):
+        return "The receiver was off or stopped, so what GitHub sent then could not be stored."
+    if down:
+        return "The receiver did not take the newest delivery, so it may be off, stopped or flooded."
+    if any(word == "asked" for word, _ in words.values()):
+        return "GitHub's delivery of a missing run failed: the receiver was off, stopped, flooded or failing, and which of these cannot be told."
+    return "It cannot be told whether the receiver was off, stopped or flooded: the job resend of the look said nothing that shows it."
 
 
 def commits(texts):
@@ -232,16 +316,44 @@ def read(env=os.environ, now=None):
             print("This issue is not about an error in a receiver.")
             return
     say("issue", what.get("issue", ""))
-    count, why = left(tries(fetch, now, env["GITHUB_RUN_ID"]), what, now)
-    if not count:
+
+    def refused(end, why):
         print(f"No model is asked: {why}")
-        say("end", "limit")
+        say("end", end)
         say("why", why)
+
+    # The watcher takes its label off only an issue that was refused for the tries, after this was looked at.
+    retake = "inputs" not in event and event.get("action") == "unlabeled"
+    shown = about["kind"] != "lost-events"
+    # Before the tries are counted: a loss that shows no fault of the code never waits for one. The owner may start it all the same.
+    if "issue" in what and about["kind"] == "lost-events":
+        text = ""
+        if about["runs"]:
+            jobs = fetch(f"/repos/{REPO}/actions/runs/{about['runs'][0]}/jobs?per_page=100")["jobs"]
+            text = "\n".join(log(job["id"]) for job in jobs if job["conclusion"] == "failure")
+        about["facts"] = lost(text, fetch)
+        words, down, newest = resends(about["runs"], fetch, log)
+        missing = named(text)
+        seen = {"no_single_unsent_failure_seen_for": unasked(words, about["facts"]["some_that_are_missing"]),
+                "answered_not_stored_for": sorted({run for (run, _), (word, _) in words.items() if word == "not stored" and run in missing}),
+                "newest_delivery_answered_not_stored": newest}
+        seen = {name: value for name, value in seen.items() if value}
+        shown = bool(seen)
+        if not (shown or retake or "inputs" in event):
+            return refused("spared", why_not(about["workflow"], watch.said(text), words, down))
+        about["facts"] |= seen
+    done = tries(fetch, now, env["GITHUB_RUN_ID"])
+    had = "issue" in what and any(name == f"issue {what['issue']}" for name, _ in done)
+    # A label that was left on an issue that was started by hand since.
+    if retake and had:
+        print("This issue has had a try since it was refused.")
         return
-    if "issue" in what and about["kind"] == "lost-events" and about["runs"]:
-        jobs = fetch(f"/repos/{REPO}/actions/runs/{about['runs'][0]}/jobs?per_page=100")["jobs"]
-        about["facts"] = lost("\n".join(log(job["id"]) for job in jobs if job["conclusion"] == "failure"), fetch)
-    elif "issue" in what and about["kind"] == "undone":
+    count, why, again = left(done, what | {"kind": about["kind"]}, now)
+    if not count:
+        # Only what was shown, or had been before, waits for the watcher, and only what has had no try: else it would not be taken up.
+        waits = ("still-waiting" if retake else "wait") if again and not had and (shown or retake) else "limit"
+        return refused(waits, why)
+    if "issue" in what and about["kind"] == "undone":
         about["facts"] = commits(history(about["workflow"]))
     # The same code for every job after this one.
     commit = fetch(f"/repos/{CODE}/commits/main")["sha"]
@@ -307,6 +419,8 @@ START = {"aws": "Platform.Lambda", "gcp": "Platform.Google", "azure": "Platform.
 ORDER = """You look for the cause of one error in a receiver of webhooks, in C#. You see facts from its daily checks and its code, and you cannot run anything or ask for more.
 
 Decide whether the code has a defect that explains the facts. Often it has none: an outage, a full store or a delivery that GitHub never sent leaves the same traces. Then answer with found false, an empty list of changes, and in cause what you looked at and why it does not explain the facts. That is a right answer. A guess is not.
+
+A program refuses a fix that changes the healer, or a file or a line about signatures, secrets, tokens, database roles, sign-in or which sites may read (CORS), or a line beside such a one; in the receivers, also anything up to the check of the signature. If the defect can only be mended there, answer with found false and say so in cause.
 
 If you find the defect, answer with found true, the cause in at most five plain sentences, and changes:
 - One new test file, tests/Platform.Tests/<Name>Tests.cs, with find empty and the whole file in replace. Its class is public, has the file's name, stands in "namespace Platform.Tests;" and uses xunit v3. It must compile on the code without your fix, fail there because of the defect, and pass with your fix. It needs no network and no database: use stand-ins that you write in the file, or those of the tests you see.
@@ -671,8 +785,8 @@ def propose(env=os.environ, ask=watch.github):
 
 def ending(env):
     """(a name of ENDS or "passed", why, whether the last thinking job was the second)."""
-    if env.get("END") == "limit":
-        return "limit", env.get("WHY", ""), False
+    if env.get("END") in ("limit", "wait", "still-waiting", "spared"):
+        return env["END"], env.get("WHY", ""), False
     again = env.get("AGAIN_RESULT") in ("patch", "none", "unusable", "stopped", "large")
     result, passed, failed = (env.get(f"{'AGAIN' if again else 'FIRST'}_{name}") for name in ("RESULT", "PASSED", "FAILED"))
     if re.fullmatch(r"[1-9]\d*", env.get("PULL") or ""):
@@ -696,7 +810,7 @@ def answer(env=os.environ, ask=watch.github):
         text = ENDS[end].format(link=link, why=why)
     said = None
     sha = env.get("AGAIN_FIX" if again else "FIRST_FIX")
-    if sha and end != "limit":
+    if sha and not env.get("END"):
         said = fix(pathlib.Path(env["RUNNER_TEMP"]) / ("fix-2" if again else "fix-1"), sha)
     print(text)
     run = f"https://github.com/{REPO}/actions/runs/{env['GITHUB_RUN_ID']}"
@@ -705,10 +819,20 @@ def answer(env=os.environ, ask=watch.github):
         parts = [text, *([quoted(said["cause"]), quoted(json.dumps(said["changes"], indent=1, ensure_ascii=False).replace("\\n", "\n"), 20000)] if said else [])]
         pathlib.Path(env["GITHUB_STEP_SUMMARY"]).write_text("\n\n".join(parts) + "\n", encoding="utf-8")
         return
+    def post(path, body, *wanted):
+        status, _, _ = ask("POST", f"/repos/{REPO}/{path}", body, env["GH_TOKEN"])
+        if status not in wanted:
+            raise Stop(f"GitHub answered {status} to the answer on the issue.")
+
     parts = [text, *(["What the model looked at, in its words:", quoted(said["cause"])] if said and end == "none" and said["cause"] else []), f"Written by {run}. Nothing reads answers to this."]
-    status, _, _ = ask("POST", f"/repos/{REPO}/issues/{int(env['ISSUE'])}/comments", {"body": "\n\n".join(parts)}, env["GH_TOKEN"])
-    if status != 201:
-        raise Stop(f"GitHub answered {status} to the answer on the issue.")
+    issue = f"issues/{int(env['ISSUE'])}"
+    if end in ("wait", "still-waiting"):
+        # Before the comment says that it will be taken up again. 422: the label is there already.
+        post("labels", {"name": watch.WAITS, "color": "ededed", "description": "Waits for a try of the repair"}, 201, 422)
+        post(f"{issue}/labels", {"labels": [watch.WAITS]}, 200)
+    # An issue that is refused again was told why already.
+    if end != "still-waiting":
+        post(f"{issue}/comments", {"body": "\n\n".join(parts)}, 201)
 
 
 if __name__ == "__main__":

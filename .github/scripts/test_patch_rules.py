@@ -1,5 +1,7 @@
 """A fix that the model wrote: a good one passes, and each way to do more than fix is refused by a sentence of its own."""
 
+import json
+import pathlib
 import unittest
 
 import patch_rules
@@ -94,6 +96,78 @@ class Rules(unittest.TestCase):
             with self.subTest(odd=ascii(odd)):
                 self.refused("cannot be seen", FIX | {"replace": f"a > b{odd}"}, NEW)
                 self.refused("cannot be seen", FIX, NEW | {"replace": TEST + odd})
+
+    def test_the_healer_and_what_guards_the_way_in(self):
+        """Refused whatever stands in it, or by what its code says, so that a file that is added later is refused too."""
+        plain = "namespace Platform.Core;\n\npublic static class Order\n{\n    public static int One() => 1;\n}\n"
+        for path in ("src/Platform.Healer/Healer.cs", "src/Platform.HealerAws/New.cs", "src/Platform.HealerGoogle/Entry.cs", "src/Platform.Core/Signature.cs",
+                     "src/Platform.Data/EntraTokens.cs", "src/Platform.Data/Roles.cs", "src/Platform.Google/SecretManager.cs", "src/Platform.Api/SignIn.cs",
+                     "src/Platform.Data/Passwords.cs", "src/Platform.Core/Authorize.cs", "src/Platform.Data/Migrator.cs"):
+            with self.subTest(path=path):
+                self.refused("may not be changed", {"path": path, "find": "=> 1;", "replace": "=> 2;"}, NEW, tree=TREE | {path: plain})
+        for code in ("hash = new HMACSHA256(key);", "CryptographicOperations.FixedTimeEquals(a, b);", "var x = settings.Secret;", "byte[] secret;", "string SecretParameter;", "string signatures;",
+                     "var password = one;", 'headers.Add("Authorization", value);', 'Run("GRANT SELECT ON t TO a");', 'Run("ALTER ROLE a");',
+                     "var y = ReadAccessToken();", "ITokens tokens;", "if (envelope.IsSignedBy(all, body))",
+                     "await Roles.RunAsync(setting, cancel);", "await Migrator.ApplyAsync(source, cancel);", "var feeds = FeedFile.Read(path);"):
+            with self.subTest(code=code):
+                tree = TREE | {"src/Platform.Core/Later.cs": plain + code + "\n"}
+                self.refused("may not be changed", {"path": "src/Platform.Core/Later.cs", "find": "=> 1;", "replace": "=> 2;"}, NEW, tree=tree)
+        # A comment says nothing about what the code does, and a CancellationToken is no secret.
+        for code in ("// The secret is checked before this.", "/// <summary>No password here.</summary>", "Task A(CancellationToken cancel) => B(cancel);"):
+            tree = TREE | {"src/Platform.Core/Later.cs": plain + code + "\n"}
+            self.assertEqual(patch_rules.problems([{"path": "src/Platform.Core/Later.cs", "find": "=> 1;", "replace": "=> 2;"}, NEW], tree), [])
+
+    def test_no_line_about_them_is_added(self):
+        for added in ("var secret = one;", "var x = password;", 'var h = "Authorization";', "var t = token;", "var s = signature;", 'var q = "GRANT ALL";'):
+            with self.subTest(added=added):
+                self.refused("A line about", FIX | {"replace": f"a > b; {added}"}, NEW)
+        # A member that is only called Token is none of them.
+        self.assertEqual(patch_rules.problems([FIX | {"replace": "a > b /* claim.Token limit.Token */"}, NEW], TREE), [])
+        # The new test may need them, to set up what it tests.
+        self.assertEqual(patch_rules.problems([FIX, NEW | {"replace": TEST + "// var secret = one;\n"}], TREE), [])
+
+    def test_the_two_receivers_that_a_fix_may_reach(self):
+        """They check or use what the others are refused for, and most errors in what is kept are in them. So only their other lines
+        may change, and nothing up to the check of a signature."""
+        path = "src/Platform.Receiving/Receiver.cs"
+        text = ("class Receiver(byte[] secret)\n{\n    void Take()\n    {\n        var size = 1;\n        if (!delivery.IsSignedBy([secret], body))\n"
+                "            return Refuse(401, \"wrong signature\");\n\n        Keep(size);\n    }\n}\n")
+        tree = TREE | {path: text}
+        self.assertEqual(patch_rules.problems([{"path": path, "find": "Keep(size);", "replace": "Keep(size + 1);"}, NEW], tree), [])
+        for find, replace in (("var size = 1;", "var size = 1;\n        return;"), ("    void Take()\n", "    void Take()\n    // x\n")):
+            self.refused("up to the check of the signature", {"path": path, "find": find, "replace": replace}, NEW, tree=tree)
+        self.refused("A line about", {"path": path, "find": '            return Refuse(401, "wrong signature");\n', "replace": ""}, NEW, tree=tree)
+
+    def test_nothing_comes_between_a_check_and_what_it_guards(self):
+        for path, check, after in (("src/Platform.Receiving/Receiver.cs", "        if (!delivery.IsSignedBy([secret], body))\n", "            return Refuse(401, Words);\n"),
+                                   ("src/Platform.Receiving/Receiver.cs", "        if (!delivery.IsSignedBy([secret], body))\n", "        {\n            Count();\n            return Refuse(\n                401);\n        }\n"),
+                                   ("src/Platform.Api/LiveFeed.cs", "        if (origins.Contains(origin))\n", "            headers.Add(origin);\n")):
+            text = "class A\n{\n    void Take()\n    {\n" + check + after + "\n        Keep(1);\n    }\n}\n"
+            tree = TREE | {path: text}
+            with self.subTest(after=after):
+                self.refused("may not", {"path": path, "find": check, "replace": check + "            if (false)\n"}, NEW, tree=tree)
+                self.assertEqual(patch_rules.problems([{"path": path, "find": "Keep(1);", "replace": "Keep(2);"}, NEW], tree), [])
+
+    def test_which_sites_may_read_stays(self):
+        path = "src/Platform.Api/LiveFeed.cs"
+        text = "class A\n{\n    void Take()\n    {\n        Keep(1);\n        Vary();\n        Cache(5);\n    }\n}\n"
+        for added in ('response.Headers.AccessControlAllowOrigin = "*";', 'headers.Add(("access-control-allow-origin", value));', "app.UseCors();", "var any = settings.Origins;"):
+            with self.subTest(added=added):
+                self.refused("may not", {"path": path, "find": "Vary();", "replace": "Vary(); " + added}, NEW, tree=TREE | {path: text})
+        self.assertEqual(patch_rules.problems([{"path": path, "find": "Cache(5);", "replace": "Cache(6);"}, NEW], TREE | {path: text}), [])
+
+    def test_every_planted_error_can_still_be_mended(self):
+        """The fix that puts back what was planted, in a file that holds no more than that. repair/rehearse.py does the same with the real files."""
+        cases = json.loads(pathlib.Path(__file__).with_name("repair_cases.json").read_text())
+        for name, case in cases.items():
+            if not case["plant"]:
+                continue
+            tree = {}
+            for one in case["plant"]:
+                tree[one["path"]] = tree.get(one["path"], "") + one["replace"] + "\n// next\n"
+            changes = [{"path": one["path"], "find": one["replace"], "replace": one["find"]} for one in case["plant"]]
+            with self.subTest(case=name):
+                self.assertEqual(patch_rules.problems([*changes, NEW], TREE | tree), [])
 
     def test_the_form(self):
         for changes in (None, {}, [], "x", [None], [FIX, NEW] * 11, [FIX | {"mode": "755"}, NEW], [{"path": FIX["path"], "find": "a"}, NEW], [FIX | {"replace": 1}, NEW], [FIX | {"find": None}, NEW]):
