@@ -251,7 +251,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     },
     group: {
       counts: (played, survived, won, unjudged) => `${played} ${played < 2 ? "manche" : "manches"} : tenues ${survived}, gagnées par l'attaque ${won}, non jugées ${unjudged}`,
-      unmeasured: (rounds) => `non mesuré dans ${rounds} ${rounds < 2 ? "manche" : "manches"}`,
+      unmeasured: (rounds) => `non mesuré lors de ${rounds} ${rounds < 2 ? "manche" : "manches"}`,
       lost: (messages, judged) => `Messages perdus dans ${judged} ${judged < 2 ? "manche jugée" : "manches jugées"} : ${messages}`,
       noneJudged: "Messages perdus : aucune manche n'a été jugée",
     },

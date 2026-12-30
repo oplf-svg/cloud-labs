@@ -214,8 +214,8 @@ describe("a round that broke off, or lost a part of its record", () => {
   it("says one thing on the stage and in the table of a round that nobody judged and that has no refusal written down", () => {
     const calm = (why: string) => of(file("20270101-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(END + 1), { kind: "end", at: 611_000 }], { why: [why], sent: 51, stored: 51 }))[0]!;
     const said = (one: Recording) => LANGS.map((lang) => [view(one.round, Infinity, ARENA[lang]).clock, mostDown(tally([one])[0]!, ARENA[lang])]);
-    // The judge found the record broken: a refusal may be among what is missing.
-    for (const why of ["steps_missing", "too_slow", "too_many", "part_died"]) {
+    // These looks stop or thin out, or the judge found the record broken: a refusal may be among what is missing.
+    for (const why of ["steps_missing", "too_many", "part_died"]) {
       expect(said(calm(why)), why).toEqual([["not measured", "not measured"], ["sin medir", "sin medir"], ["non mesuré", "non mesuré"]]);
       for (const lang of LANGS) {
         const text = view(calm(why).round, Infinity, ARENA[lang]).verdict!.text.join(" ");
@@ -229,8 +229,17 @@ describe("a round that broke off, or lost a part of its record", () => {
       expect(view(calm(why).round, Infinity, ARENA.en).verdict!.text[0]).toContain("refused for 0 seconds");
     }
   });
+  it("takes too slow for 0 seconds only if every look is in its place, by the judge's own measure", () => {
+    // The judge says it of looks that lie too far apart, and also of a message that was still waiting at the end of looks that do not.
+    const slow = (seconds: number[]) => of(file("20270101-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(END + 1).filter(({ second }) => seconds.includes(second)), { kind: "end", at: 611_000 }], { why: ["too_slow"], sent: 51, stored: 50 }))[0]!;
+    const all = Array.from({ length: END + 1 }, (_, second) => second);
+    const said = (seconds: number[]) => view(slow(seconds).round, Infinity, ARENA.en).clock;
+    // Six seconds apart is the most that the judge takes.
+    expect([said(all), said(all.filter((s) => s <= 10 || s >= 16)), said(all.filter((s) => s <= END - 6))]).toEqual(["0 seconds", "0 seconds", "0 seconds"]);
+    for (const holed of [all.filter((s) => s <= 10 || s >= 17), all.slice(1), all.filter((s) => s <= END - 7)]) expect(said(holed)).toBe("not measured");
+  });
   it("is in its group as not judged, never as 0 seconds, as survived or as a count of lost messages", () => {
-    const quiet = file("20270104-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(END + 1)], { why: ["too_slow"], sent: 51 });
+    const quiet = file("20270104-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(END + 1).slice(0, 40)], { why: ["too_slow"], sent: 51 });
     const [alone] = groups(of(quiet, unbegun));
     expect(alone).toMatchObject({ played: 2, survived: 0, won: 0, unjudged: 2, down: null, unmeasured: 2, judged: 0, lost: null });
     const won = file("20270105-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(20)], { result: "won", why: ["lost"], down: 91, sent: 51, stored: 48 });

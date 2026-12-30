@@ -492,6 +492,59 @@ test.describe("a link to a place", () => {
     });
   }
 
+  // A browser that does not hold on to a place lets it move when the lines above break anew. Chrome does, so here it is
+  // switched off, the letters' arrival is in the test's hand, and a new line above the place stands for their breaking.
+  for (const early of [false, true]) {
+    test(`goes to the place again when it has moved${early ? ", also before the news of the jump has come" : ""}`, async ({ page }) => {
+      await page.addInitScript((early) => {
+        const held = new Promise<void>((resolve) => Object.assign(window, { arrive: resolve }));
+        Object.defineProperty(document.fonts, "ready", { get: () => held });
+        const shift = () => {
+          document.documentElement.style.overflowAnchor = "none";
+          const line = document.createElement("div");
+          line.style.height = "100px";
+          document.getElementById("standing")!.before(line);
+        };
+        Object.assign(window, { shift });
+        if (!early) return;
+        // The browser holds on to the place until the page has loaded. So the news of the jump is kept from the site until
+        // then, and told after the lines have broken anew.
+        let told = false;
+        const keep = (event: Event) => (told ? undefined : event.stopImmediatePropagation());
+        addEventListener("scroll", keep, { capture: true });
+        addEventListener("load", () => requestAnimationFrame(() => requestAnimationFrame(() => {
+          shift();
+          told = true;
+          dispatchEvent(new Event("scroll"));
+        })));
+      }, early);
+      // No letters come at all, so nothing but the new line moves the place.
+      await page.route("**/*.woff2", (route) => route.abort());
+      await page.goto("/es/at-a-glance/#standing");
+      const top = () => page.locator("#standing").evaluate((element) => Math.round(element.getBoundingClientRect().top));
+      if (!early) {
+        await expect.poll(top).toBe(16);
+        await page.evaluate(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown))));
+        await page.evaluate(() => (window as unknown as { shift: () => void }).shift());
+      }
+      await expect.poll(top).toBeGreaterThan(100);
+      await page.evaluate(() => (window as unknown as { arrive: () => void }).arrive());
+      await expect.poll(top).toBe(16);
+    });
+  }
+
+  test("leaves a reader where the browser puts them on the way back", async ({ page }) => {
+    await page.goto("/es/at-a-glance/#standing");
+    await page.evaluate(() => document.fonts.ready);
+    await page.mouse.wheel(0, -300);
+    await expect.poll(() => page.locator("#standing").evaluate((element) => element.getBoundingClientRect().top)).toBeGreaterThan(200);
+    const stood = await page.evaluate(() => scrollY);
+    await page.goto("/es/how/");
+    await page.goBack();
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => page.evaluate((before) => Math.abs(scrollY - before), stood)).toBeLessThan(100);
+  });
+
   test("leaves a reader where the browser puts them on a reload", async ({ page }) => {
     await page.goto("/es/at-a-glance/#standing");
     await page.evaluate(() => scrollBy(0, -300));

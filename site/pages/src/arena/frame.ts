@@ -65,6 +65,12 @@ export function downOf(seconds: Second[], ended: boolean): number {
 
 /** Reasons that the judge gives only after it found every look in its place (arena/parts/judge.py, foul). */
 const LOOKS_WHOLE = ["attack_failed", "healer_died"];
+/** How far apart the judge lets two looks lie, and how long before the end the last may come (arena/parts/common.py). */
+export const SLOWEST = 6;
+
+/** The judge's own measure of looks that are all in their place. It says too slow also of looks that are. */
+const inPlace = (seconds: Second[]) =>
+  seconds[0]?.second === 0 && seconds.at(-1)!.second >= END - SLOWEST && seconds.every(({ second }, i) => i === 0 || second - seconds[i - 1]!.second <= SLOWEST);
 
 /** For how many seconds one round refused messages: the judge's count, or where nobody counted, what the written seconds show. Null if
     nothing was measured: with no look written down, and where no refusal is written down but one may be missing. The stage, the table
@@ -72,7 +78,7 @@ const LOOKS_WHOLE = ["attack_failed", "healer_died"];
 export function measured({ seconds, ended, verdict }: Round): number | null {
   if (seconds.length === 0) return null;
   const down = verdict && verdict.sent > 0 ? verdict.down : downOf(seconds, ended !== null);
-  const whole = !!verdict && (verdict.result !== "unjudged" || (verdict.why.length > 0 && verdict.why.every((why) => LOOKS_WHOLE.includes(why))));
+  const whole = !!verdict && (verdict.result !== "unjudged" || (verdict.why.length > 0 && verdict.why.every((why) => LOOKS_WHOLE.includes(why) || (why === "too_slow" && inPlace(seconds)))));
   return down === 0 && !whole ? null : down;
 }
 
