@@ -73,10 +73,10 @@ the owner has the visitors' 20 of the day as well as the own 5.
 
 The limits are not set lower, because they would switch the arena off on the very day that people come.
 
-**Still to come,** before visitors may start: every attack ten times on AWS. Each has been played at least five times. How often by
-now, and what came of each round, stands in [site/evidence/arena](../site/evidence/arena), one file a round. The site's page
-([site/pages/src/arena](../site/pages/src/arena)) plays and counts those. Its tests use rounds that [made_up.py](parts/made_up.py)
-plays with the real parts.
+**Before visitors may start,** every attack has to be played ten times on AWS. Each has been played at least five times.
+[site/evidence/arena](../site/evidence/arena) holds one file a round, with every round up to its newest one; rounds played later may
+not be there yet. The site's page ([site/pages/src/arena](../site/pages/src/arena)) counts all of those and plays the newest of each
+attack. Its tests use rounds that [made_up.py](parts/made_up.py) plays with the real parts.
 
 The tests: `bash checks.sh`. In CI the rules of the table also run against DynamoDB's own local version, and [wrong.py](parts/wrong.py) makes
 one mistake after the other in a copy, each of which the tests have to notice.
