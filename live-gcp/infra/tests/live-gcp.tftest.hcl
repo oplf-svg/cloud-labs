@@ -117,7 +117,7 @@ run "the_real_file_plans" {
     error_message = "live-gcp.json makes the service, on."
   }
   assert {
-    condition     = google_cloud_run_v2_service.receiver["one"].template[0].containers[0].image == "ghcr.io/oplf-svg/webhook-platform@sha256:1649cb6c6936b13365f6d3250326042bf475c00a326d22426473015c7dfa8c59"
+    condition     = google_cloud_run_v2_service.receiver["one"].template[0].containers[0].image == "ghcr.io/oplf-svg/webhook-platform@sha256:03e1d5a93ff2f5eaee28044f2735c08d1b4b63a94e39981010644dc8708c1531"
     error_message = "The service runs orders' signed image, by its digest."
   }
   assert {
