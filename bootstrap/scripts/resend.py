@@ -19,6 +19,8 @@ such job of a cloud at a time. That is not "once" for certain: if GitHub does no
 asks, it is sent twice. A receiver knows a delivery by the SHA-256 of its body, not by its GUID, and answers a repeat with
 "already here". GitHub promises the same GUID, not the same body byte for byte.
 
+A question that GitHub answers badly for a moment is asked again (patient.py). The request for a resend never is.
+
 It reads, and asks for a resend. It writes to no store and uses no cloud. A run stays red until a later look finds it stored. The job
 is green only when GitHub took a request.
 
@@ -34,6 +36,8 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import patient
 
 API = "https://api.github.com"
 HOME = "oplf-svg/cloud-labs"
@@ -90,12 +94,16 @@ def answered(method, url, headers):
 class Webhooks:
     """The four questions this may ask GitHub about the repo's webhooks, and nothing else."""
 
-    def __init__(self, token, send):
-        self.token, self.send = token, send
+    def __init__(self, token, send, patience):
+        self.token, self.send, self.patience = token, send, patience
 
     def call(self, method, path, wanted):
-        status, headers, body = self.send(method, f"{API}/repos/{HOME}/hooks{path}", {
-            "Accept": "application/vnd.github+json", "Authorization": f"Bearer {self.token}", "User-Agent": "cloud-labs-resend", "X-GitHub-Api-Version": "2022-11-28"})
+        def once():
+            return self.send(method, f"{API}/repos/{HOME}/hooks{path}", {
+                "Accept": "application/vnd.github+json", "Authorization": f"Bearer {self.token}", "User-Agent": "cloud-labs-resend", "X-GitHub-Api-Version": "2022-11-28"})
+
+        # Only a question is asked again. A request for a resend whose answer is bad or lost may have been taken: never twice.
+        status, headers, body = self.patience(once, lambda answer: answer[0]) if method == "GET" else once()
         if status != wanted:
             raise Unclear(f"GitHub answered {int(status)}.")
         return headers, body
@@ -251,7 +259,7 @@ def ask(cloud, missing, webhooks, now):
     print(f"resend: GitHub took {len(chosen)} request{'' if len(chosen) == 1 else 's'}." + (f" {left} more are not asked for now." if left else ""))
 
 
-def main(argv=None, env=os.environ, send=answered, now=None):
+def main(argv=None, env=os.environ, send=answered, now=None, patience=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("cloud", choices=HOSTS)
     cloud = parser.parse_args(argv).cloud
@@ -267,7 +275,7 @@ def main(argv=None, env=os.environ, send=answered, now=None):
             raise Unclear("the list of missing runs is not as it should be.")
         if not env.get("HOOKS_TOKEN"):
             raise Unclear("there is no token.")
-        ask(cloud, missing, Webhooks(env["HOOKS_TOKEN"], send), now or datetime.datetime.now(datetime.timezone.utc))
+        ask(cloud, missing, Webhooks(env["HOOKS_TOKEN"], send, patience or patient.Patience()), now or datetime.datetime.now(datetime.timezone.utc))
     except Unclear as problem:
         print(f"resend: nothing more is asked: {problem}")
         return 1

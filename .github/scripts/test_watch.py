@@ -21,6 +21,10 @@ NOW = datetime.datetime(2027, 1, 20, 9, 0, tzinfo=datetime.timezone.utc)
 APP = "oplf-svg-repair[bot]"
 
 
+def quick():
+    return watch.patient.Patience(sleep=lambda wait: None)
+
+
 def ago(hours):
     return (NOW - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -801,12 +805,60 @@ class Wire(unittest.TestCase):
         for status in (404, 410):  # Refused before it began, or deleted by age.
             self.assertEqual(watch.reader("secret", lambda *_: (status, b"", None), None)[1](7), "")
         for status, place in ((200, None), (500, None), (302, None), (302, "http://logs.example")):
-            fetch, log = watch.reader("secret", lambda *_: (status, b"[]", place), lambda url: b"")
+            fetch, log = watch.reader("secret", lambda *_: (status, b"[]", place), lambda url: b"", quick())
             with self.assertRaises(watch.Stop):
                 log(7)
             if status != 200:
                 with self.assertRaises(watch.Stop):
                     fetch("/x")
+
+    def test_one_passing_answer_does_not_stop_the_look(self):
+        for bad in (500, 502, 503, 504, 429, OSError("x")):
+            answers = [bad, 200]
+
+            def ask(*_):
+                said = answers.pop(0)
+                if isinstance(said, Exception):
+                    raise said
+                return said, b"{}", None
+
+            self.assertEqual(watch.reader("secret", ask, None, quick())[0]("/x"), {}, bad)
+
+    def test_a_passing_answer_for_a_log_or_its_store(self):
+        answers, stored = [(502, b"", None), (302, b"", "https://logs.example/1")], [OSError("x"), b"text"]
+
+        def get(url):
+            said = stored.pop(0)
+            if isinstance(said, Exception):
+                raise said
+            return said
+
+        self.assertEqual(watch.reader("secret", lambda *_: answers.pop(0), get, quick())[1](7), "text")
+
+    def test_a_lasting_answer_stops_and_a_refusal_is_asked_once(self):
+        for status, times in ((502, 4), (403, 1), (401, 1), (422, 1)):
+            asked = []
+            fetch = watch.reader("secret", lambda *_: asked.append(1) or (status, b"", None), None, quick())[0]
+            with self.assertRaisesRegex(watch.Stop, f"^GitHub answered {status} to a question.$"):
+                fetch("/x")
+            self.assertEqual(len(asked), times, status)
+
+    def test_tell_asks_again_for_what_it_reads_and_never_makes_a_second_issue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "watch").mkdir()
+            one = watch.problem("unknown", "site", "build", ago(1), [5])
+            (pathlib.Path(folder) / "watch" / watch.FILE).write_text(json.dumps({"problems": [one], "green": [], "looked": []}))
+            answers, asked = [502], []
+
+            def ask(method, path, body, token):
+                asked.append(method)
+                if method == "POST":
+                    return 502, b"", None
+                return (answers.pop(0), b"", None) if answers else (200, b"[]", None)
+
+            with self.assertRaisesRegex(watch.Stop, "^GitHub answered 502 to POST"):
+                watch.tell_github({"RUNNER_TEMP": folder, "GH_TOKEN": "secret", "APP_SLUG": "oplf-svg-repair"}, ask, quick())
+            self.assertEqual(asked, ["GET", "GET", "GET", "POST"])
 
     def test_what_osv_says(self):
         def run(code, text):

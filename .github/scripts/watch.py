@@ -28,6 +28,10 @@ import urllib.parse
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT / "bootstrap" / "scripts"))
+
+import patient
+
 WORKFLOWS = ROOT / ".github" / "workflows"
 OWNER, REPO = "oplf-svg", "oplf-svg/cloud-labs"
 API = "https://api.github.com"
@@ -408,21 +412,27 @@ def github(method, path, body=None, token=None):
             return error.code, b"", error.headers.get("Location")
 
 
-def reader(token, ask=github, get=lambda url: urllib.request.urlopen(url, timeout=60).read()):
-    """(fetch, log) with the job's token. A log lies elsewhere: GitHub gives an address for it, which gets no token."""
+def reader(token, ask=github, get=lambda url: urllib.request.urlopen(url, timeout=60).read(), patience=None):
+    """(fetch, log) with the job's token. A log lies elsewhere: GitHub gives an address for it, which gets no token. A bad moment
+    of GitHub's is asked again (patient.py): it would make this run red, and the next one open an issue about it."""
+    patience = patience or patient.Patience()
+
+    def asked(path):
+        return patience(lambda: ask("GET", path, None, token), lambda answer: answer[0])
+
     def fetch(path):
-        status, body, _ = ask("GET", path, None, token)
+        status, body, _ = asked(path)
         if status != 200:
             raise Stop(f"GitHub answered {status} to a question.")
         return json.loads(body)
 
     def log(number):
-        status, _, place = ask("GET", f"/repos/{REPO}/actions/jobs/{number}/logs", None, token)
+        status, _, place = asked(f"/repos/{REPO}/actions/jobs/{number}/logs")
         if status in (404, 410):
             return ""  # A job that was refused has none, and an old one is deleted: red, and nothing says why.
         if status != 302 or not str(place).startswith("https://"):
             raise Stop(f"GitHub answered {status} to the question for a log.")
-        return get(place).decode("utf-8", "replace")
+        return patience(lambda: get(place)).decode("utf-8", "replace")
     return fetch, log
 
 
@@ -575,13 +585,19 @@ def tell(found, call, app, now):
         raise Stop(f"{opened - NEW} more problems than the {NEW} issues that one run may open.")
 
 
-def tell_github(env=os.environ, ask=github):
+def tell_github(env=os.environ, ask=github, patience=None):
     token, app = env.get("GH_TOKEN", ""), f"{env.get('APP_SLUG', '')}[bot]"
     if not token or not re.fullmatch(r"[a-z0-9-]+\[bot\]", app):
         raise Stop("GH_TOKEN and APP_SLUG have to be set.")
 
+    patience = patience or patient.Patience()
+
     def call(method, path, content, wanted):
-        status, answered, _ = ask(method, f"/repos/{REPO}{path}", content, token)
+        def once():
+            return ask(method, f"/repos/{REPO}{path}", content, token)
+
+        # Only what reads is asked again: an issue or a comment that was made a second time would stay.
+        status, answered, _ = patience(once, lambda answer: answer[0]) if method == "GET" else once()
         if status != wanted:
             raise Stop(f"GitHub answered {status} to {method} {re.sub(r'[?].*', '', path)}.")
         return json.loads(answered)

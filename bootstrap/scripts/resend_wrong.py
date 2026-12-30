@@ -10,7 +10,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 FILE = "resend.py"
-NEEDED = (FILE, "lost.py", "test_resend.py")
+NEEDED = (FILE, "lost.py", "patient.py", "test_resend.py")
 WRONG = {
     # The switch, and what starts it.
     "any word for on": ('    if env.get("RESEND") != "on":\n        print', '    if str(env.get("RESEND")).strip().lower() != "on":\n        print'),
@@ -26,6 +26,9 @@ WRONG = {
     "a next page without a cursor is the last": ('        if not cursor:\n            raise Unclear("GitHub\'s next page cannot be told.")\n', "        if not cursor:\n            return json.loads(body), None\n"),
     "an unreadable next link is the last": ("""            if 'rel="next"' in link:\n""", "            if False:\n"),
     "only the first page is read": ("        if not cursor or (", "        if True or ("),
+    # What passes by itself.
+    "a request for a resend is made again": ('if method == "GET" else once()', "if method else once()"),
+    "no question is asked again": ('if method == "GET" else once()', "if not method else once()"),
     # The webhook.
     "a host that only holds the cloud's name": (".endswith(HOSTS[cloud])", ".__contains__(HOSTS[cloud])"),
     "a webhook that is off": ('hook["active"] is True and ', ""),

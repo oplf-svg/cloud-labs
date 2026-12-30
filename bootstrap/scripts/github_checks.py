@@ -16,6 +16,8 @@ import sys
 import urllib.error
 import urllib.request
 
+import patient
+
 OWNER = "oplf-svg"
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
 SUBJECTS = json.loads((BOOTSTRAP / "subjects.json").read_text())
@@ -61,15 +63,22 @@ class LimitReached(Exception):
     pass
 
 
+# One for the whole job: however many questions it has, they wait about a minute at most.
+PATIENCE = patient.Patience()
+
+
 def get(path):
     """GET a GitHub API path. Returns None when it does not exist."""
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "github-checks"}
     if os.environ.get("GITHUB_TOKEN"):
         headers["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
     request = urllib.request.Request("https://api.github.com" + path, headers=headers)
-    try:
+    def once():
         with urllib.request.urlopen(request, timeout=20) as response:
             return json.load(response)
+
+    try:
+        return PATIENCE(once)
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None
