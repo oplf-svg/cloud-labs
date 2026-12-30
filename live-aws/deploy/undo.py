@@ -10,6 +10,9 @@ It takes nobody's word that the release is bad, but for a rehearsal that main or
 and for the run that the job probe started (bootstrap/scripts/arrived.py). In doubt it does nothing. Then the deploy or the arrival
 test is red already, and the owner looks.
 
+A missing delivery is no reason where SLOWED is exactly yes: the arrival test
+saw the receiver turn calls away (arrived.py). Wrong answers to strangers still are.
+
 Green: there was nothing to undo, or it was undone and strangers get the right answers again. Whether GitHub's news arrives again,
 the jobs after it look. Red: it should have been undone and was not, or going back did not help.
 """
@@ -147,14 +150,17 @@ def main(env=os.environ, run=subprocess.run, send=answer, deliver=None, ask=arri
         address = json.loads(arrived.RECEIVERS.read_text(encoding="utf-8"))["aws"]
         if not deploy.ADDRESS.fullmatch(address):
             raise Failed("The receiver's address in the repo is not a function's address in London.")
+        # Only from the arrival test of this run, and only where that was red.
+        slowed = env.get("SLOWED") == "yes" and env.get("ARRIVED") == "failure"
         try:
-            found = at_fault(address, deliver or deploy.post, sleep) or not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask)
+            found = at_fault(address, deliver or deploy.post, sleep) or (None if slowed else not_arrived(env.get("PROBE_RUN"), env["GITHUB_RUN_ID"], ask))
             why = found or red_is_enough(env.get("DEPLOY"))
         except deploy.Stop as reason:
             print(f"Nothing was undone. {reason}")
             return 0
         if why is None:
-            print("Nothing was undone: strangers get the right answers, and nothing shows that this version loses what GitHub sends.")
+            print("Nothing was undone: the receiver turned calls away while it was tested, so a missing delivery does not show that this version is at fault." if slowed
+                  else "Nothing was undone: strangers get the right answers, and nothing shows that this version loses what GitHub sends.")
             return 0
         print(why)
         with deploy.workplace(env) as work:

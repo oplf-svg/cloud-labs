@@ -138,6 +138,15 @@ class Undo(unittest.TestCase):
 
     RED = {"DEPLOY": "failure", "ARRIVED": "skipped", "PROBE_RUN": ""}
 
+    def test_a_missing_delivery_is_no_reason_after_calls_were_turned_away(self):
+        self.left(*self.go(SLOWED="yes"), "Nothing was undone: the receiver turned calls away while it was tested, so a missing delivery does not show that this version is at fault.")
+        # Wrong answers to strangers are still taken back.
+        self.undone(*self.go(SLOWED="yes", answers={True: (500, b"")}))
+        # Only exactly yes, and only from an arrival test that was red. Nothing is kept for the next run.
+        for env in ({"SLOWED": ""}, {"SLOWED": "YES"}, {"SLOWED": "true"}, {"SLOWED": "yes", "ARRIVED": "cancelled"}, {}):
+            with self.subTest(env):
+                self.undone(*self.go(**env))
+
     def test_what_loses_githubs_news_is_taken_back(self):
         code, out = self.go()
         self.undone(code, out)

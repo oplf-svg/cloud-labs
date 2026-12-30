@@ -207,6 +207,63 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual((code, "ehearsal" in out), (0, False), out)
 
 
+class TurnedAway(unittest.TestCase):
+    """The receiver answered 429 while the test waited: the cloud's own word that it was not taking all calls."""
+    WORDS = "Stopped. The arrival test did not pass: the receiver turned calls away while it was tested, so this does not show whether the new version works."
+
+    def setUp(self):
+        settings(self)
+
+    def go(self, cloud="aws", how="wait", **clouds):
+        world = World(**clouds)
+        with tempfile.NamedTemporaryFile("r") as output, contextlib.redirect_stdout(io.StringIO()) as out:
+            code = arrived.main([how, cloud], {"PROBE_RUN": str(RUN), "GITHUB_OUTPUT": output.name}, world.send, world.sleep, world.clock)
+            return code, output.read(), out.getvalue()
+
+    def turned(self, status=429, until=60, then=(BEFORE,)):
+        return [(0, status), (until, 200, listed(*then))]
+
+    def test_it_is_said_in_one_line_and_written_down(self):
+        for cloud, others in (("aws", ("azure", "gcp")), ("azure", ("aws", "gcp"))):
+            # Also one that was asked again at once, and then answered.
+            for until in (5, 60):
+                code, wrote, out = self.go(cloud, **{cloud: self.turned(until=until)}, **{one: has() for one in others})
+                self.assertEqual((code, wrote), (1, "slowed=yes\n"), out)
+                self.assertEqual([line for line in out.splitlines() if line.startswith("Stopped.")], [f"{self.WORDS} This test undoes nothing itself."])
+                self.assertNotIn("should not stay", out)
+
+    def test_what_arrived_after_all_is_fine(self):
+        code, wrote, out = self.go(aws=self.turned(then=((RUN, "completed"), BEFORE)), azure=has())
+        self.assertEqual((code, wrote), (0, ""), out)
+
+    def test_it_is_written_down_also_where_the_owner_is_called(self):
+        # The undo asks again, and may then see more than this test did.
+        code, wrote, out = self.go(aws=self.turned())
+        self.assertEqual((code, wrote), (1, "slowed=yes\n"), out)
+        self.assertIn("arrived at no receiver", out)
+
+    def test_no_other_answer_counts(self):
+        for status in (403, 404, 500, 503):
+            code, wrote, out = self.go(aws=self.turned(status), azure=has(), gcp=has())
+            self.assertEqual((code, wrote), (1, ""), out)
+            self.assertIn("should not stay", out)
+        # Nor what another receiver says of itself.
+        code, wrote, out = self.go(azure=self.turned(), gcp=has())
+        self.assertEqual((code, wrote), (1, ""), out)
+        self.assertIn("should not stay", out)
+
+    def test_a_rehearsal_stays_what_it_is(self):
+        settings(self, 2)
+        code, wrote, out = self.go(aws=self.turned(then=((RUN, "completed"), BEFORE)), azure=has())
+        self.assertEqual((code, wrote), (1, ""), out)
+        self.assertRegex(out, Rehearsal.MARK)
+
+    def test_after_the_undo_it_changes_nothing(self):
+        code, wrote, out = self.go(how="again", aws=self.turned(), azure=has())
+        self.assertEqual((code, wrote), (1, ""), out)
+        self.assertIn("after the undo did not pass", out)
+
+
 class Decide(unittest.TestCase):
     def test_every_case(self):
         for here, others, wanted in (
