@@ -4,8 +4,7 @@ name: site
 # has seen it there, to the live one. First come the looks, which show what would change, as the identity that can only look;
 # Google's needs no cloud for that. Then one deploy after the other, each with an approval of its own, does exactly that. No
 # code gets a cloud token here before it is on main, so before a person has approved it. What the steps do stands in
-# site/deploy, because agents may not change a workflow file: they can propose a change to it there, and that takes the same
-# approval as any other change.
+# site/deploy, where the tests hold it.
 on:
   pull_request:
     paths:

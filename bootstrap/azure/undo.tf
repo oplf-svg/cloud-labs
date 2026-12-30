@@ -1,6 +1,6 @@
 # The undo of the Azure receiver (live/deploy/undo.py) takes a bad release back without a person. So Azure itself has to hold it to
 # that: this role may read the app and its versions and switch an earlier version on, and nothing else. It has no right to an image, a
-# setting, a secret or a permission, so whoever got hold of it could bring nothing new: only switch on what approved deploys have left
+# setting, a secret or a permission, so whoever got hold of it could bring nothing new: only switch on what earlier deploys have left
 # there. It may not switch a version off either: with that right it could leave nobody answering (tried on 28 December 2026).
 # Azure has no condition for which version: that is the script's part.
 # Only a job of cloud-labs in the environment undo on main can use it, the one that the undo on AWS has too. It has no reviewer, on

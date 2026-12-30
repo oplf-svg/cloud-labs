@@ -2,9 +2,8 @@ name: live-gcp
 
 # Deploys the live feed's receiver on Google Cloud (live-gcp/), and switches it off and on. First a look, which shows what would
 # change, as the identity that can only look. Then the deploy, which waits for a person's approval in the environment live-gcp and does
-# exactly that. stop and start wait for that approval too. What the steps do stands in live-gcp/deploy/deploy.py, because agents
-# may not change a workflow file. This is live-gcp/deploy/workflow.yml, which the owner copies to .github/workflows/live-gcp.yml
-# unchanged.
+# exactly that. stop and start wait for that approval too. What the steps do stands in live-gcp/deploy/deploy.py, where the
+# tests hold it. live-gcp/deploy/workflow.yml is this file, byte for byte.
 on:
   push:
     branches: [main]

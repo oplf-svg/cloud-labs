@@ -309,6 +309,16 @@ def undid(undo="success", switched="success"):
     return [job("deploy", 95, 105, "success"), job("undo", 120, 125, undo) | {"steps": [{"name": "Run python3 live/deploy/undo.py", "conclusion": undo}, {"name": deploy.SWITCHED, "conclusion": switched}]}]
 
 
+class NoApproval(unittest.TestCase):
+    def test_the_undo_reads_nothing_of_who_approves(self):
+        """It works the same now that nobody approves the deploy: it never asks for the rules of the environments."""
+        undone = Undo("test_what_loses_githubs_news_is_taken_back")
+        with unittest.mock.patch.object(deploy, "check_environments", side_effect=AssertionError("asked")) as rules:
+            code, out = undone.go(answers={True: (500, b"")}, **Undo.RED)
+        undone.undone(code, out)
+        rules.assert_not_called()
+
+
 class GitHub:
     """What GitHub says of the runs of live.yml, of live.json's history and of webhook-platform's files."""
 
@@ -429,6 +439,20 @@ class AfterAnUndo(unittest.TestCase):
             with self.assertRaisesRegex(deploy.Stop, "^What main says was undone: "):
                 deploy.prepare("token", env, None, self.undone().send, pathlib.Path("."), {}, True, self.fail)
 
+    def test_a_push_never_switches_on_what_is_off(self):
+        # Nobody approves a deploy, so the automatic stop must not be undone by the next merge.
+        env = {"PATH": "", "AZURE_CLIENT_ID": "1", "AZURE_TENANT_ID": "2", "AZURE_SUBSCRIPTION_ID": "3", "AZURE_STATE_ACCOUNT": "4", "ACTIONS_ID_TOKEN_REQUEST_URL": "u", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "t", "GITHUB_EVENT_NAME": "push"}
+        terraform = unittest.mock.Mock()
+        terraform.return_value.plan.return_value = SAME
+        for state in ((False, 0), (False, 1), (True, 0)):
+            with self.subTest(state), unittest.mock.patch.object(deploy, "Terraform", terraform), unittest.mock.patch.object(deploy.Azure, "standing", lambda _: {"ca-live": state}), redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(deploy.Stop, "^What is live is not what main says: the receiver is switched off"):
+                    deploy.prepare("token", env, None, released().send, pathlib.Path("."), {"on": True}, True, self.fail)
+        # A receiver that is on or not there yet, one that main says is off, and a run that a person started, go on.
+        off, on = lambda: None, {"on": True}
+        for more, settings, state in (({}, on, (True, 1)), ({}, on, None), ({}, {"on": False}, (False, 0)), ({"GITHUB_EVENT_NAME": "workflow_dispatch"}, on, (False, 0))):
+            deploy.switched_off_stays_off(env | more, settings, state)
+
     def test_if_azure_brings_it_back_by_itself_the_look_is_red(self):
         self.assertTrue(self.refused(released(), GitHub({50: undid()})))
 
@@ -524,7 +548,7 @@ class BeforeAnUndo(unittest.TestCase):
         # Itself, the clock's looks and what has not begun to deploy are not waited for.
         self.assertEqual(go({60: ("push", []), 50: ("schedule", []), 51: ("push", [[job("look", 0, None, None, status="in_progress")]]), 52: ("push", [[job("deploy", 0, None, None, status="queued")]])}), 0)
         with self.assertRaisesRegex(deploy.Stop, "Another run of this workflow is still at work"):
-            go({50: ("push", [busy] * 20)})
+            go({50: ("push", [busy] * 60)})
         with self.assertRaisesRegex(deploy.Stop, "GitHub did not say"):
             deploy.after_the_other_runs({"GITHUB_RUN_ID": "60"}, lambda path: None, self.fail)
 

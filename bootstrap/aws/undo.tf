@@ -1,6 +1,6 @@
 # The undo of the AWS receiver (live-aws/deploy/undo.py) takes a bad release back without a person. So AWS itself has to hold it to
 # that: this role may read the pointer of the one function and move it, and nothing else. It has no right to a file, a setting or a
-# permission, so whoever got hold of it could bring nothing new: only point to what approved deploys have left there,
+# permission, so whoever got hold of it could bring nothing new: only point to what earlier deploys have left there,
 # split the calls between two of those, or write another description, which stops the next deploy until somebody looks.
 # AWS has no condition for which version (Service Authorization Reference, read on 24 December 2026): that is the script's part.
 # Only a job of cloud-labs in the environment undo on main can use it. That environment has no reviewer, on purpose.

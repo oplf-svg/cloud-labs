@@ -29,8 +29,8 @@ def environment(name, reviewer):
 
 PREFIX = "repo:oplf-svg@228823995/cloud-labs@1469385611"
 NAMES = ("production", "nightly-destroy", "plan", "cost", "live", "live-aws", "live-gcp", "dns", "arena", "undo", "think", "watch", "import", "repair", "resend")
-# Where a person approves every job.
-REVIEWED = ("production", "live", "live-aws", "live-gcp", "dns", "arena")
+# Where a person approves every job. Not live and live-aws, which deploy by themselves after a merge.
+REVIEWED = ("production", "live-gcp", "dns", "arena")
 TEMPLATE = f"{BASE}/actions/oidc/customization/sub"
 
 GOOD = {
@@ -74,6 +74,8 @@ class Environments(unittest.TestCase):
             self.assertEqual({tier: subject.partition(":environment:")[2] for tier, subject in tiers.items()}, {"plan": f"plan{branch}", "apply": f"production{branch}", "destroy": f"nightly-destroy{branch}"})
         self.assertEqual(checks.COST, {REPO: {"cost": f"{PREFIX}:environment:cost{branch}"}})
         self.assertEqual(checks.LIVE, {REPO: {"live": f"{PREFIX}:environment:live{branch}", "live-aws": f"{PREFIX}:environment:live-aws{branch}", "live-gcp": f"{PREFIX}:environment:live-gcp{branch}", "dns": f"{PREFIX}:environment:dns{branch}", "arena": f"{PREFIX}:environment:arena{branch}"}})
+        # Those that must have no reviewer. Google's is not one of them: it has no undo.
+        self.assertEqual(checks.UNREVIEWED, {REPO: ("live", "live-aws")})
         # Not among those that need a reviewer: the undo works without a person.
         self.assertEqual(checks.UNDO, {REPO: {"undo": f"{PREFIX}:environment:undo{branch}"}})
         # Nor is the one that may only ask a model.

@@ -92,7 +92,7 @@ export const en: SiteWords = {
     lines: {
       backend: "Does the right thing once, even when it's asked twice.",
       frontend: "The same recorder in React and in Angular, held to the same tests.",
-      cloud: "No stored keys on any cloud, and nothing deployed without approval.",
+      cloud: "No stored keys on any cloud, and no change to main without approval.",
       data: "Every total can be followed back to where it came from.",
       ai: "Answers from checked data, or says it doesn't know.",
       security: "Some of what the read-only identity must not be able to do is checked in public.",
@@ -360,7 +360,7 @@ export const en: SiteWords = {
     person: {
       title: "What still needs a person",
       list: [
-        "Every merge and every new deploy needs an approval. Since 28 December 2026 an agent may give it from my account, on my instruction. The undo is the one step that goes back without one.",
+        "Every merge needs an approval, and so does a new deploy of the site or of Google's receiver. Since 28 December 2026 an agent may give it from my account, on my instruction. Since 30 December 2026 the receivers with an undo deploy after a merge without a second approval, while the undo is on. The undo goes back without one.",
         "Nothing here writes a fix by itself when something breaks.",
         "Every package update waits for an approval, of the site and of the receivers, base images included.",
         "When the owner is away, the watcher can only remind. What it found waits, except a lost event that the software can ask for again.",

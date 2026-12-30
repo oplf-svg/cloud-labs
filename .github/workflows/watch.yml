@@ -1,7 +1,7 @@
 name: watch
 
-# Agents may not change a workflow file. This is .github/proposed/watch.yml, which the owner copies to .github/workflows/watch.yml
-# unchanged; bootstrap/scripts/test_workflows.py holds both to the same rules and checks that they are the same.
+# .github/proposed/watch.yml and .github/workflows/watch.yml are this same file, byte for byte: bootstrap/scripts/test_workflows.py
+# holds both to the same rules and checks that they are the same.
 #
 # Twice a day it looks at what is wrong here: red checks, checks that did not run, news about the site's packages, and what waits
 # for the owner for more than a day. It keeps one issue open for each, as the App oplf-svg-repair, and closes it when the same check

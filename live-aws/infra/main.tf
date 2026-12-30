@@ -113,7 +113,7 @@ resource "aws_lambda_function" "live" {
 
 }
 
-# Which version answers. An approved deploy moves it to the version that it has just published. It can be moved back without new code:
+# Which version answers. A deploy moves it to the version that it has just published. It can be moved back without new code:
 # that is what an undo will be. The look sees any other place of it as a change.
 resource "aws_lambda_alias" "live" {
   for_each = local.function

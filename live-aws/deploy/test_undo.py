@@ -103,6 +103,13 @@ class Undo(unittest.TestCase):
         self.assertIn("What GitHub sent arrived at another receiver, and not here.\nUndone. live points to version 3 again.", out)
         self.assertEqual(self.commands, [["sts", "assume-role-with-web-identity"], ["lambda", "get-alias"], ["lambda", "update-alias"], ["lambda", "get-alias"]])
 
+    def test_the_undo_reads_nothing_of_who_approves(self):
+        # It works the same now that nobody approves the deploy: it never asks for the rules of the environments.
+        with unittest.mock.patch.object(deploy, "check_environments", side_effect=AssertionError("asked")) as rules:
+            code, out = self.go()
+        self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
+        rules.assert_not_called()
+
     def test_what_answers_strangers_wrongly_is_taken_back(self):
         # Also when the deploy is red for it, and so no probe ever started.
         for wrong in ({True: (202, b'{"result":"stored"}')}, {False: (500, b"")}, {True: (502, b"")}, {True: (404, b"")}):

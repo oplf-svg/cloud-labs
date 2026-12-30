@@ -3,8 +3,10 @@
 
   as_agent.py REPO -- COMMAND...
 
-The identity is a GitHub App. It can push branches and open pull requests. It cannot change workflow
-files, settings or secrets, and cannot approve its own work. Its key is in the macOS Keychain and is
+The identity is a GitHub App. It can push branches and open pull requests. It cannot change settings or
+secrets, and cannot approve its own work. Since 30 December 2026 the App may change workflow files, but the
+token made here never carries that right: a separate tool on the Mac asks for it, for one push, after fixed
+checks. Its key is in the macOS Keychain and is
 used only here, to sign a request for a token that works in that one repo for at most an hour. Neither
 the key nor the token is ever printed or written to a file.
 
@@ -29,7 +31,7 @@ APP = "oplf-svg-agent"
 REPOS = [*json.loads((pathlib.Path(__file__).resolve().parent.parent / "subjects.json").read_text()), OWNER]
 API = "https://api.github.com"
 
-# Asked for again on every call, so a token never holds more than this, even if the App is given more one day.
+# Asked for again on every call, so a token never holds more than this, though the App has more: the right to change workflow files.
 RIGHTS = {"actions": "read", "checks": "read", "contents": "write", "metadata": "read", "pull_requests": "write"}
 
 

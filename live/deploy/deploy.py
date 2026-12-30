@@ -6,10 +6,11 @@
   deploy.py stop     takes the API off the internet and lets both programs scale to 0, as the automatic stop does
   deploy.py start    puts both back as live/infra declares them
 
-Runs in GitHub Actions on main, in the workflow live (live/deploy/workflow.yml, which the owner adds to .github/workflows). A look
-runs in the environment plan, as cloud-labs' identity that can only look. The others run in the environment live, after a person
-has approved them, as the identity of the live feed, which reaches its own resource group and nothing else. Job logs are public,
-so it prints its own words, the names of resources, and short error codes.
+Runs in GitHub Actions on main, in the workflow live (.github/workflows/live.yml, a copy of live/deploy/workflow.yml). A look
+runs in the environment plan, as cloud-labs' identity that can only look. The others run in the environment live, as the
+identity of the live feed, which reaches its own resource group and nothing else. Since 30 December 2026 nobody approves them:
+apply starts by itself after a merge to main. Job logs are public, so it prints its own words, the names of resources, and short
+error codes.
 """
 
 import argparse
@@ -396,7 +397,7 @@ MIGRATION = re.compile(r"[0-9]{3}_.*\.sql")
 # The name of the last step of the job undo (workflow.yml), which runs only once undo.py has begun to switch.
 SWITCHED = "A version was switched"
 WORKFLOW = f"/repos/{OWNER}/{REPO}/actions/workflows/live.yml/runs"
-# GitHub lets a run wait 30 days for its approval.
+# GitHub lets a run wait 30 days for an approval, as the deploys did until 30 December 2026, and lets it be started again for 30.
 LONGEST_WAIT = datetime.timedelta(days=31)
 
 
@@ -506,7 +507,7 @@ def refuse_what_was_undone(azure, fetch, plan=None):
     bad = what_was_undone(azure, fetch)
     if bad is not None and not brings_another_program(plan):
         raise Stop(f"What main says was undone: version {bad} was taken back, or that was begun, and this would bring it back or keep it. "
-                   "Merge a pull request that changes the image or the app's own settings, then approve its deploy.")
+                   "Merge a pull request that changes the image or the app's own settings: its deploy starts by itself.")
 
 
 def tables_of(commit, fetch):
@@ -553,7 +554,7 @@ def no_way_back(versions, settings, fetch, at):
 
 
 def say_way_back(azure, plan, settings, fetch, at):
-    """For whoever approves: whether this release could be taken back without a person. True only if it could."""
+    """Says in the log, and returns, whether this release could be taken back without a person. True only if it could."""
     if not brings_another_program(plan):
         return False
     why = no_way_back(azure.versions()[1], settings, fetch, at)
@@ -585,8 +586,10 @@ def handed_over(azure, can_go_back, env):
             print("Which version this deploy made could not be read, so the undo will not touch it.")
 
 
-# How long a deploy waits for another run, and how often it looks.
-OTHER_TRIES, OTHER_PAUSE = 11, 30
+# How long a deploy waits for another run, and how often it looks: 20 minutes. Nobody approves a deploy, so two merges soon after
+# each other meet here. The older run's arrival test alone may take ten minutes, and its undo comes after that. The job has 60
+# minutes for the wait and the deploy together.
+OTHER_TRIES, OTHER_PAUSE = 41, 30
 
 
 def after_the_other_runs(env, fetch, sleep):
@@ -785,7 +788,7 @@ def leaves(value, path=""):
 
 
 def touched(change):
-    """The paths of what changes, and of which a part is not known yet. Never the values: some are secret. Whoever approves
+    """The paths of what changes, and of which a part is not known yet. Never the values: some are secret. Whoever reads the look
     sees, for example, that the API's ingress goes from internal to external, and so that this turns the API on again."""
     before, after, unknown = (dict(leaves(change.get(part) or {})) for part in ("before", "after", "after_unknown"))
     later = sorted(path for path, value in unknown.items() if value is True)
@@ -897,14 +900,70 @@ def prepare(token, env, run, send, work, settings, lock, fetch=get):
     else:
         terraform.init_without_state()
     plan = terraform.plan(lock, subscription_id=env["AZURE_SUBSCRIPTION_ID"], tenant_id=env["AZURE_TENANT_ID"])
-    for name, state in azure.standing().items():
+    standing = azure.standing()
+    for name, state in standing.items():
         print(f"{name} now: {describe(state)}")
+    switched_off_stays_off(env, settings, standing.get("ca-live"))
     refuse_what_was_undone(azure, fetch, plan)
     only_a_rehearsal(plan, settings)
     state = firewall_state(azure)
     print("The database's firewall: " + {"none": "no database yet", "fits": "Azure's services only", "differs": "not Azure's services only; the deploy puts it right"}[state])
     print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
     return azure, terraform, plan, terraform.mark(plan, settings, env)
+
+
+def refuse_an_old_version(env, fetch):
+    """Stops if main has moved on in what this deploy runs."""
+    # What the deploy runs is live/ and the bootstrap's scripts and live.json, which it reads.
+    for path in ("live", "bootstrap/scripts", "bootstrap/live.json"):
+        newest, this = (fetch(f"/repos/{OWNER}/{REPO}/commits?path={path}&sha={at}&per_page=1") or [{}] for at in ("main", env["GITHUB_SHA"]))
+        if not newest[0].get("sha") or newest[0]["sha"] != this[0].get("sha"):
+            raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
+
+
+def switched_off_stays_off(env, settings, state):
+    """A push deploys with nobody looking, so it never switches on what is off: the automatic stop, or somebody's stop, would be
+    undone by the next merge. `state` is the app's, None before there is one. A run started by hand may."""
+    if env.get("GITHUB_EVENT_NAME") == "push" and settings["on"] and state is not None and (state[0] is False or state[1] == 0):
+        raise Stop("What is live is not what main says: the receiver is switched off, though live.json says on. A merge does not "
+                   "switch it on. Look why it is off, then start the workflow live by hand, step start or step deploy.")
+
+
+# A stop by hand, and the automatic one, wait for no deploy: a stop has to win. So the apply is looked around.
+def is_off(state):
+    return state is not None and (state[0] is False or state[1] == 0)
+
+
+def before_the_apply_is_read(azure):
+    """What a later look is compared with: the names of the app's versions, and whether it is off."""
+    return {version["name"] for version in azure.versions()[1]}, is_off(azure.standing().get("ca-live"))
+
+
+def not_stopped_since(env, settings, azure, seen):
+    """Right before the apply, which would switch the receiver on again. A run that a person started may switch on what was off."""
+    was_off = seen[1]
+    if settings["on"] and is_off(azure.standing().get("ca-live")) and (env.get("GITHUB_EVENT_NAME") == "push" or not was_off):
+        raise Stop("What is live is not what main says: the receiver was switched off before this deploy changed anything, so it "
+                   "changes nothing. Look why it is off, then start the workflow live by hand, step start or step deploy.")
+
+
+def stays_stopped(settings, azure, seen, sleep):
+    """Right after the apply. A stop is seen in two ways: the receiver is off now, or there is a version with no replica that was
+    not there before. Every stop sets the replicas to 0 and so makes one (switch, and live/infra/stop.tf), and it stays in Azure's
+    list when the apply has switched the receiver on again. Then this puts it off again, and is red either way."""
+    if not settings["on"]:
+        return
+    known = seen[0]
+    came = any(version["name"] not in known and not ((version.get("template") or {}).get("scale") or {}).get("minReplicas")
+               for version in azure.versions()[1])
+    if not came and not is_off(azure.standing().get("ca-live")):
+        return
+    said = "What is live is not what main says: the receiver was switched off while this deploy was at work"
+    try:
+        switch(azure, OFF, sleep)
+    except Stop as problem:
+        raise Stop(f"{said}, and it could NOT be switched off again: start the workflow live by hand, step stop. {problem}") from None
+    raise Stop(f"{said}. It is off now, and this run leaves it off. Look why, then start the workflow live by hand, step start.")
 
 
 def look_at_once(azure):
@@ -979,7 +1038,7 @@ def morning(env, run, send, fetch, work, settings, sleep):
         _, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, send, work, settings, lock=False, fetch=fetch)
         # Also red when it was switched off.
         if any(moves(plan)):
-            raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+            raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy has not happened.")
 
     def firewall():
         if firewall_state(azure) not in ("none", "fits"):
@@ -992,29 +1051,33 @@ def morning(env, run, send, fetch, work, settings, sleep):
     return stopped
 
 
+NO_UNDO = ("What is live is not what main says: nothing was deployed, because the variable UNDO is not exactly on, and no deploy "
+           "starts by itself without the undo behind it. A person can start it by hand: the workflow live, step deploy.")
+
+
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
     args = parser.parse_args(argv)
     try:
+        # Before the word that this attempt began, so that no job undo follows. GitHub's == does not tell On from on; this does.
+        if args.step == "apply" and env.get("GITHUB_EVENT_NAME") == "push" and env.get("UNDO") != "on":
+            raise Stop(NO_UNDO)
         if args.step == "apply":
-            # First of all: a person has approved it, and this attempt of the run has begun. Without this word there is no undo.
+            # First of all: this attempt of the run has begun to deploy. Without this word there is no undo.
             with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write(f"began={env['GITHUB_RUN_ATTEMPT']}\n")
         settings = read_settings()
         if args.step != "look":
-            # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
+            # The rules on GitHub are what keeps this identity to main, and no cloud can see them. A rule that is gone, or one too many,
+            # is noticed here, before there is a token.
             problems = check_environments(REPO, fetch)
             if problems:
                 raise Stop(f"Nothing is done, because of the rules on GitHub: {'; '.join(problems)}.")
         if args.step == "apply":
             if not re.fullmatch("[0-9a-f]{64}", env.get("FINGERPRINT", "")):
                 raise Stop("Nobody has looked at this yet.")
-            # What the deploy runs is live/ and the bootstrap's scripts and live.json, which it reads.
-            for path in ("live", "bootstrap/scripts", "bootstrap/live.json"):
-                newest, this = (fetch(f"/repos/{OWNER}/{REPO}/commits?path={path}&sha={at}&per_page=1") or [{}] for at in ("main", env["GITHUB_SHA"]))
-                if not newest[0].get("sha") or newest[0]["sha"] != this[0].get("sha"):
-                    raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
+            refuse_an_old_version(env, fetch)
         if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
             with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
                 stopped = morning(env, run, send, fetch, pathlib.Path(work), settings, sleep)
@@ -1022,6 +1085,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             return 1 if stopped else 0
         if args.step == "apply":
             after_the_other_runs(env, fetch, sleep)
+            # Once more: the wait may be long, and nobody looks at this deploy.
+            refuse_an_old_version(env, fetch)
         token = sign_in_with_github(args.step, env, send)
 
         with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
@@ -1049,18 +1114,26 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                     output.write(f"fingerprint={mark}\n")
                 return 0
             if not hmac.compare_digest(mark, env["FINGERPRINT"]):
-                raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
+                raise Stop("This is not what was looked at. Run all jobs again, so that it is looked at again.")
+            seen = before_the_apply_is_read(azure)
             register(azure, sleep)
+            not_stopped_since(env, settings, azure, seen)
             try:
                 with handed_over(azure, can_go_back, env):
                     terraform.apply()
-            except Stop:
+            except Stop as broke:
                 # Also when the apply broke off: the jobs find the database's firewall right.
                 try:
                     fit_firewall(azure, sleep)
                 except Stop as problem:
                     print(f"The firewall was not fitted either: {problem}")
+                try:
+                    stays_stopped(settings, azure, seen, sleep)
+                except Stop:
+                    print(broke)
+                    raise
                 raise
+            stays_stopped(settings, azure, seen, sleep)
             fit_firewall(azure, sleep)
             for name, state in azure.standing().items():
                 print(f"{name}: {describe(state)}")

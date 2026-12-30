@@ -1,7 +1,7 @@
 name: probe
 
-# Agents may not change a workflow file. This is .github/proposed/probe.yml, which the owner copies to .github/workflows/probe.yml
-# unchanged; bootstrap/scripts/test_workflows.py holds both to the same rules and checks that they are the same.
+# .github/proposed/probe.yml and .github/workflows/probe.yml are this same file, byte for byte: bootstrap/scripts/test_workflows.py
+# holds both to the same rules and checks that they are the same.
 #
 # It does nothing. After each deploy of a receiver, live.yml, live-aws.yml or live-gcp.yml starts it, so that GitHub has some news
 # to send: bootstrap/scripts/arrived.py then looks whether the receiver stored it.

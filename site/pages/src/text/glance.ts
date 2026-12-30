@@ -120,11 +120,11 @@ export const SKILLS: Skill[] = typeset<Skill[]>([
   },
   {
     id: "delivery",
-    skill: { en: "CI/CD with an approval for each deploy", es: "CI/CD con una aprobación por despliegue", fr: "CI/CD avec une approbation par déploiement" },
+    skill: { en: "CI/CD with a preview before each deploy", es: "CI/CD con una vista previa antes de cada despliegue", fr: "CI/CD avec un aperçu avant chaque déploiement" },
     done: {
-      en: "Each cloud's deploy waits for its own approval, after a preview (the Terraform plan) that shows exactly what would change. A deploy stops if main has moved on since, and a newer push cancels the older runs that still wait.",
-      es: "El despliegue de cada nube espera su propia aprobación, tras una vista previa (el plan de Terraform) que muestra exactamente qué cambiaría. Un despliegue se detiene si main ha avanzado desde entonces, y un push más nuevo cancela las ejecuciones anteriores que aún esperan.",
-      fr: "Le déploiement de chaque cloud attend sa propre approbation, après un aperçu (le plan Terraform) qui montre exactement ce qui changerait. Un déploiement s'arrête si main a avancé depuis, et un push plus récent annule les exécutions plus anciennes qui attendent encore.",
+      en: "Before a deploy, a preview (the Terraform plan) shows what would change. The site and Google's receiver then wait for an approval; the receivers with an undo start by themselves after a merge, while the undo is on. A newer push cancels older runs that have not begun to deploy.",
+      es: "Antes de un despliegue, una vista previa (el plan de Terraform) muestra qué cambiaría. El sitio y el receptor de Google esperan una aprobación; los receptores con marcha atrás empiezan solos tras una fusión, si está activada. Un push más nuevo cancela las ejecuciones que aún no despliegan.",
+      fr: "Avant un déploiement, un aperçu (le plan Terraform) montre ce qui changerait. Le site et le récepteur de Google attendent une approbation ; les récepteurs dotés d'un retour en arrière démarrent seuls après une fusion, s'il est activé. Un push plus récent annule les exécutions qui n'ont pas commencé à déployer.",
     },
     evidence: [
       named(file(".github/workflows/site.yml"), "site.yml"),

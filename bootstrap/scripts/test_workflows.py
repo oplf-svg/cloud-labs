@@ -346,7 +346,7 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(jobs["deploy"]["outputs"], "\n".join(f"{name}: ${{{{ steps.apply.outputs.{name} }}}}" for name in (*began, "receiver")))
                 self.assertEqual(self.texts[file].count("arrived.py"), 4 if file in UNDOING else 2)
 
-    def test_only_the_undo_goes_without_an_approval(self):
+    def test_only_the_undo_jobs_run_as_the_undo(self):
         self.assertEqual(UNDO, {"undo"})
         self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) in UNDO}, {(file, "undo") for file in UNDOING})
         for file, undoes in UNDOING.items():
@@ -355,6 +355,12 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(jobs[name], job)
         for file, text in self.texts.items():
             self.assertEqual(("undo.py" in text, "vars.UNDO" in text), (file in UNDOING,) * 2, file)
+
+    def test_each_deploy_with_an_undo_is_told_whether_the_undo_is_on(self):
+        # The script refuses a push's deploy without it (deploy.py): no undo, no deploy by itself.
+        for file in UNDOING:
+            jobs = {name: block(text) for name, text in block(self.workflows[file]["jobs"]).items()}
+            self.assertIn("UNDO: ${{ vars.UNDO }}", jobs["deploy"]["env"].split("\n"), file)
 
     def test_the_resend_has_no_cloud_and_one_right_at_github(self):
         self.assertEqual({(file, name) for file, name, job, _ in self.each_job() if environment(job) == "resend"}, {(file, "resend") for file in OWN})

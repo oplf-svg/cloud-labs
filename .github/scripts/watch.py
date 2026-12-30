@@ -109,7 +109,7 @@ KINDS = {
     "once-broken": ("{workflow}: the claim once did not pass",
                     "A delivery was not counted exactly once, or nothing was counted (no run, no store, a failed or old job). The run's log says which."),
     "live-differs": ("{workflow}: live is not what main says ({job})",
-                     "Something was changed by hand, was switched off, or a deploy waits. Look at the run, then approve the deploy or start one."),
+                     "Something was changed by hand, was switched off, or a deploy has not happened. Look at the run, then start the deploy by hand, or approve it where one still asks."),
     "not-arrived": ("{workflow}: what GitHub sends was not seen to arrive after a deploy ({job})",
                     "After a deploy, a workflow that does nothing is started, and its news has to reach the receiver. It did not, or that could not be "
                     "told. The run's log says which, and whether the new version should stay. While undo is on, the job undo of the same run says what it did. It is over when a later deploy passes the test."),

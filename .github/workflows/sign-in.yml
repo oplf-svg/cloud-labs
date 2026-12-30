@@ -1,8 +1,8 @@
 name: sign-in
 
 # Signs in to each cloud as the identity that can only look, and checks where its rights end. The environment allows main
-# only, so nothing runs here before a person has approved it. What it does stands in check_sign_in.py and not here, because
-# agents may not change a workflow file.
+# only, so nothing runs here before a person has approved it. What it does stands in check_sign_in.py and not here, where
+# the tests hold it.
 on:
   push:
     branches: [main]

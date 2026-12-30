@@ -63,7 +63,7 @@ FAILED = {
     "others": "With the fix, another test failed.",
 }
 ENDS = {
-    "opened": "A fix is proposed, with a test that fails without it: {link}. Nothing changes until you merge it and approve the deploy.",
+    "opened": "A fix is proposed, with a test that fails without it: {link}. Nothing changes until you merge it and it is deployed.",
     "none": "No cause was found in the code.",
     "unusable": "The model gave no answer that can be used. No fix is proposed.",
     "stopped": "The model's answer was cut off or refused. No fix is proposed.",
@@ -662,7 +662,7 @@ def propose(env=os.environ, ask=watch.github):
         "- So a person, or a fresh reviewer that had no part in writing them, has to read the test and the fix before this is merged.", "",
         "**What may change**", "",
         "- Only C# under `src/` changed, and that one test was added. `patch_rules.py` in cloud-labs says what a fix may not do.",
-        "- Merging changes nothing that is live. A deploy needs a new image and your approval, as always.", "",
+        "- Merging changes nothing that is live. A deploy needs a new image, which a pull request has to name.", "",
         f"Made by https://github.com/{REPO}/actions/runs/{env['GITHUB_RUN_ID']}."))
     pull = call("POST", "/pulls", {"title": title, "head": branch, "base": "main", "body": body})["number"]
     say("pull", int(pull))
