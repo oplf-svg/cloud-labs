@@ -15,9 +15,10 @@ export interface ArenaWords {
   healer: Record<HealerWord, (n: number) => string>;
   attacks: Record<Attack, { name: string; does: string; done: string; follows: string }>;
   results: Record<Verdict["result"], string> & { none: string };
-  verdict: (verdict: Verdict) => string;
+  /** Without the seconds where they were not measured. */
+  verdict: (verdict: Verdict, seconds: boolean) => string;
   why: Record<Reason, string>;
-  /** In place of why.part_died, for a round of which nothing was written down. */
+  /** In place of why.part_died, for a round that never began. */
   diedEarly: string;
   log: { title: string; caption: string; second: string; what: string };
   list: { title: string; lead: string };
@@ -77,13 +78,13 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       other: { name: "Another attack", does: "This page does not know it.", done: "An attack that this page does not know.", follows: "This page does not know it." },
     },
     results: { survived: "The platform survived", won: "The attack won", unjudged: "Could not be judged", none: "No verdict yet" },
-    verdict: ({ down, sent, stored }) => `Messages were refused for ${s(down, "second", "seconds")}. ${stored} of ${sent} are stored.`,
+    verdict: ({ down, sent, stored }, seconds) => `${seconds ? `Messages were refused for ${s(down, "second", "seconds")}. ` : ""}${stored} of ${sent} are stored.`,
     why: {
       lost: "Messages were lost.", changed: "A stored record was wrong at the end.", twice: "A message was counted twice.", forged: "A forged message was stored.", unknown: "The table held something that nobody sent.", forged_accepted: "A forged message was accepted.", too_late: "Messages were still being refused 60 seconds after the attack or later.",
       not_ready: "The arena was not ready when the round was to begin.", steps_missing: "A part of the record is missing.", too_many: "The round sent more than it may.", too_slow: "The sender was too slow to see every second.", healer_died: "The healer broke off.", down_before: "The server was in trouble before the attack.", attack_failed: "The attack did not work.", unsteady: "Single messages were refused at the end, but never three in a row.", crowded: "Somebody else kept every copy of the server busy.", part_died: "A part of the arena died in the middle of the round.",
       other: "For a reason that this page does not know.",
     },
-    diedEarly: "A part of the arena died before anything of the round was written down.",
+    diedEarly: "A part of the arena died, and nothing shows that the round began.",
     log: { title: "The round in words", caption: "Seconds since the round began. The healer's times come from its own clock.", second: "Second", what: "What happened" },
     list: { title: "The five attacks", lead: "Three do damage. Two have to bounce off." },
     tally: {
@@ -155,13 +156,13 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       other: { name: "Otro ataque", does: "Esta página no lo conoce.", done: "Un ataque que esta página no conoce.", follows: "Esta página no lo conoce." },
     },
     results: { survived: "La plataforma resistió", won: "Ganó el ataque", unjudged: "No se pudo juzgar", none: "Aún sin veredicto" },
-    verdict: ({ down, sent, stored }) => `Se rechazaron mensajes durante ${s(down, "segundo", "segundos")}. ${stored} de ${sent} están guardados.`,
+    verdict: ({ down, sent, stored }, seconds) => `${seconds ? `Se rechazaron mensajes durante ${s(down, "segundo", "segundos")}. ` : ""}${stored} de ${sent} están guardados.`,
     why: {
       lost: "Se perdieron mensajes.", changed: "Un registro guardado estaba mal al final.", twice: "Un mensaje se contó dos veces.", forged: "Se guardó un mensaje falso.", unknown: "En la tabla había algo que nadie envió.", forged_accepted: "Se aceptó un mensaje falso.", too_late: "Aún se rechazaban mensajes 60 segundos después del ataque o más tarde.",
       not_ready: "La arena no estaba lista cuando debía empezar la ronda.", steps_missing: "Falta una parte de las anotaciones.", too_many: "La ronda envió más de lo que puede.", too_slow: "El emisor fue demasiado lento para ver cada segundo.", healer_died: "El reparador se interrumpió.", down_before: "El servidor ya fallaba antes del ataque.", attack_failed: "El ataque no funcionó.", unsteady: "Al final se rechazaron mensajes sueltos, pero nunca tres seguidos.", crowded: "Otra persona mantuvo ocupadas todas las copias del servidor.", part_died: "Una parte de la arena murió en mitad de la ronda.",
       other: "Por un motivo que esta página no conoce.",
     },
-    diedEarly: "Una parte de la arena murió antes de que se anotara nada de la ronda.",
+    diedEarly: "Una parte de la arena murió, y nada indica que la ronda llegara a empezar.",
     log: { title: "La ronda en palabras", caption: "Segundos desde que empezó la ronda. Los tiempos del reparador vienen de su propio reloj.", second: "Segundo", what: "Qué pasó" },
     list: { title: "Los cinco ataques", lead: "Tres hacen daño. Dos tienen que rebotar." },
     tally: {
@@ -233,13 +234,13 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       other: { name: "Une autre attaque", does: "Cette page ne la connaît pas.", done: "Une attaque que cette page ne connaît pas.", follows: "Cette page ne la connaît pas." },
     },
     results: { survived: "La plateforme a tenu", won: "L'attaque a gagné", unjudged: "Impossible à juger", none: "Pas encore de verdict" },
-    verdict: ({ down, sent, stored }) => `Des messages ont été refusés pendant ${down} ${down < 2 ? "seconde" : "secondes"}. ${stored} sur ${sent} sont enregistrés.`,
+    verdict: ({ down, sent, stored }, seconds) => `${seconds ? `Des messages ont été refusés pendant ${down} ${down < 2 ? "seconde" : "secondes"}. ` : ""}${stored} sur ${sent} sont enregistrés.`,
     why: {
       lost: "Des messages ont été perdus.", changed: "Une fiche enregistrée était fausse à la fin.", twice: "Un message a été compté deux fois.", forged: "Un faux message a été enregistré.", unknown: "La table contenait quelque chose que personne n'a envoyé.", forged_accepted: "Un faux message a été accepté.", too_late: "Des messages étaient encore refusés 60 secondes après l'attaque ou plus tard.",
       not_ready: "L'arène n'était pas prête quand la manche devait commencer.", steps_missing: "Il manque une partie des notes.", too_many: "La manche a envoyé plus que permis.", too_slow: "L'émetteur a été trop lent pour voir chaque seconde.", healer_died: "Le réparateur s'est interrompu.", down_before: "Le serveur allait déjà mal avant l'attaque.", attack_failed: "L'attaque n'a pas fonctionné.", unsteady: "À la fin, des messages isolés ont été refusés, mais jamais trois de suite.", crowded: "Quelqu'un d'autre occupait toutes les copies du serveur.", part_died: "Une partie de l'arène est morte au milieu de la manche.",
       other: "Pour une raison que cette page ne connaît pas.",
     },
-    diedEarly: "Une partie de l'arène est morte avant que rien de la manche soit noté.",
+    diedEarly: "Une partie de l'arène est morte, et rien n'indique que la manche ait commencé.",
     log: { title: "La manche en mots", caption: "Secondes depuis le début de la manche. Les heures du réparateur viennent de sa propre horloge.", second: "Seconde", what: "Ce qui s'est passé" },
     list: { title: "Les cinq attaques", lead: "Trois font des dégâts. Deux doivent rebondir." },
     tally: {

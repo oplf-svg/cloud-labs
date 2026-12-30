@@ -66,7 +66,7 @@ const data = first.file;
           <summary><span class="sum">
             <strong>{words.attacks[group.attack].name}</strong>
             <span>{words.group.counts(group.played, group.survived, group.won, group.unjudged)}</span>
-            <span>{words.tally.down}{colon(lang)}{mostDown(group, words)}{group.down !== null && group.unmeasured > 0 && ` (${words.group.unmeasured(group.unmeasured)})`}</span>
+            <span>{words.tally.down}{colon(lang)}{mostDown(group, words)}</span>
             <span>{group.lost === null ? words.group.noneJudged : words.group.lost(group.lost, group.judged)}</span>
           </span></summary>
           <ul class="each">

@@ -88,7 +88,7 @@ test("plays by itself: it falls, is healed, and the judge has the last word", as
   expect(seen).toEqual(expect.arrayContaining(order));
   expect(flew).toBeGreaterThan(0);
   const { verdict } = raw("off");
-  await expect(page.locator("#arena-verdict")).toHaveText(EN.verdict(verdict));
+  await expect(page.locator("#arena-verdict")).toHaveText(EN.verdict(verdict, true));
   await expect(page.locator("#arena-clock")).toHaveText(EN.clock.seconds(verdict.down));
   await expect(page.locator("#arena-store")).toHaveText(EN.stored(51, 51));
   await expect(page.getByRole("button", { name: EN.controls.again })).toBeVisible();
@@ -198,6 +198,8 @@ const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter(
 const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && file.steps.some(({ kind }: { kind: string }) => kind !== "unready"))!;
 /** Whether any second of it was written down: without one nothing was measured. */
 const looked = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind === "second");
+/** Whether "no second refused" was measured: a judged round, or one of which the judge found every look in its place. */
+const measuredZero = ({ result, why }: { result: string; why: string[] }) => result !== "unjudged" || why.every((one) => one === "attack_failed" || one === "healer_died");
 /** The line of one round in the list of all of them. */
 const line = (page: Page, name: string) => page.locator("#arena-each li").filter({ has: page.locator(`a[href="/arena/${name}.json"]`) });
 
@@ -224,7 +226,9 @@ test("is part of the site that is published only with real rounds, and counts al
     // Where the judge counted every round, the cell is the most that the judge says. Where not, it is no less, or says that nothing was measured.
     const judged = count(attack).filter(({ file }) => file.verdict.sent > 0 && looked(file));
     const most = Math.max(0, ...judged.map(({ file }) => file.verdict.down));
-    if (judged.length === count(attack).length) expect(cells[i]![2]).toBe(EN.clock.seconds(most));
+    const known = judged.filter(({ file }) => file.verdict.down > 0 || measuredZero(file.verdict)).length;
+    const note = known < judged.length ? ` (${EN.group.unmeasured(judged.length - known)})` : "";
+    if (judged.length === count(attack).length) expect(cells[i]![2]).toBe(known === 0 ? EN.tally.unmeasured : `${EN.clock.seconds(most)}${note}`);
     else if (cells[i]![2] !== EN.tally.unmeasured) expect(parseInt(cells[i]![2]!, 10)).toBeGreaterThanOrEqual(most);
   }
   for (const { name, file } of REAL.filter(({ file }) => file.verdict.result !== "survived")) {
@@ -251,7 +255,7 @@ test("plays each real attack to its end, as the judge counted it", async ({ page
     await expect(page.locator("#arena-verdict"), attack).toBeHidden();
     await last(page);
     await expect(page.locator("#arena-now"), attack).toHaveText(EN.results[file.verdict.result as "survived"]);
-    if (!looked(file)) {
+    if (!looked(file) || (file.verdict.sent > 0 && file.verdict.down === 0 && !measuredZero(file.verdict))) {
       await expect(page.locator("#arena-clock"), attack).toHaveText(EN.tally.unmeasured);
       continue;
     }

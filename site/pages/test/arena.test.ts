@@ -177,7 +177,7 @@ describe("what the stage offers, and what is counted", () => {
     expect(newest(all).map(({ id }) => id)).toEqual(["4", "5"]);
   });
   it("leaves no round out", () => {
-    expect(tally(all)).toEqual([{ attack: "off", played: 4, survived: 1, won: 1, unjudged: 2, down: 60 }, { attack: "ten", played: 1, survived: 1, won: 0, unjudged: 0, down: 0 }]);
+    expect(tally(all)).toEqual([{ attack: "off", played: 4, survived: 1, won: 1, unjudged: 2, down: 60, unmeasured: 0 }, { attack: "ten", played: 1, survived: 1, won: 0, unjudged: 0, down: 0, unmeasured: 0 }]);
     expect(tally([])).toEqual([]);
   });
   it("is the same in the list of rounds: each in one group, and also a round of an attack that the page does not know", () => {
@@ -211,6 +211,24 @@ describe("a round that broke off, or lost a part of its record", () => {
       expect([view(one!.round, Infinity, ARENA[lang]).clock, view(one!.round, 0, ARENA[lang]).clock, mostDown(tally([one!])[0]!, ARENA[lang])], lang).toEqual([said, said, said]);
     }
   });
+  it("says one thing on the stage and in the table of a round that nobody judged and that has no refusal written down", () => {
+    const calm = (why: string) => of(file("20270101-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(END + 1), { kind: "end", at: 611_000 }], { why: [why], sent: 51, stored: 51 }))[0]!;
+    const said = (one: Recording) => LANGS.map((lang) => [view(one.round, Infinity, ARENA[lang]).clock, mostDown(tally([one])[0]!, ARENA[lang])]);
+    // The judge found the record broken: a refusal may be among what is missing.
+    for (const why of ["steps_missing", "too_slow", "too_many", "part_died"]) {
+      expect(said(calm(why)), why).toEqual([["not measured", "not measured"], ["sin medir", "sin medir"], ["non mesuré", "non mesuré"]]);
+      for (const lang of LANGS) {
+        const text = view(calm(why).round, Infinity, ARENA[lang]).verdict!.text.join(" ");
+        expect(text, `${why} ${lang}`).not.toMatch(/(?<!\d)0[\s\u00A0](second|segundo|seconde)/);
+        expect(text, `${why} ${lang}`).toContain("51");
+      }
+    }
+    // These the judge says only after it found every look in its place: so 0 seconds is what was measured.
+    for (const why of ["attack_failed", "healer_died"]) {
+      expect(said(calm(why)), why).toEqual([["0 seconds", "0 seconds"], ["0 segundos", "0 segundos"], ["0 seconde", "0 seconde"]]);
+      expect(view(calm(why).round, Infinity, ARENA.en).verdict!.text[0]).toContain("refused for 0 seconds");
+    }
+  });
   it("is in its group as not judged, never as 0 seconds, as survived or as a count of lost messages", () => {
     const quiet = file("20270104-101010-abc123", [{ kind: "begin", at: 500_000 }, ...looks(END + 1)], { why: ["too_slow"], sent: 51 });
     const [alone] = groups(of(quiet, unbegun));
@@ -220,6 +238,8 @@ describe("a round that broke off, or lost a part of its record", () => {
     const [row] = groups(of(broke, quiet, unbegun, won, survived));
     // The three messages of the won round, and none of the 51 that nobody counted in each of the others.
     expect(row).toMatchObject({ played: 5, survived: 1, won: 1, unjudged: 3, down: 91, unmeasured: 2, judged: 2, lost: 3 });
+    // The table says it too, not only the closed group.
+    expect(mostDown(tally(of(broke, quiet, unbegun, won, survived))[0]!, ARENA.en)).toBe("91 seconds (not measured in 2 rounds)");
     expect(groups(of(survived))[0]).toMatchObject({ down: 0, unmeasured: 0, lost: 0 });
   });
   it("is still a played one if only its beginning is not written down", () => {
@@ -228,11 +248,14 @@ describe("a round that broke off, or lost a part of its record", () => {
     const [struck] = of(file("20270101-101010-abc123", [{ kind: "struck", at: 520_000, landed: true, refused: 19, accepted: 1 }], { result: "won", why: ["forged_accepted"], sent: 51 }));
     expect(struck!.unplayed).toBeUndefined();
   });
-  it("does not say that a part died in the middle of a round of which nothing is written down", () => {
+  it("does not say that a part died in the middle of a round that never began, nor that nothing was written down", () => {
+    expect(ARENA.en.diedEarly).not.toContain("written down");
     for (const lang of LANGS) {
       expect(whyNot(of(unbegun)[0]!, ARENA[lang])).toBe(ARENA[lang].diedEarly);
       expect(whyNot(of(broke)[0]!, ARENA[lang])).toBe(ARENA[lang].why.part_died);
       expect(ARENA[lang].diedEarly).not.toBe(ARENA[lang].why.part_died);
+      // The arena may have written that it was not ready, and then died: something of the round is written down.
+      expect(whyNot(of(file("20270103-101010-abc123", [{ kind: "unready", at: 1, what: ["empty"] }], {}))[0]!, ARENA[lang])).toBe(ARENA[lang].diedEarly);
     }
   });
 });

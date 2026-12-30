@@ -1,6 +1,6 @@
 // What the stage says and draws at one moment, made once for the built page and for the browser, so they cannot differ.
 import type { ArenaWords } from "../text/arena.ts";
-import { frame, gap, type Event, type Frame } from "./frame.ts";
+import { frame, gap, measured, type Event, type Frame } from "./frame.ts";
 import { END, MESSAGES, type Round } from "./record.ts";
 
 /** The strip: a unit for each second, and two heights. */
@@ -46,17 +46,18 @@ export function view(round: Round, now: number, words: ArenaWords): View {
   const seen = frame(round, now);
   const verdict = seen.over ? round.verdict : null;
   const healed = seen.events.findLast((event) => event.kind === "healer");
+  // A round that still runs has no verdict yet, and counts along. Of a judged one, the whole round says whether anything was measured.
+  const unmeasured = round.seconds.length === 0 || (round.verdict !== null && measured(round) === null);
   return {
     frame: seen,
     server: words.server[seen.server],
     waiting: words.waiting(seen.waiting),
     store: verdict && verdict.sent > 0 ? words.stored(verdict.stored, verdict.sent) : words.accepted(seen.accepted.size, MESSAGES),
     healer: healed ? say(healed, round, words) : words.silent,
-    // Of a round with no look written down, nothing was measured: the table says the same.
-    clock: round.seconds.length === 0 ? words.tally.unmeasured : words.clock.seconds(seen.down),
+    clock: unmeasured ? words.tally.unmeasured : words.clock.seconds(seen.down),
     now: verdict ? words.results[verdict.result] : say(seen.events.at(-1)!, round, words),
     // A round whose part died was never counted, so its zeros say nothing.
-    verdict: verdict && { kind: verdict.result, text: [...(verdict.sent > 0 ? [words.verdict(verdict)] : []), ...verdict.why.map((why) => words.why[why])] },
+    verdict: verdict && { kind: verdict.result, text: [...(verdict.sent > 0 ? [words.verdict(verdict, !unmeasured)] : []), ...verdict.why.map((why) => words.why[why])] },
     line: line(seen),
   };
 }
