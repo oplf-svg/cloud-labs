@@ -6,12 +6,25 @@ It takes one word from a fixed list and nothing else, and gives numbers and fixe
 import json
 
 import common
-from rounds import FREE, STUCK, Rounds
+from rounds import FREE, STUCK, Rounds, used_up
 
 NAMES = ("ARENA_ROUNDS", "ARENA_MOMENTS", "ARENA_PLAY", "ARENA_ON", "ARENA_ORIGINS")
 KEPT = {}  # What was read within the last second, for everybody.
 DONE = {}  # Rounds with a verdict. They never change, and each costs a hundred reads.
+UNKNOWN = {}  # Names that no round has: until when that is believed, without another look.
+MOST_KEPT, MOST_DONE, MOST_UNKNOWN = 100, 100, 1000
+# A round that has just started has written nothing yet, so a young name is asked about again soon. Seconds.
+YOUNG, SOON, LONG = 600, 1, 300
+AHEAD = 60  # No name is from later than now; this much is allowed for two clocks.
 HIDDEN = {"pk", "sk"}
+
+
+def keep(cache, name, value, most):
+    """Into a cache that never holds more than most: the oldest one goes."""
+    cache.pop(name, None)  # One that is written again is the newest.
+    if len(cache) >= most:
+        del cache[next(iter(cache))]
+    cache[name] = value
 
 
 def shown(item):
@@ -22,13 +35,12 @@ def one_round(rounds, world, given, round_):
     if round_ in DONE:
         return DONE[round_]
     items = rounds.of(round_)
-    moments = common.all_of(world.dynamo.query, TableName=given["ARENA_MOMENTS"], KeyConditionExpression="pk = :pk", ExpressionAttributeValues=common.packed({":pk": round_}))
+    # A name without a step or a verdict is no round: the healer's notes are not looked for.
+    moments = common.all_of(world.dynamo.query, TableName=given["ARENA_MOMENTS"], KeyConditionExpression="pk = :pk", ExpressionAttributeValues=common.packed({":pk": round_})) if items else []
     told = {"round": round_, "steps": [shown(item) for item in items if item["sk"].startswith("s#")], "healer": [shown(common.unpacked(item)) for item in moments],
             "verdict": next((shown(item) for item in items if item["sk"] == "verdict"), None)}
     if told["verdict"]:
-        if len(DONE) > 50:
-            DONE.clear()
-        DONE[round_] = told
+        keep(DONE, round_, told, MOST_DONE)
     return told
 
 
@@ -47,14 +59,17 @@ def history(rounds):
     return {"counts": {item["sk"]: shown(item) for item in rounds.of("count")}, "lost": names("lost"), "rounds": names("rounds")}
 
 
-def start(rounds, world, given, attack, by):
+def start(rounds, world, given, attack, by, address=None):
     """202 and the round's name, or why not. The place is taken before anything is started."""
     if given["ARENA_ON"] != "yes" and by != "owner":
         return 503, {"error": "off"}
-    name = rounds.start(attack, by, world.now(), alone=given["ARENA_ON"] != "yes")
+    name = rounds.start(attack, by, world.now(), alone=given["ARENA_ON"] != "yes", address=address)
+    if name is False:
+        return 429, {"error": "yours"}
     if name is None:
-        now = rounds.now()
-        return 409, {"error": "day" if now and now["state"] == FREE and now["next"] <= world.now() else "busy"}
+        now, time = rounds.now(), world.now()
+        free = now and now["state"] == FREE and now["next"] <= time
+        return 409, {"error": "day" if free and used_up(now, by, given["ARENA_ON"] != "yes", time) else "busy"}
     world.begin(given["ARENA_PLAY"], {"round": name, "attack": attack})
     KEPT.clear()
     return 202, {"round": name}
@@ -80,24 +95,31 @@ def answer(event, world, given):
         if (event.get("headers") or {}).get("origin") not in given["ARENA_ORIGINS"].split(","):
             return 403, {"error": "origin"}
         attack = wanted(event)
-        return start(rounds, world, given, attack, "visitor") if attack else (400, {"error": "attack"})
+        # The address is AWS's own word. No header says it: anybody can write those.
+        return start(rounds, world, given, attack, "visitor", event["requestContext"]["http"].get("sourceIp")) if attack else (400, {"error": "attack"})
     if method != "GET":
         return 405, {"error": "method"}
+    name = None
     if path == "/state":
         read = lambda: state(rounds, world, given)
     elif path == "/rounds":
         read = lambda: history(rounds)
     elif path.startswith("/rounds/") and common.ROUND.fullmatch(path[8:]):
-        read = lambda: one_round(rounds, world, given, path[8:])
+        name = path[8:]
+        read = lambda: one_round(rounds, world, given, name)
     else:
         return 404, {"error": "address"}
     at, told = KEPT.get(path, (None, None))
     if at is None or not 0 <= world.now() - at < 1:
-        if len(KEPT) > 50:
-            KEPT.clear()
+        time = world.now()
+        if name and (name > common.name_of(time + AHEAD) or time < UNKNOWN.get(name, 0)):
+            return 404, {"error": "round"}
         told = read()
-        KEPT[path] = world.now(), told
-    return (404, {"error": "round"}) if path.startswith("/rounds/") and not told["steps"] and not told["verdict"] else (200, told)
+        if name and not told["steps"] and not told["verdict"]:
+            keep(UNKNOWN, name, time + (SOON if name > common.name_of(time - YOUNG) else LONG), MOST_UNKNOWN)
+            return 404, {"error": "round"}
+        keep(KEPT, path, (world.now(), told), MOST_KEPT)
+    return 200, told
 
 
 def handler(event, _context=None, world=None, given=None):

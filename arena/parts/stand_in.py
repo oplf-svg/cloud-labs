@@ -153,6 +153,7 @@ class World:
         self.dead, self.moments = set(), 0
         self.lands = True
         self.crowd = range(0)  # The seconds in which somebody else keeps every copy busy.
+        self.visitors = 0
 
     # The time.
     def now(self):
@@ -306,10 +307,12 @@ class World:
         self.reset({})
         self.run()
 
-    def door(self, method, path, body=None, origin="https://aws.example.org"):
+    def door(self, method, path, body=None, origin="https://aws.example.org", address=None):
+        """Without an address, each call comes from somebody new."""
         door.KEPT.clear()
-        told = door.handler({"requestContext": {"http": {"method": method}}, "rawPath": path, "headers": {"origin": origin} if origin else {}} | ({"body": body} if body is not None else {}), None, self, self.given)
+        self.visitors += 1
+        told = door.handler({"requestContext": {"http": {"method": method, "sourceIp": address or f"198.51.{self.visitors // 250}.{self.visitors % 250 + 1}"}}, "rawPath": path, "headers": {"origin": origin} if origin else {}} | ({"body": body} if body is not None else {}), None, self, self.given)
         return told["statusCode"], json.loads(told["body"]), told["headers"]
 
-    def start(self, attack):
-        return self.door("POST", "/start", json.dumps({"attack": attack}))
+    def start(self, attack, address=None):
+        return self.door("POST", "/start", json.dumps({"attack": attack}), address=address)

@@ -1,6 +1,7 @@
 """Who may start, end and judge a round. The same tests run against the stand-in and, where docker is, against DynamoDB's own local version."""
 
 import calendar
+import itertools
 import json
 import os
 import pathlib
@@ -11,12 +12,22 @@ import urllib.error
 import urllib.request
 
 import common
+import rounds as rounds_
 import stand_in
 from rounds import FREE, JUDGING, RESETTING, RUNNING, STARTING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
 
 NOON = calendar.timegm((2026, 12, 28, 12, 0, 0))
 IMAGE = "a" * 40
 VERDICT = {"result": SURVIVED, "why": [], "down": 6, "sent": 51, "stored": 51}
+
+
+NUMBERS = itertools.count(1)
+
+
+def somebody():
+    """An address that has not come yet."""
+    number = next(NUMBERS)
+    return f"192.0.{number // 250}.{number % 250 + 1}"
 
 
 class Rules:
@@ -35,9 +46,9 @@ class Rules:
 
     def test_nobody_can_start_before_the_first_reset_went_well(self):
         self.assertEqual(self.rounds.now()["state"], STUCK)
-        self.assertIsNone(self.rounds.start("off", "visitor", NOON))
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON, address=somebody()))
         self.free()
-        self.assertTrue(self.rounds.start("off", "visitor", NOON))
+        self.assertTrue(self.rounds.start("off", "visitor", NOON, address=somebody()))
 
     def test_the_first_item_is_not_written_over(self):
         self.free()
@@ -46,42 +57,42 @@ class Rules:
 
     def test_only_one_of_two_gets_the_place(self):
         self.free()
-        name = self.rounds.start("off", "visitor", NOON)
+        name = self.rounds.start("off", "visitor", NOON, address=somebody())
         self.assertRegex(name, common.ROUND)
-        self.assertIsNone(self.rounds.start("record", "visitor", NOON))
+        self.assertIsNone(self.rounds.start("record", "visitor", NOON, address=somebody()))
         self.assertIsNone(self.rounds.start("record", "owner", NOON + 1000))
         now = self.rounds.now()
         self.assertEqual((now["state"], now["round"], now["attack"], now["by"], now["lease"], now["visitors"]), (STARTING, name, "off", "visitor", int(NOON) + 60, 1))
 
     def test_five_minutes_from_start_to_start(self):
         self.free()
-        self.rounds.start("off", "visitor", NOON)
+        self.rounds.start("off", "visitor", NOON, address=somebody())
         self.free(NOON + 130)
-        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 299))
-        self.assertTrue(self.rounds.start("off", "visitor", NOON + 300))
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 299, address=somebody()))
+        self.assertTrue(self.rounds.start("off", "visitor", NOON + 300, address=somebody()))
 
     def test_twenty_for_visitors_and_five_for_the_owner_and_each_day_anew(self):
         self.free()
         at = NOON
         for by, most in (("visitor", 20), ("owner", 5)):
             for _ in range(most):
-                self.assertTrue(self.rounds.start("off", by, at))
+                self.assertTrue(self.rounds.start("off", by, at, address=somebody()))
                 self.free(at + 130)
                 at += 300
-            self.assertIsNone(self.rounds.start("off", by, at))
-        self.assertIsNone(self.rounds.start("off", "visitor", at))
+            self.assertIsNone(self.rounds.start("off", by, at, address=somebody()))
+        self.assertIsNone(self.rounds.start("off", "visitor", at, address=somebody()))
         at = NOON + 86400
         self.assertTrue(self.rounds.start("off", "owner", at))
         now = self.rounds.now()
         self.assertEqual((now["owners"], now["visitors"], now["day"]), (1, 0, "2026-12-29"))
         self.free(at + 130)
-        self.assertTrue(self.rounds.start("off", "visitor", at + 300))
+        self.assertTrue(self.rounds.start("off", "visitor", at + 300, address=somebody()))
         self.assertEqual(self.rounds.now()["owners"], 1)
 
     def many(self, by, at, most=40, **more):
         """How many rounds this one gets from then on, and when the last try was."""
         for given in range(most):
-            if not self.rounds.start("off", by, at, **more):
+            if not self.rounds.start("off", by, at, address=somebody(), **more):
                 return given, at
             self.free(at + 130)
             at += 300
@@ -103,14 +114,14 @@ class Rules:
 
     def test_a_clock_that_goes_back_a_day_gives_no_new_rounds(self):
         self.free()
-        self.assertTrue(self.rounds.start("off", "visitor", NOON))
+        self.assertTrue(self.rounds.start("off", "visitor", NOON, address=somebody()))
         self.free(NOON + 130)
-        self.assertIsNone(self.rounds.start("off", "visitor", NOON - 86400))
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON - 86400, address=somebody()))
 
     def test_a_repeat_needs_one_that_is_left_and_counts_in_the_day(self):
         self.free()
         self.assertIsNone(self.rounds.start("off", "again", NOON))
-        name = self.rounds.start("off", "visitor", NOON)
+        name = self.rounds.start("off", "visitor", NOON, address=somebody())
         self.free(NOON + 130)
         self.assertTrue(self.rounds.first_loss("off", IMAGE))
         self.assertIsNone(self.rounds.start("record", "again", NOON + 300, IMAGE))
@@ -129,7 +140,7 @@ class Rules:
 
     def test_each_part_takes_the_round_once_and_only_in_time(self):
         self.free()
-        name = self.rounds.start("off", "visitor", NOON)
+        name = self.rounds.start("off", "visitor", NOON, address=somebody())
         self.assertFalse(self.rounds.judging(name, NOON))
         self.assertFalse(self.rounds.play(name, "record", NOON))
         self.assertFalse(self.rounds.play("20261228-000000-aaaaaa", "off", NOON))
@@ -148,7 +159,7 @@ class Rules:
 
     def test_only_one_reset_and_only_of_what_it_saw(self):
         self.free()
-        name = self.rounds.start("off", "visitor", NOON)
+        name = self.rounds.start("off", "visitor", NOON, address=somebody())
         lease = int(NOON) + 60
         self.assertFalse(self.rounds.take_for_reset("20261228-000000-aaaaaa", STARTING, lease, NOON))
         self.assertFalse(self.rounds.take_for_reset(name, STARTING, lease - 1, NOON))
@@ -159,11 +170,128 @@ class Rules:
 
     def test_after_a_bad_try_it_is_stuck_and_tried_again_later(self):
         self.free()
-        name = self.rounds.start("off", "visitor", NOON)
+        name = self.rounds.start("off", "visitor", NOON, address=somebody())
         self.rounds.take_for_reset(name, STARTING, int(NOON) + 60, NOON)
         self.assertTrue(self.rounds.finish(name, int(NOON) + 180, False, now=NOON))
         self.assertEqual((self.rounds.now()["state"], self.rounds.now()["lease"]), (STUCK, int(NOON) + 300))
-        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 1000))
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 1000, address=somebody()))
+
+    def played(self, address, at):
+        name = self.rounds.start("off", "visitor", at, address=address)
+        if name:
+            self.free(at + 130)
+        return bool(name)
+
+    def test_one_address_has_three_of_the_day_and_each_day_anew(self):
+        self.free()
+        self.assertEqual([self.played("203.0.113.7", NOON + 300 * number) for number in range(3)], [True] * 3)
+        self.assertIs(self.rounds.start("off", "visitor", NOON + 900, address="203.0.113.7"), False)
+        self.assertEqual((self.rounds.now()["state"], self.rounds.now()["visitors"]), (FREE, 3))
+        self.assertTrue(self.played("203.0.113.8", NOON + 900))
+        self.assertTrue(self.rounds.start("off", "owner", NOON + 1200))
+        self.free(NOON + 1330)
+        self.assertTrue(self.played("203.0.113.7", NOON + 86400))
+
+    def test_of_ipv6_the_first_half_of_the_address_counts(self):
+        self.free()
+        for number, address in enumerate(("2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:0db8:0001:0002::9")):
+            self.assertTrue(self.played(address, NOON + 300 * number))
+        self.assertIs(self.rounds.start("off", "visitor", NOON + 900, address="2001:db8:1:2::2"), False)
+        self.assertTrue(self.played("2001:db8:1:3::1", NOON + 900))
+        # An IPv4 address that comes written as IPv6 is the same visitor.
+        key = "00" * 32
+        self.assertEqual(rounds_.mark(key, "::ffff:203.0.113.7"), rounds_.mark(key, "203.0.113.7"))
+
+    def test_a_visitor_without_an_address_does_not_start(self):
+        self.free()
+        for address in (None, "", "somebody"):
+            with self.assertRaises(ValueError):
+                self.rounds.start("off", "visitor", NOON, address=address)
+        self.assertEqual(self.rounds.now()["state"], FREE)
+
+    def visitors(self):
+        return self.rounds._visitors()
+
+    def test_the_table_holds_keyed_hashes_and_a_new_day_a_new_key(self):
+        self.free()
+        self.played("203.0.113.7", NOON)
+        first = self.visitors()
+        self.assertEqual((first["day"], len(first["key"]), first["seen"]), ("2026-12-28", 64, {rounds_.mark(first["key"], "203.0.113.7"): 1}))
+        self.assertNotEqual(rounds_.mark(first["key"], "203.0.113.7"), rounds_.mark("00" * 32, "203.0.113.7"))
+        self.played("203.0.113.7", NOON + 86400)
+        second = self.visitors()
+        self.assertNotEqual(second["key"], first["key"])
+        self.assertEqual((second["day"], list(second["seen"].values())), ("2026-12-29", [1]))
+
+    def test_an_earlier_days_key_and_hashes_are_wiped(self):
+        self.free()
+        self.rounds.forget("2026-12-28")  # Nothing there yet.
+        self.assertEqual(self.visitors(), {})
+        self.played("203.0.113.7", NOON)
+        was = self.visitors()
+        self.rounds.forget("2026-12-28")
+        self.assertEqual(self.visitors(), was)
+        self.rounds.forget("2026-12-29")
+        self.assertEqual([self.visitors()[name] for name in ("day", "key", "seen")], ["", "", {}])
+        self.assertTrue(self.played("203.0.113.7", NOON + 86400))
+
+    def test_a_round_that_did_not_begin_counts_for_nobody(self):
+        self.free()
+        stale = self.rounds.now()
+        self.rounds.start("off", "owner", NOON)
+        self.rounds.now = lambda: stale  # As it was read a moment before somebody else took the place.
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 1000, address="203.0.113.7"))
+        self.assertEqual(self.visitors(), {})
+
+    def test_the_write_decides_and_not_what_was_read_before(self):
+        self.free()
+        stale = self.rounds.now()
+        self.rounds.start("off", "visitor", NOON, address=somebody())
+        read, self.rounds.now = self.rounds.now, lambda: stale
+        self.assertIsNone(self.rounds.start("off", "owner", NOON + 1000))  # A round is under way.
+        self.rounds.now = read
+        self.free(NOON + 130)
+        stale = self.rounds.now() | {"next": 0, "visitors": 0}
+        self.rounds.now = lambda: stale
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 299, address=somebody()))  # Too soon.
+        self.rounds.now = read
+        for number in range(1, common.VISITORS):
+            self.assertTrue(self.played(somebody(), NOON + 300 * number))
+        self.rounds.now = lambda: stale
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 300 * common.VISITORS, address=somebody()))  # The day is used up.
+
+    def test_a_start_that_cannot_happen_writes_nothing(self):
+        self.free()
+        for number in range(3):
+            self.played("203.0.113.7", NOON + 300 * number)
+        self.rounds.start("off", "owner", NOON + 900)
+        writes = []
+        self.rounds._change = lambda *given: writes.append(given)
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 1000, address=somebody()))
+        del self.rounds._change
+        self.free(NOON + 1030)
+        self.rounds._change = lambda *given: writes.append(given)
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON + 1100, address=somebody()))
+        self.assertIs(self.rounds.start("off", "visitor", NOON + 1200, address="203.0.113.7"), False)
+        self.assertEqual(writes, [])
+
+    def test_of_two_starts_that_clash_one_gets_a_no(self):
+        self.free()
+        def clash(**_):
+            raise stand_in.Refused("TransactionCanceledException", [{"Code": "TransactionConflict"}, {"Code": "None"}])
+        self.rounds.dynamo.transact_write_items = clash
+        self.assertIsNone(self.rounds.start("off", "visitor", NOON, address=somebody()))
+        def other(**_):
+            raise stand_in.Refused("TransactionCanceledException", [{"Code": "ThrottlingError"}, {"Code": "None"}])
+        self.rounds.dynamo.transact_write_items = other
+        with self.assertRaises(stand_in.Refused):
+            self.rounds.start("off", "visitor", NOON, address=somebody())
+        del self.rounds.dynamo.transact_write_items
+        def busy(**_):
+            raise stand_in.Refused("TransactionConflictException")
+        self.rounds.dynamo.update_item = busy
+        self.assertIsNone(self.rounds.start("off", "owner", NOON))
+        del self.rounds.dynamo.update_item
 
     def test_the_first_verdict_is_the_last(self):
         name = "20261228-120000-abcdef"
@@ -194,7 +322,7 @@ class Rules:
         self.rounds.table = "arena-nowhere"
         self.nowhere()
         with self.assertRaises(Exception):
-            self.rounds.start("off", "visitor", NOON)
+            self.rounds.start("off", "visitor", NOON, address=somebody())
 
     def nowhere(self):
         pass

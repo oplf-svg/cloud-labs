@@ -77,6 +77,11 @@ def handler(event, _context=None, world=None, given=None):
     if now is None:
         rounds.first()
         now = rounds.now()
+    try:
+        rounds.forget(common.day_of(time))
+    except Exception as problem:
+        # It does not stop the reset. The clock's next one tries again.
+        common.say("error", f"an earlier day's visitors are not wiped yet ({type(problem).__name__})")
     round_, state = now["round"], now["state"]
     called = event.get("round")
     if called is not None and (called != round_ or state != JUDGING or rounds.verdict(round_) is None):
