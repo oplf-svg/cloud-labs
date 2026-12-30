@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import { APP_ID, byPerson, checked, collect, keyFor, repairs, ROWS } from "./import-repairs.mjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { APP_ID, byPerson, checked, collect, jobLog, keyFor, repairs, ROWS } from "./import-repairs.mjs";
 
 const HOME = "https://github.com/oplf-svg/cloud-labs";
 const APP = { id: APP_ID, type: "Bot", login: "oplf-svg-repair[bot]" };
@@ -33,6 +33,7 @@ function stand({ issues = [], timelines = {}, runs = [], azure = [], jobs = {}, 
     if (attempt) return { jobs: jobs[attempt[1]] ?? GREEN };
     if (/^\/contents\/(?:live-aws\/live-aws|live\/live)\.json\?/.test(path)) return { content: Buffer.from(JSON.stringify({ image: { digest: DIGEST }, rehearsal })).toString("base64") };
     if (path.endsWith("/approvals")) return approvals;
+    if (/^\/actions\/runs\/\d+\/jobs\?filter=all/.test(path)) return { total_count: 0, jobs: [] };
     throw new Error(`not asked for in a test: ${path}`);
   };
   return Object.assign(ask, { asked });
@@ -172,4 +173,146 @@ it("sends the token only with questions about runs and files", () => {
     expect(keyFor(path, "")).toEqual({});
   }
   for (const path of ["/issues?state=all", "/issues/1/timeline", "/issues/actions/", "/actionsx/1"]) expect(keyFor(path, "t")).toEqual({});
+});
+
+/**
+ * One lost event, asked for again on 26 December and counted on 27 December. Each option changes one part of the evidence.
+ */
+function lost({ missing = ["41"], asked = ["41"], extra = [], resend = "success", count = "lost: runs at GitHub 300, stored 300, missing 0", later = true, red = [], countStarted = "2026-12-27T15:00:00Z", countJob = "success", more = {}, attempt = 1, updated = "2026-12-26T10:00:00Z", waived = [], workflow = "live-aws", timeline, unreadable = false, second } = {}) {
+  const look = (id, started, conclusion) => ({ id, name: "look", run_attempt: 1, conclusion, status: "completed", started_at: started, completed_at: started.replace(":00:00Z", ":05:00Z"), steps: [{}] });
+  const resent = (id, started, conclusion) => ({ id, name: "resend", run_attempt: 1, conclusion, status: "completed", started_at: started, completed_at: started.replace(":00:00Z", ":07:00Z"), steps: [{}] });
+  const said = (numbers) => [`Stopped. Events were lost. Finished runs of GitHub's that are not in the store: ${numbers.join(", ")}.`, ...red];
+  const asking = (numbers) => [...numbers.map((one) => `resend: asking GitHub to send the delivery of run ${one}, attempt 1, again.`), ...extra, `resend: GitHub took ${numbers.length} requests.`];
+  const jobs = { 900: [look(1, "2026-12-26T15:00:00Z", "failure"), resent(2, "2026-12-26T15:00:00Z", resend)], 901: [look(3, countStarted, countJob)] };
+  const logs = { 1: said(missing), 2: asking(asked), 3: [count] };
+  if (second) {
+    jobs[902] = [look(4, "2026-12-27T01:00:00Z", "failure"), resent(5, "2026-12-27T01:00:00Z", "success")];
+    logs[4] = said(second.missing);
+    logs[5] = asking(second.asked);
+  }
+  const ask = stand({
+    issues: [issue(1, "lost-events", { closed_at: "2026-12-27T20:47:00Z", updated_at: "2026-12-27T20:47:00Z", body: `<!-- watch lost-events|${workflow}|look|0 since 2026-12-26T15:00:00Z said 2026-12-26 -->\nWords.\n\n${second ? `- ${HOME}/actions/runs/902\n` : ""}- ${HOME}/actions/runs/900\n`, ...more })],
+    timelines: timeline ? { 1: timeline } : {},
+  });
+  const full = async (path) => {
+    const of = /^\/actions\/runs\/(\d+)\/jobs\?filter=all/.exec(path);
+    if (of) return { total_count: jobs[of[1]].length, jobs: jobs[of[1]] };
+    if (path.startsWith(`/actions/workflows/${workflow}.yml/runs?branch=main&event=schedule`)) return { workflow_runs: path.endsWith("page=1") && later ? [{ id: 901, created_at: "2026-12-27T14:59:00Z" }] : [] };
+    const one = /^\/actions\/runs\/(\d+)$/.exec(path);
+    if (one) return { id: Number(one[1]), status: "completed", run_attempt: attempt, updated_at: updated };
+    if (path === "/contents/bootstrap/accepted-losses.json") return { content: Buffer.from(JSON.stringify({ aws: { accepted: waived.map((run) => ({ run })) }, azure: { accepted: [] }, gcp: { accepted: [] } })).toString("base64") };
+    return ask(path);
+  };
+  const log = async (id) => (unreadable ? null : logs[id].map((line) => `2026-12-26T15:00:01.1234567Z ${line}`).join("\n"));
+  return { ask: full, log };
+}
+
+const lostBy = async (options) => {
+  const { ask, log } = lost(options);
+  return (await collect(ask, undefined, NOW, log)).entries.map(({ by }) => by);
+};
+
+describe("a lost event that the software asked for again", () => {
+  it("is repaired by itself when a later count found nothing missing", async () => {
+    const { ask, log } = lost();
+    const file = await collect(ask, undefined, NOW, log);
+    expect(file.entries).toMatchObject([{ row: "lost", by: "alone", closed: "2026-12-27T15:05:00Z", url: `${HOME}/issues/1` }]);
+    expect(file.issues[0].resent).toEqual({ resend: `${HOME}/actions/runs/900`, count: `${HOME}/actions/runs/901`, at: "2026-12-27T15:05:00Z" });
+    expect(repairs(file.issues, file.attempts)).toEqual(file.entries);
+  });
+
+  it("is not, on a request alone", async () => {
+    expect(await lostBy({ later: false })).toEqual(["not"]);
+    expect(await lostBy({ count: "once: nothing." })).toEqual(["not"]);
+    expect(await lostBy({ count: "lost: runs at GitHub 300, stored 299, missing 1" })).toEqual(["not"]);
+    expect(await lostBy({ countJob: "failure" })).toEqual(["not"]);
+    expect(await lostBy({ countStarted: "2026-12-27T21:00:00Z" })).toEqual(["not"]);
+  });
+
+  it("is not unless every missing run was asked for", async () => {
+    expect(await lostBy({ missing: ["41", "42", "43", "44"], asked: ["41", "42", "43"], extra: ["resend: GitHub took 3 requests. 1 more are not asked for now."] })).toEqual(["not"]);
+    expect(await lostBy({ missing: ["41", "42"], extra: ["resend: run 42, attempt 1: not asked. Words."] })).toEqual(["not"]);
+    expect(await lostBy({ resend: "failure" })).toEqual(["not"]);
+    expect(await lostBy({ resend: "skipped" })).toEqual(["not"]);
+  });
+
+  it("is not when a run was still missing after it had been asked for, so something else brought it", async () => {
+    expect(await lostBy({ second: { missing: ["41", "44"], asked: ["44"] } })).toEqual(["not"]);
+  });
+
+  it("counts two mornings of requests when the second asked only for what was not asked before", async () => {
+    expect(await lostBy({ second: { missing: ["44"], asked: ["44"] } })).toEqual(["alone"]);
+  });
+
+  it("is not when the count does not show that run as stored", async () => {
+    expect(await lostBy({ count: "lost: runs at GitHub 300, stored 299, missing 0, accepted 1" })).toEqual(["not"]);
+    expect(await lostBy({ waived: [41] })).toEqual(["not"]);
+    expect(await lostBy({ attempt: 2 })).toEqual(["not"]);
+    expect(await lostBy({ updated: "2026-12-27T14:30:00Z" })).toEqual(["not"]);
+    expect(await lostBy({ red: ["Stopped. Whether events were lost could not be checked: GitHub named no run at all."] })).toEqual(["not"]);
+  });
+
+  it("on Azure needs the job beside the database, when the list does not show every run", async () => {
+    const seen = "lost: runs at GitHub 335, stored 40, missing 0, not seen 295";
+    const job = (when, how = "Succeeded") => `lost: the job job-live-lost looked at ${when} UTC: ${how}. Its numbers are in its log in Azure.`;
+    const azure = (lines) => {
+      const { ask, log } = lost({ workflow: "live", count: seen });
+      return collect(ask, undefined, NOW, async (id) => (await log(id)) + (id === 3 ? lines.map((line) => `\n2026-12-27T15:00:02Z ${line}`).join("") : ""));
+    };
+    expect((await azure([])).entries).toMatchObject([{ by: "not" }]);
+    expect((await azure([job("2026-12-26 07:12")])).entries).toMatchObject([{ by: "not" }]);
+    expect((await azure([job("2026-12-27 07:12", "Failed")])).entries).toMatchObject([{ by: "not" }]);
+    expect((await azure([job("2026-12-27 07:12")])).entries).toMatchObject([{ by: "alone" }]);
+  });
+
+  it("is not when a person did something on its issue, or ten red runs may not be all", async () => {
+    expect(await lostBy({ timeline: [{ event: "commented", user: PERSON }] })).toEqual(["not"]);
+    expect(await lostBy({ more: { body: `<!-- watch lost-events|live-aws|look|0 since 2026-12-26T15:00:00Z said 2026-12-26 -->\nWords.\n\n${`- ${HOME}/actions/runs/900\n`.repeat(1)}${[...Array(9).keys()].map((n) => `- ${HOME}/actions/runs/${800 + n}\n`).join("")}` } })).toEqual(["not"]);
+    expect(await lostBy({ more: { state: "open", closed_at: null } })).toEqual(["open"]);
+  });
+
+  it("asks again next time about logs that could not be read, and never about what was read", async () => {
+    const none = lost({ unreadable: true });
+    const first = await collect(none.ask, undefined, NOW, none.log);
+    expect(first.entries).toMatchObject([{ by: "not" }]);
+    expect("resent" in first.issues[0]).toBe(false);
+    const good = lost();
+    const second = await collect(good.ask, first, NOW, good.log);
+    expect(second.entries).toMatchObject([{ by: "alone" }]);
+    // The logs are gone after 90 days: what was read stays.
+    const gone = lost({ unreadable: true, more: { updated_at: "2027-04-01T00:00:00Z" } });
+    expect((await collect(gone.ask, second, NOW, gone.log)).entries).toEqual(second.entries);
+  });
+
+  it("reads the sentences that the scripts print", () => {
+    const script = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+    const lostPy = script("bootstrap/scripts/lost.py");
+    for (const part of ["lost: runs at GitHub ", ", missing ", ", not seen ", ", accepted ", "Events were lost. Finished runs of GitHub's that are not in the store: ", "Whether events were lost could not be checked"]) expect(lostPy, part).toContain(part);
+    expect(script("bootstrap/scripts/resend.py")).toContain('f"resend: asking GitHub to send the delivery of run {run}, attempt {attempt}, again."');
+    expect(script("live/deploy/once.py")).toContain('f"lost: the job {LOST_JOB} looked at {said(when)}: {status}.');
+  });
+});
+
+describe("a job's log", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is fetched from where GitHub points to, without the token", async () => {
+    const asked = [];
+    vi.stubGlobal("fetch", async (url, options) => {
+      asked.push([url, options.headers?.authorization]);
+      return url.startsWith("https://api.github.com") ? new Response(null, { status: 302, headers: { location: "https://logs.example/1" } }) : new Response("words");
+    });
+    expect(await jobLog(7, "t")).toBe("words");
+    expect(asked).toEqual([["https://api.github.com/repos/oplf-svg/cloud-labs/actions/jobs/7/logs", "Bearer t"], ["https://logs.example/1", undefined]]);
+  });
+
+  it("is not known without a token, or when it is refused or gone", async () => {
+    expect(await jobLog(7, undefined)).toBe(null);
+    for (const status of [403, 404, 410]) {
+      vi.stubGlobal("fetch", async () => new Response(null, { status }));
+      expect(await jobLog(7, "t")).toBe(null);
+    }
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
+    await expect(jobLog(7, "t")).rejects.toThrow("500");
+  });
 });

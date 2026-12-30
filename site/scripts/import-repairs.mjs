@@ -4,10 +4,13 @@
 //
 // It reads only GitHub's public answers, and asks only about what is new, because GitHub limits the questions an hour. With GH_TOKEN
 // set, as in the weekly import, it asks about runs and files with it, and still about issues as anybody would: that token may not
-// read issues. Two things are read:
+// read issues. Three things are read:
 // - the issues of the repair App (.github/scripts/watch.py), known by the App's id as their author and never by a name;
 // - the runs that deploy a receiver with an undo (UNDOS), since that undo went in, because an undo can be over before the watcher ever
-//   looks.
+//   looks;
+// - for a closed issue about lost events, the runs and logs that show whether the software asked for every lost one again and a later
+//   check found nothing missing (askedAgain). Logs need the token and are kept by GitHub for 90 days: what cannot be read is not
+//   counted as a repair, and is tried again the next time.
 // A rehearsal is told apart by the file that orders it, the receiver's own settings as they stood in the run's own commit, which the
 // run reads and acts on. No title and no label says so. Anything that is not in the expected form stops the import, and so does
 // an issue on file that GitHub no longer lists: then nothing is written. A run once read stays on file, also when GitHub has
@@ -58,6 +61,20 @@ export async function anybody(path) {
   return answer.json();
 }
 
+/** A job's log, or null if it cannot be read: without a token, refused, or deleted by age. */
+export async function jobLog(id, token = process.env.GH_TOKEN) {
+  if (!token) return null;
+  const headers = { accept: "application/vnd.github+json", "user-agent": "import-repairs", "x-github-api-version": "2022-11-28", authorization: `Bearer ${token}` };
+  // The log lies elsewhere. The token goes to GitHub's address only, so the redirect is followed here.
+  const first = await fetch(`https://api.github.com/repos/${SOURCE}/actions/jobs/${whole(id)}/logs`, { headers, redirect: "manual" });
+  if ([403, 404, 410].includes(first.status)) return null;
+  const place = first.headers.get("location");
+  if (first.status !== 302 || !place?.startsWith("https://")) throw new Error(`GitHub answered ${first.status} to a question for a log`);
+  const answer = await fetch(place, { redirect: "error" });
+  if (!answer.ok) throw new Error(`a log's store answered ${answer.status}`);
+  return answer.text();
+}
+
 /** Every page of a list. `of` takes the list out of an answer. */
 async function all(ask, path, of = (answer) => answer) {
   const found = [];
@@ -72,17 +89,116 @@ async function all(ask, path, of = (answer) => answer) {
 /** Whether a person did anything in this timeline. Who was assigned does not count, who did it does; nobody known counts as a person. */
 export const byPerson = (timeline) => timeline.some((event) => (event.actor ?? event.user)?.type !== "Bot");
 
+// What lost.py, resend.py and live/deploy/once.py print. A test holds these to the scripts.
+const MISSED = /^Stopped\. Events were lost\. Finished runs of GitHub's that are not in the store: (\d+(?:, \d+)*)\.$/;
+const UNSURE = /^Stopped\. Whether events were lost could not be checked/;
+const ASKED = /^resend: asking GitHub to send the delivery of run (\d+), attempt (\d+), again\.$/;
+const CLEAN = /^lost: runs at GitHub \d+, stored \d+, missing 0(?:, not seen (\d+))?(, accepted \d+)?$/;
+const BESIDE = /^lost: the job job-live-lost looked at (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: Succeeded\. /;
+/** As many runs as the watcher lists at most: with that many, there may be more. */
+const LISTED = 10;
+const HOUR = 3_600_000;
+
+const linesOf = (log) => log.split(/\r?\n/).map((line) => line.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /, "").replace(/\x1b\[[0-9;]*m/g, ""));
+const found = (lines, pattern) => lines.map((line) => pattern.exec(line)).filter(Boolean);
+
+/**
+ * Whether the software repaired what a closed issue about lost events was about: it asked GitHub again for every run that was
+ * missing, and the first check after the last request found nothing missing. {resend, count, at} if all of that is shown, null if it
+ * is not, undefined if a log could not be read. A request alone shows nothing, and neither does a green check alone: it is green as
+ * well when a loss was accepted, or when the list on Azure no longer shows the run.
+ */
+async function askedAgain(ask, log, issue) {
+  if (!["live", "live-aws", "live-gcp"].includes(issue.workflow) || issue.runs.length === 0 || issue.runs.length >= LISTED) return null;
+  const jobsOf = async (run) => {
+    const { total_count: total, jobs } = await ask(`/actions/runs/${whole(run)}/jobs?filter=all&per_page=100`);
+    if (jobs.length < total) throw new Error(`run ${run}: GitHub gave ${jobs.length} jobs of ${total}`);
+    return jobs;
+  };
+  const mornings = [];
+  for (const run of issue.runs) {
+    const jobs = await jobsOf(run);
+    const looks = jobs.filter((job) => job.name === "look" && job.conclusion === "failure");
+    if (looks.length === 0) return null;
+    const missing = new Set();
+    for (const look of looks) {
+      const text = await log(look.id);
+      if (text === null) return undefined;
+      const lines = linesOf(text);
+      const named = found(lines, MISSED);
+      if (named.length === 0 || lines.some((line) => UNSURE.test(line))) return null;
+      for (const hit of named) for (const number of hit[1].split(", ")) missing.add(Number(number));
+    }
+    const asked = new Map();
+    // Only the first attempt of a run can ask.
+    const resend = jobs.find((job) => job.name === "resend" && job.run_attempt === 1 && job.conclusion === "success");
+    if (resend) {
+      const text = await log(resend.id);
+      if (text === null) return undefined;
+      for (const hit of found(linesOf(text), ASKED)) asked.set(Number(hit[1]), Number(hit[2]));
+    }
+    mornings.push({ run, started: time(looks[0].started_at), ended: asked.size > 0 ? time(resend.completed_at) : null, missing, asked });
+  }
+  mornings.sort((a, b) => a.started.localeCompare(b.started));
+  const asked = new Map();
+  for (const morning of mornings) {
+    // Still missing after it had been asked for: then something else brought it, or nothing did.
+    if ([...morning.missing].some((run) => asked.has(run))) return null;
+    for (const [run, attempt] of morning.asked) asked.set(run, attempt);
+  }
+  const all_ = mornings.flatMap((morning) => [...morning.missing]);
+  const last = mornings.filter((morning) => morning.ended).toSorted((a, b) => a.ended.localeCompare(b.ended)).at(-1);
+  if (!last || !all_.every((run) => asked.has(run))) return null;
+
+  // The first check by the clock after the last request.
+  const later = await all(ask, `/actions/workflows/${issue.workflow}.yml/runs?branch=main&event=schedule&created=${encodeURIComponent(`>=${mornings[0].started.slice(0, 10)}`)}`, (answer) => answer.workflow_runs);
+  const next = later.filter((run) => run.created_at > last.ended).toSorted((a, b) => a.created_at.localeCompare(b.created_at))[0];
+  if (!next) return null;
+  const look = (await jobsOf(next.id)).filter((job) => job.name === "look").toSorted((a, b) => b.run_attempt - a.run_attempt)[0];
+  if (look?.conclusion !== "success" || time(look.completed_at) > issue.closed) return null;
+  const text = await log(look.id);
+  if (text === null) return undefined;
+  const lines = linesOf(text);
+  const [clean] = found(lines, CLEAN);
+  if (!clean || clean[2]) return null;
+  // On Azure the list shows the newest runs only. The job beside the database looks at all of them, and has to have done so since.
+  if (Number(clean[1] ?? 0) > 0 && !found(lines, BESIDE).some((hit) => `${hit[1]}T${hit[2]}:00Z` > last.ended)) return null;
+
+  // The check leaves out a run that is going on again, or that ended under an hour before it, or over 30 days.
+  for (const [number, attempt] of asked) {
+    const run = await ask(`/actions/runs/${whole(number)}`);
+    const age = Date.parse(look.started_at) - Date.parse(time(run.updated_at));
+    if (run.status !== "completed" || run.run_attempt !== attempt || !(age > HOUR && age < 29 * 24 * HOUR)) return null;
+  }
+  // A loss that a person has accepted since is not one that was repaired.
+  const file = await ask("/contents/bootstrap/accepted-losses.json");
+  const accepted = Object.values(JSON.parse(Buffer.from(file.content, "base64").toString("utf8"))).flatMap((cloud) => cloud.accepted.map(({ run }) => run));
+  if (accepted.some((run) => asked.has(run))) return null;
+  return { resend: `${HOME}/actions/runs/${whole(last.run)}`, count: `${HOME}/actions/runs/${whole(next.id)}`, at: look.completed_at };
+}
+
+/** An issue with what is known about a resend. Only a closed one about lost events that no person touched is looked into. */
+async function withResend(ask, log, issue, kept) {
+  if (issue.kind !== "lost-events" || issue.closed === null) return issue;
+  // Once read, it stays: GitHub deletes logs.
+  const known = kept?.closed === issue.closed ? kept.resent : undefined;
+  const { resent: _, ...rest } = issue;
+  const resent = issue.person ? null : (known ?? (await askedAgain(ask, log, issue)));
+  return resent === undefined ? rest : { ...rest, resent };
+}
+
 /** The App's issues. One on file that has not changed is not asked about again. */
-async function issuesOf(ask, old) {
+async function issuesOf(ask, log, old) {
   const mine = (await all(ask, "/issues?state=all")).filter((issue) => issue.user?.id === APP_ID && !issue.pull_request);
   const gone = old.filter(({ number }) => !mine.some((issue) => issue.number === number));
   if (gone.length > 0) throw new Error(`fewer issues than last time: ${gone.map(({ number }) => number).join(", ")} on file and no longer listed`);
   let watch;
-  const found = [];
+  const read = [];
   for (const issue of mine.toSorted((a, b) => a.number - b.number)) {
     const kept = old.find(({ number }) => number === issue.number);
     if (kept && kept.updated === issue.updated_at) {
-      found.push(kept);
+      // What was answered stays answered, also with no. What could not be read is tried again.
+      read.push(kept.resent === undefined ? await withResend(ask, log, kept) : kept);
       continue;
     }
     const mark = MARK.exec(issue.body ?? "");
@@ -96,15 +212,15 @@ async function issuesOf(ask, old) {
       const run = watch.find((one) => one.run_started_at <= opened && opened <= one.updated_at);
       if (run) opener = { url: `${HOME}/actions/runs/${whole(run.id)}`, byHand: run.event === "workflow_dispatch" };
     }
-    found.push({
+    read.push(await withResend(ask, log, {
       number, url: `${HOME}/issues/${number}`, kind: mark[1], workflow: mark[2], opened,
       closed: issue.state === "closed" ? time(issue.closed_at) : null, updated: time(issue.updated_at),
       person: byPerson(await all(ask, `/issues/${number}/timeline`)),
       runs: [...new Set([...issue.body.matchAll(new RegExp(`${HOME}/actions/runs/(\\d+)`, "g"))].map((hit) => Number(hit[1])))],
       opener,
-    });
+    }, kept));
   }
-  return found;
+  return read;
 }
 
 /** What one attempt of a run that deploys a receiver did, from how its jobs ended. The jobs have the same names on each cloud. */
@@ -163,7 +279,8 @@ async function addAttempts(ask, cloud, found) {
 
 /**
  * What is counted: [{row, kind, cloud, opened, closed, by, url, issue, run, rehearsal}]. `by` is "alone" only where a step of software is
- * shown to have put it right, with no approval of that step and nothing of a person on its issue; today only the undo can. "open":
+ * shown to have put it right, with no approval of that step and nothing of a person on its issue: the undo, and the request to send a
+ * lost event again once a later check found nothing missing. "open":
  * its issue is still open. "not": it is over or not, and no repair by software is shown.
  */
 export function repairs(issues, attempts) {
@@ -197,7 +314,8 @@ export function repairs(issues, attempts) {
   for (const issue of issues) {
     if (merged.has(issue.number)) continue;
     const row = ROWS[issue.kind];
-    counted.push({ row, kind: issue.kind, cloud: null, opened: issue.opened, closed: issue.closed, by: issue.closed === null ? "open" : "not", url: issue.url, issue: issue.url, run: null, rehearsal: null });
+    const resent = issue.kind === "lost-events" && issue.closed !== null && !issue.person ? issue.resent : null;
+    counted.push({ row, kind: issue.kind, cloud: null, opened: issue.opened, closed: resent ? resent.at : issue.closed, by: issue.closed === null ? "open" : resent ? "alone" : "not", url: issue.url, issue: issue.url, run: null, rehearsal: null });
   }
   return checked(counted.toSorted((a, b) => a.opened.localeCompare(b.opened) || a.url.localeCompare(b.url)));
 }
@@ -211,8 +329,8 @@ export function checked(entries) {
 }
 
 /** The whole file. `ask` is GitHub's public API, or a stand-in for it. */
-export async function collect(ask = anybody, old = { issues: [], attempts: [] }, now = new Date()) {
-  const issues = await issuesOf(ask, old.issues);
+export async function collect(ask = anybody, old = { issues: [], attempts: [] }, now = new Date(), log = jobLog) {
+  const issues = await issuesOf(ask, log, old.issues);
   const attempts = await attemptsOf(ask, old.attempts);
   return { repo: SOURCE, until: `${now.toISOString().slice(0, 19)}Z`, watchedSince: WATCHED_SINCE, undoSince: Object.fromEntries(Object.entries(UNDOS).map(([cloud, { since }]) => [cloud, since])), issues, attempts, entries: repairs(issues, attempts) };
 }

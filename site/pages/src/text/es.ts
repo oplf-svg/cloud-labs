@@ -372,7 +372,7 @@ export const es: SiteWords = {
       title: "Cómo se cuenta",
       list: [
         "Los problemas salen de los issues que abre el vigilante, como una app propia, y, para la marcha atrás, de las ejecuciones que despliegan un receptor con marcha atrás. Cualquiera puede leerlos.",
-        "Reparado solo significa que un paso del software lo corrigió, que nadie aprobó ese paso y que ninguna persona hizo nada en su issue. Hoy solo la marcha atrás se cuenta así.",
+        "Reparado solo significa que un paso del software lo corrigió, que nadie aprobó ese paso y que ninguna persona hizo nada en su issue. Hoy dos cosas pueden contarse así: la marcha atrás, y un evento perdido que el software pidió a GitHub enviar de nuevo, cuando una comprobación posterior no encontró nada perdido. La petición sola no cuenta. GitHub no muestra a todos si alguien además lo reenvió a mano.",
         "No solo significa que no consta ninguna reparación hecha por el software. No dice quién lo terminó, ni si alguien lo hizo.",
         "Un ensayo se distingue por el archivo que lo ordena, tal como estaba en el código de esa ejecución.",
         "El vigilante mira solo el repositorio cloud-labs. No lee las alarmas de las nubes, ni cuenta los errores en los registros de los receptores.",
