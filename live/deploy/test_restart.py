@@ -255,6 +255,16 @@ class Log(unittest.TestCase):
         # The Logic App's change after the button: the app says Running again, and every other sign is the stop's.
         self.assertIsNone(self.proof(entry(STOPPED - 1000, STOP_BUTTON, PERSON), running="Running"))
 
+    def test_a_person_who_starts_the_stop_itself(self):
+        # It switches off with its own identity then too, so only its start tells.
+        logic = f"/subscriptions/{SUBSCRIPTION}/{restart.LOGIC}"
+        for operation in ("Microsoft.Logic/workflows/triggers/run/action", "Microsoft.Logic/workflows/triggers/histories/resubmit/action"):
+            for resource in (logic, f"{logic}/triggers/manual".upper()):
+                with self.subTest(operation=operation, resource=resource):
+                    self.assertIsNone(self.proof(entry(STOPPED - 5, operation, PERSON, resource)))
+        # Somebody who only looked at it changed nothing.
+        self.assertIsNotNone(self.proof(entry(STOPPED - 5, "Microsoft.Logic/workflows/listCallbackUrl/action", PERSON, logic)))
+
     def test_a_caller_that_cannot_be_told(self):
         for who, caller in (("", ""), ("", "someone@example.invalid"), (PERSON, STOPPER["principalId"])):
             with self.subTest(who=who, caller=caller):

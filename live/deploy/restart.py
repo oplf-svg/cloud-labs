@@ -30,6 +30,8 @@ import after_stop
 
 LOGIC = f"{deploy.GROUP}/providers/Microsoft.Logic/workflows/logic-live-stop"
 LOGIC_API = "2019-05-01"
+# How the Activity Log names it when a person starts the stop in the portal, or an old run of it again.
+STARTED_BY_HAND = {"microsoft.logic/workflows/triggers/run/action", "microsoft.logic/workflows/triggers/histories/resubmit/action"}
 STOPPER = f"{deploy.GROUP}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
 ALERT = f"{deploy.GROUP}/providers/Microsoft.Insights/metricAlerts"
 ACTION_GROUP = f"{deploy.GROUP}/providers/Microsoft.Insights/actionGroups/ag-live-stop"
@@ -166,10 +168,14 @@ class Receiver:
         """Whether nobody has touched the app since then but the stop and runs that GitHub knows. The stop's own change has to be in
         the log: one that does not show it does not show all, and then this cannot tell."""
         app = f"/subscriptions/{self.azure.env['AZURE_SUBSCRIPTION_ID']}/{deploy.APP}".lower()
+        stop = f"/subscriptions/{self.azure.env['AZURE_SUBSCRIPTION_ID']}/{LOGIC}".lower()
         deployer, stopped, ours = str(self.azure.env["AZURE_CLIENT_ID"]).lower(), False, []
         for entry in self.activity(since, now):
             resource = str(entry.get("resourceId")).lower()
             operation = str((entry.get("operationName") or {}).get("value")).lower()
+            # The stop itself, started by a person: it then switches off with its own identity, as after an alert.
+            if resource.startswith(stop) and operation in STARTED_BY_HAND:
+                return False
             if (resource != app and not resource.startswith(f"{app}/")) or operation in ONLY_READS \
                     or (entry.get("category") or {}).get("value") in ABOUT_IT:
                 continue

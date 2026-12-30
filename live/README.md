@@ -83,7 +83,8 @@ Azure bills each request that reaches a container app, also with one replica, an
      90 days.
    - **Nobody stopped it by hand:** no run of the step `stop` since those requests began (a run that a person started counts as
      one unless its title says `step deploy` or `step start`), and Azure's Activity Log, read from a day before then, shows
-     nobody changing or stopping the app but the stop's own identity and, within runs that GitHub lists, the deploy identity. A
+     nobody changing or stopping the app but the stop's own identity and, within runs that GitHub lists, the deploy identity,
+     and nobody starting `logic-live-stop` themselves. A
      log that cannot be read, or does not show the stop's own change, leaves it off. **For a stop that has to hold, use the
      workflow's step `stop`, or set `RESTART` to `off`.**
    - It is quiet, as for `start`: the requests of the last five minutes and of the last day are within the limits, and both
