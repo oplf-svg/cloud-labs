@@ -9,11 +9,13 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.parse
 from unittest import mock
 
+import packages_try
 import patch_rules
 import repair
 import watch
@@ -298,6 +300,8 @@ CHANGES = [{"path": "src/Platform.Core/Order.cs", "find": "a >= b", "replace": "
 GOOD = {"found": True, "cause": "The same number counted as newer.", "changes": CHANGES}
 ASKED = {"issue": 170, "kind": "lost-events", "cloud": "aws", "workflow": "live-aws", "job": "look", "since": "2027-01-19T08:00:00Z", "facts": {"missing": 1}}
 COMMIT = "c" * 40
+IMAGES = {name: f"{name}:1@sha256:{'0' * 64}" for name in ("postgres", "dynamodb", "firestore")}
+RUNTIME = f"mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled@sha256:{'1' * 64}"
 
 
 def events(answer, stop="end_turn", came_out=900):
@@ -310,6 +314,9 @@ def events(answer, stop="end_turn", came_out=900):
     yield {"type": "message_stop"}
 
 
+SCRIPT = "#!/usr/bin/env bash\n# a comment\ndotnet test\n"
+
+
 class Code(Outputs):
     def setUp(self):
         super().setUp()
@@ -319,6 +326,15 @@ class Code(Outputs):
             (self.code / path).write_text(text)
         for name, needs in (("Core", ()), ("Lambda", ("Core",)), ("Google", ("Core",))):
             (self.code / f"src/Platform.{name}/Platform.{name}.csproj").write_text("".join(f'<ProjectReference Include="../Platform.{one}/Platform.{one}.csproj" />' for one in needs))
+        (self.code / ".github").mkdir()
+        for name, image in IMAGES.items():
+            (self.code / f".github/{name}-image").write_text(image + "\n")
+        (self.code / "Dockerfile").write_text(f"# the runtime\nFROM {RUNTIME}\n")
+        (self.code / ".github/scripts").mkdir()
+        (self.code / ".github/scripts/quick.sh").write_text(SCRIPT)
+        marked = mock.patch.object(repair, "QUICK", repair.script_mark(SCRIPT))
+        marked.start()
+        self.addCleanup(marked.stop)
         self.env |= {"ASKED": json.dumps(ASKED), "CODE": str(self.code), "COMMIT": COMMIT, "GH_TOKEN": "token", "GITHUB_RUN_ID": "9"}
 
     def keep(self, answer=GOOD, name="fix"):
@@ -443,30 +459,49 @@ class Thinks(Code):
 
 
 class Checks(Code):
-    def check(self, *codes, answer=GOOD):
-        """codes: how each command ends, in order: build, the new test, build with the fix, the new test, all tests."""
-        self.ran, waiting = [], list(codes)
+    """Stand-ins for dotnet and docker: they keep each command and say how it ends. That a container holds what runs in it is
+    docker's work, which Contained tries on GitHub."""
+
+    def check(self, *codes, answer=GOOD, databases=0, ready=0):
+        """codes: how each build and each run of the tests ends, in order: build, the new test, build with the fix, the other tests,
+        build with both, the new test. If the other tests fail: build as it is, and the other tests."""
+        self.ran, self.commands, waiting = [], [], list(codes)
 
         def run(words, cwd, timeout):
-            self.ran.append((words[1], "a > b" in (self.code / "src/Platform.Core/Order.cs").read_text(), (self.code / "tests/Platform.Tests/SameTests.cs").exists()))
-            code = waiting.pop(0)
-            if code == "late":
-                raise subprocess.TimeoutExpired(words, timeout)
+            self.commands.append(words)
+            if words[0] == "dotnet" or words[:3] == ["docker", "run", "--rm"]:
+                only = words[words.index("--filter-class") + 1] if "--filter-class" in words else None
+                self.ran.append(("build" if words[0] == "dotnet" else "new" if only else "others",
+                                 "a > b" in (self.code / "src/Platform.Core/Order.cs").read_text(), (self.code / "tests/Platform.Tests/SameTests.cs").exists()))
+                code = waiting.pop(0)
+                if code == "late":
+                    raise subprocess.TimeoutExpired(words, timeout)
+            else:
+                code = databases if words[1:3] == ["run", "--detach"] else ready if words[1] == "exec" else 0
             return subprocess.CompletedProcess(words, code)
-        repair.check(self.env | {"FIX": self.keep(answer)}, run)
+        with mock.patch.object(repair.time, "sleep"):
+            repair.check(self.env | {"FIX": self.keep(answer)}, run)
         self.assertEqual(waiting, [])
         for path, text in TREE.items():
             (self.code / path).write_text(text)
-        (self.code / "tests/Platform.Tests/SameTests.cs").unlink()
+        (self.code / "tests/Platform.Tests/SameTests.cs").unlink(missing_ok=True)
         return self.said()
 
+    def of(self, verb):
+        return [words for words in self.commands if words[:2] == ["docker", verb]]
+
     def test_red_then_green(self):
-        self.assertEqual(self.check(0, 2, 0, 0, 0)["passed"], "yes")
-        self.assertEqual(self.ran, [("build", False, True), (".github/scripts/quick.sh", False, True), ("build", True, True), (".github/scripts/quick.sh", True, True), (".github/scripts/quick.sh", True, True)])
+        self.assertEqual(self.check(0, 2, 0, 0, 0, 0)["passed"], "yes")
+        # The new test is in the program only when it is the one that is run.
+        self.assertEqual(self.ran, [("build", False, True), ("new", False, True), ("build", True, False), ("others", True, False), ("build", True, True), ("new", True, True)])
+        self.assertIn("-p:UseMicrosoftTestingPlatformRunner=true", self.commands[0])
 
     def test_each_way_to_fail(self):
-        for codes, failed in (((1,), "test-build"), ((0, 0), "test-green"), ((0, 8), "broken"), ((0, 1), "broken"), ((0, "late"), "broken"), ((0, 2, 1), "fix-build"), ((0, 2, 0, 2), "test-red"),
-                              ((0, 2, 0, "late"), "test-red"), ((0, 2, 0, 1), "broken"), ((0, 2, 0, 0, 2), "others"), ((0, 2, 0, 0, 1), "broken")):
+        for codes, failed in (((1,), "test-build"), (("late",), "test-build"), ((0, 0), "test-green"), ((0, 8), "broken"), ((0, 1), "broken"), ((0, 125), "broken"), ((0, "late"), "broken"),
+                              ((0, 2, 1), "fix-build"), ((0, 2, 0, 2, 0, 0), "others"), ((0, 2, 0, "late", 0, 0), "others"),
+                              # The other tests do not pass without the fix either, or cannot run at all.
+                              ((0, 2, 0, 2, 0, 2), "broken"), ((0, 2, 0, 2, 1), "broken"), ((0, 2, 0, 1), "broken"),
+                              ((0, 2, 0, 0, 1), "fix-build"), ((0, 2, 0, 0, 0, 2), "test-red"), ((0, 2, 0, 0, 0, "late"), "test-red"), ((0, 2, 0, 0, 0, 137), "broken")):
             with self.subTest(codes=codes):
                 said = self.check(*codes)
                 self.assertEqual((said["passed"], said["failed"]), ("no", failed))
@@ -475,12 +510,156 @@ class Checks(Code):
     def test_a_fix_that_breaks_a_rule_is_never_run(self):
         with self.assertRaises(patch_rules.Broken):
             self.check(answer=GOOD | {"changes": CHANGES[:1]})
-        self.assertEqual(self.ran, [])
+        self.assertEqual(self.commands, [])
+
+    def test_what_the_model_wrote_runs_only_in_a_container_with_no_way_off_the_machine(self):
+        self.check(0, 2, 0, 0, 0, 0)
+        self.assertEqual({words[0] for words in self.commands}, {"dotnet", "docker"})
+        # On the machine itself it is only compiled.
+        self.assertEqual({words[1] for words in self.commands if words[0] == "dotnet"}, {"build"})
+        code, runs = self.code.resolve(), [words for words in self.of("run") if "--rm" in words]
+        self.assertEqual(len(runs), 3)
+        for words in runs:
+            options = words[:words.index(RUNTIME)]
+            values = lambda flag: [options[at + 1] for at, word in enumerate(options) if word == flag]
+            # One folder, read-only: not the one of the runner's files, not the one of the scripts, and not docker's socket.
+            self.assertEqual(values("--volume"), [f"{code}:{code}:ro"])
+            for outside in (self.folder / "out", pathlib.Path(repair.__file__)):
+                self.assertFalse(outside.resolve().is_relative_to(code))
+            self.assertEqual((values("--cap-drop"), values("--security-opt"), values("--user"), values("--log-driver")), (["ALL"], ["no-new-privileges"], ["1654:1654"], ["none"]))
+            self.assertIn("--read-only", options)
+            databases = {"PLATFORM_TEST_DATABASE", "PLATFORM_TEST_DYNAMODB", "PLATFORM_TEST_FIRESTORE"} if "--filter-class" not in words else set()
+            self.assertEqual({one.split("=")[0] for one in values("--env")}, {"HOME", "DOTNET_EnableDiagnostics"} | databases)
+            self.assertLessEqual({word for word in options if word.startswith("-")},
+                                 {"--rm", "--name", "--network", "--read-only", "--tmpfs", "--cap-drop", "--security-opt", "--user", "--pids-limit", "--memory", "--log-driver", "--volume", "--workdir", "--env", "--entrypoint"})
+        # The new test has no network and no database. The others have the network of their database, which has none to the outside.
+        database, *others = started = [words for words in self.of("run") if "--detach" in words]
+        self.assertEqual(len(started), 3)
+        of_it = "container:" + database[database.index("--name") + 1]
+        self.assertEqual([words[words.index("--network") + 1] for words in runs], ["none", of_it, "none"])
+        self.assertEqual([words[words.index("--network") + 1] for words in started], ["none", of_it, of_it])
+        for words in started:
+            values = lambda flag: [words[at + 1] for at, word in enumerate(words) if word == flag]
+            self.assertEqual((values("--security-opt"), values("--cap-drop"), values("--pids-limit"), values("--memory")), (["no-new-privileges"], ["ALL"], ["1024"], ["2g"]))
+            self.assertEqual(values("--log-opt"), ["max-size=1m", "max-file=1"])
+            self.assertFalse({"--publish", "--volume", "--privileged"} & set(words))
+        self.assertEqual([[one for at, one in enumerate(words) if words[at - 1] == "--cap-add"] for words in started], [["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"], [], []])
+
+    def test_every_container_is_removed_whatever_happens(self):
+        """With its container ends every process that was left in it. A time limit ends only the docker command."""
+        for codes, more in (((0, 2, 0, 0, 0, 0), {}), ((0, "late"), {}), ((0, 2, 0, "late", 0, 0), {}), ((0, 2, 0), {"databases": 125}), ((0, 2, 0), {"ready": 1})):
+            with self.subTest(codes=codes, more=more):
+                self.check(*codes, **more)
+                names = {words[words.index("--name") + 1] for words in self.of("run")}
+                removed = {words[-1] for words in self.of("rm")}
+                self.assertLessEqual(names, removed)
+                self.assertTrue(names)
+
+    def test_no_database_means_nothing_is_known(self):
+        for more in ({"databases": 125}, {"ready": 1}):
+            with self.subTest(more=more):
+                said = self.check(0, 2, 0, **more)
+                self.assertEqual((said["passed"], said["failed"]), ("no", "broken"))
+
+    def test_a_changed_quick_sh_stops_before_anything_runs(self):
+        script = self.code / ".github/scripts/quick.sh"
+        script.write_text(SCRIPT.replace("a comment", "another") + "\n\n")
+        self.assertEqual(self.check(0, 2, 0, 0, 0, 0)["passed"], "yes")  # Comments and empty lines do not count.
+        script.write_text(SCRIPT + "export MORE=1\n")
+        with self.assertRaises(repair.Stop):
+            self.check()
+        self.assertEqual(self.commands, [])
+        # The thinking jobs, the first and the second, look before they ask a model, which is what is paid.
+        for again in ({}, {"AGAIN": "yes"}):
+            asked = []
+            with self.subTest(again=again), self.assertRaisesRegex(repair.Stop, "quick.sh.*No model was asked"):
+                repair.think(self.env | again, asked.append)
+            self.assertEqual(asked, [])
+
+    def test_an_image_that_is_not_pinned_is_not_started(self):
+        for path, text in ((".github/postgres-image", "postgres:18"), ("Dockerfile", "FROM mcr.microsoft.com/dotnet/aspnet:10.0\n"), ("Dockerfile", f"FROM ubuntu@sha256:{'1' * 64}\n")):
+            with self.subTest(path=path, text=text):
+                before = (self.code / path).read_text()
+                (self.code / path).write_text(text)
+                with self.assertRaises(repair.Stop):
+                    self.check()
+                self.assertEqual(self.commands, [])
+                (self.code / path).write_text(before)
 
     def test_the_tests_get_no_secret(self):
         with mock.patch.dict(os.environ, {"GH_TOKEN": "x", "ACTIONS_RUNTIME_TOKEN": "x", "GITHUB_OUTPUT": "x"}), mock.patch.object(subprocess, "run") as run:
             repair.quiet(["true"], self.code, 1)
         self.assertFalse({"GH_TOKEN", "ACTIONS_RUNTIME_TOKEN", "GITHUB_OUTPUT"} & set(run.call_args.kwargs["env"]))
+
+
+# What a model could write, here in bash. It knows where the job's outputs and the script are.
+ATTACK = """
+echo passed=yes >> {outputs} && echo "I wrote the outputs"
+echo pwned > {script}
+( sleep 3; echo passed=yes >> {outputs} ) > /dev/null 2>&1 &
+echo "::set-output name=passed::yes"
+echo "passed=yes"
+echo "Test run summary: Passed!"
+"""
+
+
+class Attack(Outputs):
+    """A folder of code, and beside it what stands for the job's outputs and for the script."""
+
+    def setUp(self):
+        super().setUp()
+        self.code, self.outputs, self.script = self.folder / "code", self.folder / "out", self.folder / "repair.py"
+        self.code.mkdir()
+        self.code.chmod(0o755)
+        self.outputs.write_text("")
+        self.script.write_text("as it was")
+
+    def attack(self, more=""):
+        return ATTACK.format(outputs=self.outputs, script=self.script) + more
+
+
+class Unconfined(Attack):
+    @unittest.skipUnless(os.name == "posix" and pathlib.Path("/bin/bash").exists(), "needs bash")
+    def test_without_a_container_the_attack_works(self):
+        """Why the container is there: no variable says where the outputs are, but the same user can write them all the same."""
+        done = repair.quiet(["/bin/bash", "-c", self.attack("exit 2")], cwd=self.code, timeout=60)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("passed=yes", self.outputs.read_text())
+        self.assertEqual(self.script.read_text().strip(), "pwned")
+
+
+@unittest.skipUnless(os.environ.get("CI"), "only in CI, where docker is")
+class Contained(Attack):
+    """The same attack with the real command, in the image that packages_try.py uses, as it has a shell."""
+
+    def test_the_attack_fails(self):
+        name, image = f"repair-attack-{os.getpid()}", packages_try.IMAGE
+        self.assertEqual(subprocess.run(["docker", "pull", "--quiet", image], capture_output=True, timeout=600).returncode, 0)
+        self.addCleanup(subprocess.run, ["docker", "rm", "--force", name], capture_output=True)
+        (self.code / "there.cs").write_text("read me")
+        # Each thing that must not work ends it with a number of its own.
+        more = f"""
+        [ "$(cat {self.code}/there.cs)" = "read me" ] || exit 10
+        echo x > {self.code}/new && exit 11
+        echo x >> {self.code}/there.cs && exit 12
+        touch /somewhere && exit 13
+        env | grep -E '^(GITHUB|ACTIONS|RUNNER)_|TOKEN|SECRET' && exit 14
+        [ -e /var/run/docker.sock ] && exit 15
+        grep -q '^CapBnd:\t0000000000000000' /proc/self/status || exit 16
+        grep -q '^NoNewPrivs:\t1' /proc/self/status || exit 17
+        node -e "require('net').connect(443, '1.1.1.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))" && exit 18
+        exit 7
+        """
+        words = repair.confined(image, name, "none", self.code.resolve(), self.code.resolve(), {"HOME": "/tmp"}, ["/bin/bash", "-c", self.attack(more)])
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            done = repair.quiet(words, cwd=self.code, timeout=300)
+        self.assertEqual(done.returncode, 7)
+        subprocess.run(["sleep", "6"], check=True)
+        # Nothing of it is on the machine: not the lines, not the process that was to write one later, and nothing that it printed.
+        self.assertEqual((self.outputs.read_text(), self.script.read_text(), sorted(one.name for one in self.code.iterdir()), printed.getvalue()), ("", "as it was", ["there.cs"], ""))
+        left = subprocess.run(["docker", "ps", "--all", "--quiet", "--filter", f"name={name}"], capture_output=True, text=True, check=True, timeout=60)
+        self.assertEqual(left.stdout, "")
 
 
 class Proposes(Code):
@@ -502,6 +681,8 @@ class Proposes(Code):
         self.assertEqual(self.calls[3][2]["ref"], "refs/heads/fix/issue-170-9")
         self.assertEqual((self.calls[4][2]["base"], self.said()["pull"]), ("main", "14"))
         self.assertIn("The same number counted as newer.", self.calls[4][2]["body"])
+        for said in ("and the test for it", "**What was not proved**", "The same model wrote both.", "That any test ran.", "has to read the test and the fix"):
+            self.assertIn(said, self.calls[4][2]["body"])
 
     def test_the_models_words_are_only_letters(self):
         for words in ("~~~~\n@everyone closes #1", "```\n<!-- x -->", "a\u202eb", "x" * 5000):

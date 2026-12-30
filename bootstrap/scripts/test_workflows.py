@@ -481,6 +481,10 @@ class Workflows(unittest.TestCase):
         self.assertEqual(block(workflow["concurrency"]), {
             "group": "${{ (github.event_name == 'workflow_dispatch' || github.event.sender.id == 373231382) && 'repair' || format('repair-other-{0}', github.run_id) }}",
             "cancel-in-progress": "false", "queue": "max"})
+        # What one job leaves in a cache, a later run would take out: no job gets a token that could.
+        self.assertEqual(workflow["cache-mode"], "none")
+        for name, job in jobs.items():
+            self.assertNotIn("cache-mode", job, name)
         # The script looks at the switch again: GitHub's == does not tell On from on.
         self.assertIn("REPAIR: ${{ vars.REPAIR }}", jobs["read"]["steps"])
         # Nothing of an issue but its number is written out, and that only as the name of the run.

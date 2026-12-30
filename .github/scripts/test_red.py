@@ -41,6 +41,7 @@ SCRIPTS = {
     ],
     "bootstrap/checks.sh": ["shellcheck checks.sh mac/setup.sh mac/clouds.command", "python3 -m unittest discover --start-directory mac", "python3 scripts/resend_wrong.py"],
     "bootstrap/scripts/install-terraform.sh": None,  # Its lines depend on the machine.
+    "repair/checks.sh": ["shellcheck checks.sh", "python3 -m unittest discover --start-directory .", "python3 rehearse.py"],
     "site/checks.sh": [
         "install-terraform.sh ~/made",
         "shellcheck checks.sh deploy/build.sh",
@@ -400,7 +401,7 @@ class Site(unittest.TestCase):
                 continue
             folder = str(path.parent)
             if path.suffix == ".py":
-                runs = folder in ("arena/parts", "arena/deploy", "bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy") and fnmatch.fnmatchcase(path.name, "test*.py")
+                runs = folder in ("arena/parts", "arena/deploy", "bootstrap/scripts", ".github/scripts", "bootstrap/mac", "site/deploy", "live/deploy", "live-aws/deploy", "live-gcp/deploy", "dns/look", "dns/deploy", "repair") and fnmatch.fnmatchcase(path.name, "test*.py")
             elif path.suffix == ".hcl":
                 runs = folder in stacks and path.name.endswith(".tftest.hcl")
             elif path.suffix == ".mjs" and path.parts[0] != "site":
