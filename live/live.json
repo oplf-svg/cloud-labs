@@ -4,6 +4,6 @@
     "commit": "81ebe3cefa9ebf0978f5fa27fbefd5a341a9519a"
   },
   "on": true,
-  "stop_after_requests_in_5_minutes": 50000,
+  "stop_after_requests_in_5_minutes": 300,
   "stop_after_requests_in_a_day": 300000
 }
