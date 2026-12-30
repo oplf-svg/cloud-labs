@@ -72,6 +72,7 @@ SENTENCES = (
     ("undo-failed", r"Stopped\. The undo did not do its work: "),
     ("undo-failed", r"Stopped\. The arrival test after the undo did not pass: "),
     ("not-arrived", r"Stopped\. The arrival test (?:did not pass|could not start): "),
+    ("not-restarted", r"Stopped\. Coming back after the stop did not work: "),
     ("rehearsal", r"Stopped\. Rehearsal \d+ of the undo lets this deploy fail here, on purpose\."),
     ("firewall-open", r"Stopped\. The database's firewall is not Azure's services only"),
     ("live-differs", r"What is in the zone is not what main says"),
@@ -121,6 +122,9 @@ KINDS = {
                   "over when a pull request has taken the rehearsal out again and its deploy is green."),
     "undo-failed": ("{workflow}: going back to the version before did not work ({job})",
                     "A release had to be undone, and that failed or did not help. Nothing more is done by itself: look at the receiver now."),
+    "not-restarted": ("{workflow}: coming back after a stop for cost did not work",
+                      "It should have been switched on again, or whether it may could not be told, or it is on and does not answer as it "
+                      "should. The run's log says which. The morning look is red while it is off. To switch it on by hand: the stack's deploy workflow, step start."),
     "firewall-open": ("{workflow}: the database's firewall lets in more than it has to",
                       "Azure's database for the receiver does not take Azure's own services only. Run the workflow by hand, step start, and look who changed it. If start refuses, the stack's README says what then."),
     "zone-wrong": ("{workflow}: a check of the domain does not hold",

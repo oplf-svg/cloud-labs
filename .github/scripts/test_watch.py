@@ -96,6 +96,7 @@ SAID = {
     "Stopped. What main says was undone: run 7 brought version 4, and went back to 3.": "undone",
     "Stopped. The undo did not do its work: AWS refused lambda update-alias: PreconditionFailedException.": "undo-failed",
     "Stopped. The arrival test after the undo did not pass: Nobody answers at the receiver's address.": "undo-failed",
+    "Stopped. Coming back after the stop did not work: GitHub did not say what the earlier runs did.": "not-restarted",
     "no-dangling-names: does not hold.": "zone-wrong",
     "no-dangling-names: not checked. The zone could not be read.": "zone-wrong",
     "daily: DNSSEC, CAA, HSTS do not all hold.": "zone-wrong",
@@ -134,7 +135,7 @@ class Kinds(unittest.TestCase):
                   for path in (ROOT / folder).iterdir() if path.suffix in (".py", ".mjs") and "test" not in path.name and path.name != "watch.py"]
         text = "\n".join(path.read_text() for path in places)
         for part in ("once does not hold", "once was not counted", "What is live is not what main says", "The database's firewall is not Azure's services only",
-                     "Stopped. The arrival test did not pass: ", "Stopped. The arrival test could not start: ", "This is rehearsal {", " of the undo lets this deploy fail here, on purpose.",
+                     "Stopped. The arrival test did not pass: ", "Stopped. The arrival test could not start: ", "Stopped. Coming back after the stop did not work: ", "This is rehearsal {", " of the undo lets this deploy fail here, on purpose.",
                      "no-dangling-names: does not hold.", "no-dangling-names: not checked. ", "daily: not checked. ", "do not all hold", "The looks could not run: ",
                      "What is in the zone is ", "not what main says: somebody changed it", " package versions: ", "still waits to be merged or closed.",
                      "of this workflow, started by a newer push to main, exists;", "resend: nothing more is asked: "):
@@ -586,7 +587,7 @@ class Late(unittest.TestCase):
 
     def test_the_real_clocks(self):
         self.assertEqual(watch.clocks(watch.WORKFLOWS) | {"watch": watch.DAILY}, {
-            "dns": watch.DAILY, "import": watch.WEEKLY, "live": watch.DAILY, "live-aws": watch.DAILY, "live-gcp": watch.DAILY,
+            "dns": watch.DAILY, "import": watch.WEEKLY, "live": watch.DAILY, "live-aws": watch.DAILY, "live-aws-restart": watch.DAILY, "live-gcp": watch.DAILY,
             "nightly-destroy": watch.DAILY, "site": watch.DAILY, "watch": watch.DAILY})
 
 

@@ -21,7 +21,7 @@ export interface Job {
 }
 
 /** Secrets and variables that belong to no cloud. A new one has to be named here before any picture can be drawn. */
-export const NEUTRAL = ["FIX_APP_CLIENT_ID", "FIX_APP_PRIVATE_KEY", "IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS", "REPAIR", "REPAIR_APP_CLIENT_ID", "REPAIR_APP_PRIVATE_KEY", "RESEND", "RESEND_APP_CLIENT_ID", "RESEND_APP_PRIVATE_KEY", "UNDO"];
+export const NEUTRAL = ["FIX_APP_CLIENT_ID", "FIX_APP_PRIVATE_KEY", "IMPORT_APP_CLIENT_ID", "IMPORT_APP_PRIVATE_KEY", "PRIVATE_TERMS", "REPAIR", "REPAIR_APP_CLIENT_ID", "REPAIR_APP_PRIVATE_KEY", "RESEND", "RESEND_APP_CLIENT_ID", "RESEND_APP_PRIVATE_KEY", "RESTART", "UNDO"];
 /**
  * The names of the domain's zone on Cloudflare (dns.yml). Cloudflare is a provider of no cloud, like its resources in stacks.ts,
  * so these reach none of the clouds. Each is said here by itself, not by its prefix, so that a new one still stops the build until

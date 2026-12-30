@@ -147,6 +147,14 @@ environment and the same subject. It may read the app of the receiver and its ve
 one off, change the traffic, the app or a secret, or delete anything: tried on 28 December 2026, Azure refused all five. Azure
 has no condition for which version, so whoever got hold of it could also bring back an older one: that is the script's part.
 
+### Coming back after a stop for cost
+
+While the owner has the variable `RESTART` on exactly `on`, the AWS receiver is switched on again by itself after the automatic
+stop for its cost: the workflow `live-aws-restart` ([after_stop.py](scripts/after_stop.py),
+[restart.py](../live-aws/deploy/restart.py), and the conditions in [live-aws](../live-aws/README.md#the-stop)). It has no identity
+of its own: it runs as the receiver's role, in the environment `live-aws`, and needs no right that the role has not had. Take
+`RESTART` off `on` to hold a receiver off. Azure's and Google's receivers come back only by hand.
+
 ### The repair's identity
 
 `gha-cloud-labs-think` ([aws/repair.tf](aws/repair.tf)) asks a model for a fix when a receiver has an error
