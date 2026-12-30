@@ -5,14 +5,15 @@ name: repair
 #
 # When the watcher opens an issue about an error in a receiver, this asks a model once for a test and a fix, runs them, and opens a
 # pull request in webhook-platform. If they fail it may ask once more. It merges nothing and deploys nothing. .github/scripts/repair.py
-# says how. By itself it starts only while the variable REPAIR is on. The owner can start it by hand, with the number of an issue or
+# says how. An issue that was refused for the day's or the month's limit keeps a label; the watcher takes it off later, and that
+# starts this again for the same issue. By itself it starts only while the variable REPAIR is on. The owner can start it by hand, with the number of an issue or
 # with a planted error, which never becomes a pull request.
 # No job does anything when it is started again (run_attempt): a second time would be paid and not counted.
 run-name: repair ${{ inputs.case && format('case {0}', inputs.case) || format('issue {0}', inputs.issue || github.event.issue.number) }}
 
 on:
   issues:
-    types: [opened]
+    types: [opened, unlabeled]
   workflow_dispatch:
     inputs:
       issue:
