@@ -7,8 +7,8 @@
 # other right there: the live feed's deploy (live-gcp) becomes live-deploy, and cloud-labs' plan becomes live-look, which can
 # only read. live-deploy may manage the receiver's parts, and may hand each of three service accounts to its one part. What
 # the three may do is decided here, where the owner reads it in the plan. Firebase Hosting is not on that list either: in
-# showcase-site the site's deploy (cloud-labs' production identity, and, prepared for the environment site, that one too)
-# becomes site-deploy, which may publish to Firebase Hosting, and nothing else.
+# showcase-site the site's deploy (cloud-labs' environment site; the binding of its production identity remains, though no
+# workflow uses it) becomes site-deploy, which may publish to Firebase Hosting, and nothing else.
 
 locals {
   live_principal = "principal://${local.principals}/subject/${local.live_subject}"
@@ -387,7 +387,7 @@ resource "google_service_account" "site" {
 }
 
 # The only rights of a GitHub identity in showcase-site: two subjects of cloud-labs may become site-deploy. The production
-# one stays, for a deploy that a person approves.
+# one remains, though no workflow uses it now.
 resource "google_service_account_iam_member" "site_federated" {
   service_account_id = "projects/${var.site_project_id}/serviceAccounts/${local.site_email}"
   role               = "roles/iam.workloadIdentityUser"

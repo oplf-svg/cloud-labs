@@ -144,6 +144,7 @@ export const en: SiteWords = {
       tiers: [
         { name: "Plan", who: "The main branch, by itself", can: "Looks, and cannot change anything", state: "tested" },
         { name: "Apply", who: "The main branch, after an approval from my account", can: "Deploys, but cannot administer the account", state: "used" },
+        { name: "Site", who: "The main branch, after a merge, without an approval", can: "Deploys the website, but cannot administer the account", state: "used" },
         { name: "Destroy", who: "The night run, without an approval", can: "Deletes, and cannot create anything", state: "tested" },
       ],
       tested: "Tested in public", used: "Used in public",
@@ -192,7 +193,7 @@ export const en: SiteWords = {
       copy: (cloud) => `The copy on ${cloud}`,
       list: "The list of files",
       off: (cloud) => `The copy on ${cloud} is built, and switched off until it is on its free plan.`,
-      firstSeen: (cloud) => `The copy on ${cloud} is built. Each deploy puts it on a channel of its own for a day first, and only once a person has seen it there, and approved a second step, does it go live. It has not gone live yet.`,
+      firstSeen: (cloud) => `The copy on ${cloud} is built. Each deploy puts it on a channel of its own for a day first, and only once that channel has answered with exactly the files of that deploy does it go live. It has not gone live yet.`,
       ignores: (cloud) => `The copy on ${cloud} cannot refuse what is sent to it, as the others do: its host has no setting for that. It answers anything with the page itself, and keeps nothing of it, and the check after each deploy asks exactly that.`,
     },
     front: {
@@ -360,7 +361,7 @@ export const en: SiteWords = {
     person: {
       title: "What still needs a person",
       list: [
-        "Every merge needs an approval, and so does a new deploy of the site or of Google's receiver. Since 28 December 2026 an agent may give it from my account, on my instruction. Since 30 December 2026 the receivers with an undo deploy after a merge without a second approval, while the undo is on. The undo goes back without one.",
+        "Every merge needs an approval, and so does a new deploy of Google's receiver. Since 28 December 2026 an agent may give it from my account, on my instruction. Since 30 December 2026 the receivers with an undo deploy after a merge without a second approval, while the undo is on; the site does too, as an identity of its own that may deploy it and little else. The undo goes back without one.",
         "Nothing here writes a fix by itself when something breaks.",
         "Every package update waits for an approval, of the site and of the receivers, base images included.",
         "When the owner is away, the watcher can only remind. What it found waits, except a lost event that the software can ask for again.",

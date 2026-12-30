@@ -17,6 +17,9 @@ DNS = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main"
 # The arena's, in which a person approves every job too.
 ARENA = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in json.loads((ROOT / "bootstrap/arena.json").read_text()).values() for subject in some.values()}
 ENVIRONMENTS = TIERS | COSTS | LIVE | DNS | ARENA | {"undo", "think"}
+# The public site's own, whose identity may deploy the site and little else.
+SITE = {subject.partition(":environment:")[2].removesuffix(":ref:refs/heads/main") for some in json.loads((ROOT / "bootstrap/site.json").read_text()).values() for subject in some.values()}
+ENVIRONMENTS |= SITE
 
 # The live feed's workflows, one per cloud, are written by agents in live/deploy, live-aws/deploy and live-gcp/deploy and added by
 # the owner. Until then each proposal is held to the same rules.
@@ -139,8 +142,14 @@ def block(text):
     return {key: re.sub(r"(?m)^  ", "", value).strip() for key, value in found}
 
 
+# The site's deploy to a cloud with a resource that only production may make: site, or production if a person starts it so.
+BY_HAND = "${{ inputs.as-production && 'production' || 'site' }}"
+
+
 def environment(job):
     """The name of a job's environment. It can also be written in a way that keeps the job out of GitHub's list of deployments."""
+    if job.get("environment") == BY_HAND:
+        return "site"
     return re.sub(r"\Aname: ([a-z-]+)\ndeployment: false\Z", r"\1", job["environment"]) if "environment" in job else None
 
 
@@ -304,7 +313,7 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(self.texts[file].count("superseded.py cancel"), 1)
                 # Every job that deploys checks first, right after the checkout and before anything else; a job that a person
                 # starts (stop, start) never does, so that a merge never stops it.
-                deploying = {name for name, job in jobs.items() if environment(job) in LIVE | DNS | ARENA | {"production"} and name not in ("switch", "rounds")}
+                deploying = {name for name, job in jobs.items() if environment(job) in LIVE | DNS | ARENA | SITE | {"production"} and name not in ("switch", "rounds")}
                 self.assertEqual(deploying, DEPLOYS[file])
                 for name in deploying:
                     self.assertTrue(jobs[name]["steps"].startswith(CHECKOUT + "- run: python3 .github/scripts/superseded.py check\n"), name)
@@ -324,13 +333,32 @@ class Workflows(unittest.TestCase):
                     self.assertTrue(jobs[deploy]["if"].endswith(f" && needs.{name}.outputs.newer != 'true' }}}}"), deploy)
                     self.assertRegex(jobs[deploy]["if"], r"\A\$\{\{ !cancelled\(\) && ")
                 self.assertEqual(self.texts[file].count("superseded.py check"), len(deploying))
-                self.assertEqual(self.texts[file].count("superseded.py look"), len(looking))
-                self.assertEqual(self.texts[file].count(".outputs.newer != 'true'"), len(looking))
+                # The site's deploys wait for no person, so before the second and third a small job asks once more, and skips
+                # them on a yes. It has no environment, so no identity, and it holds back nothing when it has no answer.
+                asking = {name for name in jobs if name.startswith("newer-")}
+                self.assertEqual(asking, {"newer-aws", "newer-gcp"} if file == "site.yml" else set())
+                for name in asking:
+                    self.assertNotIn("environment", jobs[name])
+                    self.assertNotIn("id-token", jobs[name]["permissions"])
+                    deploy = name.replace("newer-", "deploy-")
+                    self.assertIn(f"&& needs.{name}.outputs.newer != 'true' &&", jobs[deploy]["if"], deploy)
+                self.assertEqual(self.texts[file].count("superseded.py look"), len(looking) + len(asking))
+                self.assertEqual(self.texts[file].count(".outputs.newer != 'true'"), len(looking) + len(asking))
                 # A group for the whole run holds the job supersede back behind the run it cancels, unless each run that a push
                 # starts has one of its own. And supersede is in none.
                 if "concurrency" in self.workflows[file]:
                     self.assertIn("github.run_id", block(self.workflows[file]["concurrency"])["group"])
                 self.assertNotIn("concurrency", jobs["supersede"])
+
+    def test_a_look_of_the_site_waits_for_an_older_deploy_of_the_same_cloud(self):
+        # What the look sees gives the mark that the deploy has to come to, so it must not change under it. Google's mark holds
+        # nothing of what is live.
+        jobs = {name: block(text) for name, text in block(self.workflows["site.yml"]["jobs"]).items()}
+        self.assertEqual(self.texts["site.yml"].count("superseded.py wait"), 2)
+        for cloud in ("azure", "aws"):
+            steps = jobs[f"look-{cloud}"]["steps"]
+            self.assertLess(steps.index(f"superseded.py wait deploy-{cloud}\n"), steps.index(f"deploy.py look {cloud}"))
+            self.assertEqual(jobs[f"look-{cloud}"]["timeout-minutes"], "60")
 
     def test_after_a_deploy_a_real_delivery_is_waited_for(self):
         for file, workflow in self.workflows.items():

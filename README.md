@@ -18,8 +18,8 @@ Built once, and served by three clouds:
 - on Azure: https://ashy-bush-02adbbb10.8.azurestaticapps.net/
 - on Google Cloud: https://oplf-cloud-labs.web.app/ (Firebase Hosting, in a project of its own that has no billing)
 
-All get the same bytes once their deploys are approved; each deploy is approved on its own, and on Google a second
-approval moves the version from a preview to the live address.
+Each gets the same bytes after a merge, with no second approval, unless its deploy is red or a newer merge takes its place; on Google the version moves from a preview to the live
+address only once the preview answers with exactly those bytes.
 [Claims and their proof](https://d1uid3ba1puocj.cloudfront.net/proof/) says which claims are proven, and by which test.
 Its evidence is fetched again on Mondays by `import.yml`, which only offers a pull request of the App oplf-svg-import;
 nothing changes until it is approved, and a skipped week shows on the page as evidence more than 7 days old.
@@ -76,9 +76,10 @@ stack's state, which must be empty. The first such stack, [nothing-left](nothing
 destroyed nothing. On Google it also checks that its identity is refused the Cloud Run services of the receiver's
 project, and once the Google receiver's end date in `stacks.json` has passed, its night turns red until it is gone.
 
-Every change to `main` needs an approval. Since 30 December 2026 the receivers on Azure and AWS then deploy by themselves, only while the variable `UNDO` is exactly `on`, with
-the automatic undo behind them; it takes back a bad new version of the program, not every bad
-change. The site, the receiver on Google, the domain and the arena deploy only after a second approval, in an environment with a
+Every change to `main` needs an approval. Since 30 December 2026 the receivers on Azure and AWS then deploy by themselves, only
+while the variable `UNDO` is exactly `on`, with the automatic undo behind them; it takes back a bad new version of the program,
+not every bad change. The site deploys by itself too, as an identity of its own on each cloud that may deploy the site and
+little else. The receiver on Google, the domain and the arena deploy only after a second approval, in an environment with a
 reviewer. Nothing is deployed from a pull request. The bootstrap itself is applied by hand, with `run.sh`.
 
 ## Who made it

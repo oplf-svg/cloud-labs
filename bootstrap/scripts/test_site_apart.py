@@ -50,12 +50,15 @@ class SiteApart(unittest.TestCase):
 
     def test_the_site_is_deployed_by_that_role_alone(self):
         workflow = text(".github/workflows/site.yml")
-        # The AWS deploy job, alone: it waits for the environment production, whose secret is cloud-labs' apply role.
+        # The AWS deploy job runs in the environment site, whose secret is the site's own role. cloud-labs' apply role may still
+        # deploy the site, so that the workflow can be switched back.
         job = re.search(r"(?ms)^  deploy-aws:\n(.*?)(?=^  [a-z][a-z-]*:\n|\Z)", workflow).group(1)
-        self.assertRegex(job, r"(?m)^    environment: production$")
+        self.assertRegex(job, r"(?m)^    environment: \$\{\{ inputs\.as-production && 'production' \|\| 'site' \}\}$")
         self.assertIn("deploy.py apply aws", job)
         self.assertNotRegex(job, r"environment: plan")
         outputs = text("bootstrap/aws/outputs.tf")
+        self.assertRegex(outputs, r'local\.site_secrets')
+        self.assertRegex(SITE, r'site_secrets = \{ site = \{ AWS_ROLE_ARN = aws_iam_role\.site\.arn \} \}')
         self.assertRegex(outputs, r'production = \{\s*AWS_ROLE_ARN = aws_iam_role\.ci\["\$\{repo\}/apply"\]\.arn\s*\}')
 
     def test_the_deny_names_what_the_site_makes(self):

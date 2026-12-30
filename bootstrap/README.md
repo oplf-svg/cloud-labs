@@ -174,14 +174,14 @@ tag `stack`. A budget of 8 USD a month mails through that topic.
 
 ### The site's identity
 
-Prepared here: an identity of its own for the public site on each cloud, which trusts only a job of cloud-labs in the
-environment `site`, on `main` ([site.json](site.json)). Nothing uses it yet: [site.yml](../.github/workflows/site.yml)
-deploys in `production`, after an approval. Once it names `site`, nobody approves those jobs, so this identity is kept to the
-site. On AWS and Azure it changes what exists and creates no resource (on Azure it may add the web app's custom domain); on
-Google it may do what `site-deploy` may, which is to administer Firebase Hosting in the site's own project.
+The public site has an identity of its own on each cloud, which trusts only a job of cloud-labs in the environment `site`, on
+`main` ([site.json](site.json)). [site.yml](../.github/workflows/site.yml) deploys in it, and nobody approves those jobs, so
+this identity is kept to the site. On AWS and Azure it changes what exists and creates no resource (on Azure it may add the
+web app's custom domain); on Google it may do what `site-deploy` may, which is to administer Firebase Hosting in the site's
+own project.
 
-The environment `site` must exist **before this is merged into `main`**: only `main` can use it, admin bypass off, no
-reviewer. Every deploy and every night run checks the rules of the environments named here, and is red without it.
+The environment `site` has these rules: only `main` can use it, admin bypass off, no reviewer. In a new copy of this repo it
+must exist first. Every deploy and every night run checks the rules of the environments named here, and is red without it.
 
 | | AWS ([aws/site.tf](aws/site.tf)) | Azure ([azure/site.tf](azure/site.tf)) | Google Cloud ([gcp/showcase.tf](gcp/showcase.tf)) |
 |---|---|---|---|
@@ -190,8 +190,7 @@ reviewer. Every deploy and every night run checks the rules of the environments 
 
 A first creation and a rare change (the bucket's rules, the distribution, a certificate, the app's settings, turning on
 `Microsoft.Web`) stay with cloud-labs' `apply` identity, in `production`, after an approval. The look says when a plan needs
-that, and [deploy.py](../site/deploy/deploy.py) takes the subject of `production` or of `site` for a deploy. Today every
-deploy of the site is such a run. The change that moves `site.yml` to `site` has to keep a run by hand in `production`.
+that; then `site.yml` is started by hand with `as-production` ticked, and the deploys to Azure and AWS wait for an approval.
 
 ## Before the first run
 

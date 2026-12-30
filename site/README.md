@@ -77,24 +77,50 @@ deploy, so there are few of them, and the budget alert is the last line.
 
 1. A pull request runs `checks.sh`. `site.yml` gives a pull request no access to a cloud.
 2. It is approved and merged. [site.yml](../.github/workflows/site.yml) builds it once.
-3. It looks at both clouds, as an identity that can do nothing else, so that needs no approval. The looks say what
+3. It looks at both clouds, as an identity that can do nothing else. The looks say what
    would change, in the stacks and in the files. The look for Google signs in nowhere: it names the files and the settings, and
    says how what `gcp.oplf.dev` serves differs from them.
-4. Approved one by one: the deploy to Azure, then the one to AWS, then the one to Google's preview channel, and, after looking
-   at the preview, the step that puts it on Google's live channel. A deploy stops unless it is the same run, the same
+4. One by one, with no approval: the deploy to Azure, then the one to AWS, then the one to Google's preview channel, and the
+   step that puts it on Google's live channel. Each runs in the environment `site`, whose identity on each cloud may deploy the
+   site and little else ([bootstrap](../bootstrap/README.md#the-sites-identity)). A deploy stops unless it is the same run, the same
    plan, the same files and the same starting point that its look has shown. It also stops if the plan would delete or
    replace something, if there is a newer version on `main`, or if the last night run did not succeed.
-   A deploy that would certainly change nothing on its cloud is skipped, and nobody is asked. [quiet.py](deploy/quiet.py) says
+   A deploy that would certainly change nothing on its cloud is skipped. [quiet.py](deploy/quiet.py) says
    when that is certain. A deploy that a person starts by hand is never skipped.
 5. It then asks for every address as a visitor would, and fails unless the bytes are those that were built, the security
    headers are there, no cookie is set, there is nothing to sign in to, and an address that does not exist gets a 404.
 
 GitHub's clock is set to start a build and the looks at 06:41 UTC, and no deploy. It may start them late or not at all. The
-looks end red if what is live is not what `main` says, because somebody has changed it or a deploy is still to be approved.
+looks end red if what is live is not what `main` says, because somebody has changed it or a deploy has still to run.
+
+With no approval, two merges close together need no person. An older run that has not begun to deploy is cancelled or skips
+its deploys. One that is deploying ends that cloud and skips the later ones. A deploy job of it is red only if the newer push
+arrives after it asked about one and before that step's own first question, or after its preview on Google, whose live step then
+refuses. Its last job, `seen`, is red if a live copy shows a page badly, or does not serve the files of a deploy that succeeded
+in that run while no newer push has a run. The
+newer run waits to look at Azure and AWS until the older deploy of that cloud has ended, then deploys what is on `main`.
 
 [deploy.py](deploy/deploy.py) does this, and its tests run against stand-ins for each cloud:
 [test_deploy.py](deploy/test_deploy.py) and, for Google, [test_google.py](deploy/test_google.py).
 The very first deploy has to wait until the night run has succeeded once on its schedule.
+
+## Taking a bad site back
+
+1. Revert the pull request that brought it, and merge the revert: it deploys like any change, after the same tests. A start by hand
+   of an older commit does not deploy.
+2. If OSV has named one of its packages since then, the build stops, in the pull request's checks too: in the same pull request
+   a person records the finding in [looked-at.json](scripts/looked-at.json), with why and until when.
+3. A cloud whose last night run failed takes no deploy, the revert's neither, because something of it may still run and cost:
+   re-run all jobs of that scheduled night run until it is green, then those of the site's run. The other clouds are not held.
+
+## Trying the site before and after a deploy
+
+On a push to `main` and by hand, the build job runs the unit tests and the browser tests on the pages it has just built, before
+it hands them on; red means no cloud gets them. After the deploys the job `seen` opens the start page, `/live/` and a page in
+Spanish and French on each live copy ([look-live.mjs](scripts/look-live.mjs)), and compares the list of files that the copy
+serves with its own build of the same commit, unless that run did not deploy there. It tries for about a minute, turns the run red
+and holds nothing back, because nothing of one cloud goes to another. A change that only production may make (the look says so) is started by hand
+with `as-production` ticked. Approve or reject such a run soon: while it waits, later deploys to that cloud may wait behind it.
 
 ## The copy on Azure answers as azure.oplf.dev too
 
@@ -103,7 +129,7 @@ Each deploy to Azure, after the upload and the check of what visitors get, has t
 that custom domain once, with TXT validation (`dns-txt-token`), and from then on only says how it stands. It never waits for
 Azure's operation of the name (that ends only once the TXT is in the zone), never adds it a second time, never deletes it,
 and writes nothing outside Azure. The dns stack makes the records ([dns/README.md](../dns/README.md)), and its look allows a
-copy's name in `DNS_COPIES` only once the copy answers for it, so the order is, each step approved by the owner:
+copy's name in `DNS_COPIES` only once the copy answers for it, so the order is (each dns step approved by the owner):
 
 1. A deploy to Azure adds the name and prints `For DNS_PROOFS: {"_dnsauth.azure": {"type": "TXT", "content": "…"}}`. Azure
    makes the TXT within about a minute; if it is later, the next deploy prints it. When nothing else is to be deployed, a
@@ -130,8 +156,9 @@ on the Free plan, which allows two. The receiver on Azure lets in `https://azure
 ## The copy on Google: a preview first, then live
 
 The same build also goes to Firebase Hosting, in a Google Cloud project of its own that has no billing, so it can cost
-nothing. It goes first to a preview channel that ends after a day (`deploy-gcp`, `deploy.py apply gcp`), and a person
-looks at it there. Only then, in a job of its own with an approval of its own (`release-gcp`, `deploy.py apply gcp live`),
+nothing. It goes first to a preview channel that ends after a day (`deploy-gcp`, `deploy.py apply gcp`). Then a job of
+its own (`release-gcp`, `deploy.py apply gcp live`) asks that channel for every page, and only if it answers with exactly
+this run's files, with the headers that protect visitors,
 does the live channel take it, at the site's own address (`https://oplf-cloud-labs.web.app/` while that name is ours; the
 receiver on Google lets in that origin alone). There is no Terraform stack for it: the deploy makes
 the site through Firebase's own API.
@@ -158,7 +185,7 @@ the site through Firebase's own API.
   and not live yet. Its receiver is in `receivers.json`, and `hosting.json` lets the pages reach that one alone.
 - The look at Google signs in nowhere. It asks `gcp.oplf.dev` as a visitor does: every file that was built or that the live
   `files.txt` names, and the headers of `hosting.json` on each answer. The clock's look is red while either differs, so also
-  between a merge and the approvals of `deploy-gcp` and `release-gcp`. A file that is live and on neither list is not seen.
+  between a merge and the end of `release-gcp`. A file that is live and on neither list is not seen.
 
 - The deploy acts as `site-deploy`, which may only publish to Firebase Hosting in that project. GitHub's token is
   exchanged for Google's, which may only become `site-deploy`. The look needs no cloud, so it gets no token for one.

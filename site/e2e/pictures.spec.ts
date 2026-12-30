@@ -51,16 +51,16 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     const boxes = await run.locator("svg g.job").evaluateAll((all) => all.map((one) => one.getAttribute("data-job")).toSorted());
     const rows = await run.locator("table tbody th code").allTextContents();
     expect(boxes).toEqual(rows.toSorted());
-    // The night's five jobs and site.yml's nine, supersede among them: it needs no job, so it has no line.
-    expect(boxes).toHaveLength(14);
+    // The night's five jobs and site.yml's twelve, supersede among them: it needs no job, so it has no line.
+    expect(boxes).toHaveLength(17);
     const top = async (id: string) => (await run.locator(`svg g.job[data-job="${id}"] rect`).first().boundingBox())!;
     const [supersede, build] = [await top("supersede"), await top("build")];
     expect(supersede.y).toBe(build.y);
     expect(supersede.x + supersede.width).toBeLessThan(build.x);
-    // One more line and one more approval than before Google's live channel: release-gcp waits for deploy-gcp.
-    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(14);
+    // Two more lines than the jobs that wait for one other: release-gcp for deploy-gcp, seen for release-gcp, and each gate newer-* for the deploy before it.
+    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(17);
     await expect(run.locator("svg path.line.dashed")).toHaveCount(4);
-    await expect(run.locator("svg g.job.strong")).toHaveCount(4);
+    await expect(run.locator("svg g.job.strong")).toHaveCount(0);
     // A name too long for its box at 288 is broken after its last hyphen, and every line of it is inside the box.
     const azure = run.locator('svg g.job[data-job="look-azure"]');
     await expect(azure.locator("text.name")).toHaveText(["look-", "azure"]);
@@ -77,7 +77,7 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     // Nothing joins two bands: the picture has no line at all.
     await expect(alone.locator("svg path, svg line, svg polyline")).toHaveCount(0);
     await expect(alone.locator("ul.files li")).toHaveCount(WORKFLOW_FILES + 2);
-    await expect(run.locator("ul.files li")).toHaveCount(4);
+    await expect(run.locator("ul.files li")).toHaveCount(5);
   });
 }
 

@@ -64,7 +64,8 @@ describe("A3, the blueprint of each cloud", () => {
     expect(receiver.clouds).toEqual(["gcp"]);
     expect(said(linksOf("gcp", of("gcp"), [receiver, ...JOBS], approves))).toEqual(said(linksOf("gcp", of("gcp"), JOBS.filter((one) => one !== receiver), approves)));
     // Whatever deploys the site on Google, a link to the run's deploy says so from site.yml, never from the receiver's workflow.
-    for (const link of linksOf("gcp", of("gcp"), JOBS, approves).filter((one) => one.to === "deploy" || one.from === "deploy")) expect(link.evidence.join(" "), `${link.from}>${link.to}`).toMatch(/^site\.yml: release-gcp /);
+    // No person approves the site's deploy, so the owner's line says nothing; with an approval, it would say so from the run.
+    for (const link of linksOf("gcp", of("gcp"), JOBS, () => true).filter((one) => one.to === "deploy" || one.from === "deploy")) expect(link.evidence.join(" "), `${link.from}>${link.to}`).toMatch(/^site\.yml: release-gcp /);
   });
 
   it("draws Google's copy of the site, which no Terraform holds, as a box of Firebase Hosting in showcase-site, from deploy.py", () => {
@@ -112,20 +113,20 @@ describe("A3, the blueprint of each cloud", () => {
   it("says in the steps each label as the words have it", () => {
     for (const lang of LANGS) {
       const { label } = WORDS[lang].how.map;
-      expect(blueprints(lang).find(({ cloud }) => cloud === "aws")!.steps.map((step) => step.label), lang).toEqual([label.tls, label.viewer, label.origin, label.oidc, label.approves, label.uploads, label.state("AES256")]);
-      expect(blueprints(lang).find(({ cloud }) => cloud === "azure")!.steps.map((step) => step.label), lang).toEqual([null, label.oidc, label.approves, label.uploads, label.entra]);
+      expect(blueprints(lang).find(({ cloud }) => cloud === "aws")!.steps.map((step) => step.label), lang).toEqual([label.tls, label.viewer, label.origin, label.oidc, null, label.uploads, label.state("AES256")]);
+      expect(blueprints(lang).find(({ cloud }) => cloud === "azure")!.steps.map((step) => step.label), lang).toEqual([null, label.oidc, null, label.uploads, label.entra]);
     }
   });
 
   it("draws exactly these links today, each with the label that the code proves", () => {
     expect(said(linksOf("aws", of("aws"), JOBS, approves))).toEqual([
-      "visitor>cdn:request:tls", "cdn>edge:request:viewer", "cdn>files:request:origin", "github>identity:control:oidc", "owner>deploy:control:approves", "deploy>files:request:uploads", "deploy>state:request:state",
+      "visitor>cdn:request:tls", "cdn>edge:request:viewer", "cdn>files:request:origin", "github>identity:control:oidc", "owner>deploy:control:null", "deploy>files:request:uploads", "deploy>state:request:state",
     ]);
     expect(said(linksOf("azure", of("azure"), JOBS, approves))).toEqual([
-      "visitor>app:request:null", "github>identity:control:oidc", "owner>deploy:control:approves", "deploy>app:request:uploads", "deploy>state:request:entra",
+      "visitor>app:request:null", "github>identity:control:oidc", "owner>deploy:control:null", "deploy>app:request:uploads", "deploy>state:request:entra",
     ]);
-    // On Google the site's run publishes through Firebase's own API: an approved deploy, and no state of Terraform.
-    expect(said(linksOf("gcp", of("gcp"), JOBS, approves))).toEqual(["github>identity:control:oidc", "owner>deploy:control:approves"]);
+    // On Google the site's run publishes through Firebase's own API: a deploy, and no state of Terraform.
+    expect(said(linksOf("gcp", of("gcp"), JOBS, approves))).toEqual(["github>identity:control:oidc", "owner>deploy:control:null"]);
     for (const link of linksOf("aws", of("aws"), JOBS, approves)) expect(link.evidence.length > 0, `${link.from}>${link.to}`).toBe(link.label !== null);
   });
 
@@ -201,6 +202,8 @@ describe("A3, the blueprint of each cloud", () => {
     expect(stagesOf("gcp", SITE).map((job) => job.id)).toEqual(["build", "look-gcp", "deploy-gcp", "release-gcp"]);
     expect(finalDeploy("gcp", SITE)!.id).toBe("release-gcp");
     expect(["aws", "azure"].map((cloud) => finalDeploy(cloud, SITE)!.id)).toEqual(["deploy-aws", "deploy-azure"]);
+    // No person approves a deploy of the site, so no stage says so.
+    for (const lang of LANGS) for (const { cloud, plan, wide } of blueprints(lang)) for (const one of [plan, wide]) expect(one.shapes.filter((shape) => shape.kind === "stage").flatMap((shape) => shape.lines.map((line) => line.text)), `${lang} ${cloud}`).not.toContain(WORDS[lang].how.map.approval);
   });
 
   it("names the region where the code writes it, and none where it does not", () => {

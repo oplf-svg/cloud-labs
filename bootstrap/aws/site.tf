@@ -1,6 +1,5 @@
-# The public site (site/ in cloud-labs) stays through the night. Prepared here: a role of its own for deploying it, which only a
-# job of cloud-labs in the environment site on main can use. Nothing uses it until site.yml names that environment; nobody
-# approves those jobs then. So it may change what exists and nothing more: the files, the two edge functions and the
+# The public site (site/ in cloud-labs) stays through the night. It is deployed by a role of its own, which only a job of cloud-labs
+# in the environment site on main can use. Nobody approves those jobs. So it may change what exists and nothing more: the files, the two edge functions and the
 # distribution's cache. It creates and deletes no resource, and changes neither the bucket's rules, the distribution nor a
 # certificate. Those rare changes are cloud-labs' apply role's, after a person's approval, as a first creation is. Every other
 # role of the pipelines, the night's among them, may only look at the site: AWS gives the night's role delete rights in the

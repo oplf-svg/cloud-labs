@@ -208,7 +208,7 @@ class Google(unittest.TestCase):
         code, output = self.go("look", world, GCP_SITE_PROJECT_ID="")
         self.assertEqual((code, world.sent, world.ran), (0, [], []), output)
         self.assertRegex(self.mark, "^[0-9a-f]{64}$")
-        self.assertIn(f"all to the channel {deploy.CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, after a person has seen them.", output)
+        self.assertIn(f"all to the channel {deploy.CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, once that channel answers with exactly them.", output)
         self.assertIn(f"The settings: hosting.json, {hashlib.sha256(deploy.HOSTING.read_bytes()).hexdigest()}", output)
         self.assertIn("Not set: GCP_WORKLOAD_IDENTITY_PROVIDER.", self.go("look", GoogleWorld(), GCP_WORKLOAD_IDENTITY_PROVIDER="")[1])
         # Nor does the clock's look: what is live it asks as a visitor does.
@@ -304,15 +304,15 @@ class Google(unittest.TestCase):
         for subject in (deploy.SUBJECTS["cloud-labs"]["plan"], deploy.SUBJECTS["cloud-labs"]["destroy"], deploy.SUBJECTS["ai-ops-agent"]["apply"]):
             world = GoogleWorld(token=jwt(subject))
             code, output = self.go("apply", world, self.looked())
-            self.assertEqual((code, output.splitlines()[-1]), (1, "Stopped. GitHub's subject is not this repo's apply."))
+            self.assertEqual((code, output.splitlines()[-1]), (1, "Stopped. GitHub's subject is not this repo's site."))
             self.assertFalse([path for _, path in world.sent if "googleapis" in path or path.startswith("/v1")])
         world = GoogleWorld()
         code, output = self.go("apply", world, "0" * 64)
-        self.assertEqual((code, output.splitlines()[-1]), (1, "Stopped. This is not what was looked at. Run all jobs again, so that someone can look at it."))
+        self.assertEqual((code, output.splitlines()[-1]), (1, "Stopped. This is not what was looked at. Run all jobs again."))
         self.assertEqual([path for _, path in world.sent], ["/"], "nothing but GitHub's token was asked for")
         # Another set of files, or other settings, is something else than what was looked at.
         mark = self.looked()
-        mismatch = "Stopped. This is not what was looked at. Run all jobs again, so that someone can look at it."
+        mismatch = "Stopped. This is not what was looked at. Run all jobs again."
         world = GoogleWorld()
         code, output = self.go("apply", world, mark, files=with_list(FILES | {"robots.txt": b"Disallow: /"}))
         self.assertEqual((code, output.splitlines()[-1], world.versions), (1, mismatch, {}))
@@ -389,7 +389,7 @@ class Morning(unittest.TestCase):
 
     setUp, run_deploy, go = base.Deploy.setUp, base.Deploy.go, Google.go
 
-    RED = "\nStopped. What is live is not what main says: somebody has changed it, or a deploy is still to be approved.\n"
+    RED = "\nStopped. What is live is not what main says: somebody has changed it, or a deploy has still to run.\n"
 
     def look(self, world, event="schedule"):
         code, output = self.go("look", world, GITHUB_EVENT_NAME=event)
@@ -454,7 +454,7 @@ class Morning(unittest.TestCase):
 
 
 class Live(unittest.TestCase):
-    """The step that puts on the live channel what a person has seen on the preview one."""
+    """The step that puts on the live channel what the preview one holds and answers with."""
 
     setUp, run_deploy, go, looked = base.Deploy.setUp, base.Deploy.go, Google.go, Google.looked
 
@@ -482,9 +482,47 @@ class Live(unittest.TestCase):
         # Besides the release, only the copy's own name is added to the site.
         self.assertEqual((made, len(world.versions), world.channel), ([f"POST /v1beta1/projects/{PROJECT}/sites/{FIRST}/customDomains"], 1, "86400s"))
         self.assertEqual([line for line in world.order if line.endswith("/files")], [f"GET /v1beta1/sites/{FIRST}/versions/v1/files"] * 3)
-        self.assertIn(f"The site: {FIRST}.\nFirebase lists each file by the SHA-256 of the packed bytes.\nSet aside: 2 of Firebase's own files, which it adds to every version (/__/firebase/init.js, /__/firebase/init.json).\nThe version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
+        self.assertIn(f"The site: {FIRST}.\nFirebase lists each file by the SHA-256 of the packed bytes.\nSet aside: 2 of Firebase's own files, which it adds to every version (/__/firebase/init.js, /__/firebase/init.json).\nAsked first: ", output)
+        self.assertIn(f"The version that was on the channel preview is live.\nhttps://{FIRST}.web.app/\n", output)
         self.assertIn("ok   something sent to it: ignored\n", output)
-        self.assertTrue(world.asked and all(url.startswith((f"https://{FIRST}.web.app/", f"http://{FIRST}.web.app/")) for url in world.asked), world.asked)
+        # First the preview channel, every page of it, and only then the live release; after it, where visitors come.
+        preview = f"{FIRST}--preview-a1b2c3d4.web.app"
+        self.assertIn(f"Asked first: https://{preview}/\n", output)
+        self.assertLess(output.index("Asked first:"), output.index("is live."))
+        hosts = [urllib.parse.urlsplit(url).netloc for url in world.asked]
+        self.assertEqual(sorted(set(hosts), key=hosts.index), [preview, f"{FIRST}.web.app"])
+        self.assertLessEqual({f"https://{preview}{address}" for address in deploy.addresses(FILES)}, set(world.asked))
+
+    def test_nothing_goes_live_while_the_preview_channel_answers_otherwise_than_what_was_built(self):
+        preview = f"{FIRST}--preview-a1b2c3d4.web.app"
+        pages = list(deploy.addresses(FILES))
+        # Every address in turn, so that no page can be left out of what is asked.
+        for wrong in pages:
+            with self.subTest(wrong):
+                world, mark = self.previewed()
+                real = world.ask
+
+                def ask(url, method="GET", real=real, wrong=wrong):
+                    status, sent, body = real(url, method)
+                    return (status, sent, b"something else") if url == f"https://{preview}{wrong}" else (status, sent, body)
+
+                world.ask = ask
+                code, output = self.go("apply", world, mark)
+                self.assertEqual((code, world.on_live, output.splitlines()[-1]), (1, None, "Stopped. What visitors get is not what was built."))
+                self.assertFalse([line for line in world.order if "/channels/live" in line or "customDomains" in line])
+        # And an address of the channel that is not of this site is never asked.
+        world, mark = self.previewed()
+        real = world.send
+
+        def send(method, url, headers=None, body=None):
+            status, sent, answered = real(method, url, headers, body)
+            if method == "GET" and url.endswith(f"/channels/{deploy.CHANNEL}"):
+                answered = json.dumps(json.loads(answered) | {"url": "https://evil.example/"}).encode()
+            return status, sent, answered
+
+        world.send = send
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, world.on_live, world.asked, output.splitlines()[-1]), (1, None, [], "Stopped. Google gave the channel an address that is not of this site."))
 
     def test_the_live_step_adds_the_copys_own_name_and_says_what_the_zone_needs(self):
         world, mark = self.previewed()
@@ -582,7 +620,7 @@ class Live(unittest.TestCase):
         def nothing_shown(world):
             world.released = None
 
-        another = "Stopped. The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it."
+        another = "Stopped. The preview channel shows a version of another deploy. Run all jobs again."
         files = "Stopped. The version on the preview channel holds other files than were looked at: {}. Run all jobs again."
         cases = {other_mark: another, unfinished: another, other_files: files.format("0 missing, 0 more, 1 with other bytes (/index.html)"), fewer_files: files.format("1 missing (/files.txt), 0 more, 0 with other bytes"), nothing_shown: "Stopped. The preview channel shows no version of this site. Run all jobs again."}
         for change, said in cases.items():
@@ -686,7 +724,7 @@ class Live(unittest.TestCase):
         self.assertEqual((code, output.splitlines()[-1], world.sites), (1, "Stopped. There is no site on Google yet. Its deploy to the preview channel makes it.", {PROJECT}))
         world, mark = self.previewed()
         code, output = self.go("apply", world, "0" * 64)
-        self.assertEqual((code, output.splitlines()[-1], world.on_live), (1, "Stopped. This is not what was looked at. Run all jobs again, so that someone can look at it.", None))
+        self.assertEqual((code, output.splitlines()[-1], world.on_live), (1, "Stopped. This is not what was looked at. Run all jobs again.", None))
         # Another attempt of the run is another step: the version that the first one made is not its own.
         code, output = self.go("apply", world, mark, GITHUB_RUN_ATTEMPT="2")
         self.assertEqual((code, world.on_live), (1, None))

@@ -182,9 +182,9 @@ export function blueprints(lang: Lang, resources = RESOURCES, official = OFFICIA
       count: words.resources,
       byDeploy: words.byDeploy,
     };
-    const plan = blueprint(id, nodes, links, stages, regionOf(id), said, official);
+    const plan = blueprint(id, nodes, links, stages, regionOf(id), said, official, (job) => approves(job));
     // The same, drawn wide for a screen that has room: the page shows one of the two.
-    const wide = wideBlueprint(nodes, links, stages, regionOf(id), said, official);
+    const wide = wideBlueprint(nodes, links, stages, regionOf(id), said, official, (job) => approves(job));
     const nameOf = (shape: string) => {
       if (shape in words.actor) return words.actor[shape as "visitor" | "github" | "owner"];
       if (shape === "deploy") return stages.at(-1)!.id;

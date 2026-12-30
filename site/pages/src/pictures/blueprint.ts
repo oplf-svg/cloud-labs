@@ -261,7 +261,10 @@ export function stagesOf(cloud: string, jobs: Job[]): Job[] {
   const walk = (job: Job) => {
     for (const need of job.needs) {
       const before = jobs.find((one) => one.id === need)!;
-      if (before.clouds.length === 0 || before.clouds[0] === cloud) walk(before);
+      // Of the jobs of no cloud, only those that come before every cloud are a stage, as the build is. One that waits for a
+      // cloud's job only asks something in between.
+      const early = before.clouds.length === 0 && before.needs.every((id) => jobs.find((one) => one.id === id)!.clouds.length === 0);
+      if (early || before.clouds[0] === cloud) walk(before);
     }
     if (!chain.includes(job)) chain.push(job);
   };
@@ -354,7 +357,7 @@ export function showcases(nodes: Node[]): [Project, Node[]][] {
 }
 
 /** One cloud's blueprint. `region`: the region of its site's stack, on the layer it belongs to, where the code writes it. */
-export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: Job[], region: Region | null, words: BlueprintWords, official = OFFICIAL): Blueprint {
+export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: Job[], region: Region | null, words: BlueprintWords, official = OFFICIAL, approves: (job: Job) => boolean = (job) => job.deploys): Blueprint {
   const shapes: Shape[] = [];
   const left = PAD + LEFT;
   const right = WIDTH - PAD - RIGHT;
@@ -392,7 +395,7 @@ export function blueprint(cloud: string, nodes: Node[], links: Link[], stages: J
   y += GAP;
   // The site's run for this cloud, as stages.
   if (stages.length > 0) {
-    rows(stages.map((job, i) => ({ id: i === stages.length - 1 ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])] })), left, inner, "stage", 3);
+    rows(stages.map((job, i) => ({ id: i === stages.length - 1 ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys && approves(job) ? [{ text: words.approval, style: "note" as const }] : [])] })), left, inner, "stage", 3);
     y += GAP;
   }
   // The cloud, the account, the layers and the platform.
