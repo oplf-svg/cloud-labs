@@ -453,3 +453,27 @@ test("/hands-off/: every number above zero is a link, rehearsals stand apart, an
     await expect(page.locator("#rehearsed > li")).toHaveCount(rehearsals);
   }
 });
+
+// A link to a place jumps before the site's own letters have arrived. Once they have, the lines above break anew.
+// Only a phone shows it at this place: a desk's window is often moved along by the browser itself.
+test.describe("a link to a place", () => {
+  test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+  for (const moved of [false, true]) {
+    test(moved ? "leaves a reader where they went while the letters were still coming" : "stands at the place that a link names, also when the letters arrive after the jump", async ({ page }) => {
+      let arrive = () => {};
+      const held = new Promise<void>((resolve) => (arrive = resolve));
+      await page.route("**/*.woff2", async (route) => (await held, route.continue()));
+      await page.goto("/es/at-a-glance/#standing", { waitUntil: "domcontentloaded" });
+      const top = () => page.locator("#standing").evaluate((element) => Math.round(element.getBoundingClientRect().top));
+      await expect.poll(top).toBe(16);
+      if (moved) {
+        await page.mouse.wheel(0, -300);
+        await expect.poll(top).toBeGreaterThan(200);
+      }
+      arrive();
+      await page.evaluate(() => document.fonts.ready.then(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown)))));
+      if (moved) expect(await top()).toBeGreaterThan(150);
+      else await expect.poll(top).toBe(16);
+    });
+  }
+});
