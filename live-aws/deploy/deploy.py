@@ -235,6 +235,10 @@ def pack(folder, target):
 
 # AWS
 
+# Reading the whole table is slowed down by AWS above its ten units a second (infra/main.tf), more often the larger it grows. The
+# CLI asks three times in all and then fails; so often, it waits up to 20 seconds between two tries. It only reads, so it may.
+PATIENT = {"AWS_MAX_ATTEMPTS": "12"}
+
 
 def sign_in_to_aws(token, env, run, work):
     bare = {"PATH": env["PATH"], "HOME": str(work), "AWS_CLI_ERROR_FORMAT": "enhanced", "AWS_EC2_METADATA_DISABLED": "true", "AWS_PAGER": ""}
@@ -242,7 +246,8 @@ def sign_in_to_aws(token, env, run, work):
     file.write_text(token, encoding="utf-8")
 
     def aws(*arguments, keys=bare, missing=None):
-        done = call(run, ["aws", *arguments, "--region", REGION, "--output", "json"], keys, timeout=600)
+        patient = PATIENT if arguments[:2] == ("dynamodb", "scan") else {}
+        done = call(run, ["aws", *arguments, "--region", REGION, "--output", "json"], keys | patient, timeout=600)
         if done.returncode:
             # S3 answers a missing object with its HTTP status only: "An error occurred (404)".
             found = re.search(r"An error occurred \(([A-Za-z0-9][A-Za-z0-9._]{1,63})\)", done.stderr)
