@@ -105,7 +105,7 @@ jobs:
           [ -n "$red" ] || exit 0
           said="@oplf-svg: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           title="The night run is red"
-          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")"
+          open="$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --app github-actions --search "in:title \"$title\"" --json number,title,author --jq "[.[] | select(.title == \"$title\" and .author.login == \"app/github-actions\")][0].number // empty")"
           if [ -n "$open" ]; then
             gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$red. $said"
           else
