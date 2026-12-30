@@ -1,0 +1,334 @@
+name: repair
+
+# Agents may not change a workflow file. This is .github/proposed/repair.yml, which the owner copies to .github/workflows/repair.yml
+# unchanged; bootstrap/scripts/test_workflows.py holds both to the same rules and checks that they are the same.
+#
+# When the watcher opens an issue about an error in a receiver, this asks a model once for a test and a fix, runs them, and opens a
+# pull request in webhook-platform. If they fail it may ask once more. It merges nothing and deploys nothing. .github/scripts/repair.py
+# says how. By itself it starts only while the variable REPAIR is on. The owner can start it by hand, with the number of an issue or
+# with a planted error, which never becomes a pull request.
+# No job does anything when it is started again (run_attempt): a second time would be paid and not counted.
+run-name: repair ${{ inputs.case && format('case {0}', inputs.case) || format('issue {0}', inputs.issue || github.event.issue.number) }}
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The number of an issue of the watcher's
+        type: string
+      case:
+        description: Or a planted error, to see what the model does
+        type: choice
+        default: ""
+        options: ["", azure-ended, aws-known, gcp-changed, gcp-clock, aws-encoded, aws-healthy]
+
+permissions: {}
+
+# One after the other, and none is dropped, so that each counts what the one before it used. Every other issue waits in a line of
+# its own: GitHub drops what comes after the hundredth that waits, and a stranger's issues must not push the watcher's out.
+concurrency:
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.sender.id == 373231382) && 'repair' || format('repair-other-{0}', github.run_id) }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  # Who, what, and how many tries are left. Can only read.
+  read:
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' && github.event.sender.id == 228823995 || github.event_name == 'issues' && vars.REPAIR == 'on' && github.event.sender.id == 373231382 && github.event.issue.user.id == 373231382 && github.event.issue.user.type == 'Bot') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    outputs:
+      asked: ${{ steps.read.outputs.asked }}
+      commit: ${{ steps.read.outputs.commit }}
+      end: ${{ steps.read.outputs.end }}
+      issue: ${{ steps.read.outputs.issue }}
+      tries: ${{ steps.read.outputs.tries }}
+      why: ${{ steps.read.outputs.why }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: read
+        run: python3 .github/scripts/repair.py read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPAIR: ${{ vars.REPAIR }}
+
+  # Before anything is paid for: the key that opens the pull request is there, and its App may do in webhook-platform what propose
+  # will ask it to. The token is used for nothing, and is taken back when the job ends.
+  ready:
+    needs: read
+    if: ${{ github.run_attempt == 1 && needs.read.outputs.tries >= 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: repair
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FIX_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FIX_APP_PRIVATE_KEY }}
+          owner: oplf-svg
+          repositories: webhook-platform
+          permission-contents: write
+          permission-pull-requests: write
+
+  # May call one model, and nothing else. It runs nothing of what the model says.
+  think:
+    needs: [read, ready]
+    if: ${{ github.run_attempt == 1 && needs.read.outputs.tries >= 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: think
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      fix: ${{ steps.think.outputs.fix }}
+      result: ${{ steps.think.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: oplf-svg/webhook-platform
+          ref: ${{ needs.read.outputs.commit }}
+          path: code
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 .github/scripts/repair.py packages
+      - id: think
+        run: python3 .github/scripts/repair.py think
+        env:
+          ASKED: ${{ needs.read.outputs.asked }}
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+          CODE: ${{ github.workspace }}/code
+          PYTHONPATH: ${{ runner.temp }}/packages
+      - if: ${{ steps.think.outputs.fix != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fix-1
+          path: ${{ runner.temp }}/fix/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Runs what the model wrote. So it has no identity, no secret and no right but to read the public code.
+  check:
+    needs: [read, think]
+    if: ${{ github.run_attempt == 1 && needs.think.outputs.result == 'patch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      failed: ${{ steps.check.outputs.failed }}
+      passed: ${{ steps.check.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: oplf-svg/webhook-platform
+          ref: ${{ needs.read.outputs.commit }}
+          path: code
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-1
+          path: ${{ runner.temp }}/fix
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: code/global.json
+      - id: check
+        run: python3 .github/scripts/repair.py check
+        env:
+          ASKED: ${{ needs.read.outputs.asked }}
+          CODE: ${{ github.workspace }}/code
+          FIX: ${{ needs.think.outputs.fix }}
+
+  # The second try and the last. It is told which step failed, by a name, and nothing that the tests printed.
+  think-again:
+    needs: [read, think, check]
+    if: ${{ !cancelled() && github.run_attempt == 1 && needs.read.outputs.tries >= 2 && (needs.think.outputs.result == 'unusable' || needs.check.outputs.passed == 'no' && needs.check.outputs.failed != 'broken') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: think
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      fix: ${{ steps.think.outputs.fix }}
+      result: ${{ steps.think.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: oplf-svg/webhook-platform
+          ref: ${{ needs.read.outputs.commit }}
+          path: code
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-1
+          path: ${{ runner.temp }}/last
+      - run: python3 .github/scripts/repair.py packages
+      - id: think
+        run: python3 .github/scripts/repair.py think
+        env:
+          AGAIN: "yes"
+          ASKED: ${{ needs.read.outputs.asked }}
+          AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+          CODE: ${{ github.workspace }}/code
+          FAILED: ${{ needs.check.outputs.failed }}
+          LAST: ${{ needs.think.outputs.fix }}
+          PYTHONPATH: ${{ runner.temp }}/packages
+      - if: ${{ steps.think.outputs.fix != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fix-2
+          path: ${{ runner.temp }}/fix/
+          if-no-files-found: error
+          retention-days: 7
+
+  check-again:
+    needs: [read, think-again]
+    if: ${{ !cancelled() && github.run_attempt == 1 && needs.think-again.outputs.result == 'patch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      failed: ${{ steps.check.outputs.failed }}
+      passed: ${{ steps.check.outputs.passed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: oplf-svg/webhook-platform
+          ref: ${{ needs.read.outputs.commit }}
+          path: code
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-2
+          path: ${{ runner.temp }}/fix
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: code/global.json
+      - id: check
+        run: python3 .github/scripts/repair.py check
+        env:
+          ASKED: ${{ needs.read.outputs.asked }}
+          CODE: ${{ github.workspace }}/code
+          FIX: ${{ needs.think-again.outputs.fix }}
+
+  # Holds the key of the App that is only in webhook-platform. It checks the fix against the rules again and runs nothing of it.
+  propose:
+    needs: [read, think, check, think-again, check-again]
+    if: ${{ !cancelled() && github.run_attempt == 1 && needs.read.outputs.issue != '' && (needs.check.outputs.passed == 'yes' || needs.check-again.outputs.passed == 'yes') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: repair
+    permissions:
+      contents: read
+    outputs:
+      pull: ${{ steps.propose.outputs.pull }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: oplf-svg/webhook-platform
+          ref: ${{ needs.read.outputs.commit }}
+          path: code
+          persist-credentials: false
+      - if: ${{ needs.check.outputs.passed == 'yes' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-1
+          path: ${{ runner.temp }}/fix
+      - if: ${{ needs.check.outputs.passed != 'yes' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-2
+          path: ${{ runner.temp }}/fix
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FIX_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FIX_APP_PRIVATE_KEY }}
+          owner: oplf-svg
+          repositories: webhook-platform
+          permission-contents: write
+          permission-pull-requests: write
+      - id: propose
+        run: python3 .github/scripts/repair.py propose
+        env:
+          ASKED: ${{ needs.read.outputs.asked }}
+          CODE: ${{ github.workspace }}/code
+          COMMIT: ${{ needs.read.outputs.commit }}
+          FIX: ${{ needs.check.outputs.passed == 'yes' && needs.think.outputs.fix || needs.think-again.outputs.fix }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+
+  # Says on the issue how it ended, whatever happened, as the watcher's App, whose token can write issues and nothing else.
+  answer:
+    needs: [read, think, check, think-again, check-again, propose]
+    if: ${{ !cancelled() && github.run_attempt == 1 && (needs.read.outputs.asked != '' || needs.read.outputs.end != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: watch
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Each by its name: nothing else that a job may have left is unpacked beside the key.
+      - if: ${{ needs.think.outputs.fix != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-1
+          path: ${{ runner.temp }}/fix-1
+      - if: ${{ needs.think-again.outputs.fix != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fix-2
+          path: ${{ runner.temp }}/fix-2
+      - id: token
+        if: ${{ needs.read.outputs.issue != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.REPAIR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.REPAIR_APP_PRIVATE_KEY }}
+          permission-issues: write
+      - run: python3 .github/scripts/repair.py answer
+        env:
+          AGAIN_FAILED: ${{ needs.check-again.outputs.failed }}
+          AGAIN_FIX: ${{ needs.think-again.outputs.fix }}
+          AGAIN_PASSED: ${{ needs.check-again.outputs.passed }}
+          AGAIN_RESULT: ${{ needs.think-again.outputs.result }}
+          END: ${{ needs.read.outputs.end }}
+          FIRST_FAILED: ${{ needs.check.outputs.failed }}
+          FIRST_FIX: ${{ needs.think.outputs.fix }}
+          FIRST_PASSED: ${{ needs.check.outputs.passed }}
+          FIRST_RESULT: ${{ needs.think.outputs.result }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          ISSUE: ${{ needs.read.outputs.issue }}
+          PULL: ${{ needs.propose.outputs.pull }}
+          WHY: ${{ needs.read.outputs.why }}
