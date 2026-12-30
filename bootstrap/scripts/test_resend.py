@@ -15,6 +15,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 import lost
+import patient
 import resend
 
 NOW = datetime.datetime(2027, 1, 20, 7, 40, tzinfo=datetime.timezone.utc)
@@ -76,8 +77,50 @@ class GitHub:
 def go(github, missing="41:1", cloud="aws", **env):
     out = io.StringIO()
     with redirect_stdout(out):
-        code = resend.main([cloud], env={"RESEND": "on", "HOOKS_TOKEN": "tok-en", "MISSING": missing} | env, send=github, now=NOW)
+        code = resend.main([cloud], env={"RESEND": "on", "HOOKS_TOKEN": "tok-en", "MISSING": missing} | env, send=github, now=NOW, patience=patient.Patience(sleep=lambda wait: None))
     return code, out.getvalue()
+
+
+class Moment:
+    """GitHub as above, which first gives these answers: a status, or an error of the network."""
+
+    def __init__(self, github, *bad, method="GET"):
+        self.github, self.bad, self.method, self.tried = github, list(bad), method, 0
+
+    def __call__(self, method, url, headers):
+        if method == self.method:
+            self.tried += 1
+            if self.bad:
+                said = self.bad.pop(0)
+                if isinstance(said, Exception):
+                    raise said
+                return said, {}, b""
+        return self.github(method, url, headers)
+
+
+class Passing(unittest.TestCase):
+    def one(self, *bad, method="GET"):
+        github = Moment(GitHub(sent(1), WELL), *bad, method=method)
+        return go(github), github
+
+    def test_one_passing_answer_is_not_a_broken_resend(self):
+        for bad in (502, 503, 504, 500, 429, OSError("x"), TimeoutError()):
+            (code, said), github = self.one(bad)
+            self.assertEqual((code, github.github.asked()), (0, [1]), f"{bad}: {said}")
+
+    def test_a_lasting_one_is_still_told_in_the_same_words(self):
+        (code, said), github = self.one(*[502] * 20)
+        self.assertEqual((code, said, github.tried), (1, "resend: nothing more is asked: GitHub answered 502.\n", 4))
+
+    def test_a_refusal_is_not_asked_again(self):
+        for bad in (401, 403, 404, 422):
+            (code, said), github = self.one(bad)
+            self.assertEqual((code, said, github.tried), (1, f"resend: nothing more is asked: GitHub answered {bad}.\n", 1))
+
+    def test_a_request_for_a_resend_is_never_made_twice(self):
+        for bad in (502, 429, OSError("x")):
+            (code, _), github = self.one(bad, method="POST")
+            self.assertEqual((code, github.tried), (1, 1), bad)
 
 
 class Switch(unittest.TestCase):

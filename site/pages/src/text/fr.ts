@@ -372,7 +372,7 @@ export const fr: SiteWords = {
       title: "Comment c'est compté",
       list: [
         "Les problèmes viennent des issues que le veilleur ouvre, en tant qu'app à part, et, pour le retour en arrière, des exécutions qui déploient un récepteur avec retour en arrière. Tout le monde peut les lire.",
-        "Réparé tout seul signifie qu'une étape du logiciel l'a corrigé, que personne n'a approuvé cette étape et qu'aucune personne n'a rien fait sur son issue. Aujourd'hui, seul le retour en arrière est compté ainsi.",
+        "Réparé tout seul signifie qu'une étape du logiciel l'a corrigé, que personne n'a approuvé cette étape et qu'aucune personne n'a rien fait sur son issue. Aujourd'hui, deux choses peuvent être comptées ainsi : le retour en arrière, et un événement perdu que le logiciel a demandé à GitHub de renvoyer, une fois qu'un contrôle ultérieur n'a rien trouvé de manquant. La demande seule ne compte pas. GitHub ne montre pas à tout le monde si quelqu'un l'a aussi renvoyé à la main.",
         "Pas tout seul signifie qu'aucune réparation faite par le logiciel n'est établie. Cela ne dit pas qui y a mis fin, ni si quelqu'un l'a fait.",
         "Un essai se reconnaît au fichier qui l'ordonne, tel qu'il était dans le code de cette exécution.",
         "Le veilleur ne regarde que le dépôt cloud-labs. Il ne lit pas les alarmes des clouds, et ne compte pas les erreurs dans les journaux des récepteurs.",

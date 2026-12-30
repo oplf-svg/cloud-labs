@@ -16,6 +16,7 @@ import json
 import pathlib
 import re
 import time
+import urllib.error
 
 FILE = pathlib.Path(__file__).resolve().parents[1] / "accepted-losses.json"
 OWNER = "oplf-svg"
@@ -57,13 +58,14 @@ def accepted(cloud, file=FILE):
 
 
 def patient(fetch, sleep):
-    """The same question again when the network failed: one bad moment in a morning is not a lost event."""
+    """The same question again when the network or GitHub's server failed: one bad moment in a morning is not a lost event. A
+    refusal is not asked again."""
     def ask(path):
         for left in reversed(range(TRIES)):
             try:
                 return fetch(path)
-            except OSError:
-                if not left:
+            except OSError as problem:
+                if not left or (isinstance(problem, urllib.error.HTTPError) and problem.code < 500):
                     raise
                 sleep(APART)
     return ask

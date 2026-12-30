@@ -21,6 +21,10 @@ NOW = datetime.datetime(2027, 1, 20, 9, 0, tzinfo=datetime.timezone.utc)
 APP = "oplf-svg-repair[bot]"
 
 
+def quick():
+    return watch.patient.Patience(sleep=lambda wait: None)
+
+
 def ago(hours):
     return (NOW - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -274,6 +278,76 @@ class Runs(unittest.TestCase):
         github = GitHub(("schedule", 3, {"look": "success"}), ("push", 1, {"look": LOST}))
         github.runs[1][0]["head_repository"] = {"full_name": "someone/cloud-labs"}
         self.assertEqual(kinds(github.look()), [])
+
+
+class Attempts(unittest.TestCase):
+    """A run that a person started again. GitHub's list of jobs shows the last attempt only, unless it is asked for all."""
+
+    REFUSED = "resend: nothing more is asked: GitHub answered 403."
+    LATER = "resend: nothing more is asked: this is a later attempt of the run."
+
+    def again(self, *attempts, more=0):
+        """One run by the clock. Each attempt: {job: end}."""
+        github = GitHub(*(("schedule", 3, jobs) for jobs in attempts))
+        entries = [entry | {"run_attempt": number, "id": entry["id"]} for number, (_, _, jobs) in enumerate(github.runs, 1) for entry in jobs]
+        last = [entry for entry in entries if entry["run_attempt"] == len(attempts)]
+        run = github.runs[-1][0] | {"id": 1, "run_attempt": len(attempts)}
+        github.runs = [(run, "schedule", last)]
+        fetch = github.fetch
+
+        def answered(path):
+            if "/runs/1/jobs" in path and "filter=all" in path:
+                page = int(path.rpartition("=")[2])
+                return {"total_count": len(entries) + more, "jobs": entries[page * 100 - 100:page * 100]}
+            return fetch(path)
+
+        github.fetch = answered
+        return github.look()
+
+    def test_a_refused_resend_is_not_hidden_by_running_the_run_again(self):
+        first = {"look": LOST, "resend": self.REFUSED}
+        for then in ({"look": LOST, "resend": self.LATER}, {"look": "success", "resend": "skipped"}, {"look": "success", "resend": self.LATER}):
+            found = self.again(first, then)
+            self.assertIn(("resend-broken", "check", "resend"), kinds(found), then)
+            self.assertNotIn(["check", "resend"], found["green"])
+            self.assertEqual([one["runs"] for one in found["problems"] if one["kind"] == "resend-broken"], [[1]])
+        # However many times it was started.
+        self.assertIn(("resend-broken", "check", "resend"), kinds(self.again(first, {"resend": self.LATER}, {"resend": "skipped"})))
+
+    def test_a_resend_that_worked_at_first_stays_green(self):
+        found = self.again({"look": LOST, "resend": "success"}, {"look": "success", "resend": "skipped"})
+        self.assertEqual(found["problems"], [])
+        self.assertIn(["check", "resend"], found["green"])
+
+    def test_a_resend_that_asked_nothing_for_a_quiet_reason_stays_quiet(self):
+        quiet = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down."
+        self.assertEqual(kinds(self.again({"look": LOST, "resend": quiet}, {"look": LOST, "resend": self.LATER})), [("lost-events", "check", "look")])
+
+    def test_an_older_run_adds_no_reason_however_often_it_was_started(self):
+        quiet = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down."
+        github = GitHub(("schedule", 3, {"look": LOST, "resend": quiet}), ("schedule", 27, {"look": LOST, "resend": self.REFUSED}))
+        # The older one was handled long ago, and then another job of it was run again: GitHub lists its resend twice, with the same log.
+        run, event, first = github.runs[1]
+        first = [entry | {"run_attempt": 1} for entry in first]
+        copies = [entry | {"run_attempt": 2, "id": entry["id"] + 50} for entry in first]
+        github.logs |= {entry["id"] + 50: github.logs[entry["id"]] for entry in first}
+        github.runs[1] = (run | {"run_attempt": 2}, event, copies)
+        fetch = github.fetch
+
+        def answered(path):
+            if "/runs/2/jobs" in path and "filter=all" in path:
+                return {"total_count": 4, "jobs": first + copies}
+            return fetch(path)
+
+        github.fetch = answered
+        self.assertEqual(kinds(github.look()), [("lost-events", "check", "look")])
+
+    def test_other_jobs_are_green_when_the_last_attempt_is(self):
+        self.assertEqual(kinds(self.again({"look": LOST, "deploy": "Stopped. Busy."}, {"look": "success", "deploy": "success"})), [])
+
+    def test_fewer_jobs_than_github_has_is_not_green(self):
+        with self.assertRaises(watch.Stop):
+            self.again({"resend": "skipped"}, {"resend": "skipped"}, more=1)
 
 
 class Late(unittest.TestCase):
@@ -801,12 +875,60 @@ class Wire(unittest.TestCase):
         for status in (404, 410):  # Refused before it began, or deleted by age.
             self.assertEqual(watch.reader("secret", lambda *_: (status, b"", None), None)[1](7), "")
         for status, place in ((200, None), (500, None), (302, None), (302, "http://logs.example")):
-            fetch, log = watch.reader("secret", lambda *_: (status, b"[]", place), lambda url: b"")
+            fetch, log = watch.reader("secret", lambda *_: (status, b"[]", place), lambda url: b"", quick())
             with self.assertRaises(watch.Stop):
                 log(7)
             if status != 200:
                 with self.assertRaises(watch.Stop):
                     fetch("/x")
+
+    def test_one_passing_answer_does_not_stop_the_look(self):
+        for bad in (500, 502, 503, 504, 429, OSError("x")):
+            answers = [bad, 200]
+
+            def ask(*_):
+                said = answers.pop(0)
+                if isinstance(said, Exception):
+                    raise said
+                return said, b"{}", None
+
+            self.assertEqual(watch.reader("secret", ask, None, quick())[0]("/x"), {}, bad)
+
+    def test_a_passing_answer_for_a_log_or_its_store(self):
+        answers, stored = [(502, b"", None), (302, b"", "https://logs.example/1")], [OSError("x"), b"text"]
+
+        def get(url):
+            said = stored.pop(0)
+            if isinstance(said, Exception):
+                raise said
+            return said
+
+        self.assertEqual(watch.reader("secret", lambda *_: answers.pop(0), get, quick())[1](7), "text")
+
+    def test_a_lasting_answer_stops_and_a_refusal_is_asked_once(self):
+        for status, times in ((502, 4), (403, 1), (401, 1), (422, 1)):
+            asked = []
+            fetch = watch.reader("secret", lambda *_: asked.append(1) or (status, b"", None), None, quick())[0]
+            with self.assertRaisesRegex(watch.Stop, f"^GitHub answered {status} to a question.$"):
+                fetch("/x")
+            self.assertEqual(len(asked), times, status)
+
+    def test_tell_asks_again_for_what_it_reads_and_never_makes_a_second_issue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "watch").mkdir()
+            one = watch.problem("unknown", "site", "build", ago(1), [5])
+            (pathlib.Path(folder) / "watch" / watch.FILE).write_text(json.dumps({"problems": [one], "green": [], "looked": []}))
+            answers, asked = [502], []
+
+            def ask(method, path, body, token):
+                asked.append(method)
+                if method == "POST":
+                    return 502, b"", None
+                return (answers.pop(0), b"", None) if answers else (200, b"[]", None)
+
+            with self.assertRaisesRegex(watch.Stop, "^GitHub answered 502 to POST"):
+                watch.tell_github({"RUNNER_TEMP": folder, "GH_TOKEN": "secret", "APP_SLUG": "oplf-svg-repair"}, ask, quick())
+            self.assertEqual(asked, ["GET", "GET", "GET", "POST"])
 
     def test_what_osv_says(self):
         def run(code, text):

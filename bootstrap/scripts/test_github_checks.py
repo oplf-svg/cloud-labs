@@ -5,7 +5,9 @@ import io
 import json
 import pathlib
 import re
+import urllib.error
 import unittest
+from unittest import mock
 import unittest.mock
 
 import github_checks as checks
@@ -352,6 +354,33 @@ class Main(unittest.TestCase):
     def test_unknown_repo(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             self.run_main("environments", "not-a-repo")
+
+
+class Passing(unittest.TestCase):
+    def ask(self, *said):
+        said, asked = list(said), []
+
+        def urlopen(request, timeout):
+            asked.append(request.full_url)
+            code = said.pop(0) if len(said) > 1 else said[0]
+            if code != 200:
+                raise urllib.error.HTTPError(request.full_url, code, "words", {}, None)
+            return io.BytesIO(b"{}")
+
+        with mock.patch.object(checks.urllib.request, "urlopen", urlopen), mock.patch.object(checks, "PATIENCE", checks.patient.Patience(sleep=lambda wait: None)):
+            try:
+                return checks.get("/x"), len(asked)
+            except Exception as problem:
+                return type(problem).__name__, len(asked)
+
+    def test_a_passing_answer_is_asked_again_and_a_refusal_is_not(self):
+        self.assertEqual(self.ask(502, 200), ({}, 2))
+        self.assertEqual(self.ask(429, 200), ({}, 2))
+        self.assertEqual(self.ask(502), ("HTTPError", 4))
+        self.assertEqual(self.ask(429), ("LimitReached", 4))
+        self.assertEqual(self.ask(403), ("LimitReached", 1))
+        self.assertEqual(self.ask(404), (None, 1))
+        self.assertEqual(self.ask(422), ("HTTPError", 1))
 
 
 if __name__ == "__main__":

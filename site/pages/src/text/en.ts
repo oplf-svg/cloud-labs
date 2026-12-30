@@ -372,7 +372,7 @@ export const en: SiteWords = {
       title: "How this is counted",
       list: [
         "Troubles come from the issues that the watcher opens, as an app of its own, and, for the undo, from the runs that deploy a receiver with an undo. Anybody can read them.",
-        "Repaired by itself means that a step of the software put it right, that nobody approved that step, and that no person did anything on its issue. Today only the undo is counted that way.",
+        "Repaired by itself means that a step of the software put it right, that nobody approved that step, and that no person did anything on its issue. Today two things can be counted that way: the undo, and a lost event that the software asked GitHub to send again, once a later check found nothing missing. A request alone does not count. GitHub does not show everybody whether somebody also sent it again by hand.",
         "Not by itself means that no repair by the software is shown. It does not say who ended it, or whether anybody did.",
         "A rehearsal is told apart by the file that orders it, as it stood in the code of that run.",
         "The watcher looks at the cloud-labs repository only. It does not read the clouds' alarms, and does not count the errors in the receivers' logs.",

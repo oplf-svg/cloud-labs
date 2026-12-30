@@ -7,6 +7,7 @@ import pathlib
 import re
 import tempfile
 import unittest
+import urllib.error
 import urllib.parse
 from contextlib import redirect_stdout
 
@@ -185,6 +186,17 @@ class CouldNotTell(unittest.TestCase):
             return github(path)
 
         self.assertIsNone(checked(fetch, {41: DONE})[1])
+
+    def test_a_refusal_is_not_asked_again(self):
+        for code, times in ((401, 1), (404, 1), (422, 1), (502, 3)):
+            asked = []
+
+            def fetch(path):
+                asked.append(path)
+                raise urllib.error.HTTPError("https://api.github.com" + path, code, "words", {}, None)
+
+            self.assertIn("GitHub did not say its runs (HTTPError)", checked(fetch, {})[1])
+            self.assertEqual(len(asked), times, code)
 
     def test_github_names_no_run(self):
         self.assertIn("no run at all", checked(GitHub(), {})[1])
