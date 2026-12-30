@@ -161,6 +161,17 @@ pull request, with the key of an App that is only in `webhook-platform`, in the 
 the job `ready` shows that this key is there and that its App may do that: without it, nothing is paid and no try is counted. By
 itself it works only while the owner has the variable `REPAIR` on exactly `on`.
 
+What is not paid for, and what waits:
+
+- **Lost events** are asked about only if the job `resend` of the morning's look, the first time it names a missing run, finds
+  no single failed delivery of its end that was never sent again: for example where the receiver took it and did not store it. A
+  receiver that was off, stopped by its cost stop or flooded leaves a failed delivery, and so may a fault in the code, which cannot
+  be told apart from those. While `RESEND` is off nothing is paid for lost events.
+- **Tries are kept back** for a release that was undone. Lost events use at most 1 of the 2 of a day and 4 of the 6 of a month.
+- **An issue that is refused for the day or the month** gets the label `repair-waits`. The watcher takes it off when it next
+  looks, which starts the repair of the same issue again, so the 2 tries for one issue still hold. If `REPAIR` is off at that
+  moment, nothing starts and the issue waits to be started by hand.
+
 ### The arena
 
 The arena (`arena/` in cloud-labs) is a small copy of the platform that visitors may take down. Its roles are made here

@@ -16,6 +16,9 @@ further than its author.
 
 repair.yml is also started by each issue of the watcher's, and a failed run of those would be seen by nobody, so they are looked at
 too. Its issue is of the kind unknown, which repair.py does not answer: a failed repair starts no other.
+
+repair.py puts a label on an issue that it refused for the limit of a day or a month. tell takes it off an issue that is still so,
+which starts repair.yml for it again.
 """
 
 import datetime
@@ -52,6 +55,8 @@ COMMITS = 50
 WATCHER, WATCHER_LOGIN = 373231382, "oplf-svg-repair[bot]"
 # The workflow that those issues start, and how many of its newest runs are asked for their jobs, to find RUNS that say something.
 REPAIR, LOOKED = "repair", 30
+# The label of an issue that waits for a try of repair.py.
+WAITS = "repair-waits"
 # Beside this repository, the ones whose main is looked at too, and from which commit on: what is older was
 # merged in other ways, and would be an alarm for ever. No date, since whoever writes a commit can write any.
 OTHERS = {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"}
@@ -154,9 +159,14 @@ def written(when):
     return when.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def said(log):
+    """The log's lines as they were printed: each starts with GitHub's time, and may be coloured."""
+    return [re.sub(r"\x1b\[[0-9;]*m", "", re.sub(r"\A\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", line)) for line in log.splitlines()]
+
+
 def reasons(log):
-    """The kinds that the log's own lines name. Each line starts with GitHub's time, and may be coloured."""
-    lines = [re.sub(r"\x1b\[[0-9;]*m", "", re.sub(r"\A\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", line)) for line in log.splitlines()]
+    """The kinds that the log's own lines name."""
+    lines = said(log)
     if any(re.match(REPLACED, line) for line in lines):
         return None
     found = {kind for kind, sentence in SENTENCES for line in lines if re.match(sentence, line)}
@@ -622,13 +632,15 @@ def tell(found, call, app, now):
                 state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else issue)
     # What is said in the issue about a wait gets no second one, but one that is open already stays until its check is green.
     folded = {(kind, one["workflow"]) for one in found["problems"] if not one["young"] for kind in one["also"]}
-    opened = 0
+    opened, waiting = 0, []
     for one in found["problems"]:
         if key(one) in mine:
             issue, since, said = mine[key(one)][0]
             if one["young"] and moment(one["since"]) > moment(since):
                 continue  # That wait is over, and another has begun. Closed below, with those that were not found again.
             del mine[key(one)]
+            if any(label["name"] == WAITS for label in issue.get("labels", ())):
+                waiting.append((one["kind"] != "undone", issue["number"]))
             again = one["kind"] == "waits-for-owner" and said != today and not one["young"]
             text = body(one, since, today if again else said)
             if again:
@@ -649,6 +661,10 @@ def tell(found, call, app, now):
         for issue, _, _ in issues if (kind in found["looked"] if kind in ASKED else (workflow, job) in green) else ():
             call("PATCH", f"/issues/{issue['number']}", {"state": "closed", "state_reason": "completed", "body": issue["body"].replace("\r\n", "\n") + OVER}, 200)
             print(f"Closed issue {issue['number']}.")
+    # Last, when each issue says what is so now. A release that was undone goes first.
+    for _, number in sorted(waiting):
+        call("DELETE", f"/issues/{number}/labels/{WAITS}", None, 200)
+        print(f"Issue {number} is taken up again.")
     if opened > NEW:
         raise Stop(f"{opened - NEW} more problems than the {NEW} issues that one run may open.")
 

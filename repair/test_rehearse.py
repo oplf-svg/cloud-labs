@@ -66,6 +66,26 @@ class Runner(unittest.TestCase):
 
 
 class Fixes(unittest.TestCase):
+    def test_every_planted_error_has_to_be_mendable(self):
+        cases = json.loads(rehearse.repair.CASES.read_text())
+        with tempfile.TemporaryDirectory() as folder:
+            code = pathlib.Path(folder)
+            files = {}
+            for case in cases.values():
+                for one in case["plant"]:
+                    files[one["path"]] = files.get(one["path"], "") + one["find"] + "\n// next\n"
+
+            def put(path, text):
+                (code / path).parent.mkdir(parents=True, exist_ok=True)
+                (code / path).write_text(text)
+            for path, text in files.items():
+                put(path, text)
+            rehearse.mendable(code)
+            path = "src/Platform.Core/Run.cs"
+            put(path, "var secret = one;\n" + files[path])
+            with self.assertRaisesRegex(rehearse.Wrong, "azure-ended.*may not be changed"):
+                rehearse.mendable(code)
+
     def test_each_is_a_fix_by_the_rules(self):
         for name, test, fix, _ in rehearse.CASES:
             with self.subTest(name=name):

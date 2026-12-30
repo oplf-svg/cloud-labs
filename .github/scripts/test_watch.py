@@ -775,6 +775,25 @@ class Tell(unittest.TestCase):
         told([], issues, days=2)
         self.assertEqual(issues.issues[1]["state"], "closed")
 
+    def test_what_waits_for_a_try_is_started_again(self):
+        """repair.py leaves a label on an issue that was refused for the day or the month. Taking it off starts repair.yml."""
+        undone = watch.problem("undone", "live", "undo", ago(2), [6])
+        issues = Issues()
+        told([self.RED, undone, self.WAITS], issues)
+        for number in (1, 2, 3):
+            issues.issues[number]["labels"] = [{"name": watch.WAITS}, {"name": "bug"}]
+        issues.did()
+        told([self.RED, undone], issues)
+        # A release that was undone first. The one that was not found, and is not over, stays as it is.
+        self.assertEqual([call for call in issues.did() if call[0] == "DELETE"],
+                         [("DELETE", "/issues/2/labels/repair-waits"), ("DELETE", "/issues/1/labels/repair-waits")])
+        # One that is over is closed, and not started again.
+        told([], issues, green=[("live-aws", "look"), ("live", "undo")])
+        self.assertEqual([call for call in issues.did() if call[0] == "DELETE"], [])
+        issues.issues[1].update(state="open", labels=[{"name": "bug"}])
+        told([self.RED], issues)
+        self.assertEqual([call for call in issues.did() if call[0] == "DELETE"], [])
+
     def test_a_wait_that_is_still_young_opens_nothing_and_closes_nothing(self):
         young, issues = self.WAITS | {"young": True}, Issues()
         told([young], issues)

@@ -500,7 +500,7 @@ class Workflows(unittest.TestCase):
         jobs = {name: block(text) for name, text in block(workflow["jobs"]).items()}
         self.assertEqual(set(jobs), {"read", "ready", "think", "check", "think-again", "check-again", "propose", "answer"})
         starts = block(workflow["on"])
-        self.assertEqual((set(starts), block(starts["issues"])), ({"issues", "workflow_dispatch"}, {"types": "[opened]"}))
+        self.assertEqual((set(starts), block(starts["issues"])), ({"issues", "workflow_dispatch"}, {"types": "[opened, unlabeled]"}))
         self.assertEqual(jobs["read"]["if"],
             "${{ github.run_attempt == 1 && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' && github.event.sender.id == 228823995 "
             "|| github.event_name == 'issues' && vars.REPAIR == 'on' && github.event.sender.id == 373231382 && github.event.issue.user.id == 373231382 && github.event.issue.user.type == 'Bot') }}")
