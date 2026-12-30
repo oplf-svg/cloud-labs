@@ -99,7 +99,7 @@ class Held(Case):
         _, said = self.quietly(world.clock)
         self.assertIn('\\"well\\": true', said)
         self.assertEqual((self.rounds(world).now()["state"], world.copies, world.pointer), (FREE, 5, "7"))
-        self.assertTrue(self.rounds(world).start("off", "visitor", world.now() + 400))
+        self.assertTrue(self.rounds(world).start("off", "visitor", world.now() + 400, address="203.0.113.7"))
 
     def test_a_deploy_that_dies_holding_it_keeps_it_no_longer_than_its_lease(self):
         world = self.world()

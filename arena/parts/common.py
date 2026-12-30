@@ -17,6 +17,7 @@ ROUND = re.compile(r"[0-9]{8}-[0-9]{6}-[a-z0-9]{6}")
 # The seconds of a round. The healer looks for as long as the round lasts.
 ATTACK, DEADLINE, LAST_MESSAGE, END, APART = 20, 80, 100, 110, 300
 VISITORS, OWNERS, AGAIN = 20, 5, 3
+EACH = 3  # So many of the visitors' rounds of a day may come from one address.
 OUTAGE = 3  # So many refusals in a row are an outage. The healer does nothing before that either.
 SETTLED = 10  # AWS needs a few seconds until copies that were given back answer. Refusals from so long before the deadline on have to be explained.
 SLOWEST = 6  # If two looks lie further apart than this, nobody can say what was between them.

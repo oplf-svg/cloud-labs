@@ -12,6 +12,7 @@ import judge
 import messages
 import play
 import reset
+import rounds as rounds_
 from rounds import FREE, JUDGING, RESETTING, RUNNING, STARTING, STUCK, SURVIVED, UNJUDGED, WON, Rounds
 from stand_in import GIVEN, Refused, World
 
@@ -22,6 +23,7 @@ class Case(unittest.TestCase):
     def world(self, **more):
         door.KEPT.clear()
         door.DONE.clear()
+        door.UNKNOWN.clear()
         world = World(**more)
         world.clock()
         self.assertEqual(self.now(world)["state"], FREE)
@@ -126,8 +128,8 @@ class ANewImage(Case):
     def test_nor_is_one_that_only_the_file_holds(self):
         world = self.world(healer=False)
         write = world.dynamo.transact_write_items
-        world.dynamo.transact_write_items = lambda **_: (_ for _ in ()).throw(TimeoutError())
         name = world.start("record")[1]["round"]
+        world.dynamo.transact_write_items = lambda **_: (_ for _ in ()).throw(TimeoutError())
         with self.assertRaises(TimeoutError):
             world.run()
         world.dynamo.transact_write_items = write
@@ -914,6 +916,113 @@ class Door(Case):
         world.sleep(1)
         door.handler(event, None, world, world.given)
         self.assertEqual(len(asked), 2)
+
+    def test_one_address_has_three_rounds_a_day(self):
+        world = self.world()
+        def after_a_round(address):
+            status, told, _ = world.start("forged", address)
+            world.run()
+            world.sleep(300)
+            return status, told.get("error")
+        self.assertEqual([after_a_round("203.0.113.7") for _ in range(4)], [(202, None)] * 3 + [(429, "yours")])
+        self.assertEqual(after_a_round("203.0.113.8"), (202, None))
+        # What a header says about the address counts for nothing.
+        event = {"requestContext": {"http": {"method": "POST", "sourceIp": "203.0.113.7"}}, "rawPath": "/start", "body": '{"attack": "forged"}',
+                 "headers": {"origin": "https://aws.example.org", "x-forwarded-for": "203.0.113.99"}}
+        self.assertEqual(door.handler(event, None, world, world.given)["statusCode"], 429)
+        # The owner is not counted by address.
+        self.assertEqual(door.handler({"attack": "forged"}, None, world, world.given)["status"], 202)
+        world.run()
+        world.sleep(86400)
+        self.assertEqual(after_a_round("203.0.113.7"), (202, None))
+
+    def test_without_an_address_no_visitor_starts(self):
+        world = self.world()
+        for address in (None, "", "somebody"):
+            with self.subTest(address=address):
+                http = {"method": "POST"} | ({} if address is None else {"sourceIp": address})
+                event = {"requestContext": {"http": http}, "rawPath": "/start", "body": '{"attack": "off"}', "headers": {"origin": "https://aws.example.org"}}
+                self.assertEqual(door.handler(event, None, world, world.given)["statusCode"], 503)
+        self.assertEqual((world.started, self.now(world)["state"]), ([], FREE))
+
+    def test_no_address_is_kept_and_a_day_later_no_hash_either(self):
+        world = self.world()
+        world.start("forged", "203.0.113.7")
+        world.run()
+        kept = lambda: json.dumps(world.dynamo.tables["arena-rounds"]["visitors", "visitors"])
+        self.assertNotIn("203.0.113", json.dumps([list(table.values()) for table in world.dynamo.tables.values()]) + json.dumps(world.files))
+        for path in ("/state", "/rounds"):
+            self.assertNotIn(rounds_.mark(json.loads(kept())["key"]["S"], "203.0.113.7"), json.dumps(world.door("GET", path)[1]))
+        before = kept()
+        world.clock()
+        self.assertEqual(kept(), before)
+        world.sleep(86400)
+        world.clock()
+        self.assertEqual([json.loads(kept())[name] for name in ("day", "key", "seen")], [{"S": ""}, {"S": ""}, {"M": {}}])
+
+    def test_a_wipe_that_fails_does_not_stop_the_reset(self):
+        world = self.world()
+        world.start("forged")
+        world.run()
+        world.sleep(86400)
+        now = world.dynamo.tables["arena-rounds"]["now", "now"]
+        now.update(common.packed({"state": STUCK, "lease": 0}))
+        update = world.dynamo.update_item
+        def refuse(**request):
+            if request["Key"]["pk"]["S"] == "visitors":
+                raise Refused("ProvisionedThroughputExceededException")
+            update(**request)
+        world.dynamo.update_item = refuse
+        world.clock()
+        self.assertEqual((self.now(world)["state"], world.errors), (FREE, []))
+
+    def ask(self, world, path):
+        """As the address does it, with what is cached left as it is. Gives the status and how often the table of rounds was asked."""
+        asked, query, get = [], world.dynamo.query, world.dynamo.get_item
+        world.dynamo.query = lambda **request: asked.append(1) or query(**request)
+        world.dynamo.get_item = lambda **request: asked.append(1) or get(**request)
+        told = door.handler({"requestContext": {"http": {"method": "GET"}}, "rawPath": path}, None, world, world.given)
+        world.dynamo.query, world.dynamo.get_item = query, get
+        return told["statusCode"], len(asked)
+
+    def test_an_unknown_name_is_remembered(self):
+        world = self.world()
+        old = "/rounds/20261227-120000-zzzzzz"
+        self.assertEqual(self.ask(world, old), (404, 1))
+        world.sleep(door.LONG - 1)
+        self.assertEqual(self.ask(world, old), (404, 0))
+        world.sleep(1)
+        self.assertEqual(self.ask(world, old), (404, 1))
+        # A name of this minute may get its first step any moment.
+        young = "/rounds/" + common.name_of(world.now()) + "zzzzzz"
+        self.assertEqual((self.ask(world, young), self.ask(world, young)), ((404, 1), (404, 0)))
+        world.sleep(door.SOON)
+        self.assertEqual(self.ask(world, young), (404, 1))
+        # A name from later than now cannot be a round.
+        self.assertEqual(self.ask(world, "/rounds/20991231-120000-zzzzzz"), (404, 0))
+
+    def test_unknown_names_are_bounded_and_push_out_nothing_else(self):
+        world = self.world()
+        name, _ = self.play(world, "record")
+        door.KEPT.clear()
+        for path in ("/state", "/rounds"):
+            self.ask(world, path)
+        known = set(door.KEPT), set(door.DONE)
+        for number in range(door.MOST_UNKNOWN + 5):
+            self.ask(world, f"/rounds/20261227-120000-{number:06d}")
+        self.assertEqual((len(door.UNKNOWN), (set(door.KEPT), set(door.DONE))), (door.MOST_UNKNOWN, known))
+        self.assertNotIn("20261227-120000-000000", door.UNKNOWN)
+        self.assertIn(name, door.DONE)
+
+    def test_a_full_cache_drops_the_oldest_only(self):
+        cache = {}
+        for number in range(5):
+            door.keep(cache, number, number, 3)
+        door.keep(cache, 4, "again", 3)
+        self.assertEqual(cache, {2: 2, 3: 3, 4: "again"})
+        door.keep(cache, 2, "again", 3)
+        door.keep(cache, 5, 5, 3)
+        self.assertEqual(list(cache), [4, 2, 5])
 
     def test_trouble_is_told_without_what_it_was(self):
         world = self.world()

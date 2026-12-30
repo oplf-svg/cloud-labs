@@ -7,6 +7,7 @@ now       now        the one round that runs, or when the next may start; the da
 rounds    <round>    the same in short, for the list
 lost      <round>    the ones that the attack won
 count     <attack>   how often it was survived, how often it won, how often nobody could tell
+visitors  visitors   today's key, and how many rounds each keyed hash of an address has started today
 again#<image>  <attack>  how often this attack, which won, is still to be tried again
 
 A round is starting, then running, then judging, then resetting. Each part takes it from the one before, and only once: AWS may start a
@@ -15,8 +16,11 @@ part twice, or late, and then that one gets a no and does nothing.
 Who may start, end or judge a round is one conditional write each. So of two that come at once, one gets a no.
 """
 
+import hmac
+import ipaddress
 import random
 import re
+import secrets
 import string
 
 import common
@@ -24,9 +28,19 @@ from common import pack, packed, unpacked
 
 FREE, STARTING, RUNNING, JUDGING, RESETTING, STUCK = "free", "starting", "running", "judging", "resetting", "stuck"
 NOW = packed({"pk": "now", "sk": "now"})
+WHO = packed({"pk": "visitors", "sk": "visitors"})
 SURVIVED, WON, UNJUDGED = "survived", "won", "unjudged"
 REFUSED = "ConditionalCheckFailedException"
 CANCELLED = "TransactionCanceledException"
+
+
+def mark(key, address):
+    """A visitor as the table knows them: a keyed hash of the address. Of IPv6 the first 64 bits, which one line usually has to itself.
+    What is no address raises."""
+    ip = ipaddress.ip_address(address)
+    if ip.version == 6:
+        ip = ip.ipv4_mapped or ipaddress.ip_network((int(ip) >> 64 << 64, 64)).network_address
+    return hmac.new(bytes.fromhex(key), str(ip).encode(), "sha256").hexdigest()
 
 
 class Rounds:
@@ -43,15 +57,20 @@ class Rounds:
             "pk": "now", "sk": "now", "state": STUCK, "round": "none", "attack": "none", "by": "none", "started": 0, "lease": 0, "next": 0,
             "day": "0000-00-00", "visitors": 0, "owners": 0})))
 
-    def start(self, attack, by, now, image=None, alone=False):
+    def start(self, attack, by, now, image=None, alone=False, address=None):
         """Takes the one place for a round. Gives its name, or None if it is not free, if it is too soon, or if the day is used up.
-        alone: visitors cannot start, so the owner may take their share as well as the own one."""
+        False if this visitor has had their share of the day. alone: visitors cannot start, so the owner may take their share as well
+        as the own one. address: a visitor's, and needed for a visitor."""
         day, name = common.day_of(now), common.name_of(now)
         name += "".join(random.SystemRandom().choices(string.ascii_lowercase + string.digits, k=6))
         shares = [("owners", common.OWNERS, "visitors") if by == "owner" else ("visitors", common.VISITORS, "owners")]
         if alone and by == "owner":
             # Each share keeps its own count, so the day's total stays the same, also if visitors are let in or shut out during a day.
             shares.append(("visitors", common.VISITORS, "owners"))
+        # Looked at before anything is written; the write's condition still decides.
+        item = self.now()
+        if not item or item["state"] != FREE or item["next"] > now or all(item["day"] == day and item[count] >= most for count, most, _ in shares):
+            return None
         values = {":starting": STARTING, ":free": FREE, ":round": name, ":attack": attack, ":by": by, ":now": int(now), ":lease": int(now) + common.START_LEASE,
                   ":next": int(now) + common.APART, ":day": day, ":one": 1}
         put = "#state = :starting, #round = :round, #attack = :attack, #by = :by, #started = :now, #lease = :lease, #next = :next"
@@ -59,11 +78,47 @@ class Rounds:
         # A repeat that nobody asked for takes one of those that are left, together with the place or not at all.
         also = {"TableName": self.table, "Key": packed({"pk": f"again#{image}", "sk": attack}), "UpdateExpression": "SET #left = #left - :one", "ConditionExpression": "#left > :none",
                 "ExpressionAttributeNames": {"#left": "left"}, "ExpressionAttributeValues": packed({":one": 1, ":none": 0})} if by == "again" else None
-        for count, most, other in shares:
-            if (self._change(f"SET {put}, #{count} = #{count} + :one", f"{may} AND #day = :day AND #{count} < :most", values | {":most": most}, also)
-                    or self._change(f"SET {put}, #day = :day, #{count} = :one, #{other} = :zero", f"{may} AND #day < :day", values | {":zero": 0}, also)):
-                return name
+        # A visitor's start is counted together with the place or not at all, so only rounds that began are counted. Nobody else can
+        # have counted in between: that takes the place, which is then not free for five minutes.
+        if by == "visitor" and not (also := self._counted(day, address)):
+            return False
+        try:
+            for count, most, other in shares:
+                if (self._change(f"SET {put}, #{count} = #{count} + :one", f"{may} AND #day = :day AND #{count} < :most", values | {":most": most}, also)
+                        or self._change(f"SET {put}, #day = :day, #{count} = :one, #{other} = :zero", f"{may} AND #day < :day", values | {":zero": 0}, also)):
+                    return name
+        except Exception as problem:
+            # Two that start at the same moment: AWS may refuse one for that alone, before it looks at any condition.
+            reasons = [one.get("Code") for one in (getattr(problem, "response", None) or {}).get("CancellationReasons", [])]
+            if common.code_of(problem) != "TransactionConflictException" and "TransactionConflict" not in reasons:
+                raise
         return None
+
+    def _counted(self, day, address):
+        """The write that counts one more round for this address today, or None if it has had its share. A new day replaces the key and
+        every hash."""
+        was = self._visitors()
+        key, seen = (was["key"], was["seen"]) if was.get("day") == day else (secrets.token_hex(32), {})
+        who = mark(key, address)
+        if seen.get(who, 0) >= common.EACH:
+            return None
+        return self._kept(day, key, seen | {who: seen.get(who, 0) + 1})
+
+    def forget(self, today):
+        """Wipes an earlier day's key and hashes, so that nobody can work out from them any more who came."""
+        was = self._visitors().get("day")
+        if was and was < today:
+            wiped = self._kept("", "", {})
+            wiped["ExpressionAttributeValues"][":was"] = pack(was)
+            self._if(lambda: self.dynamo.update_item(ConditionExpression="#day = :was", **wiped))
+
+    def _visitors(self):
+        item = self.dynamo.get_item(TableName=self.table, Key=WHO, ConsistentRead=True).get("Item")
+        return unpacked(item) if item else {}
+
+    def _kept(self, day, key, seen):
+        return {"TableName": self.table, "Key": WHO, "UpdateExpression": "SET #day = :day, #key = :key, #seen = :seen",
+                "ExpressionAttributeNames": {"#day": "day", "#key": "key", "#seen": "seen"}, "ExpressionAttributeValues": packed({":day": day, ":key": key, ":seen": seen})}
 
     def play(self, round_, attack, now):
         """The round takes the arena. False if it comes a second time, or too late."""

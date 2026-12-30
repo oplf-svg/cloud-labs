@@ -32,6 +32,15 @@ goes first to a file that nobody can write over, and the table says what the fil
 start). A round sends at most
 1,500 requests of its own, and fewer than 2,000 with the healer's and the reset's.
 
+**Three a day for one visitor.** The door takes the address from AWS, never from a header, and keeps only a hash of it under a random
+key that is new each day (of IPv6, of its first 64 bits). Only rounds that began are counted. After midnight UTC the reset wipes key and
+hashes, at its next run that works. This is no wall: whoever has several addresses has more rounds, up to the day's 20, and people
+who share an address share the three. The key lies beside the hashes, so whoever may read the table can, that day, work out which
+IPv4 addresses they stand for.
+
+**A name that no round has** is remembered by each copy of the door, at most 1,000 of them, so that asking again reads nothing: for one
+second if the name is of the last ten minutes, else for five minutes.
+
 **When an attack wins,** it is tried three times more by itself, once for each attack and version of the platform.
 
 ## The stack
