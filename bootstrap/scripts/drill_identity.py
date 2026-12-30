@@ -6,16 +6,17 @@
 Runs on the Mac, with the key that as_agent.py uses. The App is private, so GitHub shows its rights to the App
 alone, and only the App can try. It changes nothing that stays: the one branch it makes is deleted again.
 
-1. Signed as the App, it asks GitHub for the App's own rights. They have to be exactly as_agent.RIGHTS: nothing
-   about settings, rules, workflow files, secrets or environments.
+1. Signed as the App, it asks GitHub for the App's own rights. They have to be exactly APP_RIGHTS: as_agent.RIGHTS and,
+   since 30 December 2026, the right to change workflow files, which as_agent.py never asks for. Nothing about settings, rules,
+   secrets or environments.
 2. With the agents' token for one repo, it first does something allowed (read main), so that a refusal later is not
    only a broken token. Then it tries to read main's protection, to list the repo's secrets and those of the
    environment production, and to write a workflow file on a branch of its own. GitHub has to refuse each of them.
 
 A refusal counts only as GitHub's 403 that says the token's App has no right to it, after the allowed step worked. A 404
 or 422 can also mean that the thing is not there or that the request was wrong, so it is no refusal; nor is an error
-of ours or no answer. The tries use a token that as_agent.py narrowed to RIGHTS: they show what that token may not do, and
-step 1 shows that the App itself has no more. Prints one line for each, as the night run does, and never a token.
+of ours or no answer. The tries use a token that as_agent.py narrowed to RIGHTS: they show what that token may not do, so
+also that it cannot write a workflow file, though the App may. Step 1 shows that the App itself has nothing more than APP_RIGHTS. Prints one line for each, as the night run does, and never a token.
 """
 
 import base64
@@ -30,6 +31,8 @@ import as_agent
 from as_agent import API, APP, OWNER, REPOS, RIGHTS, Unusable
 
 REFUSED = "refused"
+# What the App itself may. The last one is for a tool of its own, on the Mac; the agents' token does not ask for it.
+APP_RIGHTS = {**RIGHTS, "workflows": "write"}
 # What GitHub says when a token tries what its App has no right to: in general, and for a workflow file.
 BECAUSE = re.compile(r"^Resource not accessible by integration|without `workflows` permission")
 # The five repos with environments and a protected main. The profile repo has neither, so a try there would show nothing.
@@ -80,7 +83,7 @@ def drill(repo, send=call, credentials=as_agent.keychain, prove=as_agent.proof, 
     status, app = send("GET", "/app", jwt)
     if status != 200:
         raise Unusable(f"GitHub did not show the App to itself ({status}).")
-    yield f"the rights of {APP}", rights(RIGHTS), rights(app.get("permissions") or {})
+    yield f"the rights of {APP}", rights(APP_RIGHTS), rights(app.get("permissions") or {})
 
     token = token_for(repo)[0]
     place = f"/repos/{OWNER}/{repo}"

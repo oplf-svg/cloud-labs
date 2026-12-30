@@ -75,8 +75,10 @@ stack's state, which must be empty. The first such stack, [nothing-left](nothing
 destroyed nothing. On Google it also checks that its identity is refused the Cloud Run services of the receiver's
 project, and once the Google receiver's end date in `stacks.json` has passed, its night turns red until it is gone.
 
-Every apply needs a person: from GitHub, only jobs in an environment with a reviewer may deploy (`production` for the
-site, one environment per receiver). Nothing is deployed from a pull request. The bootstrap itself is applied by hand, with `run.sh`.
+Every change to `main` needs an approval. Since 30 December 2026 the receivers on Azure and AWS then deploy by themselves, only while the variable `UNDO` is exactly `on`, with
+the automatic undo behind them; it takes back a bad new version of the program, not every bad
+change. The site, the receiver on Google, the domain and the arena deploy only after a second approval, in an environment with a
+reviewer. Nothing is deployed from a pull request. The bootstrap itself is applied by hand, with `run.sh`.
 
 ## Who made it
 

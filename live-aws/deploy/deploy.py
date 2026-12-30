@@ -6,11 +6,11 @@
   deploy.py stop     sets the function's concurrency to 0, as the automatic stop does
   deploy.py start    puts it back as live-aws/infra declares it, only while live-aws.json says on, and arms the automatic stop again
 
-Runs in GitHub Actions on main, in the workflow live-aws (live-aws/deploy/workflow.yml, which the owner adds to
-.github/workflows). A look runs in the environment plan, as cloud-labs' role that can only look. The others run in the
-environment live-aws, after a person has approved them, as the receiver's own role, which reaches the receiver's resources and
-nothing else. Nothing here names or reaches another cloud. Job logs are public, so it prints its own words, the names of
-resources, and short error codes.
+Runs in GitHub Actions on main, in the workflow live-aws (.github/workflows/live-aws.yml, a copy of
+live-aws/deploy/workflow.yml). A look runs in the environment plan, as cloud-labs' role that can only look. The others run in the
+environment live-aws, as the receiver's own role, which reaches the receiver's resources and nothing else. Since 30 December 2026
+nobody approves them: apply starts by itself after a merge to main. Nothing here names or reaches another cloud. Job logs are
+public, so it prints its own words, the names of resources, and short error codes.
 """
 
 import argparse
@@ -366,7 +366,7 @@ def behind(aws, makes_it=False):
     return version == "$LATEST" or any(newest.get(name) != answers.get(name) for name in PUBLISHED)
 
 
-# What stands in the pointer's description: which run moved it last, and from where. A deploy that a person approved writes it, and the
+# What stands in the pointer's description: which run moved it last, and from where. A deploy writes it, and the
 # undo. While a deploy is at work it says that too, so that the undo of an earlier run cannot come in between.
 FIRST_NOTE = "The version that answers GitHub and the AWS site"
 NOTE = re.compile(r"Run ([1-9][0-9]{0,18}) moved it from ([1-9][0-9]{0,9}) to ([1-9][0-9]{0,9})(, and undid that)?\.")
@@ -443,7 +443,7 @@ def refuse_what_was_undone(aws, plan):
     # A version that cannot be read cannot be told apart, so it counts as the undone one.
     if newest is None or undone is None or all(newest.get(name) == undone.get(name) for name in PUBLISHED):
         raise Stop(f"What main says was undone: run {move[0]} brought version {move[2]}, and went back to {move[1]}. Merge a pull request "
-                   "that changes the image or the function's own settings, then approve its deploy.")
+                   "that changes the image or the function's own settings: its deploy starts by itself.")
 
 
 def settle(aws):
@@ -723,7 +723,9 @@ def prepare(token, env, run, work, settings, lock):
     else:
         terraform.init_without_state()
     plan = terraform.plan(lock, account_id=env["AWS_ACCOUNT_ID"], package=zipped)
-    print(f"{FUNCTION} now: {describe(standing(aws))}")
+    state = standing(aws)
+    print(f"{FUNCTION} now: {describe(state)}")
+    switched_off_stays_off(env, settings, state)
     nothing_else_reaches_it(aws, makes_it=makes_the_pointer(plan), drops_it=drops_the_old_address(plan))
     refuse_what_was_undone(aws, plan)
     only_a_rehearsal(plan, settings)
@@ -828,6 +830,62 @@ def ask_as_stranger(address, state, send, sleep):
     return right
 
 
+WORKFLOW = f"/repos/{OWNER}/{REPO}/actions/workflows/live-aws.yml/runs"
+# How long a deploy waits for another run, and how often it looks: 20 minutes (the reason stands beside it in the other
+# receiver's deploy.py).
+OTHER_TRIES, OTHER_PAUSE = 41, 30
+
+
+def told(fetch, path):
+    """GitHub's answer to a question that has one."""
+    try:
+        answer = fetch(path)
+    except Exception:
+        answer = None
+    if answer is None:
+        raise Stop("GitHub did not say what earlier runs of this workflow did. Run this again later.")
+    return answer
+
+
+def after_the_other_runs(env, fetch, sleep):
+    """Another run may still be testing what it deployed, and undo it. A deploy on top of that would move the pointer, and that
+    undo would leave a bad version where it is. So this deploy waits, and before anything is changed."""
+    for left in reversed(range(OTHER_TRIES)):
+        # Between two jobs a run is at work too, though none of its jobs is.
+        runs = [run for status in ("in_progress", "queued") for run in told(fetch, f"{WORKFLOW}?branch=main&status={status}&per_page=100").get("workflow_runs") or []
+                if run.get("event") != "schedule" and run["id"] != int(env["GITHUB_RUN_ID"])]
+        if not any(job.get("name") in ("deploy", "switch") and (job.get("status") == "in_progress" or job.get("conclusion") not in (None, "skipped")) for run in runs for job in told(fetch, f"/repos/{OWNER}/{REPO}/actions/runs/{run['id']}/jobs?per_page=100").get("jobs") or []):
+            return
+        if left:
+            sleep(OTHER_PAUSE)
+    raise Stop("Another run of this workflow is still at work, and may take back what it deployed. When it is over, run all jobs of this one again.")
+
+
+def refuse_an_old_version(env, fetch):
+    """Stops if main has moved on in what this deploy runs."""
+    # What the deploy runs is live-aws/ and the bootstrap's scripts and live-aws.json, which it reads.
+    for path in ("live-aws", "bootstrap/scripts", "bootstrap/live-aws.json"):
+        newest, this = (fetch(f"/repos/{OWNER}/{REPO}/commits?path={path}&sha={at}&per_page=1") or [{}] for at in ("main", env["GITHUB_SHA"]))
+        if not newest[0].get("sha") or newest[0]["sha"] != this[0].get("sha"):
+            raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
+
+
+def switched_off_stays_off(env, settings, state):
+    """A push deploys with nobody looking, so it never switches on what is off: the automatic stop, or somebody's stop, would be
+    undone by the next merge. `state` is what standing() says: None before there is a function. A run started by hand may."""
+    if env.get("GITHUB_EVENT_NAME") == "push" and settings["on"] and state == 0:
+        raise Stop("What is live is not what main says: the receiver is switched off, though live-aws.json says on. A merge does not "
+                   "switch it on. Look why it is off, then start the workflow live-aws by hand, step start or step deploy.")
+
+
+def not_stopped_since(env, settings, aws, was):
+    """Right before the apply, once more: the stop, by hand or automatic, waits for no deploy. `was` is what standing() said after
+    the look around this deploy. A run that a person started may switch on what was off."""
+    if settings["on"] and standing(aws) == 0 and (env.get("GITHUB_EVENT_NAME") == "push" or was != 0):
+        raise Stop("What is live is not what main says: the receiver was switched off before this deploy changed anything, so it "
+                   "changes nothing. Look why it is off, then start the workflow live-aws by hand, step start or step deploy.")
+
+
 def sign_in_with_github(step, env, send):
     needed, audience, _ = CLOUDS["aws"]
     if env.get("GITHUB_REPOSITORY") != f"{OWNER}/{REPO}":
@@ -859,7 +917,7 @@ def morning(env, run, send, fetch, work, settings):
         aws, _, plan, _ = prepare(sign_in_with_github("look", env, send), env, run, work, settings, lock=False)
         # Also red when it was switched off.
         if any(moves(plan)):
-            raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy waits.")
+            raise Stop("What is live is not what main says: it is switched off, somebody has changed it, or a deploy has not happened.")
         if behind(aws):
             raise Stop(f"{NOT_THE_NEWEST}. Run this workflow, step deploy.")
         print("What is live is what main says.")
@@ -872,29 +930,33 @@ def morning(env, run, send, fetch, work, settings):
                       (Stop, Unusable, once.Broken))
 
 
+NO_UNDO = ("What is live is not what main says: nothing was deployed, because the variable UNDO is not exactly on, and no deploy "
+           "starts by itself without the undo behind it. A person can start it by hand: the workflow live-aws, step deploy.")
+
+
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time, deliver=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
     args = parser.parse_args(argv)
     try:
+        # Before the word that this attempt began, so that no job undo follows. GitHub's == does not tell On from on; this does.
+        if args.step == "apply" and env.get("GITHUB_EVENT_NAME") == "push" and env.get("UNDO") != "on":
+            raise Stop(NO_UNDO)
         if args.step == "apply" and env.get("GITHUB_RUN_ATTEMPT"):
-            # First of all: a person has approved it, and this attempt of the run has begun. Without this word there is no undo.
+            # First of all: this attempt of the run has begun to deploy. Without this word there is no undo.
             with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write(f"began={env['GITHUB_RUN_ATTEMPT']}\n")
         settings = read_settings()
         if args.step != "look":
-            # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
+            # The rules on GitHub are what keeps this identity to main, and no cloud can see them. A rule that is gone, or one too many,
+            # is noticed here, before there is a token.
             problems = check_environments(REPO, fetch)
             if problems:
                 raise Stop(f"Nothing is done, because of the rules on GitHub: {'; '.join(problems)}.")
         if args.step == "apply":
             if not re.fullmatch("[0-9a-f]{64}", env.get("FINGERPRINT", "")):
                 raise Stop("Nobody has looked at this yet.")
-            # What the deploy runs is live-aws/ and the bootstrap's scripts and live-aws.json, which it reads.
-            for path in ("live-aws", "bootstrap/scripts", "bootstrap/live-aws.json"):
-                newest, this = (fetch(f"/repos/{OWNER}/{REPO}/commits?path={path}&sha={at}&per_page=1") or [{}] for at in ("main", env["GITHUB_SHA"]))
-                if not newest[0].get("sha") or newest[0]["sha"] != this[0].get("sha"):
-                    raise Stop("There is a newer version of the live feed on main. Start this workflow again from there.")
+            refuse_an_old_version(env, fetch)
         if args.step == "start" and not settings["on"]:
             raise Stop("live-aws.json says on false. A pull request that sets it to true, then deploy.")
 
@@ -903,6 +965,10 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 stopped = morning(env, run, send, fetch, work, settings)
             print("\n".join(stopped), end="\n" if stopped else "", flush=True)
             return 1 if stopped else 0
+        if args.step == "apply":
+            after_the_other_runs(env, fetch, sleep)
+            # Once more: the wait may be long, and nobody looks at this deploy.
+            refuse_an_old_version(env, fetch)
         token = sign_in_with_github(args.step, env, send)
 
         with workplace(env) as work:
@@ -933,10 +999,12 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                     output.write(f"fingerprint={mark}\n")
                 return 0
             if not hmac.compare_digest(mark, env["FINGERPRINT"]):
-                raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
-            if settings["on"] and standing(aws) == 0:
+                raise Stop("This is not what was looked at. Run all jobs again, so that it is looked at again.")
+            was = standing(aws)
+            if settings["on"] and was == 0:
                 # Switched on by a deploy: the same wait as for a start, before anything changes.
                 quiet_enough(aws, settings, now())
+            not_stopped_since(env, settings, aws, was)
             with written_down(aws, plan, env["GITHUB_RUN_ID"]):
                 address = terraform.apply()
                 if settings["on"]:
@@ -944,6 +1012,11 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 state = standing(aws)
                 print(f"{FUNCTION}: {describe(state)}")
                 settle(aws)
+            # A stop waits for no deploy, and this apply leaves the concurrency of a stopped function as it is: its plan had no change
+            # of it. So a stop that came in between still shows.
+            if settings["on"] and standing(aws) == 0:
+                raise Stop("What is live is not what main says: the receiver was switched off while this deploy was at work, and it is off "
+                           "now. Look why, then start the workflow live-aws by hand, step start.")
             if "fails" in settings.get("rehearsal", {}):
                 # Before anybody is asked: the site keeps every answer that a stranger got, and right ones do not fit a red deploy.
                 raise Stop(f"Rehearsal {settings['rehearsal']['number']} of the undo lets this deploy fail here, on purpose.")

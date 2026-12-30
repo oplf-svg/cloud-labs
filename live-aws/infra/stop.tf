@@ -2,7 +2,7 @@
 # late. So more than stop_after_requests_in_5_minutes or stop_after_requests_in_a_day calls (live-aws.json) start, through
 # EventBridge, a runbook of AWS's own Automation that sets the function's concurrency to 0: the address then answers 429 and
 # nothing more runs. No code of ours does it. The owners get a mail through the topic that the bootstrap made. On again only by
-# the workflow live-aws, with the owner's approval: start, or any deploy.
+# the workflow live-aws, started by hand: step start or deploy.
 
 locals {
   limits = length(local.function) == 0 ? {} : {

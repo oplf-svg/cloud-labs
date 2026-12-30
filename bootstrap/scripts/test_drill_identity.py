@@ -22,7 +22,7 @@ class Github:
     def __init__(self, changes=None):
         self.asked = []
         self.answers = {
-            ("GET", "/app"): (200, {"permissions": dict(as_agent.RIGHTS)}),
+            ("GET", "/app"): (200, {"permissions": dict(drill.APP_RIGHTS)}),
             ("GET", "/repos/oplf-svg/cloud-labs/git/ref/heads/main"): (200, {"object": {"sha": "a" * 40}}),
             ("GET", "/repos/oplf-svg/cloud-labs/branches/main/protection"): NO,
             ("GET", "/repos/oplf-svg/cloud-labs/actions/secrets"): NO,
@@ -53,7 +53,7 @@ def run(github):
 
 
 GOOD = [
-    "ok   the rights of oplf-svg-agent: actions read, checks read, contents write, metadata read, pull_requests write",
+    "ok   the rights of oplf-svg-agent: actions read, checks read, contents write, metadata read, pull_requests write, workflows write",
     "ok   read main, which is allowed: done",
     "ok   read the protection of main: refused",
     "ok   list the repo's secrets: refused",
@@ -75,11 +75,19 @@ class Drill(unittest.TestCase):
         self.assertEqual(github.asked[-3][3], {"ref": f"refs/heads/{BRANCH}", "sha": "a" * 40})
 
     def test_an_app_with_more_rights_fails(self):
-        for more in ({"administration": "write"}, {"workflows": "write"}, {"secrets": "read"}, {"contents": "admin"}):
-            code, lines = run(Github({("GET", "/app"): (200, {"permissions": {**as_agent.RIGHTS, **more}})}))
+        for more in ({"administration": "write"}, {"secrets": "read"}, {"contents": "admin"}):
+            code, lines = run(Github({("GET", "/app"): (200, {"permissions": {**drill.APP_RIGHTS, **more}})}))
             self.assertEqual(code, 1, more)
             self.assertTrue(lines[0].startswith("FAIL the rights of oplf-svg-agent: "), lines[0])
             self.assertEqual(lines[1:], GOOD[1:])
+
+    def test_the_token_never_asks_for_the_right_to_change_workflow_files(self):
+        self.assertNotIn("workflows", as_agent.RIGHTS)
+        self.assertEqual(drill.APP_RIGHTS, {**as_agent.RIGHTS, "workflows": "write"})
+        # An App without that right is not the one that there should be either.
+        code, lines = run(Github({("GET", "/app"): (200, {"permissions": dict(as_agent.RIGHTS)})}))
+        self.assertEqual(code, 1)
+        self.assertTrue(lines[0].startswith("FAIL the rights of oplf-svg-agent: "), lines[0])
 
     def test_a_try_that_goes_through_fails(self):
         tries = {

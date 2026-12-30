@@ -3,7 +3,7 @@
 # or within the hour, without a person: an alert calls
 # a Logic App, which acts as id-live-stop (made by the bootstrap, it may only read and change the container apps of this group)
 # and makes the app's ingress internal and lets it scale to 0, the worker with it. The owners of the subscription get a mail. On again only by the
-# workflow live, with the owner's approval: "start", or any deploy.
+# workflow live, started by hand: step "start" or "deploy".
 
 locals {
   # The same change as `deploy.py stop` makes. A request merges it into what is there.

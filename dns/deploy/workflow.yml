@@ -3,8 +3,8 @@ name: dns
 # Puts the domain's zone (dns/infra) on Cloudflare. First a look, which shows what would change, as the identity that can only
 # look and a Cloudflare token that can only read. Then the apply, which waits for a person's approval in the environment dns and
 # does exactly that. The clock starts the look alone each morning: red if the zone is not what main says, or if no-dangling-names
-# or the daily look of DNSSEC, CAA and HSTS is red. What the steps do stands in dns/deploy/deploy.py, because agents may not
-# change a workflow file. This is dns/deploy/workflow.yml, which the owner copies to .github/workflows/dns.yml unchanged.
+# or the daily look of DNSSEC, CAA and HSTS is red. What the steps do stands in dns/deploy/deploy.py, where the tests hold it.
+# dns/deploy/workflow.yml is this file, byte for byte.
 on:
   push:
     branches: [main]

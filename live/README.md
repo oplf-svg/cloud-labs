@@ -35,11 +35,14 @@ firewall, its tables and its roles exist before it starts.
   ([bootstrap/azure/live.tf](../bootstrap/azure/live.tf)). The identities of the night have no right on either, and the night lists
   only the container `cloud-labs`.
 - Its own identity, `id-gha-cloud-labs-live`, which trusts one subject: a job of this repo in the environment `live`, on `main`.
-  Every job there needs an approval. It may do in its own group what the apply identities may do in theirs, and nothing elsewhere.
+  No job there needs an approval (since 30 December 2026): only the merge into `main` does. It may do in its own group what
+  the apply identities may do in theirs, and nothing elsewhere.
 - [stacks.json](../stacks.json) declares it as staying, on Azure only.
 - [test_live_apart.py](../bootstrap/scripts/test_live_apart.py) fails if the night could ever see or touch it.
-- A newer push to `main` ends the older runs of `live.yml` that still wait for an approval, and an older run stops before any
-  sign-in once a newer one exists ([superseded.py](../.github/scripts/superseded.py)). So a waiting run never holds up the next.
+- A newer push to `main` ends the older runs of `live.yml` whose deploy has not begun, and an older run stops before any
+  sign-in once a newer one exists ([superseded.py](../.github/scripts/superseded.py)).
+
+A deploy that a merge started runs only while the variable `UNDO` is exactly `on`; else it is red, changes nothing, and a person can start the workflow `live` by hand, step `deploy`.
 
 ## The stop
 
@@ -50,9 +53,10 @@ Azure bills each request that reaches a container app, also with one replica, an
    `logic-live-stop`, which acts as `id-live-stop` (made by the bootstrap: it may read and change the container apps of this
    group, nothing else). It makes the API's ingress internal and
    lets the API scale to 0. The owners of the subscription get a mail. The Logic App does nothing when the alert says it is over.
-2. **By hand:** the workflow `live`, step `stop`, after the owner's approval: the same.
-3. **On again:** the workflow `live`, step `start`, or any deploy, after the owner's approval. The look names what a deploy
-   changes, path by path: `body.properties.configuration.ingress.external` means that it turns the API on again.
+2. **By hand:** the workflow `live`, step `stop`: the same. It asks for no approval. Whoever has write access to the repo can start it.
+3. **On again:** the workflow `live`, step `start`, or step `deploy`, started by hand by whoever has write access. A merge does
+   not switch it on: a deploy that a push started stops, red, when the receiver is off and `live.json` says on. The look names what a
+   deploy changes, path by path: `body.properties.configuration.ingress.external` means that it turns the API on again.
 4. **A stop that failed is not silent.** The mail of step 1 says only that the stop was started. If `logic-live-stop` runs and
    fails, for example because `id-live-stop` may no longer change the app, the app is locked, or Azure refused the change, the
    API is NOT off: `alert-live-stop-failed` (failed runs of the Logic App, more than 0 in five minutes, checked every minute)
@@ -140,7 +144,7 @@ After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look 
 ([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to
 ten minutes until that run stands in the receiver's public list, up to its end. If it does not, the two other receivers are asked.
 Red with "the new version should not stay" means that GitHub's message reached another receiver and not this one. If the deploy
-changed the receiver, put the image in `live.json` back with a pull request, and approve its deploy; if not, look at the webhook and
+changed the receiver, put the image in `live.json` back with a pull request, whose deploy starts by itself; if not, look at the webhook and
 its secret. Any other red does not show for sure that the new version is at fault, and says why. To test again, start the job `probe`
 again, not `arrived` alone. The step `start` is not followed by this test: only the next morning's look sees what is missing then.
 
@@ -153,7 +157,7 @@ switches the new one off, and the arrival test runs once more. In doubt it does 
 can switch an earlier version on and nothing else ([undo.tf](../bootstrap/azure/undo.tf)).
 
 It goes back only where that is safe. An older image knows only the tables of its own time, so the look and the deploy compare the files
-in webhook-platform that make them, at the commits of both images, and say before anybody approves "the undo can go back to the version
+in webhook-platform that make them, at the commits of both images, and say in the log, before anything changes, "the undo can go back to the version
 before it", or why not. If not, a bad release leaves the undo red and the version where it is.
 
 Azure's own record of the app still names the undone version, and any later change of the app, also of its scale, would bring that one
@@ -163,8 +167,8 @@ internet, and it stays off until that pull request is deployed. An undo that bro
 that is red and changed nothing blocks nothing. What was undone
 is read from what Azure has switched on and from what the jobs of this workflow did, so if GitHub does not answer, a deploy stops too.
 
-A deploy first waits up to five minutes for another run that has deployed and is still at work. If that one takes longer, the deploy stops, and all its
-jobs are run again. Rehearsed on the real receiver on 28 December 2026: the undo switched the version before on again by itself
+A deploy first waits up to 20 minutes for another run that has deployed and is still at work. If that one takes longer, the deploy
+stops, and all its jobs are run again. Rehearsed on the real receiver on 28 December 2026: the undo switched the version before on again by itself
 ([run](https://github.com/oplf-svg/cloud-labs/actions/runs/52372882642)), and the next deploy went on from there.
 
 A rehearsal is a pull request that does nothing but add one more name to `live.json`, with the next number and the digest that `image`
@@ -263,7 +267,7 @@ itself. This stack uses none of those. The first bill shows whether that holds.
 
 ## Steps of the owner, in this order
 
-1. **Before the merge:** in this repo, Settings → Environments → New environment `live`. Required reviewers: you. Allow
+1. **Before the merge:** in this repo, Settings → Environments → New environment `live`. No required reviewers. Allow
    administrators to bypass: off. Deployment branches: selected branches, `main` only. (Every deploy and the night check that
    it is there, and are red until it is.)
 2. Merge.
@@ -271,27 +275,27 @@ itself. This stack uses none of those. The first bill shows whether that holds.
    `test_workflows.py` holds both to the same rules and fails if they differ.
 4. Run the Azure bootstrap with `run.sh` as before, and `load_secrets.py` on the Mac. New: the group, the identity of the live feed,
    `id-live-stop`, the budget, the container, and Microsoft.KeyVault and Microsoft.Logic among what pipelines may turn on.
-5. Actions → live → Run workflow → `deploy`. Read the look; approve. This makes the vault and the database.
+5. Actions → live → Run workflow → `deploy`. This makes the vault and the database.
 6. The secret for GitHub, on the Mac: `openssl rand -hex 32`, kept only in the clipboard. In the portal, the vault `kv-live-…` →
    Access control → give yourself "Key Vault Secrets Officer" → Secrets → `feeds-json` → New version, value
    `{"feeds":[{"name":"github-cloud-labs","shop":"github","scheme":"github","secrets":["<the secret>"]}]}`. Then take the role away
    again. A deploy never writes over it.
 7. Once webhook-platform's image for the feed is merged and signed, a pull request here names it in live.json, with `on` still
-   `false`. Merge, look, approve: this makes the app switched off, the jobs and the stop, and sets the database's firewall to its
+   `false`. Merge: the deploy starts by itself and makes the app switched off, the jobs and the stop, and sets the database's firewall to its
    one rule. If Azure says that an app may not read the vault yet, run the deploy again in ten minutes: new
    rights take a while.
 8. In the portal: `job-live-roles` → Run now (the roles and the database); when it has succeeded, `job-live-migrate` → Run now
-   (the tables); then `job-live-roles` once more (the app's rights on the tables). Then a pull request with `on` `true`; merge,
-   look, approve: the app starts. After an image that brings a new table: `job-live-migrate`, then `job-live-roles`.
+   (the tables); then `job-live-roles` once more (the app's rights on the tables). Then a pull request with `on` `true`; merge
+   it, and run the workflow by hand, step `deploy`: the app starts. After an image that brings a new table: `job-live-migrate`, then `job-live-roles`.
    `job-live-roles` also makes the role `id-live-look` and gives it its columns, for `job-live-once`, which then counts every
    morning by itself. Where the live feed was there before that job (December 2026): after the apply that makes it,
    `job-live-roles` → Run now once; then `job-live-once` → Run now, and its log in Azure shows the three numbers.
    The job `job-live-lost` came later (December 2026), with an image that has the program `lost`: after the apply that makes it,
    `job-live-roles` → Run now once (it gives `id-live-look` two more columns); then `job-live-lost` → Run now, and its log shows
    the line `lost:`. Before that the job fails, and the next look is red. No migration is needed.
-9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge and approve. Open `/live.json`
-   a few times. Within minutes the API is off the internet and the mail is there. Then a pull request back to 50000; merge and
-   approve, which also puts it back.
+9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge it. Open `/live.json`
+   a few times. Within minutes the API is off the internet and the mail is there. Then a pull request back to 50000; merge it,
+   and run the workflow by hand, step `deploy`, which also puts it back.
 10. In GitHub, this repo → Settings → Webhooks → Add webhook: `https://<the address that the deploy printed>/hooks/github-cloud-labs`,
     `application/json`, the same secret, "Let me select individual events" → only "Workflow runs", SSL verification on. Then empty
     the clipboard: `pbcopy < /dev/null`.

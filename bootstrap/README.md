@@ -131,21 +131,21 @@ role, `gha-cloud-labs-dns` ([aws/dns.tf](aws/dns.tf)), trusts only a job of clou
 whose subject stands in [dns.json](dns.json). It may read and write that state and release its lock, and nothing else of AWS:
 Cloudflare's token, a secret of `dns`, does the rest. cloud-labs' plan role may read that state, for the look before each
 apply. The bucket's policy keeps the role to its state, the plan role to reading it, and the night and the apply out of it.
-It is not on Azure or Google Cloud. `github_checks.py` holds the environment `dns` to the same rules as the live feed's: a person
-approves every job, and only `main`.
+It is not on Azure or Google Cloud. `github_checks.py` holds the environment `dns` to these rules: a person approves every job,
+and only `main`.
 
 ### The undo's identity
 
 `gha-cloud-labs-undo` ([aws/undo.tf](aws/undo.tf)) takes a bad release of the AWS receiver back without a person
 ([undo.py](../live-aws/deploy/undo.py)). It trusts only a job of cloud-labs in the environment `undo`, on `main`
 ([undo.json](undo.json)). It may read the pointer of the one function and move it, and nothing else, so it can choose among what
-approved deploys left there and bring nothing new. That is why `undo` has no reviewer, and `github_checks.py` is red if it has
+earlier deploys left there and bring nothing new. That is why `undo` has no reviewer, and `github_checks.py` is red if it has
 one. It works only while the owner has the variable `UNDO` on `on`.
 
 Azure has one of its own, `id-gha-cloud-labs-undo` ([azure/undo.tf](azure/undo.tf), [undo.py](../live/deploy/undo.py)), for the same
 environment and the same subject. It may read the app of the receiver and its versions and switch an earlier one on. It cannot switch
 one off, change the traffic, the app or a secret, or delete anything: tried on 28 December 2026, Azure refused all five. Azure
-has no condition for which version, so whoever got hold of it could also bring back an older approved one: that is the script's part.
+has no condition for which version, so whoever got hold of it could also bring back an older one: that is the script's part.
 
 ### The repair's identity
 
@@ -176,8 +176,9 @@ tag `stack`. A budget of 8 USD a month mails through that topic.
 
 The environments `plan`, `production` and `nightly-destroy` must exist in all five repos first, and `cost` in
 `cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. The
-live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, with a required
-reviewer, and so must the arena's (`arena`). So must `watch`, `import` and `repair`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
+live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, and so must the
+arena's (`arena`). `live-gcp`, `dns` and `arena` have a required reviewer. `live` and `live-aws` have none since 30 December 2026:
+their deploys start by themselves after a merge, and `github_checks.py` is red if they have one. So must `watch`, `import` and `repair`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
 the clock or an issue starts their jobs, and `undo` and `think`, with none either (above). Once one of them is named in a file here, every check of the rules, and so every deploy and every stop and start of a receiver, stops until it exists. If
 a workflow names an environment that does not exist, GitHub creates it with no rules at all, from any branch. Every repo
 also needs the subject template from above, `main` must need the check `ci` from everyone, and the repos must be public:
@@ -329,13 +330,16 @@ prints neither the token nor the App's key.
 
 | The App may | It may not |
 |---|---|
-| Push branches and open pull requests | Change workflow files, settings, rules, environments or secrets |
+| Push branches and open pull requests | Change settings, rules, environments or secrets |
 | Read checks and runs | Approve a deployment |
 | Merge what has been approved | Approve its own pull request |
+| Change workflow files, since 30 December 2026 | |
 
-`main` needs one approval from someone other than whoever pushed last, and a new push cancels earlier approvals. So a
-change to a workflow file has to be pushed by a person, and everything the App proposes has to be approved from another
-account. Suspending the App stops everything that is written as the App.
+The token that as_agent.py gets does not carry the right to change workflow files: it asks for the others by name. A separate
+tool on the Mac, which is not in this repo, asks for that right for one push, after fixed checks.
+
+`main` needs one approval from someone other than whoever pushed last, and a new push cancels earlier approvals. So
+everything the App proposes, a change to a workflow file too, has to be approved from another account. Suspending the App stops everything that is written as the App.
 
 This limits an agent only where it runs without a person's sign-in: no `gh` login, no GitHub credential in another program,
 and no signed-in browser that it can drive. Since 28 December 2026 that is no longer so for one agent: on the owner's
@@ -343,14 +347,16 @@ instruction it approves merges and deploys in the owner's browser, from the owne
 table is a limit of the App and not of the agent.
 
 [drill_identity.py](scripts/drill_identity.py) tries it, on the Mac, with the App's key:
-- It asks GitHub for the App's own rights, which must be exactly those that as_agent.py asks for.
+- It asks GitHub for the App's own rights, which must be exactly those that as_agent.py asks for and the right to change
+  workflow files, which as_agent.py never asks for.
 - With the agents' token, it first reads main, which is allowed, so that a refusal later is not only a broken token.
 - It then tries to read main's protection, to list the repo's secrets and those of `production`, and to write a workflow
   file on a branch of its own. Each try counts only if GitHub answers 403 and says that the App has no right to it (a 404
   can also mean that nothing is there). The branch is deleted again.
 
 The App's key is only in the Mac's Keychain, so no job on GitHub's machines can run the drill.
-On 5 December 2026 (22:17 UTC) in `cloud-labs`, the App had those rights and no more, and GitHub refused all four tries.
+On 5 December 2026 (22:17 UTC) in `cloud-labs`, the App had the rights that as_agent.py asks for and no more, and GitHub
+refused all four tries. It has not been run since the App got the right to change workflow files.
 Not tried yet: approving its own pull request, and merging one that nobody approved. That needs a pull request that is
 green and harmless if merged.
 
@@ -366,7 +372,8 @@ green and harmless if merged.
 - Whoever may search on Google Cloud sees the configuration of everything in the project. That is `destroy` of
   `cloud-labs`.
 - Everything rests on `main`. If its protection were lost, whoever may push to it could become `plan`, `destroy` and the
-  identity that reads costs, but not `apply`, which still asks a person. The night run notices it.
+  identity that reads costs, and could deploy the receivers on Azure and AWS, which ask nobody. Not `apply`, which still asks a
+  person. The night run notices it.
 - `plan` sees what a service returns as configuration: environment variables, Cognito client secrets, alarm recipients,
   and on Google Cloud the project's access list, which holds sign-in names. What is on `main` can print it, and job logs
   are public. Keep secrets in a secret store.

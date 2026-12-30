@@ -1,7 +1,7 @@
 name: import
 
-# Agents may not change a workflow file. This is .github/proposed/import.yml, which the owner copies to .github/workflows/import.yml
-# unchanged; bootstrap/scripts/test_workflows.py holds both to the same rules and checks that they are the same.
+# .github/proposed/import.yml and .github/workflows/import.yml are this same file, byte for byte: bootstrap/scripts/test_workflows.py
+# holds both to the same rules and checks that they are the same.
 #
 # Once a week the evidence on file is fetched again from GitHub's public answers, and offered to main as a pull request of the
 # App oplf-svg-import. Nothing reaches main, or the site, before the owner approves it, and ci runs on it as on any pull request.

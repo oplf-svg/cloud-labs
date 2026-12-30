@@ -17,15 +17,18 @@ from unittest import mock
 import deploy
 
 
-# The real sender, for the tests of it alone.
+# The real sender, and the real wait, for the tests of them alone.
 REAL_POST = deploy.post
+REAL_WAIT = deploy.after_the_other_runs
 
 
 def setUpModule():
-    """No test sends anything to a real receiver: one that forgets to pretend one is stopped here."""
-    patcher = mock.patch.object(deploy, "post", side_effect=AssertionError("a test reached the real sender"))
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
+    """No test sends anything to a real receiver: one that forgets to pretend one is stopped here. And no other run is at work
+    but where a test says so (OtherRuns)."""
+    for patcher in (mock.patch.object(deploy, "post", side_effect=AssertionError("a test reached the real sender")),
+                    mock.patch.object(deploy, "after_the_other_runs", lambda env, fetch, sleep: None)):
+        patcher.start()
+        unittest.addModuleCleanup(patcher.stop)
 
 
 # Where a runner keeps a job's files. Each job's folder in it is removed at its end.
@@ -621,6 +624,16 @@ class Apply(unittest.TestCase):
                 with self.assertRaisesRegex(deploy.Stop, "What main says was undone"):
                     deploy.prepare("t", ENV, None, None, ON, lock)
 
+    def test_every_look_and_deploy_of_a_push_asks_whether_it_was_switched_off(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0)
+        terraform = mock.Mock()
+        terraform.return_value.plan.return_value = plan()
+        with mock.patch.object(deploy, "sign_in_to_aws", lambda *a: ({}, found_or_none(world))), mock.patch.object(deploy, "package", lambda *a: None), \
+                mock.patch.object(deploy, "Terraform", terraform), redirect_stdout(io.StringIO()):
+            for lock in (True, False):
+                with self.assertRaisesRegex(deploy.Stop, "the receiver is switched off"):
+                    deploy.prepare("t", ENV | {"GITHUB_EVENT_NAME": "push"}, None, None, ON, lock)
+
     def test_the_look_says_that_a_rehearsal_is_what_gets_approved(self):
         terraform = mock.Mock()
         one = ON | {"image": {"digest": DIGEST, "commit": COMMIT}, "rehearsal": {"number": 1, "digest": DIGEST}}
@@ -681,7 +694,7 @@ class Apply(unittest.TestCase):
                 world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=standing, calls={300: 0, 86400: calls})
                 aws = found_or_none(world)
                 terraform = mock.Mock()
-                terraform.apply.return_value = URL
+                terraform.apply.side_effect = lambda: setattr(world, "concurrency", 5) or URL  # As the real apply leaves it.
                 out = io.StringIO()
                 with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
                         mock.patch.object(deploy, "read_settings", lambda: ON), mock.patch.object(deploy, "check_image", lambda *a: None), \
@@ -1472,6 +1485,50 @@ class Morning(unittest.TestCase):
             self.assertIn("Stopped. The pointer does not stand on the newest files", out)
 
 
+class SwitchedOff(unittest.TestCase):
+    def test_a_push_never_switches_on_what_is_off(self):
+        # Nobody approves a deploy, so the automatic stop must not be undone by the next merge.
+        push, on = {"GITHUB_EVENT_NAME": "push"}, {"on": True}
+        with self.assertRaisesRegex(deploy.Stop, "^What is live is not what main says: the receiver is switched off"):
+            deploy.switched_off_stays_off(push, on, 0)
+        # A receiver that is on or not there yet, one that main says is off, and a run that a person started, go on.
+        for env, settings, state in ((push, on, 5), (push, on, None), (push, {"on": False}, 0), ({"GITHUB_EVENT_NAME": "workflow_dispatch"}, on, 0)):
+            deploy.switched_off_stays_off(env, settings, state)
+
+
+class OtherRuns(unittest.TestCase):
+    def wait(self, *answers):
+        """answers: the jobs of run 50, one list for each time it is asked."""
+        left, slept = list(answers), []
+
+        def fetch(path):
+            if "/actions/workflows/live-aws.yml/runs?" in path:
+                return {"workflow_runs": [{"id": 50, "event": "push"}, {"id": 7, "event": "push"}] if "status=in_progress" in path else []}
+            self.assertIn("/actions/runs/50/jobs", path)
+            return {"jobs": left.pop(0) if left else []}
+        REAL_WAIT(ENV, fetch, slept.append)
+        return slept
+
+    def test_a_deploy_waits_while_another_run_is_at_work(self):
+        busy = [{"name": "deploy", "status": "completed", "conclusion": "success"}, {"name": "undo", "status": "in_progress", "conclusion": None}]
+        self.assertEqual(self.wait([]), [])
+        self.assertEqual(self.wait(busy, busy), [30, 30])
+        # Twenty minutes, and then it gives up.
+        with self.assertRaisesRegex(deploy.Stop, "Another run of this workflow is still at work"):
+            self.wait(*[busy] * 100)
+        self.assertEqual((deploy.OTHER_TRIES - 1) * deploy.OTHER_PAUSE, 1200)
+        with self.assertRaisesRegex(deploy.Stop, "GitHub did not say"):
+            REAL_WAIT(ENV, lambda path: None, self.fail)
+
+    def test_it_waits_before_there_is_a_token(self):
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "after_the_other_runs", mock.Mock(side_effect=deploy.Stop("Another run is at work."))):
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64}, send=self.fail, fetch=lambda path: [{"sha": "c" * 40}], sleep=self.fail)
+        self.assertEqual(code, 1)
+        self.assertIn("Another run is at work.", out.getvalue())
+
+
 class OneCloud(unittest.TestCase):
     """The owner's rule: no process goes from one cloud to another. This stack is AWS's alone."""
 
@@ -1513,6 +1570,99 @@ class OneCloud(unittest.TestCase):
                 text = text.replace(deploy.OTHER_CLOUD.pattern, "")
             with self.subTest(path=str(path.relative_to(deploy.LIVE.parent))):
                 self.assertIsNone(deploy.OTHER_CLOUD.search(text))
+
+
+class NoUndoNoDeploy(unittest.TestCase):
+    def apply(self, **env):
+        with tempfile.NamedTemporaryFile("r+") as output, redirect_stdout(io.StringIO()) as out, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+            code = deploy.main(["apply"], env=ENV | {"GITHUB_OUTPUT": output.name, "GITHUB_RUN_ATTEMPT": "1"} | env, send=self.fail, fetch=lambda path: None)
+            return code, output.read(), out.getvalue()
+
+    def test_a_push_deploys_nothing_while_the_undo_is_not_exactly_on(self):
+        for value in (None, "", "off", "On", "ON", " on", "on "):
+            with self.subTest(value=value):
+                code, said, out = self.apply(GITHUB_EVENT_NAME="push", **({} if value is None else {"UNDO": value}))
+                # Red, nothing sent anywhere, and no word that it began, so no job undo follows.
+                self.assertEqual((code, said), (1, ""))
+                self.assertIn("Stopped. What is live is not what main says: nothing was deployed, because the variable UNDO is not exactly on", out)
+                self.assertIn(f"the workflow live-aws, step deploy", out)
+
+    def test_with_the_undo_on_or_started_by_hand_it_goes_on(self):
+        for env in ({"GITHUB_EVENT_NAME": "push", "UNDO": "on"}, {"GITHUB_EVENT_NAME": "workflow_dispatch", "UNDO": "off"}, {"GITHUB_EVENT_NAME": "workflow_dispatch"}):
+            with self.subTest(env=env):
+                code, said, out = self.apply(**env)
+                # As far as the next thing that it asks: nobody has looked at this here.
+                self.assertEqual((code, said), (1, "began=1\n"))
+                self.assertIn("Nobody has looked", out)
+
+
+class AStopDuringADeploy(unittest.TestCase):
+    """live-aws.json says on. A stop sets the concurrency to 0 at one of four moments of a deploy, whose apply does not touch it."""
+
+    def deploy(self, when, event="push", off_at_first=False):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live-aws"], concurrency=0 if off_at_first else 5)
+        aws = found_or_none(world)
+
+        def stop(moment):
+            if when == moment:
+                world.concurrency = 0
+
+        def apply():
+            stop("during")
+            if off_at_first:
+                world.concurrency = 5  # Only then does the plan set it.
+            return URL
+
+        terraform = mock.Mock()
+        terraform.apply.side_effect = apply
+        real = deploy.not_stopped_since
+
+        def checked(env, settings, aws, was):
+            stop("between")
+            return real(env, settings, aws, was)
+
+        def prepare(*arguments, **options):
+            return aws, terraform, plan(), "a" * 64
+
+        def standing(aws):
+            found = original(aws)
+            if when == "before" and not looked:
+                looked.append(True)
+                world.concurrency = found = 0
+            return found
+
+        looked, original = [], deploy.standing
+        out = io.StringIO()
+        with redirect_stdout(out), tempfile.NamedTemporaryFile("r+") as output, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "read_settings", lambda: ON), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "sign_in_with_github", lambda *a: "token"), mock.patch.object(deploy, "prepare", prepare), \
+                mock.patch.object(deploy, "not_stopped_since", checked), mock.patch.object(deploy, "standing", standing), \
+                mock.patch.object(deploy, "quiet_enough", lambda *a: None), mock.patch.object(deploy, "settle", lambda *a: stop("after")), \
+                mock.patch.object(deploy, "rearm", lambda aws: None):
+            env = ENV | {"FINGERPRINT": "a" * 64, "GITHUB_OUTPUT": output.name, "GITHUB_EVENT_NAME": event, "UNDO": "on"}
+            code = deploy.main(["apply"], env=env, fetch=lambda path: [{"sha": "c" * 40}], deliver=Receiver(), sleep=lambda _: None)
+        return code, terraform.apply.called, world.concurrency, out.getvalue()
+
+    def test_with_no_stop_it_is_on_and_green(self):
+        self.assertEqual(self.deploy(None)[:3], (0, True, 5))
+
+    def test_a_stop_before_the_apply_and_nothing_is_changed(self):
+        for when, event in (("before", "push"), ("between", "push"), ("between", "workflow_dispatch")):
+            with self.subTest(when=when, event=event), mock.patch.object(deploy, "after_the_other_runs", lambda *a: None):
+                code, applied, state, out = self.deploy(when, event)
+                self.assertEqual((code, applied, state), (1, False, 0), out)
+                self.assertIn("switched off before this deploy changed anything", out)
+
+    def test_a_stop_during_or_after_the_apply_stays_and_is_red(self):
+        for when in ("during", "after"):
+            for event in ("push", "workflow_dispatch"):
+                with self.subTest(when=when, event=event):
+                    code, applied, state, out = self.deploy(when, event)
+                    self.assertEqual((code, applied, state), (1, True, 0), out)
+                    self.assertIn("switched off while this deploy was at work", out)
+
+    def test_a_run_by_hand_still_switches_on_what_was_off(self):
+        self.assertEqual(self.deploy(None, "workflow_dispatch", off_at_first=True)[:3], (0, True, 5))
 
 
 if __name__ == "__main__":

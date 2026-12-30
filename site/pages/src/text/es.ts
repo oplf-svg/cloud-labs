@@ -92,7 +92,7 @@ export const es: SiteWords = {
     lines: {
       backend: "Hace lo correcto una sola vez, aunque se lo pidan dos.",
       frontend: "El mismo registrador en React y en Angular, con las mismas pruebas.",
-      cloud: "Sin claves guardadas, sea cual sea la nube, y nada se despliega sin aprobación.",
+      cloud: "Sin claves guardadas, sea cual sea la nube, y ningún cambio en main sin aprobación.",
       data: "Cada total se puede seguir hasta su origen.",
       ai: "Responde con datos verificados, o dice que no sabe.",
       security: "Parte de lo que la identidad de solo lectura no debe poder hacer se comprueba en público.",
@@ -360,7 +360,7 @@ export const es: SiteWords = {
     person: {
       title: "Lo que todavía necesita a una persona",
       list: [
-        "Cada fusión y cada despliegue nuevo necesitan una aprobación. Desde el 28 de diciembre de 2026 un agente puede darla desde mi cuenta, por indicación mía. La marcha atrás es el único paso que retrocede sin ella.",
+        "Cada fusión necesita una aprobación, y también un despliegue nuevo del sitio o del receptor de Google. Desde el 28 de diciembre de 2026 un agente puede darla desde mi cuenta, por indicación mía. Desde el 30 de diciembre de 2026 los receptores con marcha atrás se despliegan tras una fusión sin una segunda aprobación, mientras la marcha atrás está activada. La marcha atrás retrocede sin ella.",
         "Nada aquí escribe un arreglo por sí solo cuando algo se rompe.",
         "Cada actualización de paquetes espera una aprobación, del sitio y de los receptores, imágenes base incluidas.",
         "Cuando el propietario no está, el vigilante solo puede recordar. Lo que encontró espera, salvo un evento perdido que el software pueda volver a pedir.",

@@ -1,6 +1,6 @@
 # The live feed (live/ in cloud-labs) is the one stack that stays through the night. So it lies in a resource group of its own,
 # its state in a container of its own, and it has an identity of its own, which only a job of cloud-labs in the environment live
-# on main can use, after a person has approved it. The identities of the night have no right to any of it. No lock on the group:
+# on main can use, with no approval since 30 December 2026. The identities of the night have no right to any of it. No lock on the group:
 # a lock that forbids deleting would also stop Azure's own work inside it. That identity cannot delete the group, and the deploy
 # refuses any plan that deletes or replaces anything.
 

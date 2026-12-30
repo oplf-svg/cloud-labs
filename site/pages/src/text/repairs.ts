@@ -28,6 +28,6 @@ export function cellsOf(row: (typeof ROWS_SHOWN)[number], entries: Counted[] = R
   return { seen, alone: seen.filter(({ by }) => by === "alone"), not: seen.filter(({ by }) => by === "not"), open: seen.filter(({ by }) => by === "open") };
 }
 
-/** The receivers with an undo: each cloud's workflow, which is also the name of the environment where a person approves its deploy. */
+/** The receivers with an undo: each cloud's workflow, which is also the name of the environment of its deploy. */
 export const UNDOS = { aws: "live-aws", azure: "live" } as const;
 export const nameOf = (cloud: keyof typeof UNDOS) => CLOUDS.find(({ id }) => id === cloud)!.name;

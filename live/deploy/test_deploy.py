@@ -917,7 +917,7 @@ class Apply(unittest.TestCase):
                 mock.patch.object(deploy, "fit_firewall", lambda azure, sleep: fitted.append(True)), \
                 mock.patch.object(deploy.Azure, "standing", lambda self: {"ca-live": (receiver is not None, 1)}), \
                 mock.patch.object(deploy, "newest_answers", lambda azure, sleep: self.waited.append(receiver)), \
-                mock.patch.object(deploy, "read_settings", lambda: {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}} | ({"rehearsal": rehearsal} if rehearsal else {})), \
+                mock.patch.object(deploy, "read_settings", lambda: {"on": receiver is not None, "image": {"digest": DIGEST, "commit": COMMIT}} | ({"rehearsal": rehearsal} if rehearsal else {})), \
                 mock.patch.object(deploy, "say_way_back", lambda *a: back and rehearsal is not None), \
                 mock.patch.object(deploy.Azure, "address", lambda self: receiver):
             code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name}, send=send or world.send, fetch=lambda path: {"workflow_runs": []} if "/live.yml/runs?" in path else [{"sha": "c" * 40}], sleep=lambda s: None)
@@ -1036,6 +1036,135 @@ class Words(unittest.TestCase):
         said = deploy.harmless("Error: creating Server (Subscription: \"11111111-2222-3333-4444-555555555555\"): StatusCode=409 ResourceGroupNotFound")
         self.assertNotIn(SUBSCRIPTION, "\n".join(said))
         self.assertIn("HTTP 409", "\n".join(said))
+
+
+class NoUndoNoDeploy(unittest.TestCase):
+    def apply(self, **env):
+        with tempfile.NamedTemporaryFile("r+") as output, redirect_stdout(io.StringIO()) as out, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+            code = deploy.main(["apply"], env=ENV | {"GITHUB_OUTPUT": output.name, "GITHUB_RUN_ATTEMPT": "1"} | env, send=self.fail, fetch=lambda path: None)
+            return code, output.read(), out.getvalue()
+
+    def test_a_push_deploys_nothing_while_the_undo_is_not_exactly_on(self):
+        for value in (None, "", "off", "On", "ON", " on", "on "):
+            with self.subTest(value=value):
+                code, said, out = self.apply(GITHUB_EVENT_NAME="push", **({} if value is None else {"UNDO": value}))
+                # Red, nothing sent anywhere, and no word that it began, so no job undo follows.
+                self.assertEqual((code, said), (1, ""))
+                self.assertIn("Stopped. What is live is not what main says: nothing was deployed, because the variable UNDO is not exactly on", out)
+                self.assertIn(f"the workflow live, step deploy", out)
+
+    def test_with_the_undo_on_or_started_by_hand_it_goes_on(self):
+        for env in ({"GITHUB_EVENT_NAME": "push", "UNDO": "on"}, {"GITHUB_EVENT_NAME": "workflow_dispatch", "UNDO": "off"}, {"GITHUB_EVENT_NAME": "workflow_dispatch"}):
+            with self.subTest(env=env):
+                code, said, out = self.apply(**env)
+                # As far as the next thing that it asks: nobody has looked at this here.
+                self.assertEqual((code, said), (1, "began=1\n"))
+                self.assertIn("Nobody has looked", out)
+
+
+class AStopDuringADeploy(unittest.TestCase):
+    """live.json says on. A stop, by hand or automatic, comes at one of four moments of a deploy; the world is Azure's."""
+
+    def deploy(self, when, event="push", fails=False, off_at_first=False, stop_fails=False):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
+        for version in world.versions:
+            version["properties"]["template"] = {"scale": {"minReplicas": 1}}
+        app = world.apps["ca-live"]
+
+        def version(replicas):
+            number = len(world.versions) + 1
+            world.versions.append({"name": f"ca-live--000000{number}", "properties": {"active": True, "createdTime": f"2026-12-28T0{number}:30:00+00:00",
+                                                                                   "template": {"scale": {"minReplicas": replicas}}}})
+
+        def stop():
+            app.update(external=False, min=0)
+            version(0)
+
+        def apply():
+            if when == "during":
+                stop()
+            # What Terraform declares wins over what was there: on, in a new version.
+            app.update(external=True, min=1)
+            version(1)
+            if fails:
+                raise deploy.Stop("Terraform apply failed.")
+
+        def fit(azure, sleep):
+            if when == "after" and app["min"]:
+                stop()
+
+        if off_at_first:
+            stop()
+        terraform = mock.Mock()
+        terraform.apply.side_effect = apply
+
+        def prepare(*arguments, **options):
+            azure = deploy.Azure("token", ENV, world.send)
+            return azure, terraform, plan(), "f" * 64
+
+        def register(azure, sleep):
+            if when == "between":
+                stop()
+
+        read = deploy.before_the_apply_is_read
+
+        def seen(azure):
+            if when == "before":
+                stop()
+            return read(azure)
+
+        def switch(azure, wanted, sleep, tries=40):
+            if stop_fails:
+                raise deploy.Stop("Azure has not done it yet.")
+            return real(azure, wanted, sleep, tries)
+
+        real = deploy.switch
+        out = io.StringIO()
+        with redirect_stdout(out), tempfile.NamedTemporaryFile("r+") as output, mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "prepare", prepare), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "register", register), mock.patch.object(deploy, "fit_firewall", fit), \
+                mock.patch.object(deploy, "before_the_apply_is_read", seen), mock.patch.object(deploy, "switch", switch), \
+                mock.patch.object(deploy, "newest_answers", lambda azure, sleep: None), mock.patch.object(deploy, "ask_as_stranger", lambda *a: None), \
+                mock.patch.object(deploy.Azure, "address", lambda self: None), mock.patch.object(deploy, "say_way_back", lambda *a: False), \
+                mock.patch.object(deploy, "read_settings", lambda: {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}}):
+            env = ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name, "GITHUB_EVENT_NAME": event, "UNDO": "on"}
+            code = deploy.main(["apply"], env=env, send=world.send, fetch=lambda path: {"workflow_runs": []} if "/live.yml/runs?" in path else [{"sha": "c" * 40}], sleep=lambda s: None)
+        return code, terraform.apply.called, (app["external"], app["min"]), out.getvalue()
+
+    def test_with_no_stop_it_is_on_and_green(self):
+        self.assertEqual(self.deploy(None)[:3], (0, True, (True, 1)))
+
+    def test_a_stop_before_the_apply_and_nothing_is_changed(self):
+        for when in ("before", "between"):
+            for event in ("push", "workflow_dispatch"):
+                if when == "before" and event == "workflow_dispatch":
+                    continue  # What a person starts may switch on what was off when it looked.
+                with self.subTest(when=when, event=event):
+                    code, applied, state, out = self.deploy(when, event)
+                    self.assertEqual((code, applied, state), (1, False, (False, 0)), out)
+                    self.assertIn("switched off before this deploy changed anything", out)
+
+    def test_a_stop_during_or_after_the_apply_leaves_it_off_and_red(self):
+        for when in ("during", "after"):
+            for event, fails in (("push", False), ("workflow_dispatch", False), ("push", True)):
+                if when == "after" and fails:
+                    continue  # fit() stands for the moment after a whole apply.
+                with self.subTest(when=when, event=event, fails=fails):
+                    code, applied, state, out = self.deploy(when, event, fails)
+                    if when == "after":
+                        # Nothing switches it on after the last look, so the stop holds by itself.
+                        self.assertEqual(state, (False, 0), out)
+                        continue
+                    self.assertEqual((code, applied, state), (1, True, (False, 0)), out)
+                    self.assertIn("switched off while this deploy was at work. It is off now", out)
+
+    def test_it_says_so_when_it_cannot_put_it_off_again(self):
+        code, _, _, out = self.deploy("during", stop_fails=True)
+        self.assertEqual(code, 1)
+        self.assertIn("could NOT be switched off again", out)
+
+    def test_a_run_by_hand_still_switches_on_what_was_off(self):
+        self.assertEqual(self.deploy(None, "workflow_dispatch", off_at_first=True)[:3], (0, True, (True, 1)))
 
 
 if __name__ == "__main__":

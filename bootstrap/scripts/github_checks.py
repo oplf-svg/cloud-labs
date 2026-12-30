@@ -22,14 +22,17 @@ OWNER = "oplf-svg"
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
 SUBJECTS = json.loads((BOOTSTRAP / "subjects.json").read_text())
 COST = json.loads((BOOTSTRAP / "cost.json").read_text())
-# The live feed's identities, one per cloud, each in a file of its own: an environment of its own, in which a person approves
-# every job.
+# The live feed's identities, one per cloud, each in a file of its own: an environment of its own, into which only main gets. A
+# person approves every job in it, but in those that UNREVIEWED names.
 # The domain's identity (dns.json) and the arena's (arena.json) are held to the same rules.
 LIVE_FILES = ("live.json", "live-aws.json", "live-gcp.json", "dns.json", "arena.json")
 LIVE = {}
 for _file in LIVE_FILES:
     for _repo, _names in json.loads((BOOTSTRAP / _file).read_text()).items():
         LIVE.setdefault(_repo, {}).update(_names)
+# Since 30 December 2026 the owner lets these deploy by themselves after a merge, with the undo behind them: they must have no
+# reviewer. Google's has one still, because it has no undo.
+UNREVIEWED = {"cloud-labs": ("live", "live-aws")}
 # The one that may take a release back (undo.json): nobody approves its jobs, because its right reaches no further than that.
 UNDO = json.loads((BOOTSTRAP / "undo.json").read_text())
 # The one that may ask a model for a fix (repair.json): nobody approves its jobs either, because it can change nothing.
@@ -158,7 +161,7 @@ def check_environments(repo, fetch):
     problems += subject_problems(repo, f"repo:{OWNER}@{info['owner']['id']}/{repo}@{info['id']}", fetch)
     problems += main_problems(repo, fetch)
     listing = fetch(f"/repos/{OWNER}/{repo}/environments") or {}
-    extra = [*((name, False) for name in COST.get(repo, {})), *((name, True) for name in LIVE.get(repo, {})), *((name, False) for name in UNDO.get(repo, {})), *((name, False) for name in THINK.get(repo, {})), *((name, False) for name in APP_KEYS.get(repo, ()))]
+    extra = [*((name, False) for name in COST.get(repo, {})), *((name, name not in UNREVIEWED.get(repo, ())) for name in LIVE.get(repo, {})), *((name, False) for name in UNDO.get(repo, {})), *((name, False) for name in THINK.get(repo, {})), *((name, False) for name in APP_KEYS.get(repo, ()))]
     for name, reviewer_wanted in [*ENVIRONMENTS.values(), *extra]:
         problems += environment_problems(repo, name, listing, fetch, reviewer_wanted)
     return problems

@@ -13,7 +13,7 @@ the tests say so.
 | Part | What | Size |
 |---|---|---|
 | `live-receiver` | webhook-platform's function: `POST /hooks/github-cloud-labs`, `GET /live.json`. .NET 10, arm64 | 256 MB, 10 s, at most 5 at once while on, 0 while off |
-| alias `live` | The pointer: which published version of the function answers. Each approved deploy that changes the function publishes a version and moves the pointer to it. AWS keeps every version, its settings too, so no secret may stand in them | on one version, for every call |
+| alias `live` | The pointer: which published version of the function answers. Each deploy that changes the function publishes a version and moves the pointer to it. AWS keeps every version, its settings too, so no secret may stand in them | on one version, for every call |
 | its function URL | The address of the pointer on the internet, HTTPS only, no sign-in of AWS's: GitHub's signature is the wall. No CORS of the URL's own: the function answers only the AWS site's origin | |
 | `live` | DynamoDB table: key `pk`, index `newest` (`shown_pk`, `shown_sk`), projection ALL. Nothing expires: a forgotten delivery could be sent again as new. Deletion protection on | 10 read and 10 write units, the index 5 and 5 |
 | `/aws/lambda/live-receiver` | The function's logs, JSON, kept 7 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
@@ -54,7 +54,8 @@ as nobody uses it, delete it in the Lambda console (live-receiver → Aliases �
 ## Apart from the night
 
 - Its own role, `gha-cloud-labs-live-aws`, which trusts one subject: a job of this repo in the environment `live-aws`, on
-  `main`. Every job there needs an approval. It may manage the resources above, by name, and nothing else
+  `main`. No job there needs an approval (since 30 December 2026): only the merge into `main` does. It may manage the
+  resources above, by name, and nothing else
   ([bootstrap/aws/live.tf](../bootstrap/aws/live.tf)). It makes and changes no role and no right: the receiver's three roles
   and what they may do are the bootstrap's, where the owner reads them in the plan. It may only hand each to its service.
 - AWS gives the night's role delete rights in the whole account. So a deny, `live-aws-apart`, on all 15 roles of the three tiers
@@ -77,6 +78,8 @@ as nobody uses it, delete it in the Lambda console (live-receiver → Aliases �
 - [stacks.json](../stacks.json) declares it as staying, on AWS only.
 - [test_live_apart.py](../bootstrap/scripts/test_live_apart.py) fails if the night could ever touch it.
 
+A deploy that a merge started runs only while the variable `UNDO` is exactly `on`; else it is red, changes nothing, and a person can start the workflow `live-aws` by hand, step `deploy`.
+
 ## The stop
 
 1. **Automatic, within minutes.** More than `stop_after_requests_in_5_minutes` calls of the function in five minutes, or more
@@ -84,8 +87,9 @@ as nobody uses it, delete it in the Lambda console (live-receiver → Aliases �
    function's concurrency to 0: the URL answers 429. The alarm mails through the topic
    `live-aws-mail`. If EventBridge cannot start the runbook, or the runbook fails, two more mails say so
    (`live-stop-not-started`, `live-stop-failed`): then it is not off, and the step `stop` below takes it off.
-2. **By hand:** the workflow `live-aws`, step `stop`, after the owner's approval: the same.
-3. **On again:** the workflow `live-aws`, step `start`, or any deploy with `on` true, after the owner's approval. `start` does
+2. **By hand:** the workflow `live-aws`, step `stop`: the same. It asks for no approval. Whoever has write access to the repo can start it.
+3. **On again:** the workflow `live-aws`, step `start`, or step `deploy` with `on` true, started by hand by whoever has write
+   access. A merge does not switch it on: a deploy that a push started stops, red, when the receiver is off and `on` is true. `start` does
    nothing while live-aws.json says `on` false, nor while the last five minutes or the last day still hold more calls than
    the limits: the alarms count those from before the stop too, so it would be stopped again at once. After a stop for the
    day, that can last up to a day, unless a pull request raises the day's limit. Both switch it on and then put the alarms
@@ -153,10 +157,9 @@ After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look 
 ([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to
 ten minutes until that run stands in the receiver's public list, up to its end. If it does not, the two other receivers are asked.
 Red with "the new version should not stay" means that GitHub's message reached another receiver and not this one. If the deploy
-changed the receiver, put the image in `live-aws.json` back with a pull request, and approve its deploy; if not, look at the webhook and
+changed the receiver, put the image in `live-aws.json` back with a pull request, whose deploy starts by itself; if not, look at the webhook and
 its secret. Any other red does not show for sure that the new version is at fault, and says why. To test again, start the job `probe`
 again, not `arrived` alone. The step `start` is not followed by this test: only the next morning's look sees what is missing then.
-Nothing is undone by itself.
 
 ### Undo
 
@@ -171,6 +174,9 @@ undo keeps away. After an undo every look and every
 deploy stops with "What main says was undone", until a pull request changes the image or the function's own settings (not `on`
 or the limits of the stop: to take the feed off meanwhile, start the workflow with the step stop). To take the undo itself back
 there is no switch: a version that was undone comes back only as part of a change.
+
+A deploy first waits up to 20 minutes for another run that has deployed and is still at work. If that one takes longer, the deploy
+stops, and all its jobs are run again.
 
 A rehearsal is a pull request that does nothing but add one more name to `live-aws.json`, with the next number and the digest that `image` has there:
 
@@ -222,7 +228,7 @@ They are written into the release's windows B to D.
 1. **Before the merge:** check in Service Quotas → AWS Lambda → "Concurrent executions" (London) that the account has at least
    105. AWS always keeps 100 unreserved, so reserving 5 needs 105 or more. A new account may have 10, and then AWS refuses to
    reserve 5; ask for more (free). This account had 400 on 2 December.
-2. In this repo, Settings → Environments → New environment `live-aws`. Required reviewers: you. Allow administrators to bypass:
+2. In this repo, Settings → Environments → New environment `live-aws`. No required reviewers. Allow administrators to bypass:
    off. Deployment branches: selected branches, `main` only.
 3. Run the AWS bootstrap with `run.sh` in AWS CloudShell as before, and `load_secrets.py` on the Mac. New: the role
    `gha-cloud-labs-live-aws`, the receiver's three roles (`live-receiver`, `live-stop`, `live-start-stop`) with their rights,
@@ -236,18 +242,20 @@ They are written into the release's windows B to D.
    console, Systems Manager → Parameter Store → Create parameter: name `/live-receiver/github-secret`, Standard, SecureString, KMS
    key `alias/aws/ssm`, the value pasted.
 7. Once webhook-platform's image with the function is merged and signed, a pull request here names it in live-aws.json, with
-   `on` still `false`. Merge; Actions → live-aws → Run workflow → `deploy`; read the look; approve. This makes the function
+   `on` still `false`. Merge: the deploy starts by itself. This makes the function
    switched off, its URL, and everything else.
-8. A pull request with `on` `true`; merge, look, approve. `/live.json` answers.
-9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge and approve. Open
+8. A pull request with `on` `true`; merge it, and run the workflow by hand, step `deploy`. `/live.json` answers.
+9. **Rehearse the stop:** a pull request that sets `stop_after_requests_in_5_minutes` to 1; merge it. Open
    `/live.json` a few times. Within ten minutes the URL answers 429 and the mail is there. Then a pull request back to 50000;
-   merge and approve, which also puts it back on.
+   merge it, and run the workflow by hand, step `deploy`, which also puts it back on.
 10. In GitHub, this repo → Settings → Webhooks → Add webhook: the URL that the deploy printed, followed by
     `hooks/github-cloud-labs`, `application/json`, the same secret, "Let me select individual events" → only "Workflow runs",
     SSL verification on. Then empty the clipboard: `pbcopy < /dev/null`.
 11. Look that GitHub's first "ping" got 202.
 
 ## The owner's steps for the pointer (once)
+
+Done in December 2026, when a deploy still waited for an approval.
 
 1. Merge. The workflow live-aws starts and waits for your approval. Do not approve it yet.
 2. In AWS CloudShell, in the account of the receiver, `run.sh aws`: one change, the receiver's role may also publish versions and

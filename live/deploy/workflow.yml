@@ -1,9 +1,10 @@
 name: live
 
 # Deploys the live feed (live/) to Azure, and switches it off and on. First a look, which shows what would change, as the
-# identity that can only look. Then the deploy, which waits for a person's approval in the environment live and does exactly
-# that. stop and start wait for that approval too. What the steps do stands in live/deploy/deploy.py, because agents may not
-# change a workflow file. This is live/deploy/workflow.yml, which the owner copies to .github/workflows/live.yml unchanged.
+# identity that can only look. Then the deploy, which does exactly that. Since 30 December 2026 nobody approves it: it starts by
+# itself after a merge to main, and the automatic undo follows it. It deploys only while the variable UNDO is exactly on. stop and start ask nobody
+# either. A merge does not switch on a receiver that is off: a run started by hand does. What the steps do stands in
+# live/deploy/deploy.py, where the tests hold it. live/deploy/workflow.yml is this file, byte for byte.
 on:
   push:
     branches: [main]
@@ -25,7 +26,7 @@ on:
 permissions: {}
 
 jobs:
-  # A push to main makes every older run that still waits for its approval pointless: this cancels those, and only those. It
+  # A push to main makes every older run whose deploy has not begun pointless: this cancels those, and only those. It
   # runs in no concurrency group, so it never waits behind the run that it cancels. Why that is safe stands in
   # .github/scripts/superseded.py: an older run's deploy stops itself at its first step once this run exists.
   supersede:
@@ -44,10 +45,10 @@ jobs:
       - run: python3 .github/scripts/superseded.py cancel
 
   # Deploys one at a time, and none cut off: a cut-off apply leaves a lock on the state. The switch is not in their line, so that
-  # a deploy that waits for its approval never holds it up, and a newer push never takes its place.
+  # a deploy never holds it up, and a newer push never takes its place.
   look:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.step == 'deploy' }}
-    # The morning's look has a line of its own, so that it never takes the place of a deploy that waits.
+    # The morning's look has a line of its own, so that it never takes the place of a deploy that is queued.
     concurrency:
       group: live-${{ github.event_name == 'schedule' && 'morning' || 'deploy' }}
       cancel-in-progress: false
@@ -76,8 +77,8 @@ jobs:
           persist-credentials: false
       - id: look
         run: python3 live/deploy/deploy.py look
-      # Last: once a newer push to main exists, newer is true and this run's deploy is skipped, never queued. Queued, it would wait
-      # for an approval in front of the newer run, or push the newer run's waiting look out of the group. Green: a run that rightly
+      # Last: once a newer push to main exists, newer is true and this run's deploy is skipped, never queued. Queued, it would stand
+      # in front of the newer run, or push the newer run's waiting look out of the group. Green: a run that rightly
       # does nothing is no failure.
       - id: newer
         run: python3 .github/scripts/superseded.py look
@@ -114,7 +115,7 @@ jobs:
         env:
           HOOKS_TOKEN: ${{ steps.token.outputs.token }}
 
-  # The environment live holds the identity of the live feed, and a person approves every job in it.
+  # The environment live holds the identity of the live feed. Only main gets into it, and nobody approves its jobs.
   deploy:
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look.result == 'success' && needs.look.outputs.newer != 'true' }}
     concurrency:
@@ -142,6 +143,8 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       FINGERPRINT: ${{ needs.look.outputs.fingerprint }}
       GITHUB_TOKEN: ${{ github.token }}
+      # A deploy that a push started does nothing, and is red, unless this is exactly on: without the undo, no deploy by itself.
+      UNDO: ${{ vars.UNDO }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -154,7 +157,7 @@ jobs:
 
   # After a deploy that left the receiver on: does what GitHub really sends still get in? The deploy itself only asks as a stranger.
   # probe starts probe.yml, which does nothing, and arrived waits until the news of that run stands in the receiver's public list.
-  # Neither has a cloud's identity, and neither is in the deploys' line, so that it never takes the place of a deploy that waits.
+  # Neither has a cloud's identity, and neither is in the deploys' line, so that it never takes the place of a deploy that is queued.
   probe:
     needs: deploy
     if: ${{ needs.deploy.outputs.receiver == 'on' }}
@@ -190,7 +193,7 @@ jobs:
 
   # Takes a bad release back without a person, while the owner has the variable UNDO on: live/deploy/undo.py. Its environment has
   # no reviewer, and its identity can switch an earlier version of the app on and nothing else. It comes after every deploy of this run, asks the
-  # receiver again itself, and mostly finds nothing to do. Never by the clock, never for a deploy that nobody approved, and never in a
+  # receiver again itself, and mostly finds nothing to do. Never by the clock, never for a deploy that has not begun, and never in a
   # later attempt of the run than the deploy: by then more may have changed.
   undo:
     needs: [deploy, probe, arrived]

@@ -4,8 +4,8 @@
   superseded.py look     The last step of every look. Writes newer=true to the job's outputs if a newer run of the same
                          workflow exists that a push to main started, else newer=false, and is green either way: a run that
                          rightly does nothing is no failure. The deploy's `if` skips it on newer=true, so an older run's
-                         deploy is never queued: queued, it could wait for an approval in front of the newer run, or push the
-                         newer run's pending job out of their concurrency group. Red only if it cannot tell.
+                         deploy is never queued: queued, it could wait in front of the newer run (for an approval, where the
+                         environment asks for one), or push the newer run's pending job out of their concurrency group. Red only if it cannot tell.
   superseded.py check    The first step of every deploy job, before any sign-in to a cloud. Red, and nothing done, if a newer
                          run exists. Once the look has said newer it never gets here, so red here means something unexpected.
   Both: a run that the clock or a pull request started only looks, and is never held to it (newer=false).

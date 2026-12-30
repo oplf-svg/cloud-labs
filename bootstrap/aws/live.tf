@@ -1,5 +1,5 @@
 # The AWS receiver of the live feed (live-aws/ in cloud-labs) stays through the night. It has a role of its own, which only a job
-# of cloud-labs in the environment live-aws on main can use, after a person has approved it, and which may manage the receiver's
+# of cloud-labs in the environment live-aws on main can use, with no approval since 30 December 2026, and which may manage the receiver's
 # own resources and nothing else. Every other role of the pipelines, the night's among them, may only look at those resources:
 # AWS gives the night's role delete rights in the whole account, so a deny keeps it off them, and the boundary of every role that
 # a pipeline makes carries the same deny. The receiver's three roles and their rights are made here, where the owner reads them

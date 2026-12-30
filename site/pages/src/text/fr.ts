@@ -92,7 +92,7 @@ export const fr: SiteWords = {
     lines: {
       backend: "Fait ce qu'il faut une seule fois, même si on le demande deux fois.",
       frontend: "Le même enregistreur en React et en Angular, soumis aux mêmes tests.",
-      cloud: "Pas de clé stockée, quel que soit le cloud, et rien de déployé sans approbation.",
+      cloud: "Pas de clé stockée, quel que soit le cloud, et aucun changement sur main sans approbation.",
       data: "Chaque total peut être suivi jusqu'à son origine.",
       ai: "Répond à partir de données vérifiées, ou dit qu'elle ne sait pas.",
       security: "Une partie de ce que l'identité en lecture seule ne doit pas pouvoir faire est contrôlée en public.",
@@ -360,7 +360,7 @@ export const fr: SiteWords = {
     person: {
       title: "Ce qui a encore besoin d'une personne",
       list: [
-        "Chaque fusion et chaque nouveau déploiement demandent une approbation. Depuis le 28 décembre 2026, un agent peut la donner depuis mon compte, sur mon instruction. Le retour en arrière est la seule étape qui revient sans elle.",
+        "Chaque fusion demande une approbation, tout comme un nouveau déploiement du site ou du récepteur de Google. Depuis le 28 décembre 2026, un agent peut la donner depuis mon compte, sur mon instruction. Depuis le 30 décembre 2026, les récepteurs dotés d'un retour en arrière se déploient après une fusion sans seconde approbation, tant que le retour en arrière est activé. Le retour en arrière revient sans elle.",
         "Rien ici n'écrit de correctif tout seul quand quelque chose casse.",
         "Chaque mise à jour de paquets attend une approbation, pour le site comme pour les récepteurs, images de base comprises.",
         "Quand le propriétaire est absent, le veilleur ne peut que rappeler. Ce qu'il a trouvé attend, sauf un événement perdu que le logiciel peut redemander.",

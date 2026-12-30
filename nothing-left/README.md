@@ -18,7 +18,7 @@ the public log.
 ## What is not done yet
 
 - **Nothing is built.** The stack is built by day with `apply`, which needs a job in `production`, and so a workflow
-  file and an approval each time. Workflow files go through the owner. Until then, there is no state, and the night has
+  file and an approval each time. Until then, there is no state, and the night has
   nothing to destroy.
 - **The state is the only witness.** The night trusts what Terraform reads back. It does not yet ask each cloud
   separately whether the bucket or group is gone.
