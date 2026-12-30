@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stops what a newer run on main makes pointless: a deploy that still waits for its approval.
+"""Stops what a newer run on main makes pointless: a deploy that has not begun.
 
   superseded.py look     The last step of every look. Writes newer=true to the job's outputs if a newer run of the same
                          workflow exists that a push to main started, else newer=false, and is green either way: a run that
@@ -10,13 +10,18 @@
                          run exists. Once the look has said newer it never gets here, so red here means something unexpected.
   Both: a run that the clock or a pull request started only looks, and is never held to it (newer=false).
   superseded.py cancel   The only step of the job supersede, in a run that a push to main started. Cancels each older run of
-                         the same workflow that a push to main started, that waits for an approval, and none of whose jobs is
-                         running, read again right before each cancel. It looks twice, the second time 60 seconds later, for a
-                         deploy that began to wait in the seconds between an older look's check and this run.
+                         the same workflow that a push to main started, in which no job works and a deploy job has yet to
+                         begin, read again right before each cancel. It looks twice, the second time 60 seconds later, for a
+                         deploy that GitHub listed in the seconds between an older look's check and this run.
+
+The jobs decide, not the run's status. On 30 December 2026 a deploy held its concurrency group for 84 minutes and never got a
+runner; the newer runs looked four times and did not find its run listed as waiting, so they did not end it. A deploy job is one
+named deploy, deploy-... or release-...; so a run that has deployed and has only its test or its undo to come is left alone.
 
 Why that is safe: cancel only ever picks a run older than its own, and once its own run exists, the older run's deploy stops
 itself at check, before it signs in anywhere. So if a person approves an older run at the very second it is cancelled, the
-cancel lands in a job that was going to stop anyway. A deploy that already applies is not waiting, so it is left alone, and the
+cancel lands in a job that was going to stop anyway. The same holds for a deploy that was approved a moment ago and has no
+runner yet, which looks like one that is stuck. A deploy that already applies has a job that works, so it is left alone, and the
 concurrency group makes the newer run wait for it. Runs that a person or the clock starts are never stopped or cancelled.
 
 It uses GitHub's API with the job's GITHUB_TOKEN only. The log is public, so it prints run numbers and its own words, never what
@@ -88,10 +93,9 @@ def this_run(github, run_id):
         raise Stop("GitHub's API did not say which run this is.") from None
 
 
-def pushed_to_main(github, workflow, status=None):
+def pushed_to_main(github, workflow):
     """The runs of this workflow that a push to main started, newest first, as GitHub lists them."""
-    query = "branch=main&event=push&per_page=100" + (f"&status={status}" if status else "")
-    runs = github.get(f"/actions/workflows/{workflow}/runs?{query}")
+    runs = github.get(f"/actions/workflows/{workflow}/runs?branch=main&event=push&per_page=100")
     if not isinstance(runs, dict) or not isinstance(runs.get("workflow_runs"), list):
         raise Stop("GitHub's API did not list the runs.")
     found = []
@@ -143,31 +147,43 @@ def cancel(github, run_id, sleep=time.sleep):
     cancelled = cancel_older(github, workflow, number)
     sleep(AGAIN)
     cancelled += cancel_older(github, workflow, number)
-    print(f"{cancelled} older run(s) cancelled." if cancelled else "No older run waits for an approval.")
+    print(f"{cancelled} older run(s) cancelled." if cancelled else "No older run had a deploy still to begin.")
+
+
+def deploys(name):
+    """Whether this is the name of a job that deploys: one of those whose first step is check."""
+    return name == "deploy" or str(name).startswith(("deploy-", "release-"))
+
+
+def works(job):
+    """Whether a job has begun and not ended. A runner or a step says so, whatever its status says."""
+    status = job.get("status")
+    return status not in IDLE or (status != "completed" and bool(job.get("steps") or job.get("runner_id")))
 
 
 def cancel_older(github, workflow, number):
-    older = sorted((int(run["run_number"]), int(run["id"])) for run in pushed_to_main(github, workflow, "waiting") if int(run["run_number"]) < number)
+    older = sorted((int(run["run_number"]), int(run["id"])) for run in pushed_to_main(github, workflow) if int(run["run_number"]) < number and run.get("status") != "completed")
     cancelled = 0
     for older_number, older_id in older:
-        # It waits for a person, and nothing of it runs: each read just before the cancel, and the jobs last.
-        waits = github.get(f"/actions/runs/{older_id}/pending_deployments")
-        if not isinstance(waits, list) or not waits:
-            print(f"Run {older_number} waits for no approval. Left alone.")
-            continue
+        # Each read just before the cancel, and the jobs last.
         again = github.get(f"/actions/runs/{older_id}")
-        if again.get("status") != "waiting" or int(again.get("run_number", -1)) != older_number or int(again.get("workflow_id", -1)) != workflow:
-            print(f"Run {older_number} no longer waits. Left alone.")
+        if again.get("status") == "completed" or int(again.get("run_number", -1)) != older_number or int(again.get("workflow_id", -1)) != workflow:
+            print(f"Run {older_number} is over. Left alone.")
             continue
         jobs = github.get(f"/actions/runs/{older_id}/jobs?filter=latest&per_page=100")
         if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
             raise Stop("GitHub's API did not list the jobs.")
-        if any(job.get("status") not in IDLE for job in jobs["jobs"]):
-            print(f"Run {older_number} has a job that runs. Left alone.")
+        if any(works(job) for job in jobs["jobs"]):
+            print(f"Run {older_number} has a job that works. Left alone.")
+            continue
+        # A job that waits for another is not listed yet, so a run in its first minutes is left alone too: its own look will
+        # say newer and skip its deploys.
+        if not any(deploys(job.get("name")) and job.get("status") != "completed" for job in jobs["jobs"]):
+            print(f"Run {older_number} has no deploy still to begin. Left alone.")
             continue
         github.cancel(older_id)
         cancelled += 1
-        print(f"Run {older_number} cancelled: it waited for an approval, and run {number} is newer.")
+        print(f"Run {older_number} cancelled: its deploy had not begun, and run {number} is newer.")
     return cancelled
 
 
