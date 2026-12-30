@@ -26,9 +26,10 @@ on:
 
 permissions: {}
 
-# One after the other, and none is dropped, so that each counts what the one before it used.
+# One after the other, and none is dropped, so that each counts what the one before it used. Every other issue waits in a line of
+# its own: GitHub drops what comes after the hundredth that waits, and a stranger's issues must not push the watcher's out.
 concurrency:
-  group: repair
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.sender.id == 373231382) && 'repair' || format('repair-other-{0}', github.run_id) }}
   cancel-in-progress: false
   queue: max
 
@@ -58,10 +59,31 @@ jobs:
         run: python3 .github/scripts/repair.py read
         env:
           GH_TOKEN: ${{ github.token }}
+          REPAIR: ${{ vars.REPAIR }}
+
+  # Before anything is paid for: the key that opens the pull request is there, and its App may do in webhook-platform what propose
+  # will ask it to. The token is used for nothing, and is taken back when the job ends.
+  ready:
+    needs: read
+    if: ${{ github.run_attempt == 1 && needs.read.outputs.tries >= 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: repair
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FIX_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FIX_APP_PRIVATE_KEY }}
+          owner: oplf-svg
+          repositories: webhook-platform
+          permission-contents: write
+          permission-pull-requests: write
 
   # May call one model, and nothing else. It runs nothing of what the model says.
   think:
-    needs: read
+    needs: [read, ready]
     if: ${{ github.run_attempt == 1 && needs.read.outputs.tries >= 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30

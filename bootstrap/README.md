@@ -155,9 +155,11 @@ has no condition for which version, so whoever got hold of it could also bring b
 nothing else: the model may run in London or in an EU region. It reads nothing of the account and changes nothing. It is the only
 identity of GitHub that may call a model, so it does not carry the guardrails, which deny all of them. What it could do in wrong
 hands is spend money. The script sends at most 2.90 USD of work at a time and
-counts what was started: 2 tries for one issue, 2 a day, 6 a month. `think` has no reviewer. Another job opens the pull request, with
-the key of an App that is only in `webhook-platform`, in the environment `repair`. By itself it works only while the owner has the
-variable `REPAIR` on `on`.
+counts what was started: 2 tries for one issue, 2 a day, 6 a month. Planted errors are not among these: they have 10 tries of
+their own in 100 days, so about 29 USD more, and only the owner can start one. `think` has no reviewer. Another job opens the
+pull request, with the key of an App that is only in `webhook-platform`, in the environment `repair`. Before any model is asked,
+the job `ready` shows that this key is there and that its App may do that: without it, nothing is paid and no try is counted. By
+itself it works only while the owner has the variable `REPAIR` on exactly `on`.
 
 ### The arena
 

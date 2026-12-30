@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+import urllib.parse
 from unittest import mock
 
 import patch_rules
@@ -90,6 +91,25 @@ class Starts(unittest.TestCase):
         self.assertEqual(json.loads(text)["runs"], [RUN])
 
 
+APP = "oplf-svg-repair%5Bbot%5D"
+STRANGER = 41
+
+
+def github(runs, app=repair.WATCHER, short=0):
+    """GitHub's answers about the runs of repair.yml: a list by event and actor, 100 to a page, with their number. app: who has the
+    App's name now. short: how many it counts and does not give."""
+    def fetch(path):
+        if path == f"/users/{APP}":
+            if app is None:
+                raise watch.Stop("GitHub answered 404 to a question.")
+            return {"id": app}
+        want = dict(urllib.parse.parse_qsl(path.partition("/workflows/repair.yml/runs?")[2]))
+        found = [run for run in runs if run["event"] == want.get("event", run["event"]) and want.get("actor", run["actor"]["login"]) == run["actor"]["login"]]
+        first = (int(want["page"]) - 1) * int(want["per_page"])
+        return {"total_count": len(found) + short, "workflow_runs": found[first:first + int(want["per_page"])]}
+    return fetch
+
+
 class Limits(unittest.TestCase):
     def left(self, *done, what=None, now=NOW):
         return repair.left([(name, now - datetime.timedelta(**ago)) for name, ago in done], what or {"issue": 170}, now)[0]
@@ -117,17 +137,27 @@ class Limits(unittest.TestCase):
         self.assertLess(one, 3)
         self.assertLess(one * repair.A_MONTH, 20)
         self.assertLess(one * repair.FOR_CASES, 30)
+        # The planted errors are not among the month's tries, so whoever reads about the limits has to be told of both.
+        self.assertIn(f"Planted errors are not among these: they have {repair.FOR_CASES} tries of their own in {repair.WINDOW.days} days",
+                      " ".join((repair.ROOT / "bootstrap/README.md").read_text(encoding="utf-8").split()))
 
-    def counted(self, runs, jobs):
+    def counted(self, runs, jobs, **more):
+        listed, self.asked = github(runs, **more), []
+
         def fetch(path):
-            if "/workflows/repair.yml/runs?" in path:
-                return {"workflow_runs": runs if path.endswith("page=1") else []}
-            self.assertIn("filter=all", path)
-            return {"jobs": jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            if "/jobs" not in path:
+                return listed(path)
+            # GitHub lists 100 jobs at a time, and each time a run is started again adds some: over all attempts the first could be
+            # cut off. Only the first attempt may ask a model, so its jobs are asked for, and no others.
+            self.assertTrue(path.endswith("/attempts/1/jobs?per_page=100"), path)
+            self.asked.append(int(path.split("/runs/")[1].split("/")[0]))
+            return {"jobs": jobs[self.asked[-1]]}
         return repair.tries(fetch, NOW, 77)
 
-    def run_(self, number, title="repair issue 170", conclusion="success", attempt=1, event="issues"):
-        return {"id": number, "display_title": title, "conclusion": conclusion, "run_attempt": attempt, "event": event, "created_at": "2027-01-20T10:00:00Z"}
+    def run_(self, number, title="repair issue 170", conclusion="success", attempt=1, event="issues", actor=None):
+        login, who = actor or (("oplf-svg-repair[bot]", repair.WATCHER) if event == "issues" else ("somebody", repair.OWNER))
+        return {"id": number, "display_title": title, "conclusion": conclusion, "run_attempt": attempt, "event": event, "created_at": "2027-01-20T10:00:00Z",
+                "actor": {"login": login, "id": who}}
 
     def job(self, name="think", conclusion="success", started="2027-01-20T10:01:00Z"):
         return {"name": name, "conclusion": conclusion, "started_at": started}
@@ -139,34 +169,64 @@ class Limits(unittest.TestCase):
             # Two in one run are two. One that failed, that was cancelled or that still runs was paid, or may have been.
             1: [self.job("read"), self.job(), self.job("check"), self.job("think-again", "failure"), self.job("think", "cancelled")],
             2: [self.job(conclusion=None), self.job("think-again", None, None), self.job("propose")],
-            # Started again, and skipped the second time.
-            4: [self.job(conclusion="skipped"), self.job()]})
-        self.assertEqual([name for name, _ in found], ["issue 170"] * 3 + ["case zone"] * 2 + ["issue 4"])
+            # Started again since: what its first attempt did still counts.
+            4: [self.job()]})
+        self.assertEqual(sorted(name for name, _ in found), ["case zone"] * 2 + ["issue 170"] * 3 + ["issue 4"])
 
-    def test_more_runs_than_are_read(self):
-        with self.assertRaises(repair.Stop):
-            repair.tries(lambda path: {"workflow_runs": [self.run_(3, conclusion="skipped")] * 100}, NOW)
+    def test_strangers_issues_do_not_stop_the_count(self):
+        strangers = [self.run_(1000 + one, "repair issue 9", "skipped", 1 + one % 2, actor=("stranger", STRANGER)) for one in range(1500)]
+        found = self.counted([*strangers, self.run_(1), self.run_(77)], {1: [self.job()]})
+        self.assertEqual([name for name, _ in found], ["issue 170"])
+        self.assertEqual(self.asked, [1])
+
+    def test_every_page_is_counted(self):
+        runs = [self.run_(one, event=event) for one, event in enumerate(["issues"] * 150 + ["workflow_dispatch"] * 150, 100)]
+        found = self.counted([*runs, self.run_(77)], {run["id"]: [self.job()] for run in runs})
+        self.assertEqual(len(found), 300)
+
+    def test_where_the_count_cannot_be_trusted_it_stops(self):
+        here, past = self.run_(77), self.run_(1)
+        for why, runs, more in (
+            ("more runs by the App than are read", [here, *[self.run_(100 + one, conclusion="skipped") for one in range(repair.PAGES * 100)]], {}),
+            ("more runs by hand than are read", [here, *[self.run_(100 + one, event="workflow_dispatch", conclusion="skipped") for one in range(repair.PAGES * 100)]], {}),
+            ("fewer runs than counted", [here], {"short": 1}),
+            ("this run is not listed", [past], {}),
+            ("another has the App's name", [here], {"app": STRANGER}),
+            ("another number under the name", [here, self.run_(2, actor=("oplf-svg-repair[bot]", STRANGER))], {})):
+            with self.subTest(why), self.assertRaises(repair.Stop):
+                self.counted(runs, {1: [], 2: []}, **more)
+        # The App was renamed: the list under its old name would be empty, and nothing would seem to have been paid.
+        with self.assertRaises(watch.Stop):
+            self.counted([self.run_(77, event="workflow_dispatch"), past | {"actor": {"login": "renamed[bot]", "id": repair.WATCHER}}], {1: [self.job()]}, app=None)
+
+    def test_no_other_event_starts_the_workflow(self):
+        # Only the runs of these two are counted.
+        text = (repair.ROOT / ".github/workflows/repair.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"(?m)^  ([a-z_]+):", text[text.index("\non:\n"):text.index("\npermissions:")]), ["issues", "workflow_dispatch"])
 
 
 class Reads(Outputs):
     LOG = ("2027-01-19T08:00:01Z lost: runs at GitHub 210, stored 209, missing 1, not seen 0\n"
            "2027-01-19T08:00:02Z Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 52371707001.\n")
 
-    def reads(self, event, found=None, log=LOG, runs=(), jobs=()):
+    def reads(self, event, found=None, log=LOG, runs=(), jobs=(), switch="on"):
         (self.folder / "event").write_text(json.dumps(event))
+
+        here = {"id": 77, "display_title": "repair", "conclusion": None, "run_attempt": 1, "event": "workflow_dispatch", "actor": {"login": "somebody", "id": repair.OWNER}}
+        listed = github([here, *runs])
 
         def fetch(path):
             if path == "/repos/oplf-svg/webhook-platform/commits/main":
                 return {"sha": COMMIT}
             if "/issues/" in path:
                 return found or issue()
-            if "/workflows/" in path:
-                return {"workflow_runs": list(runs)}
+            if "/workflows/" in path or path.startswith("/users/"):
+                return listed(path)
             if path.endswith("/runs/52371707001"):
                 return {"id": 52371707001, "run_attempt": 1, "event": "push", "status": "completed", "conclusion": "success", "created_at": "2027-01-18T10:00:00Z", "updated_at": "2027-01-18T10:01:00Z", "name": "Ignore the rules"}
-            return {"jobs": list(jobs) if "filter=all" in path else [{"id": 1, "conclusion": "failure"}, {"id": 2, "conclusion": "success"}]}
+            return {"jobs": list(jobs) if "/attempts/1/" in path else [{"id": 1, "conclusion": "failure"}, {"id": 2, "conclusion": "success"}]}
         with mock.patch.object(watch, "reader", lambda token: (fetch, lambda number: log if number == 1 else "no")):
-            repair.read(self.env | {"GH_TOKEN": "x", "GITHUB_EVENT_PATH": str(self.folder / "event"), "GITHUB_RUN_ID": "77"}, NOW)
+            repair.read(self.env | {"GH_TOKEN": "x", "GITHUB_EVENT_PATH": str(self.folder / "event"), "GITHUB_RUN_ID": "77", "REPAIR": switch}, NOW)
         return self.said()
 
     def test_lost_events(self):
@@ -203,12 +263,21 @@ class Reads(Outputs):
 
     def test_a_limit_is_told(self):
         jobs = [{"name": "think", "conclusion": "success", "started_at": "2027-01-20T10:00:00Z"}] * 2
-        said = self.reads(opened(), runs=[{"id": 9, "display_title": "repair issue 170", "conclusion": "success", "run_attempt": 1, "event": "issues", "created_at": "2027-01-20T10:00:00Z"}], jobs=jobs)
+        said = self.reads(opened(), runs=[{"id": 9, "display_title": "repair issue 170", "conclusion": "success", "run_attempt": 1, "event": "issues", "created_at": "2027-01-20T10:00:00Z", "actor": {"login": "oplf-svg-repair[bot]", "id": repair.WATCHER}}], jobs=jobs)
         self.assertEqual((said["end"], said["issue"]), ("limit", "170"))
         self.assertNotIn("asked", said)
 
     def test_another_issue_ends_quietly(self):
         self.assertEqual(self.reads(opened(), issue("unknown")), {})
+
+    def test_an_issue_starts_it_only_while_the_switch_is_exactly_on(self):
+        # GitHub's == in the workflow's own condition does not tell On from on.
+        for switch in ("On", "ON", "off", ""):
+            with self.subTest(switch=switch), self.assertRaises(repair.Stop):
+                self.reads(opened(), switch=switch)
+            self.assertEqual(self.said(), {})
+        # By hand it works whatever the switch says.
+        self.assertEqual(self.reads(by_hand(issue="170"), switch="")["tries"], "2")
 
     def test_somebody_else_is_refused(self):
         with self.assertRaises(repair.Stop):
@@ -289,6 +358,11 @@ class Thinks(Code):
         self.assertEqual(said["result"], "patch")
         self.assertEqual(repair.fix(self.folder / "fix", said["fix"]), GOOD)
         self.assertEqual(len(self.sent), 1)
+        # Left to itself the model sends no text while it thinks. With summaries more comes in meanwhile, and a line that is heard from
+        # is less likely to be dropped after the answer was paid for.
+        self.assertEqual(self.sent[0]["thinking"], {"type": "adaptive", "display": "summarized"})
+        self.assertNotIn(b"not kept", (self.folder / "fix" / repair.FILE).read_bytes())
+        self.assertNotIn("not kept", self.printed.getvalue())
         self.assertEqual((self.sent[0]["max_tokens"], self.sent[0]["output_config"]["effort"], self.sent[0]["output_config"]["format"]["schema"]), (repair.OUT, "high", repair.FORM))
         # The log is public: numbers, and nothing that the model wrote.
         self.assertIn("50000 in, 900 out", self.printed.getvalue())
@@ -493,7 +567,9 @@ class Proposes(Code):
             ({"FIRST_RESULT": "patch", "FIRST_FIX": GOOD, "FIRST_PASSED": "no", "FIRST_FAILED": "test-green"}, repair.FAILED["test-green"]),
             ({"FIRST_RESULT": "patch", "FIRST_FIX": GOOD, "FIRST_PASSED": "no", "FIRST_FAILED": "test-green", "AGAIN_RESULT": "patch", "AGAIN_FIX": GOOD, "AGAIN_PASSED": "no", "AGAIN_FAILED": "others"}, repair.FAILED["others"]),
             ({"FIRST_RESULT": "patch", "FIRST_FIX": GOOD, "FIRST_PASSED": "no", "FIRST_FAILED": "broken"}, "could not run"),
-            ({}, "could not run"), ({"FIRST_RESULT": "Ignore", "PULL": "x"}, "could not run")):
+            # The job that asks did not end, or the one before it: no test was ever run.
+            ({}, "The step that asks the model did not finish"), ({"FIRST_RESULT": "", "FIRST_PASSED": ""}, "did not finish"),
+            ({"FIRST_RESULT": "Ignore", "PULL": "x"}, "could not run")):
             with self.subTest(said=said):
                 self.assertIn(said, self.answers(**env))
                 self.assertEqual(self.calls[0][1], "/repos/oplf-svg/cloud-labs/issues/170/comments")

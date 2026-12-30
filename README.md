@@ -60,7 +60,7 @@ laws that a test or the code holds and how far, and those that no code can pass 
 | [dns](dns) | The domain oplf.dev on Cloudflare: DNSSEC, the CAs that may issue for it, a name for each copy of the site, and the looks that no name dangles. Live. Its workflow, [dns.yml](.github/workflows/dns.yml), looks each morning and applies only after the owner's approval |
 | [packages](packages) | The check of the scripts that try an update of the site's packages: each planted mistake has to be noticed, and the site built twice has to come out the same, byte for byte. Nothing runs an update by itself yet; the scripts are in [.github/scripts](.github/scripts) |
 | [nothing-left](nothing-left) | One empty thing per cloud that costs nothing, for the night to destroy. The code is here; nothing is built yet |
-| [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, the site's deploy and the receivers' deploys |
+| [.github/workflows](.github/workflows) | What GitHub runs: the checks of a pull request, the sign-in test, the night run, the check of the costs, the site's deploy, the receivers' deploys, and the repair, switched off so far, which asks a model for a fix when a receiver has an error |
 | [stacks.json](stacks.json) | Every stack, the clouds it is on, and whether it stays or is destroyed. The site's Google copy has no Terraform stack, so it is not listed there |
 
 The receivers share nothing: each has its own secret, state, identity and data, and none reaches another cloud. Each
