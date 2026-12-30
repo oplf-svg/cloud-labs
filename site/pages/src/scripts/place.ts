@@ -17,5 +17,6 @@ if (place && (performance.getEntriesByType("navigation")[0] as PerformanceNaviga
   for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(kind, () => (moved = true), { once: true, passive: true });
   // Measuring lays the page out, and that is what asks for the letters: only then can they be waited for.
   place.getBoundingClientRect();
-  void document.fonts.ready.then(() => moved || place.scrollIntoView());
+  // The news that the window moved comes with a later picture, which can be after the letters: so wait two pictures for it.
+  void document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => moved || place.scrollIntoView())));
 }

@@ -470,7 +470,7 @@ test.describe("a link to a place", () => {
     await expect.poll(top).toBe(16);
     const settled = async () => {
       arrive();
-      await page.evaluate(() => document.fonts.ready.then(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown)))));
+      await page.evaluate(() => document.fonts.ready.then(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(shown))))));
     };
     return { top, settled };
   }

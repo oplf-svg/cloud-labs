@@ -194,8 +194,11 @@ test("serves each round as it was written", async ({ request }) => {
 
 const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse()
   .map((name) => ({ name, file: JSON.parse(readFileSync(new URL(`../evidence/arena/${name}`, import.meta.url), "utf8")) }));
+const began = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind !== "unready");
+/** Whether there is anything to play: of a round that only wrote down its beginning, the stage shows the end at once. */
+const playable = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind !== "unready" && kind !== "begin");
 /** The one that the stage offers: a round that never began cannot be played. */
-const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && file.steps.some(({ kind }: { kind: string }) => kind !== "unready"))!;
+const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && began(file))!;
 /** Whether any second of it was written down: without one nothing was measured. */
 const looked = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind === "second");
 /** Whether "no second refused" was measured: a judged round, or one of which the judge found every look in its place. */
@@ -232,7 +235,7 @@ test("is part of the site that is published only with real rounds, and counts al
     else if (cells[i]![2] !== EN.tally.unmeasured) expect(parseInt(cells[i]![2]!, 10)).toBeGreaterThanOrEqual(most);
   }
   for (const { name, file } of REAL.filter(({ file }) => file.verdict.result !== "survived")) {
-    for (const why of file.verdict.why) await expect(line(page, name.replace(".json", ""))).toContainText(why === "part_died" && file.steps.length === 0 ? EN.diedEarly : EN.why[why as "lost"]);
+    for (const why of file.verdict.why) await expect(line(page, name.replace(".json", ""))).toContainText(why === "part_died" && !began(file) ? EN.diedEarly : EN.why[why as "lost"]);
   }
   // One group for each attack that was played, in the order of the attacks, the newest first within it, and none left out.
   expect(await page.locator("#arena-each details").evaluateAll((all) => all.map((one) => [...one.querySelectorAll("a")].map((link) => link.getAttribute("href"))))).toEqual(played.map((attack) => count(attack).map(({ name }) => `/arena/${name}`)));
@@ -252,7 +255,7 @@ test("plays each real attack to its end, as the judge counted it", async ({ page
     const { name, file } = newestOf(attack);
     await choose(page, name.replace(".json", ""));
     // Until it has been played, the stage does not tell how it ends.
-    await expect(page.locator("#arena-verdict"), attack).toBeHidden();
+    if (playable(file)) await expect(page.locator("#arena-verdict"), attack).toBeHidden();
     await last(page);
     await expect(page.locator("#arena-now"), attack).toHaveText(EN.results[file.verdict.result as "survived"]);
     if (!looked(file) || (file.verdict.sent > 0 && file.verdict.down === 0 && !measuredZero(file.verdict))) {
@@ -269,7 +272,7 @@ test("plays each real attack to its end, as the judge counted it", async ({ page
 test("shows the stage when an attack is chosen on a phone, and nobody has to wait for the judge", async ({ page }) => {
   // The real page: the trial offers nine rounds, and their names alone fill a phone.
   const broken = newestOf("broken");
-  test.skip(!broken);
+  test.skip(!broken || !playable(broken.file));
   await page.setViewportSize({ width: 375, height: 800 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("http://localhost:4330/arena/");
