@@ -1,9 +1,19 @@
-// A link to a place in a page jumps there before the site's own letters have arrived. When they do, the lines above break anew,
-// and the place moves, at the worst up and out of the window. So go there once more, unless the reader has moved meanwhile.
+// A link to a place in a page jumps there before the site's own letters have arrived. When they do, the lines above break anew, and
+// a browser that does not hold on to the place by itself lets it move. So go there once more, unless the reader has moved meanwhile.
+// (Chrome does hold on to it until the page has loaded.)
 const place = document.getElementById(location.hash.slice(1));
 // Not on the way back and not on a reload: then the browser puts the reader where they were.
 if (place && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "navigate") {
-  let moved = false;
+  const root = document.documentElement;
+  /** Whether the window stands where such a jump puts it: the place at the top, or as far up as the end of the page lets it. */
+  const stands = () => {
+    const space = (element: Element, property: string) => parseFloat(getComputedStyle(element).getPropertyValue(property)) || 0;
+    const below = place.getBoundingClientRect().top - space(root, "scroll-padding-top") - space(place, "scroll-margin-top");
+    return Math.abs(below) <= 4 || (below > 0 && scrollY + innerHeight >= root.scrollHeight - 1);
+  };
+  // A scrollbar that is dragged, a screen reader and a search in the page send no key, wheel or touch: only the window moves.
+  let moved = scrollY > 0 && !stands();
+  addEventListener("scroll", () => (moved ||= !stands()), { passive: true });
   for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(kind, () => (moved = true), { once: true, passive: true });
   // Measuring lays the page out, and that is what asks for the letters: only then can they be waited for.
   place.getBoundingClientRect();

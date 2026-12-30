@@ -455,25 +455,49 @@ test("/hands-off/: every number above zero is a link, rehearsals stand apart, an
 });
 
 // A link to a place jumps before the site's own letters have arrived. Once they have, the lines above break anew.
-// Only a phone shows it at this place: a desk's window is often moved along by the browser itself.
+// Chrome keeps the place by itself until the page has loaded, so the first test holds also without the site's script:
+// it says what a reader gets, and cannot tell who did it. The others say that the script never pulls a reader back.
 test.describe("a link to a place", () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
-  for (const moved of [false, true]) {
-    test(moved ? "leaves a reader where they went while the letters were still coming" : "stands at the place that a link names, also when the letters arrive after the jump", async ({ page }) => {
-      let arrive = () => {};
-      const held = new Promise<void>((resolve) => (arrive = resolve));
-      await page.route("**/*.woff2", async (route) => (await held, route.continue()));
-      await page.goto("/es/at-a-glance/#standing", { waitUntil: "domcontentloaded" });
-      const top = () => page.locator("#standing").evaluate((element) => Math.round(element.getBoundingClientRect().top));
-      await expect.poll(top).toBe(16);
-      if (moved) {
-        await page.mouse.wheel(0, -300);
-        await expect.poll(top).toBeGreaterThan(200);
-      }
+
+  /** Opens a link to a place while the letters are held back, and gives how to let them come. */
+  async function open(page: Page) {
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    await page.route("**/*.woff2", async (route) => (await held, route.continue()));
+    await page.goto("/es/at-a-glance/#standing", { waitUntil: "domcontentloaded" });
+    const top = () => page.locator("#standing").evaluate((element) => Math.round(element.getBoundingClientRect().top));
+    await expect.poll(top).toBe(16);
+    const settled = async () => {
       arrive();
       await page.evaluate(() => document.fonts.ready.then(() => new Promise((shown) => requestAnimationFrame(() => requestAnimationFrame(shown)))));
-      if (moved) expect(await top()).toBeGreaterThan(150);
-      else await expect.poll(top).toBe(16);
+    };
+    return { top, settled };
+  }
+
+  test("stands at the place that a link names, also when the letters arrive after the jump", async ({ page }) => {
+    const { top, settled } = await open(page);
+    await settled();
+    await expect.poll(top).toBe(16);
+  });
+
+  // A scrollbar that is dragged, a screen reader and a search in the page move the window and send no key, wheel or touch.
+  for (const [how, move] of [["with the wheel", (page: Page) => page.mouse.wheel(0, -300)], ["in a way that sends the page no input", (page: Page) => page.evaluate(() => scrollBy(0, -300))]] as const) {
+    test(`leaves a reader where they went ${how}, while the letters were still coming`, async ({ page }) => {
+      const { top, settled } = await open(page);
+      await move(page);
+      await expect.poll(top).toBeGreaterThan(200);
+      await settled();
+      expect(await top()).toBeGreaterThan(150);
     });
   }
+
+  test("leaves a reader where the browser puts them on a reload", async ({ page }) => {
+    await page.goto("/es/at-a-glance/#standing");
+    await page.evaluate(() => scrollBy(0, -300));
+    const stood = await page.evaluate(() => scrollY);
+    await page.reload();
+    await page.evaluate(() => document.fonts.ready);
+    await expect.poll(() => page.evaluate((before) => Math.abs(scrollY - before), stood)).toBeLessThan(100);
+  });
 });
