@@ -2,6 +2,9 @@
 
 Run once, as Owner of both projects, in Cloud Shell. Nothing here needs a key, and GitHub plays no part in it.
 
+The environment `site` of cloud-labs must exist before this folder's `site` files are merged into `main`, and so before this
+runs: [the site's identity](../README.md#the-sites-identity).
+
 | You run | It creates | Where | Cost |
 |---|---|---|---|
 | `terraform apply`, once | 1 workload identity pool and provider | bootstrap project | Free |
@@ -9,7 +12,7 @@ Run once, as Owner of both projects, in Cloud Shell. Nothing here needs a key, a
 | | 1 empty BigQuery dataset for Google's billing export, 1 custom role on it | bootstrap project | Free until 10 GB |
 | | 6 custom roles, 41 project grants, 2 views of logs with 1 grant each | the project the repos deploy into | Free |
 | | 5 service accounts, 5 custom roles, 27 grants, 1 empty secret, 1 topic, 2 notification channels, 1 budget (about 5 USD a month, in the account's currency) | `showcase-live` (the receiver) | Free by itself |
-| | 1 service account `site-deploy` that may publish to Firebase Hosting; cloud-labs' site deploy may become it | `showcase-site` (no billing) | Free, and can never cost anything |
+| | 1 service account `site-deploy` that may publish to Firebase Hosting; cloud-labs' site deploy may become it, from the environment `site` or `production` | `showcase-site` (no billing) | Free, and can never cost anything |
 
 You need two projects: the one the repos deploy into, and one that holds only the trust and the state. Some of Google's
 own service agents can read every bucket in their project and run code for whoever asks, and a bucket cannot refuse
@@ -129,10 +132,10 @@ for doing it by hand.
 
 ## Check it
 
-Every subject Google Cloud trusts, against the two lists in this repo:
+Every subject Google Cloud trusts, against the four lists in this repo:
 
 ```bash
-diff <(jq -r '.[][]' ../subjects.json ../cost.json | sort) <(gcloud iam workload-identity-pools providers describe github --workload-identity-pool=github-actions --location=global --project "$TF_VAR_bootstrap_project_id" --format='value(attributeCondition)' | grep -o 'repo:[^"]*' | sort) && echo "16 subjects match"
+diff <(jq -r '.[][]' ../subjects.json ../cost.json ../live-gcp.json ../site.json | sort) <(gcloud iam workload-identity-pools providers describe github --workload-identity-pool=github-actions --location=global --project "$TF_VAR_bootstrap_project_id" --format='value(attributeCondition)' | grep -o 'repo:[^"]*' | sort) && echo "18 subjects match"
 ```
 
 The bucket: public access prevention `enforced`, uniform access and versioning `true`. In the access list, the only

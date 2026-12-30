@@ -63,6 +63,30 @@ override_resource {
 }
 
 override_resource {
+  target = azurerm_user_assigned_identity.site
+  values = {
+    id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-github-bootstrap/providers/Microsoft.ManagedIdentity/userAssignedIdentities/site"
+    principal_id = "00000000-0000-0000-0000-00000000001c"
+    client_id    = "00000000-0000-0000-0000-00000000001d"
+  }
+}
+
+override_resource {
+  target = azurerm_role_definition.site
+  values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-00000000001e" }
+}
+
+override_resource {
+  target = azurerm_role_definition.site_register
+  values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-00000000001f" }
+}
+
+override_resource {
+  target = azurerm_role_definition.site_state
+  values = { role_definition_resource_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000020" }
+}
+
+override_resource {
   target = azurerm_user_assigned_identity.live_stop
   values = {
     id           = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-cloud-labs-live/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop"
@@ -377,8 +401,8 @@ run "cost" {
 
   # Nothing else may hold the cost role or stand in its place.
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 18
-    error_message = "cost.json holds one subject, and the subscription trusts that one, the live feed's, the undo's and the 15."
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 19
+    error_message = "cost.json holds one subject, and the subscription trusts that one, the live feed's, the undo's, the site's and the 15."
   }
 }
 
@@ -438,15 +462,15 @@ run "github_secrets" {
           }
           production      = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.ci["${repo}/apply"].client_id }
           nightly-destroy = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.ci["${repo}/destroy"].client_id }
-        }, repo == "cloud-labs" ? { cost = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.cost.client_id }, live = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.live.client_id }, undo = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.undo.client_id } } : {})
+        }, repo == "cloud-labs" ? { cost = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.cost.client_id }, live = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.live.client_id }, undo = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.undo.client_id }, site = { AZURE_CLIENT_ID = azurerm_user_assigned_identity.site.client_id } } : {})
       }
     }
-    error_message = "Each environment must get its own identity, other jobs the plan identity, and only cloud-labs the cost, live and undo identities."
+    error_message = "Each environment must get its own identity, other jobs the plan identity, and only cloud-labs the cost, live, undo and site identities."
   }
 
   assert {
-    condition     = length(distinct(concat([for identity in azurerm_user_assigned_identity.ci : identity.client_id], [azurerm_user_assigned_identity.cost.client_id, azurerm_user_assigned_identity.live.client_id, azurerm_user_assigned_identity.undo.client_id]))) == 18
-    error_message = "The comparison above needs 18 different identities."
+    condition     = length(distinct(concat([for identity in azurerm_user_assigned_identity.ci : identity.client_id], [azurerm_user_assigned_identity.cost.client_id, azurerm_user_assigned_identity.live.client_id, azurerm_user_assigned_identity.undo.client_id, azurerm_user_assigned_identity.site.client_id]))) == 19
+    error_message = "The comparison above needs 19 different identities."
   }
 }
 
@@ -531,6 +555,55 @@ run "rejects_wildcard_extras" {
   variables {
     plan_extra    = ["Microsoft.Web/*"]
     destroy_extra = ["Microsoft.Authorization/roleAssignments/write"]
+  }
+}
+
+# Nobody approves the site's jobs, so its rights are held word for word.
+run "site_identity" {
+  command = apply
+
+  assert {
+    condition = (
+      azurerm_federated_identity_credential.site.subject == "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:site:ref:refs/heads/main"
+      && azurerm_federated_identity_credential.site.user_assigned_identity_id == azurerm_user_assigned_identity.site.id
+      && azurerm_user_assigned_identity.site.resource_group_name == "rg-github-bootstrap"
+      && jsondecode(file("../site.json")) == { cloud-labs = { site = azurerm_federated_identity_credential.site.subject } }
+      && contains(output.trusted_subjects, azurerm_federated_identity_credential.site.subject)
+    )
+    error_message = "The site's identity trusts one literal subject, and lies where no deploy can hand it on."
+  }
+
+  assert {
+    condition = (
+      toset(azurerm_role_definition.site.permissions[0].actions) == toset([
+        "Microsoft.Web/staticSites/read", "Microsoft.Web/staticSites/listSecrets/action",
+        "Microsoft.Web/staticSites/resetapikey/action", "Microsoft.Web/staticSites/customDomains/read", "Microsoft.Web/staticSites/customDomains/write",
+      ])
+      && azurerm_role_assignment.site.scope == "${azurerm_resource_group.repo["cloud-labs"].id}/providers/Microsoft.Web/staticSites/cloud-labs-site"
+      && strcontains(file("../../site/infra/azure/main.tf"), "name      = \"cloud-labs-site\"")
+      && azurerm_role_assignment.site.role_definition_id == azurerm_role_definition.site.role_definition_resource_id
+      && toset(azurerm_role_definition.site_register.permissions[0].actions) == toset(["Microsoft.Resources/subscriptions/providers/read"])
+      && azurerm_role_assignment.site_register.role_definition_id == azurerm_role_definition.site_register.role_definition_resource_id
+      && toset(azurerm_role_definition.site_state.permissions[0].data_actions) == toset([
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read", "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
+      ])
+      && try(length(azurerm_role_definition.site_state.permissions[0].actions), 0) == 0
+      && endswith(azurerm_role_assignment.site_state.scope, "/blobServices/default/containers/cloud-labs")
+      && azurerm_role_assignment.site_state.condition_version == "2.0"
+      && endswith(azurerm_role_assignment.site_state.condition, "StringEquals 'site/terraform.tfstate'))")
+      && alltrue([for a in [azurerm_role_assignment.site, azurerm_role_assignment.site_register, azurerm_role_assignment.site_state] : a.principal_id == azurerm_user_assigned_identity.site.principal_id])
+    )
+    error_message = "The site's identity may upload to its one static web app, name it, see the providers and reach its own state, and nothing else."
+  }
+
+  assert {
+    condition = length([
+      for a in concat(values(azurerm_role_assignment.plan), values(azurerm_role_assignment.apply), values(azurerm_role_assignment.apply_grants), values(azurerm_role_assignment.apply_register), values(azurerm_role_assignment.apply_extra), values(azurerm_role_assignment.destroy), values(azurerm_role_assignment.state),
+      [azurerm_role_assignment.census, azurerm_role_assignment.cost, azurerm_role_assignment.live, azurerm_role_assignment.live_grants, azurerm_role_assignment.live_register, azurerm_role_assignment.live_state, azurerm_role_assignment.live_look, azurerm_role_assignment.live_look_state, azurerm_role_assignment.live_stop, azurerm_role_assignment.undo, azurerm_role_assignment.operator]) :
+      a if a.principal_id == azurerm_user_assigned_identity.site.principal_id
+    ]) == 0
+    error_message = "The site's identity has its three roles and no other."
   }
 }
 

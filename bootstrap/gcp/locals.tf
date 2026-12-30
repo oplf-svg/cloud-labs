@@ -19,6 +19,9 @@ locals {
   # The receiver's deploy, start and stop on Google. Not a tier either: it has rights in showcase-live only.
   live_subject = jsondecode(file("${path.module}/../live-gcp.json"))["cloud-labs"]["live-gcp"]
 
+  # The site's deploy. Not a tier either: it may become site-deploy, and holds nothing else anywhere.
+  site_subject = jsondecode(file("${path.module}/../site.json"))["cloud-labs"]["site"]
+
   identities = merge([
     for repo, tiers in local.subjects : {
       for tier, subject in tiers : "${repo}/${tier}" => {

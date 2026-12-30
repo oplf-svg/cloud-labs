@@ -229,6 +229,15 @@ resource "aws_s3_bucket_policy" "state" {
           Condition   = { ArnEquals = { "aws:PrincipalArn" = "${local.iam}:role${local.ci_path}gha-cloud-labs-arena" } }
         },
         {
+          # The site's role reaches its own state alone: one key and its lock, of all that lies under cloud-labs/.
+          Sid         = "OnlyOwnStateSite"
+          Effect      = "Deny"
+          Principal   = "*"
+          Action      = "s3:*"
+          NotResource = concat([local.bucket_arn], local.site_state)
+          Condition   = { ArnEquals = { "aws:PrincipalArn" = "${local.iam}:role${local.ci_path}gha-cloud-labs-site" } }
+        },
+        {
           # The domain's role reaches its own state alone. The night's roles reach cloud-labs/ only, never this.
           Sid         = "OnlyOwnStateDns"
           Effect      = "Deny"

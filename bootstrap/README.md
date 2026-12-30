@@ -172,13 +172,34 @@ other pipeline, the night's too, may only look at it, and no role that a pipelin
 not here: the SecureString `/arena/signing`, the confirmed subscription to the topic `arena-mail`, and the cost allocation
 tag `stack`. A budget of 8 USD a month mails through that topic.
 
+### The site's identity
+
+Prepared here: an identity of its own for the public site on each cloud, which trusts only a job of cloud-labs in the
+environment `site`, on `main` ([site.json](site.json)). Nothing uses it yet: [site.yml](../.github/workflows/site.yml)
+deploys in `production`, after an approval. Once it names `site`, nobody approves those jobs, so this identity is kept to the
+site. On AWS and Azure it changes what exists and creates no resource (on Azure it may add the web app's custom domain); on
+Google it may do what `site-deploy` may, which is to administer Firebase Hosting in the site's own project.
+
+The environment `site` must exist **before this is merged into `main`**: only `main` can use it, admin bypass off, no
+reviewer. Every deploy and every night run checks the rules of the environments named here, and is red without it.
+
+| | AWS ([aws/site.tf](aws/site.tf)) | Azure ([azure/site.tf](azure/site.tf)) | Google Cloud ([gcp/showcase.tf](gcp/showcase.tf)) |
+|---|---|---|---|
+| It may | write and remove the site's files, change its two edge functions, empty the cache of its distribution, read their settings, and read and write its own state | take and replace the upload key of the static web app `cloud-labs-site`, add its custom domain, and read and write its own state | become `site-deploy`, which publishes to Firebase Hosting in the site's project |
+| It may not | create or delete a resource, change the bucket's rules, the distribution or a certificate, use IAM, or touch another stack | write or delete the app or any other, so no new app and no paid plan; give a role; reach another state | anything else: it has no tier |
+
+A first creation and a rare change (the bucket's rules, the distribution, a certificate, the app's settings, turning on
+`Microsoft.Web`) stay with cloud-labs' `apply` identity, in `production`, after an approval. The look says when a plan needs
+that, and [deploy.py](../site/deploy/deploy.py) takes the subject of `production` or of `site` for a deploy. Today every
+deploy of the site is such a run. The change that moves `site.yml` to `site` has to keep a run by hand in `production`.
+
 ## Before the first run
 
 The environments `plan`, `production` and `nightly-destroy` must exist in all five repos first, and `cost` in
 `cloud-labs`: only `main` can use them, admin bypass off, and a required reviewer for `production` and for no other. The
 live feed's environments (`live`, `live-aws`, `live-gcp`) and the domain's (`dns`) must exist in `cloud-labs` too, and so must the
 arena's (`arena`). `live-gcp`, `dns` and `arena` have a required reviewer. `live` and `live-aws` have none since 30 December 2026:
-their deploys start by themselves after a merge, and `github_checks.py` is red if they have one. So must `watch`, `import` and `repair`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
+their deploys start by themselves after a merge, and `github_checks.py` is red if they have one. So must `site` ([above](#the-sites-identity)), with no reviewer. So must `watch`, `import` and `repair`, which hold the key of an App of GitHub and no cloud's identity, with no reviewer, because
 the clock or an issue starts their jobs, and `undo` and `think`, with none either (above). Once one of them is named in a file here, every check of the rules, and so every deploy and every stop and start of a receiver, stops until it exists. If
 a workflow names an environment that does not exist, GitHub creates it with no rules at all, from any branch. Every repo
 also needs the subject template from above, `main` must need the check `ci` from everyone, and the repos must be public:
@@ -189,7 +210,7 @@ python3 scripts/github_checks.py environments
 ```
 
 This reads GitHub's public API and must print `ok` five times. Every runbook starts with it. GitHub allows 60 anonymous
-requests an hour per address and the check uses 37, so if a Cloud Shell is refused, run it on your own computer.
+requests an hour per address and the check uses 48, so if a Cloud Shell is refused, run it on your own computer.
 
 On AWS, not every kind of account can run this: see [Which account](aws/RUNBOOK.md#which-account).
 
@@ -204,7 +225,7 @@ rights, where nothing else runs.
 | | |
 |---|---|
 | `RUN_TMP` | A folder for Terraform that only you can open. Without one, it makes one and removes it at the end |
-| `RUN_CHECKED` | A file in a closed folder. If GitHub's side was right, that holds for an hour, for the same check and the same lists. Each look asks 25 questions, and GitHub answers 60 an hour to one address |
+| `RUN_CHECKED` | A file in a closed folder. If GitHub's side was right, that holds for an hour, for the same check and the same lists. Each look asks 48 questions, and GitHub answers 60 an hour to one address |
 | `RUN_RESULTS` | A folder for a file that says how it went: the steps, the numbers of the plan, whether everything matches. No id, no name, nothing that a cloud answered. The folder must be yours alone to change |
 
 ## Secrets in GitHub
@@ -213,11 +234,11 @@ rights, where nothing else runs.
 are ids, kept as secrets so that GitHub hides them in public logs. It hides a value only in jobs that use the secret, so
 give every job that talks to a cloud that cloud's ids, for example under `env`.
 
-| | In the repo | In `production` | In `nightly-destroy` | In `cost`, only `cloud-labs` |
-|---|---|---|---|---|
-| AWS | `AWS_ACCOUNT_ID`, `AWS_ROLE_ARN`, `AWS_STATE_BUCKET`, `AWS_WORKLOAD_BOUNDARY_ARN` | `AWS_ROLE_ARN` | `AWS_ROLE_ARN` | `AWS_ROLE_ARN` |
-| Azure | `AZURE_CLIENT_ID`, `AZURE_STATE_ACCOUNT`, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID` | `AZURE_CLIENT_ID` | `AZURE_CLIENT_ID` | `AZURE_CLIENT_ID` |
-| Google Cloud | `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, `GCP_STATE_BUCKET`, `GCP_WORKLOAD_IDENTITY_PROVIDER` | | | `GCP_COST_PROJECT_ID` |
+| | In the repo | In `production` | In `nightly-destroy` | In `cost`, only `cloud-labs` | In `site`, only `cloud-labs` |
+|---|---|---|---|---|---|
+| AWS | `AWS_ACCOUNT_ID`, `AWS_ROLE_ARN`, `AWS_STATE_BUCKET`, `AWS_WORKLOAD_BOUNDARY_ARN` | `AWS_ROLE_ARN` | `AWS_ROLE_ARN` | `AWS_ROLE_ARN` | `AWS_ROLE_ARN` |
+| Azure | `AZURE_CLIENT_ID`, `AZURE_STATE_ACCOUNT`, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID` | `AZURE_CLIENT_ID` | `AZURE_CLIENT_ID` | `AZURE_CLIENT_ID` | `AZURE_CLIENT_ID` |
+| Google Cloud | `GCP_PROJECT_ID`, `GCP_PROJECT_NUMBER`, `GCP_STATE_BUCKET`, `GCP_WORKLOAD_IDENTITY_PROVIDER` | | | `GCP_COST_PROJECT_ID` | `GCP_SITE_PROJECT_ID` |
 
 A job gets the identity of its environment: `apply` in `production`, `destroy` in `nightly-destroy`, the one that reads
 costs in `cost`, and `plan` in `plan`, which has no secrets of its own and gets those of the repo.

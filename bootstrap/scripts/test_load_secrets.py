@@ -36,7 +36,7 @@ def aws():
                 },
                 "production": {"AWS_ROLE_ARN": role(repo, "apply")},
                 "nightly-destroy": {"AWS_ROLE_ARN": role(repo, "destroy")},
-                **({"cost": {"AWS_ROLE_ARN": role(repo, "cost")}, "live-aws": {"AWS_ROLE_ARN": role(repo, "live-aws")}, "dns": {"AWS_ROLE_ARN": role(repo, "dns")}, "undo": {"AWS_ROLE_ARN": role(repo, "undo")}, "think": {"AWS_ROLE_ARN": role(repo, "think")}, "arena": {"AWS_ROLE_ARN": role(repo, "arena")}} if repo == "cloud-labs" else {}),
+                **({"cost": {"AWS_ROLE_ARN": role(repo, "cost")}, "live-aws": {"AWS_ROLE_ARN": role(repo, "live-aws")}, "dns": {"AWS_ROLE_ARN": role(repo, "dns")}, "undo": {"AWS_ROLE_ARN": role(repo, "undo")}, "think": {"AWS_ROLE_ARN": role(repo, "think")}, "arena": {"AWS_ROLE_ARN": role(repo, "arena")}, "site": {"AWS_ROLE_ARN": role(repo, "site")}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -57,7 +57,7 @@ def azure():
                 },
                 "production": {"AZURE_CLIENT_ID": guid(next(numbers))},
                 "nightly-destroy": {"AZURE_CLIENT_ID": guid(next(numbers))},
-                **({"cost": {"AZURE_CLIENT_ID": guid(next(numbers))}, "live": {"AZURE_CLIENT_ID": guid(next(numbers))}, "undo": {"AZURE_CLIENT_ID": guid(next(numbers))}} if repo == "cloud-labs" else {}),
+                **({"cost": {"AZURE_CLIENT_ID": guid(next(numbers))}, "live": {"AZURE_CLIENT_ID": guid(next(numbers))}, "undo": {"AZURE_CLIENT_ID": guid(next(numbers))}, "site": {"AZURE_CLIENT_ID": guid(next(numbers))}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -78,7 +78,7 @@ def gcp():
                 },
                 "production": {"GCP_SITE_PROJECT_ID": "example-site-1"} if repo == "cloud-labs" else {},
                 "nightly-destroy": {"GCP_SHOWCASE_PROJECT_ID": "example-live-1"} if repo == "cloud-labs" else {},
-                **({"cost": {"GCP_COST_PROJECT_ID": "example-bootstrap-1"}, "live-gcp": {"GCP_LIVE_PROJECT_ID": "example-live-1", "GCP_LIVE_PROJECT_NUMBER": "310987654321"}} if repo == "cloud-labs" else {}),
+                **({"cost": {"GCP_COST_PROJECT_ID": "example-bootstrap-1"}, "live-gcp": {"GCP_LIVE_PROJECT_ID": "example-live-1", "GCP_LIVE_PROJECT_NUMBER": "310987654321"}, "site": {"GCP_SITE_PROJECT_ID": "example-site-1"}} if repo == "cloud-labs" else {}),
             }
             for repo in loader.REPOS
         },
@@ -138,18 +138,32 @@ class Load(unittest.TestCase):
 
     def test_counts(self):
         self.load(aws())
-        self.assertEqual(len(self.gh.stored), 36)
+        self.assertEqual(len(self.gh.stored), 37)
         self.load(azure())
-        self.assertEqual(len(self.gh.stored), 33)
+        self.assertEqual(len(self.gh.stored), 34)
         self.load(gcp())
-        self.assertEqual(len(self.gh.stored), 26)
+        self.assertEqual(len(self.gh.stored), 27)
 
     def test_the_cost_identity_is_only_for_one_repo(self):
         for make, name in ((aws, "AWS_ROLE_ARN"), (azure, "AZURE_CLIENT_ID"), (gcp, "GCP_COST_PROJECT_ID")):
             self.load(make())
-            self.assertEqual([key for key in self.gh.stored if key[1] not in TIERS and not key[1].startswith("live") and key[1] not in ("dns", "undo", "think", "arena")], [("oplf-svg/cloud-labs", "cost", name)])
+            self.assertEqual([key for key in self.gh.stored if key[1] not in TIERS and not key[1].startswith("live") and key[1] not in ("dns", "undo", "think", "arena", "site")], [("oplf-svg/cloud-labs", "cost", name)])
             self.assertIn(f"  cost             cost     {name} (only in cloud-labs)\n", self.out)
             self.assertIn("cost 1", next(line for line in self.out.splitlines() if line.startswith("  cloud-labs ")))
+
+    def test_the_sites_environment_gets_its_own_identity_on_every_cloud(self):
+        for make, name in ((aws, "AWS_ROLE_ARN"), (azure, "AZURE_CLIENT_ID"), (gcp, "GCP_SITE_PROJECT_ID")):
+            with self.subTest(make.__name__):
+                self.assertEqual(self.load(make()), 0)
+                self.assertEqual([key for key in self.gh.stored if key[1] == "site"], [("oplf-svg/cloud-labs", "site", name)])
+
+    def test_the_sites_environment_never_gets_the_apply_identity(self):
+        for make, name in ((aws, "AWS_ROLE_ARN"), (azure, "AZURE_CLIENT_ID")):
+            with self.subTest(make.__name__):
+                data = make()
+                data["repos"]["cloud-labs"]["site"][name] = data["repos"]["cloud-labs"]["production"][name]
+                self.assertEqual(self.load(data), 1)
+                self.assertEqual(self.gh.stored, {})
 
     def test_each_live_identity_is_only_for_cloud_labs_on_its_own_cloud(self):
         self.load(azure())
@@ -173,8 +187,8 @@ class Load(unittest.TestCase):
         # And for cloud-labs' plan, which becomes live-look: the repository's, of cloud-labs only.
         self.assertEqual(sorted(key for key in self.gh.stored if key[2] == "GCP_LIVE_PROJECT_ID"), [("oplf-svg/cloud-labs", "live-gcp", "GCP_LIVE_PROJECT_ID"), ("oplf-svg/cloud-labs", "repository", "GCP_LIVE_PROJECT_ID")])
         self.assertIn("  live-gcp         live-gcp GCP_LIVE_PROJECT_ID, GCP_LIVE_PROJECT_NUMBER (only in cloud-labs)\n", self.out)
-        # The site's project only for the site's deploy of cloud-labs, never for a whole repository.
-        self.assertEqual([key for key in self.gh.stored if key[2] == "GCP_SITE_PROJECT_ID"], [("oplf-svg/cloud-labs", "production", "GCP_SITE_PROJECT_ID")])
+        # The site's project only for the site's two environments of cloud-labs, never for a whole repository.
+        self.assertEqual([key for key in self.gh.stored if key[2] == "GCP_SITE_PROJECT_ID"], [("oplf-svg/cloud-labs", "production", "GCP_SITE_PROJECT_ID"), ("oplf-svg/cloud-labs", "site", "GCP_SITE_PROJECT_ID")])
         self.assertIn("  production       apply    GCP_SITE_PROJECT_ID (only in cloud-labs)\n", self.out)
         self.assertIn("  nightly-destroy  destroy  GCP_SHOWCASE_PROJECT_ID (only in cloud-labs)\n", self.out)
         self.assertEqual([key[1] for key in self.gh.stored if key[2] == "GCP_SHOWCASE_PROJECT_ID"], ["nightly-destroy"])
@@ -187,7 +201,7 @@ class Load(unittest.TestCase):
         ):
             with self.subTest(text[:20]):
                 self.assertEqual(self.load(text), 0)
-                self.assertEqual(len(self.gh.stored), 36)
+                self.assertEqual(len(self.gh.stored), 37)
 
     def test_reads_a_file(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -39,6 +39,11 @@ override_resource {
 }
 
 override_resource {
+  target = aws_iam_role.site
+  values = { arn = "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-site", name = "gha-cloud-labs-site" }
+}
+
+override_resource {
   target = aws_sns_topic.live_aws_mail
   values = { arn = "arn:aws:sns:eu-west-2:111122223333:live-aws-mail" }
 }
@@ -421,7 +426,7 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 21
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 22
     error_message = "cost.json holds one subject, and the account trusts that one, the live feed's, the domain's, the undo's, the repair's, the arena's and the 15."
   }
 }
@@ -472,7 +477,7 @@ run "state" {
   assert {
     condition = (
       alltrue([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Effect == "Deny"])
-      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 8
+      && length([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if startswith(s.Sid, "OnlyOwnState")]) == 9
     )
     error_message = "The bucket policy may only deny, and must isolate each repo."
   }
@@ -494,15 +499,15 @@ run "github_secrets" {
           }
           production      = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/apply"].arn }
           nightly-destroy = { AWS_ROLE_ARN = aws_iam_role.ci["${repo}/destroy"].arn }
-        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn }, undo = { AWS_ROLE_ARN = aws_iam_role.undo.arn }, think = { AWS_ROLE_ARN = aws_iam_role.think.arn }, arena = { AWS_ROLE_ARN = aws_iam_role.arena.arn } } : {})
+        }, repo == "cloud-labs" ? { cost = { AWS_ROLE_ARN = aws_iam_role.cost.arn }, live-aws = { AWS_ROLE_ARN = aws_iam_role.live_aws.arn }, dns = { AWS_ROLE_ARN = aws_iam_role.dns.arn }, undo = { AWS_ROLE_ARN = aws_iam_role.undo.arn }, think = { AWS_ROLE_ARN = aws_iam_role.think.arn }, arena = { AWS_ROLE_ARN = aws_iam_role.arena.arn }, site = { AWS_ROLE_ARN = aws_iam_role.site.arn } } : {})
       }
     }
-    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws, dns, undo, think and arena roles."
+    error_message = "Each environment must get its own role, other jobs the plan role, and only cloud-labs the cost, live-aws, dns, undo, think, arena and site roles."
   }
 
   assert {
-    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn, aws_iam_role.undo.arn, aws_iam_role.think.arn, aws_iam_role.arena.arn]))) == 21
-    error_message = "The comparison above needs 21 different roles."
+    condition     = length(distinct(concat([for role in aws_iam_role.ci : role.arn], [aws_iam_role.cost.arn, aws_iam_role.live_aws.arn, aws_iam_role.dns.arn, aws_iam_role.undo.arn, aws_iam_role.think.arn, aws_iam_role.arena.arn, aws_iam_role.site.arn]))) == 22
+    error_message = "The comparison above needs 22 different roles."
   }
 }
 
@@ -1013,7 +1018,7 @@ run "rejects_too_many_apply_extras" {
 run "site_apart" {
   command = apply
 
-  # Every role but cloud-labs' apply, which deploys the site, the night's too.
+  # Every role of the tiers but cloud-labs' apply, which may still deploy the site, the night's too.
   assert {
     condition = (
       toset([for a in aws_iam_role_policy_attachment.site_apart : a.role]) == toset([for k, r in aws_iam_role.ci : r.name if k != "cloud-labs/apply"])
@@ -1031,13 +1036,13 @@ run "site_apart" {
         Effect    = "Deny"
         NotAction = ["acm:Describe*", "acm:Get*", "acm:List*", "cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*", "s3:Get*", "s3:List*", "wafv2:Get*", "wafv2:List*"]
         Resource = [
-          "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site", "arn:aws:cloudfront::111122223333:distribution/*",
+          "arn:aws:s3:::cloud-labs-site-*", "arn:aws:cloudfront::111122223333:function/cloud-labs-site*", "arn:aws:cloudfront::111122223333:distribution/*",
           "arn:aws:cloudfront::111122223333:origin-access-control/*", "arn:aws:wafv2:us-east-1:111122223333:global/*",
           "arn:aws:acm:us-east-1:111122223333:certificate/*",
         ]
       }]
     )
-    error_message = "The others may only look at the site's bucket and files, its distribution (any: no tag condition to trust), its function, the access controls, the free plan's firewall and the certificate of its name."
+    error_message = "The others may only look at the site's bucket and files, its distribution (any: no tag condition to trust), its two functions, the access controls, the free plan's firewall and the certificate of its name."
   }
 
   # What changes the site is not a look: each of these is refused to the others.
@@ -1069,6 +1074,84 @@ run "site_apart" {
       }
     )
     error_message = "No role that a pipeline makes may do anything to the site (but its certificate, which ACM keeps while it is used), the receiver's roles included."
+  }
+}
+
+run "site_identity" {
+  command = apply
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.site.assume_role_policy).Statement == [{
+        Effect    = "Allow"
+        Principal = { Federated = aws_iam_openid_connect_provider.github.arn }
+        Action    = "sts:AssumeRoleWithWebIdentity"
+        Condition = { StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:site:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:ref" = "refs/heads/main"
+        } }
+      }]
+      && aws_iam_role.site.path == "/github-actions/"
+      && contains(output.trusted_subjects, "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:site:ref:refs/heads/main")
+      && jsondecode(file("../site.json")) == { cloud-labs = { site = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:site:ref:refs/heads/main" } }
+    )
+    error_message = "The site's role trusts one literal subject, of cloud-labs, in the environment site, on main."
+  }
+
+  assert {
+    condition = (
+      aws_iam_role_policy_attachment.site_guardrails.policy_arn == aws_iam_policy.guardrails.arn
+      && aws_iam_role_policy_attachment.site_live_apart.policy_arn == aws_iam_policy.live_aws_apart.arn
+      && aws_iam_role_policy_attachment.site_arena_apart.policy_arn == aws_iam_policy.arena_apart.arn
+      && alltrue([for a in [aws_iam_role_policy_attachment.site_guardrails, aws_iam_role_policy_attachment.site_live_apart, aws_iam_role_policy_attachment.site_arena_apart] : a.role == "gha-cloud-labs-site"])
+      && aws_iam_role_policy.site.role == "gha-cloud-labs-site"
+    )
+    error_message = "The site's role carries the guardrails and the denies that keep others off the receivers and the arena."
+  }
+
+  # No service-wide wildcard, no right over IAM, no role to take or hand on, and only these act on everything.
+  assert {
+    condition = (
+      alltrue([for s in jsondecode(aws_iam_role_policy.site.policy).Statement : s.Effect == "Allow" && !can(s.NotAction) && !can(s.NotResource)])
+      && alltrue([for a in flatten([for s in jsondecode(aws_iam_role_policy.site.policy).Statement : s.Action]) : !strcontains(a, "*") && !startswith(a, "iam:") && !startswith(a, "sts:")])
+      && toset(flatten([for s in jsondecode(aws_iam_role_policy.site.policy).Statement : s.Action if s.Resource == "*"])) == toset(["pricingplanmanager:ListSubscriptions"])
+      # It changes what exists: nothing is created, deleted or tagged, and no rule of the bucket, the distribution or a certificate changes.
+      && toset([for a in flatten([for s in jsondecode(aws_iam_role_policy.site.policy).Statement : s.Action]) : a if length(regexall(":(Get|List|Describe)", a)) == 0]) == toset([
+        "cloudfront:CreateInvalidation", "cloudfront:PublishFunction", "cloudfront:UpdateFunction", "s3:DeleteObject", "s3:PutObject",
+      ])
+    )
+    error_message = "The site's role may do more than deploy the site."
+  }
+
+  assert {
+    condition = (
+      one([for s in jsondecode(aws_iam_role_policy.site.policy).Statement : s.Condition if s.Sid == "EmptyTheSitesCache"]) == { StringEquals = { "aws:ResourceTag/stack" = "site" } }
+      && strcontains(file("../../site/infra/aws/versions.tf"), "stack      = \"site\"")
+    )
+    error_message = "The cache of the site's distribution alone, by the tag that its stack gives it."
+  }
+
+  # AWS counts a policy without spaces: 6,144 characters for a managed one, and the inline one is held to the same.
+  assert {
+    condition     = alltrue([for p in [aws_iam_policy.guardrails.policy, aws_iam_policy.live_aws_apart.policy, aws_iam_policy.arena_apart.policy, aws_iam_policy.site_apart.policy, aws_iam_role_policy.site.policy] : length(p) <= 6144])
+    error_message = "A policy of the site's role is too long."
+  }
+
+  # Its own state, one key and its lock, here and in the bucket's policy.
+  assert {
+    condition = (
+      [for s in jsondecode(aws_iam_role_policy.site.policy).Statement : [s.Sid, s.Action, s.Resource] if contains(["FindItsState", "ItsState", "ReleaseItsLock"], s.Sid)] == [
+        ["FindItsState", ["s3:ListBucket"], "arn:aws:s3:::tfstate-0a1b2c3d"],
+        ["ItsState", ["s3:GetObject", "s3:PutObject"], ["arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs/site/terraform.tfstate", "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs/site/terraform.tfstate.tflock"]],
+        ["ReleaseItsLock", ["s3:DeleteObject"], "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs/site/terraform.tfstate.tflock"],
+      ]
+      && one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "OnlyOwnStateSite"]).NotResource == [
+        "arn:aws:s3:::tfstate-0a1b2c3d", "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs/site/terraform.tfstate", "arn:aws:s3:::tfstate-0a1b2c3d/cloud-labs/site/terraform.tfstate.tflock",
+      ]
+      && one([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s if s.Sid == "OnlyOwnStateSite"]).Condition.ArnEquals["aws:PrincipalArn"] == "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-site"
+    )
+    error_message = "The site's role reaches its own state and no other."
   }
 }
 

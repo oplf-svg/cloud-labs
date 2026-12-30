@@ -36,6 +36,18 @@ class SiteApart(unittest.TestCase):
         self.assertRegex(attached, r"for_each\s*=\s*local\.site_apart\b")
         self.assertRegex(attached, r"policy_arn\s*=\s*aws_iam_policy\.site_apart\.arn")
 
+    def test_the_sites_own_identities_create_and_delete_nothing(self):
+        # Nobody approves their jobs. Terraform's own tests hold the lists word for word; this runs without Terraform.
+        own = SITE[SITE.index('resource "aws_iam_role_policy" "site"'):]
+        writes = {action for action in re.findall(r'"((?:s3|cloudfront|acm|wafv2|pricingplanmanager):[A-Za-z]+)"', own) if not re.match(r"[a-z0-9]+:(Get|List|Describe)", action)}
+        self.assertEqual(writes, {"cloudfront:CreateInvalidation", "cloudfront:PublishFunction", "cloudfront:UpdateFunction", "s3:DeleteObject", "s3:PutObject"})
+        azure = without_comments(text("bootstrap/azure/site.tf"))
+        self.assertEqual(set(re.findall(r'"(Microsoft\.(?:Web|Resources)/[^"]+)"', azure)) - {"Microsoft.Web/staticSites/read", "Microsoft.Web/staticSites/customDomains/read", "Microsoft.Resources/subscriptions/providers/read"},
+                         {"Microsoft.Web/staticSites/listSecrets/action", "Microsoft.Web/staticSites/resetapikey/action", "Microsoft.Web/staticSites/customDomains/write"})
+        self.assertRegex(azure, r'resource "azurerm_role_assignment" "site" \{\s*scope\s*= local\.site_app\b')
+        self.assertIn('name      = "cloud-labs-site"', text("site/infra/azure/main.tf"))
+        self.assertIn('stack      = "site"', text("site/infra/aws/versions.tf"))
+
     def test_the_site_is_deployed_by_that_role_alone(self):
         workflow = text(".github/workflows/site.yml")
         # The AWS deploy job, alone: it waits for the environment production, whose secret is cloud-labs' apply role.
@@ -52,9 +64,13 @@ class SiteApart(unittest.TestCase):
         (function,) = re.findall(r'resource "aws_cloudfront_function" "edge" \{\s*name\s*=\s*"([^"]+)"', INFRA)
         self.assertIn(f'function/{function}"', SITE)
         self.assertIn('origin-access-control/*"', SITE)
-        # Every distribution, by its ARN, not by a tag: whether CloudFront fills the tag for each call is not known.
+        # The deny names every distribution by its ARN, not by a tag: whether CloudFront fills the tag for each call is not known.
+        # One allow goes by the tag, where a call that it does not fill is refused: emptying the site's cache.
         self.assertIn('distribution/*"', SITE)
-        self.assertNotIn("aws:ResourceTag", SITE)
+        apart, own = SITE.split('resource "aws_iam_role_policy" "site"')
+        self.assertNotIn("aws:ResourceTag", apart)
+        self.assertEqual(own.count("aws:ResourceTag"), 1)
+        self.assertRegex(own, r'Action\s*= \["cloudfront:CreateInvalidation"\]\s*Resource\s*= "[^"]+"\s*Condition = \{ StringEquals = \{ "aws:ResourceTag/stack" = "site" \} \}')
         # The free plan's firewall, which stands in CloudFront's global scope.
         self.assertIn('"arn:aws:wafv2:us-east-1:${var.account_id}:global/*"', SITE)
         # The certificate of the copy's own name, which CloudFront takes only from ACM in us-east-1.

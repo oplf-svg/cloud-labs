@@ -7,12 +7,14 @@
 # other right there: the live feed's deploy (live-gcp) becomes live-deploy, and cloud-labs' plan becomes live-look, which can
 # only read. live-deploy may manage the receiver's parts, and may hand each of three service accounts to its one part. What
 # the three may do is decided here, where the owner reads it in the plan. Firebase Hosting is not on that list either: in
-# showcase-site the site's deploy (the production identity of cloud-labs) becomes site-deploy, which may publish to Firebase
-# Hosting, and nothing else.
+# showcase-site the site's deploy (cloud-labs' production identity, and, prepared for the environment site, that one too)
+# becomes site-deploy, which may publish to Firebase Hosting, and nothing else.
 
 locals {
   live_principal = "principal://${local.principals}/subject/${local.live_subject}"
   site_principal = local.principal["cloud-labs/apply"]
+  # For the environment site in cloud-labs. The provider is the repository's secret.
+  site_secrets   = { site = { GCP_SITE_PROJECT_ID = var.site_project_id } }
   plan_principal = local.principal["cloud-labs/plan"]
 
   # The two accounts that GitHub's identities become in showcase-live, each from exactly one subject.
@@ -381,14 +383,25 @@ resource "google_service_account" "site" {
   project      = var.site_project_id
   account_id   = "site-deploy"
   display_name = "site-deploy"
-  description  = "What cloud-labs' site deploy (environment production) acts as. Publishes to Firebase Hosting."
+  description  = "What cloud-labs' site deploy acts as. Publishes to Firebase Hosting."
 }
 
-# The only right of a GitHub identity in showcase-site: cloud-labs' production subject may become site-deploy.
+# The only rights of a GitHub identity in showcase-site: two subjects of cloud-labs may become site-deploy. The production
+# one stays, for a deploy that a person approves.
 resource "google_service_account_iam_member" "site_federated" {
   service_account_id = "projects/${var.site_project_id}/serviceAccounts/${local.site_email}"
   role               = "roles/iam.workloadIdentityUser"
   member             = local.site_principal
+
+  depends_on = [google_service_account.site, google_iam_workload_identity_pool_provider.github]
+}
+
+# The environment site, in which nobody approves a job. It has no tier (tier_expression in identities.tf), so no grant of a
+# tier reaches it.
+resource "google_service_account_iam_member" "site_environment" {
+  service_account_id = "projects/${var.site_project_id}/serviceAccounts/${local.site_email}"
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://${local.principals}/subject/${local.site_subject}"
 
   depends_on = [google_service_account.site, google_iam_workload_identity_pool_provider.github]
 }
