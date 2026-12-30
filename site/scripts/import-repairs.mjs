@@ -95,6 +95,8 @@ const UNSURE = /^Stopped\. Whether events were lost could not be checked/;
 const ASKED = /^resend: asking GitHub to send the delivery of run (\d+), attempt (\d+), again\.$/;
 const CLEAN = /^lost: runs at GitHub \d+, stored \d+, missing 0(?:, not seen (\d+))?(, accepted \d+)?$/;
 const BESIDE = /^lost: the job job-live-lost looked at (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC: Succeeded\. /;
+/** The receivers' workflows, and the cloud of each in bootstrap/accepted-losses.json. */
+const CLOUD_OF = { live: "azure", "live-aws": "aws", "live-gcp": "gcp" };
 /** As many runs as the watcher lists at most: with that many, there may be more. */
 const LISTED = 10;
 const HOUR = 3_600_000;
@@ -109,7 +111,7 @@ const found = (lines, pattern) => lines.map((line) => pattern.exec(line)).filter
  * well when a loss was accepted, or when the list on Azure no longer shows the run.
  */
 async function askedAgain(ask, log, issue) {
-  if (!["live", "live-aws", "live-gcp"].includes(issue.workflow) || issue.runs.length === 0 || issue.runs.length >= LISTED) return null;
+  if (!Object.hasOwn(CLOUD_OF, issue.workflow) || issue.runs.length === 0 || issue.runs.length >= LISTED) return null;
   const jobsOf = async (run) => {
     const { total_count: total, jobs } = await ask(`/actions/runs/${whole(run)}/jobs?filter=all&per_page=100`);
     if (jobs.length < total) throw new Error(`run ${run}: GitHub gave ${jobs.length} jobs of ${total}`);
@@ -118,16 +120,20 @@ async function askedAgain(ask, log, issue) {
   const mornings = [];
   for (const run of issue.runs) {
     const jobs = await jobsOf(run);
-    const looks = jobs.filter((job) => job.name === "look" && job.conclusion === "failure");
+    // The earliest first: GitHub promises no order of attempts.
+    const looks = jobs.filter((job) => job.name === "look" && job.conclusion === "failure").toSorted((a, b) => time(a.started_at).localeCompare(time(b.started_at)));
     if (looks.length === 0) return null;
     const missing = new Set();
+    const named_at = [];
     for (const look of looks) {
       const text = await log(look.id);
       if (text === null) return undefined;
       const lines = linesOf(text);
       const named = found(lines, MISSED);
       if (named.length === 0 || lines.some((line) => UNSURE.test(line))) return null;
-      for (const hit of named) for (const number of hit[1].split(", ")) missing.add(Number(number));
+      const numbers = named.flatMap((hit) => hit[1].split(", ").map(Number));
+      for (const number of numbers) missing.add(number);
+      named_at.push({ started: time(look.started_at), numbers });
     }
     const asked = new Map();
     // Only the first attempt of a run can ask.
@@ -137,6 +143,8 @@ async function askedAgain(ask, log, issue) {
       if (text === null) return undefined;
       for (const hit of found(linesOf(text), ASKED)) asked.set(Number(hit[1]), Number(hit[2]));
     }
+    // A look of this run that began after the request and still missed what was asked for.
+    if (asked.size > 0 && named_at.some((look) => look.started > time(resend.completed_at) && look.numbers.some((number) => asked.has(number)))) return null;
     mornings.push({ run, started: time(looks[0].started_at), ended: asked.size > 0 ? time(resend.completed_at) : null, missing, asked });
   }
   mornings.sort((a, b) => a.started.localeCompare(b.started));
@@ -164,16 +172,18 @@ async function askedAgain(ask, log, issue) {
   // On Azure the list shows the newest runs only. The job beside the database looks at all of them, and has to have done so since.
   if (Number(clean[1] ?? 0) > 0 && !found(lines, BESIDE).some((hit) => `${hit[1]}T${hit[2]}:00Z` > last.ended)) return null;
 
-  // The check leaves out a run that is going on again, or that ended under an hour before it, or over 30 days.
+  const file = await ask("/contents/bootstrap/accepted-losses.json");
+  const losses = JSON.parse(Buffer.from(file.content, "base64").toString("utf8"));
+  const { since, accepted } = losses[CLOUD_OF[issue.workflow]];
+  // The check leaves out a run that is going on again, or that ended under an hour before it, or over 30 days, or was made before
+  // the cloud's `since`.
   for (const [number, attempt] of asked) {
     const run = await ask(`/actions/runs/${whole(number)}`);
     const age = Date.parse(look.started_at) - Date.parse(time(run.updated_at));
-    if (run.status !== "completed" || run.run_attempt !== attempt || !(age > HOUR && age < 29 * 24 * HOUR)) return null;
+    if (run.status !== "completed" || run.run_attempt !== attempt || !(age > HOUR && age < 29 * 24 * HOUR) || !(time(run.created_at) >= time(since))) return null;
   }
   // A loss that a person has accepted since is not one that was repaired.
-  const file = await ask("/contents/bootstrap/accepted-losses.json");
-  const accepted = Object.values(JSON.parse(Buffer.from(file.content, "base64").toString("utf8"))).flatMap((cloud) => cloud.accepted.map(({ run }) => run));
-  if (accepted.some((run) => asked.has(run))) return null;
+  if (accepted.some(({ run }) => asked.has(run))) return null;
   return { resend: `${HOME}/actions/runs/${whole(last.run)}`, count: `${HOME}/actions/runs/${whole(next.id)}`, at: look.completed_at };
 }
 

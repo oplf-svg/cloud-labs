@@ -178,13 +178,17 @@ it("sends the token only with questions about runs and files", () => {
 /**
  * One lost event, asked for again on 26 December and counted on 27 December. Each option changes one part of the evidence.
  */
-function lost({ missing = ["41"], asked = ["41"], extra = [], resend = "success", count = "lost: runs at GitHub 300, stored 300, missing 0", later = true, red = [], countStarted = "2026-12-27T15:00:00Z", countJob = "success", more = {}, attempt = 1, updated = "2026-12-26T10:00:00Z", waived = [], workflow = "live-aws", timeline, unreadable = false, second } = {}) {
+function lost({ missing = ["41"], asked = ["41"], extra = [], resend = "success", count = "lost: runs at GitHub 300, stored 300, missing 0", later = true, red = [], countStarted = "2026-12-27T15:00:00Z", countJob = "success", more = {}, attempt = 1, updated = "2026-12-26T10:00:00Z", waived = [], since = "2026-12-17T00:00:00Z", again, workflow = "live-aws", timeline, unreadable = false, second } = {}) {
   const look = (id, started, conclusion) => ({ id, name: "look", run_attempt: 1, conclusion, status: "completed", started_at: started, completed_at: started.replace(":00:00Z", ":05:00Z"), steps: [{}] });
   const resent = (id, started, conclusion) => ({ id, name: "resend", run_attempt: 1, conclusion, status: "completed", started_at: started, completed_at: started.replace(":00:00Z", ":07:00Z"), steps: [{}] });
   const said = (numbers) => [`Stopped. Events were lost. Finished runs of GitHub's that are not in the store: ${numbers.join(", ")}.`, ...red];
   const asking = (numbers) => [...numbers.map((one) => `resend: asking GitHub to send the delivery of run ${one}, attempt 1, again.`), ...extra, `resend: GitHub took ${numbers.length} requests.`];
   const jobs = { 900: [look(1, "2026-12-26T15:00:00Z", "failure"), resent(2, "2026-12-26T15:00:00Z", resend)], 901: [look(3, countStarted, countJob)] };
   const logs = { 1: said(missing), 2: asking(asked), 3: [count] };
+  if (again) {
+    jobs[900].unshift({ ...look(6, "2026-12-26T18:00:00Z", "failure"), run_attempt: 2 });
+    logs[6] = said(again);
+  }
   if (second) {
     jobs[902] = [look(4, "2026-12-27T01:00:00Z", "failure"), resent(5, "2026-12-27T01:00:00Z", "success")];
     logs[4] = said(second.missing);
@@ -199,8 +203,8 @@ function lost({ missing = ["41"], asked = ["41"], extra = [], resend = "success"
     if (of) return { total_count: jobs[of[1]].length, jobs: jobs[of[1]] };
     if (path.startsWith(`/actions/workflows/${workflow}.yml/runs?branch=main&event=schedule`)) return { workflow_runs: path.endsWith("page=1") && later ? [{ id: 901, created_at: "2026-12-27T14:59:00Z" }] : [] };
     const one = /^\/actions\/runs\/(\d+)$/.exec(path);
-    if (one) return { id: Number(one[1]), status: "completed", run_attempt: attempt, updated_at: updated };
-    if (path === "/contents/bootstrap/accepted-losses.json") return { content: Buffer.from(JSON.stringify({ aws: { accepted: waived.map((run) => ({ run })) }, azure: { accepted: [] }, gcp: { accepted: [] } })).toString("base64") };
+    if (one) return { id: Number(one[1]), status: "completed", run_attempt: attempt, created_at: "2026-12-26T09:00:00Z", updated_at: updated };
+    if (path === "/contents/bootstrap/accepted-losses.json") return { content: Buffer.from(JSON.stringify({ aws: { since, accepted: waived.map((run) => ({ run })) }, azure: { since, accepted: [] }, gcp: { since, accepted: [] } })).toString("base64") };
     return ask(path);
   };
   const log = async (id) => (unreadable ? null : logs[id].map((line) => `2026-12-26T15:00:01.1234567Z ${line}`).join("\n"));
@@ -250,6 +254,18 @@ describe("a lost event that the software asked for again", () => {
     expect(await lostBy({ attempt: 2 })).toEqual(["not"]);
     expect(await lostBy({ updated: "2026-12-27T14:30:00Z" })).toEqual(["not"]);
     expect(await lostBy({ red: ["Stopped. Whether events were lost could not be checked: GitHub named no run at all."] })).toEqual(["not"]);
+  });
+
+  it("is not when the count no longer looks at runs made so early", async () => {
+    expect(await lostBy({ since: "2026-12-27T00:00:00Z" })).toEqual(["not"]);
+  });
+
+  it("is not when a later attempt of the run still missed what had been asked for", async () => {
+    expect(await lostBy({ again: ["41"] })).toEqual(["not"]);
+  });
+
+  it("is not on Azure when the job beside the database had failed on a red morning, since it may miss more than is named", async () => {
+    expect(await lostBy({ workflow: "live", red: ["Stopped. Whether events were lost could not be checked, or some were: the newest run of the job job-live-lost says Failed. Its log in Azure says which."] })).toEqual(["not"]);
   });
 
   it("on Azure needs the job beside the database, when the list does not show every run", async () => {
