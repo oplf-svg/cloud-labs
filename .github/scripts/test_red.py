@@ -44,7 +44,7 @@ SCRIPTS = {
     "repair/checks.sh": ["shellcheck checks.sh", "python3 -m unittest discover --start-directory .", "python3 rehearse.py"],
     "site/checks.sh": [
         "install-terraform.sh ~/made",
-        "shellcheck checks.sh deploy/build.sh",
+        "shellcheck checks.sh deploy/build.sh deploy/built.sh deploy/look-live.sh",
         "bash deploy/build.sh",
         "npm run check",
         "npm test",
@@ -84,6 +84,8 @@ SCRIPTS = {
         *TERRAFORM * 3,
     ],
     "packages/checks.sh": ["shellcheck packages/checks.sh", "python3 .github/scripts/packages_wrong.py", "python3 .github/scripts/packages_try.py --twice"],
+    "site/deploy/built.sh": ["npm test", "python3 -m unittest discover --start-directory deploy", "npm run e2e", "node scripts/ran.mjs test-results/ran.json"],
+    "site/deploy/look-live.sh": ["npm ci --no-audit --no-fund", "npm run build", "cp -R pages/dist out", "node scripts/list-files.mjs out", "node scripts/look-live.mjs"],
     "site/deploy/build.sh": ["node scripts/ask-osv.mjs package-lock.json scripts/looked-at.json", "npm ci --no-audit --no-fund", "npm run build", "cp -R pages/dist out", "node scripts/list-files.mjs out"],
 }
 # Started by a person, not by a workflow. Each has tests of its own.
@@ -343,7 +345,7 @@ class Required(unittest.TestCase):
 
 # What the two test runners of the site run, as it stands in their settings.
 VITEST = 'import { defineConfig } from "vitest/config";\n\nexport default defineConfig({ test: { include: ["packages/core/test/**/*.test.ts", "scripts/**/*.test.mjs", "pages/test/**/*.test.ts", "deploy/**/*.test.mjs"] } });\n'
-PLAYWRIGHT = 'import { defineConfig } from "@playwright/test";\n\nconst server = (port: number, trial = "") => ({ command: `${trial}npm run preview -w pages -- --port ${port} --ignore-lock`, url: `http://localhost:${port}`, reuseExistingServer: false });\n\n// The tests use the Chrome that is already on this computer, and the site as it would be published. Only the page about the arena is\n// tested in a build of its own: with made-up rounds, which are never published.\nexport default defineConfig({\n  testDir: "e2e",\n  fullyParallel: true,\n  forbidOnly: true,\n  reporter: [["list"]],\n  // CHROME says where it is, if it is not where it is usually installed.\n  use: process.env["CHROME"] ? { launchOptions: { executablePath: process.env["CHROME"] } } : { channel: "chrome" },\n  projects: [\n    { name: "site", testIgnore: "arena.spec.ts", use: { baseURL: "http://localhost:4330" } },\n    { name: "arena", testMatch: "arena.spec.ts", use: { baseURL: "http://localhost:4331" } },\n  ],\n  webServer: [server(4330), server(4331, "ARENA_TRIAL=1 ")],\n});\n'
+PLAYWRIGHT = 'import { defineConfig } from "@playwright/test";\n\nconst server = (port: number, trial = "") => ({ command: `${trial}npm run preview -w pages -- --port ${port} --ignore-lock`, url: `http://localhost:${port}`, reuseExistingServer: false });\n\n// The tests use the Chrome that is already on this computer, and the site as it would be published. Only the page about the arena is\n// tested in a build of its own: with made-up rounds, which are never published.\nexport default defineConfig({\n  testDir: "e2e",\n  fullyParallel: true,\n  forbidOnly: true,\n  // The second report says what ran: deploy/built.sh reads it (scripts/ran.mjs).\n  reporter: [["list"], ["json", { outputFile: "test-results/ran.json" }]],\n  // CHROME says where it is, if it is not where it is usually installed.\n  use: process.env["CHROME"] ? { launchOptions: { executablePath: process.env["CHROME"] } } : { channel: "chrome" },\n  projects: [\n    { name: "site", testIgnore: "arena.spec.ts", use: { baseURL: "http://localhost:4330" } },\n    { name: "arena", testMatch: "arena.spec.ts", use: { baseURL: "http://localhost:4331" } },\n  ],\n  webServer: [server(4330), server(4331, "ARENA_TRIAL=1 ")],\n});\n'
 # What is built or installed, and no file of ours.
 SKIP = {"node_modules", ".git", "__pycache__", ".terraform"}
 BUILT = {"site/out", "site/pages/dist", "site/pages/dist-trial"}

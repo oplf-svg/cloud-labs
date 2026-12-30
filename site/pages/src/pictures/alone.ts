@@ -30,10 +30,13 @@ const label = (file: string, job: string) => `${file.replace(/\.yml$/, "")} / ${
 /**
  * Copies of a stack that no Terraform stack holds: deploy.py makes their place itself, through the cloud's own API, and the
  * night has nothing of them to keep or destroy. The site's copy on Google is a site of Firebase Hosting in a project of its own.
- * Each has no folder, and exactly two deploys of its own on that cloud: the first to a channel that a person looks at, the
- * second, which waits for it, to the live one.
+ * Each has no folder, and exactly two deploys of its own on that cloud: the first to a preview channel, the second, which
+ * waits for it, to the live one, once the preview answers with this run's files.
  */
 export const WITHOUT_STACK: Record<string, string[]> = { site: ["gcp"] };
+
+/** Whether GitHub runs this job even when one that it waits for did not succeed. */
+const onItsOwn = ({ condition }: Job) => /\balways\(\)|!\s*cancelled\(\)/i.test(condition ?? "") && !/\b(?:success|failure)\(\)/i.test(condition ?? "");
 
 export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clouds: string[]): Alone {
   const orders: Order[] = [];
@@ -46,8 +49,7 @@ export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clou
         // A job of another cloud may only go before it: nothing of it, no result, output or artifact, may reach this one.
         if (job.reads.includes(need)) throw new Error(`${file}: ${job.id} (${job.clouds[0]}) takes something from ${need} (${other.clouds[0]})`);
         // Without always() or !cancelled(), GitHub runs it only if that job succeeded: it would depend on the other cloud.
-        const condition = job.condition ?? "";
-        if (!/\balways\(\)|!\s*cancelled\(\)/i.test(condition) || /\b(?:success|failure)\(\)/i.test(condition)) throw new Error(`${file}: ${job.id} (${job.clouds[0]}) runs only if ${need} (${other.clouds[0]}) succeeded`);
+        if (!onItsOwn(job)) throw new Error(`${file}: ${job.id} (${job.clouds[0]}) runs only if ${need} (${other.clouds[0]}) succeeded`);
         orders.push({ file, later: job.id, earlier: need });
       }
       // What it takes from, and what those took from, all the way back: a job of no cloud may not carry one cloud's to another.
@@ -62,6 +64,15 @@ export function alone(flows: Flow[], stacks: Stack[], declared: Declared[], clou
       };
       walk(job.id, [job.id]);
       if (job.clouds.length > 0 && from.size > 1) throw new Error(`${file}: ${job.id} takes, through other jobs, from ${[...from].join(" and ")}`);
+      // And what it waits for through a job of no cloud that only asks something in between: still only for the order.
+      for (const between of job.needs.map((need) => jobs.find((one) => one.id === need)!).filter((one) => job.clouds.length > 0 && one.clouds.length === 0)) {
+        for (const need of between.needs) {
+          const other = jobs.find((one) => one.id === need)!;
+          if (other.clouds.length === 0 || job.clouds[0] === other.clouds[0]) continue;
+          if (!onItsOwn(job) || !onItsOwn(between)) throw new Error(`${file}: ${job.id} (${job.clouds[0]}) runs only if ${need} (${other.clouds[0]}) succeeded`);
+          orders.push({ file, later: job.id, earlier: need });
+        }
+      }
     }
   }
   for (const stack of stacks) {

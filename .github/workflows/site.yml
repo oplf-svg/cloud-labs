@@ -1,10 +1,12 @@
 name: site
 
-# Builds the site once and deploys it to Azure and AWS, and to Google: there first to a preview channel, then, once a person
-# has seen it there, to the live one. First come the looks, which show what would change, as the identity that can only look;
-# Google's needs no cloud for that. Then one deploy after the other, each with an approval of its own, does exactly that. No
-# code gets a cloud token here before it is on main, so before a person has approved it. What the steps do stands in
-# site/deploy, where the tests hold it.
+# Builds the site once, tries exactly those files in a browser, and deploys them to Azure and AWS, and to Google: there first
+# to a preview channel, then, once that channel answers with exactly this run's files, to the live one. After the tests come the looks, which show what would change, as the
+# identity that can only look; Google's needs no cloud for that. Then one deploy after the other does exactly that, with no
+# approval: in the environment site, whose identity on each cloud may deploy the site and little else. No code gets a cloud
+# token here before it is on main, so before a pull request with it was approved. A change that only production may carry out (the
+# look says so) is started by hand with as-production ticked: the deploys to Azure and AWS then wait for an approval. What the
+# steps do stands in site/deploy.
 on:
   pull_request:
     paths:
@@ -15,6 +17,9 @@ on:
       - .github/workflows/**
       - bootstrap/*.json
       - bootstrap/scripts/github_checks.py
+      # What, beside the files, decides how the site is deployed (site/deploy/quiet.py).
+      - bootstrap/scripts/patient.py
+      - bootstrap/scripts/check_sign_in.py
       - stacks.json
       - "**/*.tf"
       - "**/*.tf.json"
@@ -28,6 +33,9 @@ on:
       - .github/workflows/**
       - bootstrap/*.json
       - bootstrap/scripts/github_checks.py
+      # What, beside the files, decides how the site is deployed (site/deploy/quiet.py).
+      - bootstrap/scripts/patient.py
+      - bootstrap/scripts/check_sign_in.py
       - stacks.json
       - "**/*.tf"
       - "**/*.tf.json"
@@ -35,19 +43,24 @@ on:
   schedule:
     - cron: "41 6 * * *"
   workflow_dispatch:
+    inputs:
+      as-production:
+        description: Deploy to Azure and AWS as production, after an approval. For what the look says only production may do.
+        type: boolean
+        default: false
 
 permissions: {}
 
-# A run on main has no line of its own: one that waited for its approval held back every newer run, the job supersede too. The
-# deploys have a line each instead, below.
+# A run on main has no line of its own: one that waited held back every newer run, the job supersede too. The deploys have a
+# line each instead, below.
 concurrency:
   group: site-${{ github.event.pull_request.number || github.event_name == 'schedule' && 'morning' || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A newer push on main ends the older runs that still wait for an approval. None of them could deploy any more: each deploy
-  # job first asks whether a newer run exists, and stops before any sign-in. So a cancel that meets an approval at the same
-  # second lands in a job that stops anyway. A deploy that is already applying is not waiting, and is left alone.
+  # A newer push on main ends the older runs that still wait, for a runner or for their turn. None of them could deploy any
+  # more: each deploy job first asks whether a newer run exists, and stops before any sign-in. So a cancel that meets a start
+  # at the same second lands in a job that stops anyway. A deploy that is already applying is not waiting, and is left alone.
   supersede:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
@@ -76,23 +89,27 @@ jobs:
         with:
           node-version-file: .node-version
       - run: bash site/deploy/build.sh
+      # ci runs only on a pull request, so two changes that were green apart could be broken together on main. So the tests run
+      # again here, on the pages that were just built and are uploaded below, also in the runner's Chrome with each cloud's header.
+      # Red means no artifact, so no look and no deploy. This job has no environment, no token of a cloud and no secret.
+      - if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+        run: bash site/deploy/built.sh
       # Every copy gets these bytes, and no others.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
           path: site/out
           if-no-files-found: error
-          # As long as a deploy can wait for its approval.
+          # As long as GitHub lets a job of this run be started again.
           retention-days: 30
 
-  # Both environments allow main only. A look needs no approval, and gets the identity that can only look. A deploy waits for
-  # its approval, and gets the identity that may deploy. Each job names its own cloud's secrets and no others: GitHub hides a
-  # value only in jobs that use it.
+  # Both environments allow main only. A look gets the identity that can only look, and a deploy the site's own, which may
+  # deploy it. Each job names its own cloud's secrets and no others: GitHub hides a value only in jobs that use it.
   look-azure:
     if: ${{ github.event_name != 'pull_request' }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     environment: plan
     permissions:
       actions: read
@@ -115,15 +132,20 @@ jobs:
         with:
           name: site
           path: site/out
+      # What this look sees must not change under it: a newer run waits here for an older one's deploy of this cloud to end.
+      # The older one starts no other, because every deploy first asks whether a newer run exists.
+      - run: python3 .github/scripts/superseded.py wait deploy-azure
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - id: look
         run: python3 site/deploy/deploy.py look azure
-      # Whether the deploy would certainly change nothing. Then it is skipped, and nobody is asked.
+      # Whether the deploy would certainly change nothing. Then it is skipped.
       - id: quiet
         run: python3 site/deploy/quiet.py azure
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SAME: ${{ steps.look.outputs.same }}
-      # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
+      # Last: whether a newer push on main exists. Then this run's deploys are skipped.
       - id: newer
         run: python3 .github/scripts/superseded.py look
         env:
@@ -133,7 +155,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     environment: plan
     permissions:
       actions: read
@@ -155,15 +177,20 @@ jobs:
         with:
           name: site
           path: site/out
+      # What this look sees must not change under it: a newer run waits here for an older one's deploy of this cloud to end.
+      # The older one starts no other, because every deploy first asks whether a newer run exists.
+      - run: python3 .github/scripts/superseded.py wait deploy-aws
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - id: look
         run: python3 site/deploy/deploy.py look aws
-      # Whether the deploy would certainly change nothing. Then it is skipped, and nobody is asked.
+      # Whether the deploy would certainly change nothing. Then it is skipped.
       - id: quiet
         run: python3 site/deploy/quiet.py aws
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SAME: ${{ steps.look.outputs.same }}
-      # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
+      # Last: whether a newer push on main exists. Then this run's deploys are skipped.
       - id: newer
         run: python3 .github/scripts/superseded.py look
         env:
@@ -197,20 +224,21 @@ jobs:
           path: site/out
       - id: look
         run: python3 site/deploy/deploy.py look gcp
-      # Whether the deploy would certainly change nothing. Then it is skipped, and nobody is asked.
+      # Whether the deploy would certainly change nothing. Then it is skipped.
       - id: quiet
         run: python3 site/deploy/quiet.py gcp
         env:
           GITHUB_TOKEN: ${{ github.token }}
           SAME: ${{ steps.look.outputs.same }}
-      # Last: whether a newer push on main exists. Then this run's deploys are skipped, and never wait for an approval.
+      # Last: whether a newer push on main exists. Then this run's deploys are skipped.
       - id: newer
         run: python3 .github/scripts/superseded.py look
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # GitHub approves everything that waits for an environment at once. So the deploys never wait together.
-  # One that would certainly change nothing is skipped (quiet.py), and a look that says nothing about it counts as a change.
+  # One deploy after the other. Before the second and the third, a small job asks again whether a newer push has come meanwhile,
+  # because the look's answer is as old as the deploys before: then that deploy is skipped, and is not red. One that would
+  # certainly change nothing is skipped (quiet.py), and a look that says nothing about it counts as a change.
   deploy-azure:
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-azure.result == 'success' && needs.look-azure.outputs.changes != '0' && needs.look-azure.outputs.newer != 'true' }}
     needs: [look-azure, look-aws]
@@ -220,7 +248,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: production
+    environment: ${{ inputs.as-production && 'production' || 'site' }}
     permissions:
       actions: read
       contents: read
@@ -244,16 +272,36 @@ jobs:
           path: site/out
       - run: python3 site/deploy/deploy.py apply azure
 
+  # Whether a newer push on main exists by now. It reaches no cloud, and takes nothing from the deploy that it waits for.
+  newer-aws:
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'pull_request' }}
+    needs: deploy-azure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      newer: ${{ steps.newer.outputs.newer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: newer
+        run: python3 .github/scripts/superseded.py look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   deploy-aws:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-aws.result == 'success' && needs.look-aws.outputs.changes != '0' && needs.look-aws.outputs.newer != 'true' }}
-    needs: [look-aws, deploy-azure]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-aws.result == 'success' && needs.look-aws.outputs.changes != '0' && needs.newer-aws.outputs.newer != 'true' && needs.look-aws.outputs.newer != 'true' }}
+    needs: [look-aws, newer-aws]
     # One deploy of each cloud at a time, and one that applies is never cancelled.
     concurrency:
       group: site-deploy-aws
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: production
+    environment: ${{ inputs.as-production && 'production' || 'site' }}
     permissions:
       actions: read
       contents: read
@@ -276,18 +324,38 @@ jobs:
           path: site/out
       - run: python3 site/deploy/deploy.py apply aws
 
+  # Whether a newer push on main exists by now. It reaches no cloud, and takes nothing from the deploy that it waits for.
+  newer-gcp:
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'pull_request' }}
+    needs: deploy-aws
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      newer: ${{ steps.newer.outputs.newer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: newer
+        run: python3 .github/scripts/superseded.py look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
   # To a preview channel that ends after a day; what is live on Google does not change here. As site-deploy, which may only
   # publish to Firebase Hosting in the site's project.
   deploy-gcp:
-    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-gcp.result == 'success' && needs.look-gcp.outputs.changes != '0' && needs.look-gcp.outputs.newer != 'true' }}
-    needs: [look-gcp, deploy-aws]
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.look-gcp.result == 'success' && needs.look-gcp.outputs.changes != '0' && needs.newer-gcp.outputs.newer != 'true' && needs.look-gcp.outputs.newer != 'true' }}
+    needs: [look-gcp, newer-gcp]
     # One deploy of each cloud at a time, and one that applies is never cancelled.
     concurrency:
       group: site-deploy-gcp
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: production
+    environment: site
     permissions:
       actions: read
       contents: read
@@ -312,8 +380,8 @@ jobs:
           path: site/out
       - run: python3 site/deploy/deploy.py apply gcp
 
-  # Then the live channel takes exactly the version that the preview channel shows, if it is this run's, after an approval of
-  # its own: the person who approves it has seen the preview. Never made or uploaded anew here, so never something unseen.
+  # Then the live channel takes exactly the version that the preview channel shows, if it is this run's and the channel
+  # answers with exactly this run's files on every page. Never made or uploaded anew here, so never something unchecked.
   release-gcp:
     if: ${{ !cancelled() && github.event_name != 'schedule' && needs.deploy-gcp.result == 'success' }}
     needs: deploy-gcp
@@ -323,7 +391,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: production
+    environment: site
     permissions:
       actions: read
       contents: read
@@ -344,3 +412,26 @@ jobs:
           name: site
           path: site/out
       - run: python3 site/deploy/deploy.py apply gcp live
+
+  # A look with a browser at what visitors get now, at the three addresses that are live (site/scripts/look-live.mjs). Red if a
+  # page is blank, has no heading, or its browser reports a script or CSP error. Nothing waits for it, and it takes nothing from
+  # any cloud's job. No environment, no token of a cloud and no secret.
+  seen:
+    if: ${{ !cancelled() && github.event_name != 'schedule' && github.event_name != 'pull_request' }}
+    needs: release-gcp
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      # Only to ask what became of this run's deploys. GitHub answers few questions an hour without it.
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - run: bash site/deploy/look-live.sh

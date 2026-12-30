@@ -144,6 +144,7 @@ export const es: SiteWords = {
       tiers: [
         { name: "Plan", who: "La rama principal, por sí sola", can: "Mira, y no puede cambiar nada", state: "tested" },
         { name: "Apply", who: "La rama principal, después de una aprobación desde mi cuenta", can: "Despliega, pero no puede administrar la cuenta", state: "used" },
+        { name: "Sitio", who: "La rama principal, tras una fusión, sin aprobación", can: "Despliega el sitio web, pero no puede administrar la cuenta", state: "used" },
         { name: "Destroy", who: "La ejecución nocturna, sin aprobación", can: "Borra, y no puede crear nada", state: "tested" },
       ],
       tested: "Probada en público", used: "Usada en público",
@@ -192,7 +193,7 @@ export const es: SiteWords = {
       copy: (cloud) => `La copia en ${cloud}`,
       list: "La lista de archivos",
       off: (cloud) => `La copia en ${cloud} está construida, y apagada hasta que tenga su plan gratuito.`,
-      firstSeen: (cloud) => `La copia en ${cloud} está construida. Cada despliegue la pone primero un día en un canal propio, y solo cuando una persona la ha visto allí, y ha aprobado un segundo paso, se publica. Todavía no se ha publicado.`,
+      firstSeen: (cloud) => `La copia en ${cloud} está construida. Cada despliegue la pone primero un día en un canal propio, y solo se publica cuando ese canal ha respondido exactamente con los archivos de ese despliegue. Todavía no se ha publicado.`,
       ignores: (cloud) => `La copia en ${cloud} no puede rechazar lo que se le envía, como hacen las otras: su servidor no tiene ningún ajuste para ello. Responde a todo con la propia página, y no guarda nada de ello; la comprobación después de cada despliegue pide exactamente eso.`,
     },
     front: {
@@ -360,7 +361,7 @@ export const es: SiteWords = {
     person: {
       title: "Lo que todavía necesita a una persona",
       list: [
-        "Cada fusión necesita una aprobación, y también un despliegue nuevo del sitio o del receptor de Google. Desde el 28 de diciembre de 2026 un agente puede darla desde mi cuenta, por indicación mía. Desde el 30 de diciembre de 2026 los receptores con marcha atrás se despliegan tras una fusión sin una segunda aprobación, mientras la marcha atrás está activada. La marcha atrás retrocede sin ella.",
+        "Cada fusión necesita una aprobación, y también un despliegue nuevo del receptor de Google. Desde el 28 de diciembre de 2026 un agente puede darla desde mi cuenta, por indicación mía. Desde el 30 de diciembre de 2026 los receptores con marcha atrás se despliegan tras una fusión sin una segunda aprobación, mientras la marcha atrás está activada; el sitio también, con una identidad propia que puede desplegarlo y poco más. La marcha atrás retrocede sin ella.",
         "Nada aquí escribe un arreglo por sí solo cuando algo se rompe.",
         "Cada actualización de paquetes espera una aprobación, del sitio y de los receptores, imágenes base incluidas.",
         "Cuando el propietario no está, el vigilante solo puede recordar. Lo que encontró espera, salvo un evento perdido que el software pueda volver a pedir.",

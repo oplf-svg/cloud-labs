@@ -8,7 +8,8 @@ export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   forbidOnly: true,
-  reporter: [["list"]],
+  // The second report says what ran: deploy/built.sh reads it (scripts/ran.mjs).
+  reporter: [["list"], ["json", { outputFile: "test-results/ran.json" }]],
   // CHROME says where it is, if it is not where it is usually installed.
   use: process.env["CHROME"] ? { launchOptions: { executablePath: process.env["CHROME"] } } : { channel: "chrome" },
   projects: [

@@ -122,9 +122,9 @@ export const SKILLS: Skill[] = typeset<Skill[]>([
     id: "delivery",
     skill: { en: "CI/CD with a preview before each deploy", es: "CI/CD con una vista previa antes de cada despliegue", fr: "CI/CD avec un aperçu avant chaque déploiement" },
     done: {
-      en: "Before a deploy, a preview (the Terraform plan) shows what would change. The site and Google's receiver then wait for an approval; the receivers with an undo start by themselves after a merge, while the undo is on. A newer push cancels older runs that have not begun to deploy.",
-      es: "Antes de un despliegue, una vista previa (el plan de Terraform) muestra qué cambiaría. El sitio y el receptor de Google esperan una aprobación; los receptores con marcha atrás empiezan solos tras una fusión, si está activada. Un push más nuevo cancela las ejecuciones que aún no despliegan.",
-      fr: "Avant un déploiement, un aperçu (le plan Terraform) montre ce qui changerait. Le site et le récepteur de Google attendent une approbation ; les récepteurs dotés d'un retour en arrière démarrent seuls après une fusion, s'il est activé. Un push plus récent annule les exécutions qui n'ont pas commencé à déployer.",
+      en: "Before a deploy, a preview (the Terraform plan) shows what would change. The site, and the receivers with an undo while it is on, then deploy by themselves after a merge; Google's receiver waits for an approval. A newer push cancels older runs that have not begun to deploy.",
+      es: "Antes de desplegar, el plan de Terraform muestra los cambios. El sitio y los receptores con marcha atrás activada se despliegan solos tras una fusión; el de Google espera aprobación. Un push nuevo cancela ejecuciones anteriores que no han empezado a desplegar.",
+      fr: "Avant de déployer, le plan Terraform montre les changements. Le site et les récepteurs avec retour en arrière activé se déploient seuls après une fusion ; celui de Google attend une approbation. Un nouveau push annule les exécutions antérieures qui n'ont pas commencé à déployer.",
     },
     evidence: [
       named(file(".github/workflows/site.yml"), "site.yml"),

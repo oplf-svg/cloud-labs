@@ -40,7 +40,7 @@ it("says as much in every language of the rules and of the identities", () => {
   const states = (lang: Lang) => WORDS[lang].how.keys.tiers.map(({ state }) => state);
   for (const lang of LANGS) {
     expect(WORDS[lang].how.agents.rules, lang).toHaveLength(7);
-    expect(states(lang), lang).toEqual(["tested", "used", "tested"]);
+    expect(states(lang), lang).toEqual(["tested", "used", "used", "tested"]);
   }
 });
 

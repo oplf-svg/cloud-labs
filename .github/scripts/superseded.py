@@ -9,6 +9,11 @@
   superseded.py check    The first step of every deploy job, before any sign-in to a cloud. Red, and nothing done, if a newer
                          run exists. Once the look has said newer it never gets here, so red here means something unexpected.
   Both: a run that the clock or a pull request started only looks, and is never held to it (newer=false).
+  superseded.py wait JOB...
+                         In a look, before it looks: waits while an older run has one of these jobs at work, so that what the
+                         look sees does not change under it and the newer run's deploy does not stop on that. Nothing older
+                         starts afterwards, because every deploy checks first. It never turns a run red: if it cannot tell, or
+                         has waited 45 minutes, the look goes on.
   superseded.py cancel   The only step of the job supersede, in a run that a push to main started. Cancels each older run of
                          the same workflow that a push to main started, in which no job works and a deploy job has yet to
                          begin, read again right before each cancel. It looks twice, the second time 60 seconds later, for a
@@ -50,6 +55,8 @@ DEPLOYING = {"push", "workflow_dispatch"}
 AGAIN = 60
 # The job supersede has 5 minutes. All its requests and waits end well before that, and a red run says why.
 JOB = 200
+# A deploy of the site ends within its job's 45 minutes. A look asks this often whether an older one has ended.
+WAIT, EVERY = 45 * 60, 60
 
 
 class Stop(Exception):
@@ -64,6 +71,10 @@ class GitHub:
     def __init__(self, token, repository, patience=None, clock=time.monotonic):
         self.token, self.repository, self.patience = token, repository, patience or patient.Patience()
         self.clock, self.until = clock, clock() + JOB
+
+    def again(self):
+        """The time and the patience for one more round of questions, for who asks round after round."""
+        self.until, self.patience = self.clock() + JOB, patient.Patience(sleep=self.patience.sleep)
 
     def left(self):
         """The seconds that this job still has for GitHub."""
@@ -180,6 +191,39 @@ def cancel(github, run_id, sleep=time.sleep):
     print(f"{len(cancelled)} older run(s) cancelled." if cancelled else "No older run was cancelled.")
 
 
+def at_work(github, workflow, number, names):
+    """The number of an older run that has one of these jobs at work, or None."""
+    listed = github.get(f"/actions/workflows/{workflow}/runs?branch=main&per_page=100")
+    try:
+        older = [(int(run["run_number"]), int(run["id"])) for run in listed["workflow_runs"]
+                 if int(run["run_number"]) < number and run["event"] in DEPLOYING and run["status"] != "completed"]
+        for older_number, older_id in sorted(older):
+            jobs = github.get(f"/actions/runs/{older_id}/jobs?filter=latest&per_page=100")["jobs"]
+            if any(job.get("name") in names and works(job) for job in jobs):
+                return older_number
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Stop("GitHub's API did not list the runs and their jobs.") from None
+    return None
+
+
+def wait(github, run_id, names, sleep=time.sleep, clock=time.monotonic):
+    end = clock() + WAIT
+    try:
+        workflow, number, event = this_run(github, run_id)
+        if event not in DEPLOYING:
+            return
+        while older := at_work(github, workflow, number, names):
+            if clock() >= end:
+                print(f"Run {older} is still deploying. This look goes on; its deploy may then stop.")
+                return
+            print(f"Run {older} is still deploying. Waiting.", flush=True)
+            sleep(EVERY)
+            github.again()
+        print("No older run is deploying. The look may go on.")
+    except Stop as problem:
+        print(f"{problem} This look goes on without waiting.")
+
+
 def deploys(name):
     """Whether this is the name of a job that deploys: one of those whose first step is check."""
     return name == "deploy" or str(name).startswith(("deploy-", "release-"))
@@ -227,9 +271,10 @@ def cancel_older(github, workflow, number, before, failed):
     return cancelled
 
 
-def main(argv, environ, github=None, sleep=time.sleep):
-    if len(argv) != 2 or argv[1] not in ("look", "check", "cancel"):
-        print("usage: superseded.py look | superseded.py check | superseded.py cancel")
+def main(argv, environ, github=None, sleep=time.sleep, clock=time.monotonic):
+    step, names = argv[1] if len(argv) > 1 else "", argv[2:]
+    if step not in ("look", "check", "cancel", "wait") or bool(names) != (step == "wait"):
+        print("usage: superseded.py look | superseded.py check | superseded.py cancel | superseded.py wait JOB...")
         return 2
     try:
         repository, run_id, token = environ.get("GITHUB_REPOSITORY", ""), environ.get("GITHUB_RUN_ID", ""), environ.get("GITHUB_TOKEN", "")
@@ -240,6 +285,8 @@ def main(argv, environ, github=None, sleep=time.sleep):
             look(github, int(run_id), environ.get("GITHUB_OUTPUT", ""))
         elif argv[1] == "check":
             check(github, int(run_id))
+        elif argv[1] == "wait":
+            wait(github, int(run_id), names, sleep, clock)
         else:
             cancel(github, int(run_id), sleep)
     except Stop as stop:

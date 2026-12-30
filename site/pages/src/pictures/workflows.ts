@@ -123,7 +123,8 @@ export function readJobs(text: string, file: string, clouds: string[]): Job[] {
     if (envLines.length > 1) fail(file, `${id} names an environment twice`);
     let environment: string | null = null;
     if (envLines[0]) {
-      const inline = /^ {4}environment:\s*([a-z0-9_-]+)\s*(?:#.*)?$/.exec(envLines[0]);
+      // One expression is known, the site's deploy that a person can start as production: what a push gets is the site.
+      const inline = /^ {4}environment:\s*([a-z0-9_-]+)\s*(?:#.*)?$/.exec(envLines[0]) ?? /^ {4}environment: \$\{\{ inputs\.as-production && 'production' \|\| '(site)' \}\}$/.exec(envLines[0]);
       const next = own[own.indexOf(envLines[0]) + 1] ?? "";
       const block = /^ {4}environment:\s*$/.test(envLines[0]) ? /^ {6}name:\s*([a-z0-9_-]+)\s*$/.exec(next) : null;
       environment = inline?.[1] ?? block?.[1] ?? fail(file, `the environment of ${id}`);

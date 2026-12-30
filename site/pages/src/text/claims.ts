@@ -302,11 +302,11 @@ export const CLAIMS = typeset<Claim[]>([
   },
   {
     id: "newer", doors: ["cloud", "agents"], project: "cloud-labs", holds: "here",
-    name: { en: "an approval never deploys something older", es: "una aprobación nunca despliega algo anterior", fr: "une approbation ne déploie jamais plus ancien" },
+    name: { en: "an older push never starts to deploy", es: "un push anterior nunca empieza a desplegar", fr: "un push dépassé ne commence jamais à se déployer" },
     claim: {
-      en: "A new push to main cancels the older runs that have a deploy still to begin and none under way, so an approval never deploys something older.",
-      es: "Un push nuevo a main cancela las ejecuciones anteriores a las que les falta empezar un despliegue y no tienen ninguno en marcha, así que una aprobación nunca despliega algo anterior.",
-      fr: "Un nouveau push sur main annule les exécutions plus anciennes qui ont encore un déploiement à commencer et aucun en cours : une approbation ne déploie donc jamais quelque chose de plus ancien.",
+      en: "A new push to main cancels the older runs that have a deploy still to begin and none under way, and each deploy stops before any sign-in once the run of a newer push exists.",
+      es: "Un push nuevo a main cancela las ejecuciones anteriores a las que les falta empezar un despliegue y no tienen ninguno en marcha, y cada despliegue se detiene antes de iniciar sesión si ya existe la ejecución de un push más nuevo.",
+      fr: "Un nouveau push sur main annule les exécutions plus anciennes qui ont encore un déploiement à commencer et aucun en cours, et chaque déploiement s'arrête avant toute connexion dès que l'exécution d'un push ultérieur existe.",
     },
     limit: {
       en: "Seen in public twice on 3 December, in the deploy of this site and in that of one of the live feed's receivers. The other receiver's deploy has the same step, and has not had to cancel yet. On 30 December the step missed an older run that had been stuck for 84 minutes, because GitHub did not list it as waiting, and that run was cancelled by hand. The step looks for such runs too since then.",

@@ -35,7 +35,7 @@ const isPlatform = (node: Node) => (PLATFORM as string[]).includes(node.place);
 /** Where each box stands: in which column, or in the band. */
 type Place = { column: number } | { band: true };
 
-export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], region: Region | null, words: BlueprintWords, official = OFFICIAL): Blueprint {
+export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], region: Region | null, words: BlueprintWords, official = OFFICIAL, approves: (job: Job) => boolean = (job) => job.deploys): Blueprint {
   const shapes: Shape[] = [];
   const places = new Map<string, Place>();
   const box = (id: string, x: number, y: number, w: number, kind: Shape["kind"], given: Shape["lines"], glyph?: Glyph, extra: Partial<Shape> = {}) => {
@@ -61,7 +61,7 @@ export function wideBlueprint(nodes: Node[], links: Link[], stages: Job[], regio
   const order = layers.length === 0 ? (["visitor", "github", "owner"] as const) : (["visitor", "owner", "github"] as const);
   const actors = order.filter((id) => links.some((link) => link.from === id));
   const outside: { width: number; items: { id: string; lines: Shape["lines"]; kind: Shape["kind"] }[] }[] = [{ width: ACTORS, items: actors.map((id) => ({ id, lines: [{ text: words.actor[id], style: "note" as const }], kind: "actor" as const })) }];
-  if (stages.length > 0) outside.push({ width: STAGES, items: stages.map((job, i) => ({ id: i === stages.length - 1 ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys ? [{ text: words.approval, style: "note" as const }] : [])], kind: "stage" as const })) });
+  if (stages.length > 0) outside.push({ width: STAGES, items: stages.map((job, i) => ({ id: i === stages.length - 1 ? "deploy" : `stage-${job.id}`, lines: [{ text: job.id.replace(/-(?:aws|azure|gcp)$/, ""), style: "code" as const }, ...(job.deploys && approves(job) ? [{ text: words.approval, style: "note" as const }] : [])], kind: "stage" as const })) });
   // The nodes of the cloud's own projects; those of the showcase's projects stand apart, under them.
   const platform = byPlatform(own);
 

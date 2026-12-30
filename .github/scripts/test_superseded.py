@@ -191,6 +191,58 @@ class Look(unittest.TestCase):
         self.assertEqual([call for call in stand.calls if call[0] != "GET"], [])
 
 
+class Wait(unittest.TestCase):
+    """A newer run's look waits for an older run's deploy of the same cloud."""
+
+    def go(self, stand, clock=None):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = superseded.main(["superseded.py", "wait", "deploy-aws"], ENV, github=stand, sleep=stand.sleep, clock=clock or (lambda: 0))
+        return code, out.getvalue()
+
+    def slept(self, stand):
+        return [call for call in stand.calls if call[0] == "SLEEP"]
+
+    def deploying(self, name="deploy-aws", **kwargs):
+        return run(49, status="in_progress", jobs=(job(name, "in_progress", steps=3, runner=1),), **kwargs)
+
+    def test_it_waits_until_the_older_deploy_of_this_cloud_has_ended(self):
+        def ends(runs):
+            runs[8049]["jobs"][0]["status"] = "completed"
+
+        stand = Stand([self.deploying()], later={4: ends})
+        code, said = self.go(stand)
+        self.assertEqual((code, len(self.slept(stand))), (0, 1))
+        self.assertIn("Run 49 is still deploying. Waiting.", said)
+        self.assertIn("No older run is deploying.", said)
+        self.assertEqual(stand.cancelled(), [])
+
+    def test_it_does_not_wait_for_what_cannot_change_that_cloud(self):
+        for older in (self.deploying("deploy-azure"), run(49, status="waiting", jobs=(job("deploy-aws", "waiting"),)),
+                      self.deploying(event="schedule"), run(49), run(51, status="in_progress", jobs=(job("deploy-aws", "in_progress", 1, 1),))):
+            stand = Stand([older])
+            self.assertEqual((self.go(stand)[0], self.slept(stand)), (0, []), older)
+
+    def test_the_clock_and_a_pull_request_never_wait(self):
+        for event in ("schedule", "pull_request"):
+            stand = Stand([self.deploying()], me=run(50, status="in_progress", event=event))
+            self.assertEqual((self.go(stand), self.slept(stand)), ((0, ""), []))
+
+    def test_it_is_green_after_the_longest_wait_and_when_it_cannot_tell(self):
+        times = iter((0, superseded.WAIT))
+        code, said = self.go(Stand([self.deploying()]), clock=lambda: next(times))
+        self.assertEqual(code, 0)
+        self.assertIn("This look goes on; its deploy may then stop.", said)
+        code, said = self.go(Stand([self.deploying()], fail="/workflows/"))
+        self.assertEqual(code, 0)
+        self.assertIn("This look goes on without waiting.", said)
+
+    def test_it_takes_jobs_to_wait_for_and_no_other_step_does(self):
+        for arguments in (["wait"], ["look", "deploy-aws"]):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(superseded.main(["superseded.py", *arguments], ENV, github=Stand([])), 2)
+
+
 def approve_deploy(runs, number=49):
     runs[8000 + number]["status"], runs[8000 + number]["jobs"] = "in_progress", [BUILT, job(status="in_progress", steps=1, runner=2)]
 

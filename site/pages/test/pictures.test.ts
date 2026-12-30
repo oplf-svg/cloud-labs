@@ -43,10 +43,13 @@ describe("the workflows, as the pictures read them", () => {
       ["look-azure", "build", "plan", "azure", false],
       ["look-aws", "build", "plan", "aws", false],
       ["look-gcp", "build", "plan", "gcp", false],
-      ["deploy-azure", "look-azure+look-aws", "production", "azure", true],
-      ["deploy-aws", "look-aws+deploy-azure", "production", "aws", true],
-      ["deploy-gcp", "look-gcp+deploy-aws", "production", "gcp", true],
-      ["release-gcp", "deploy-gcp", "production", "gcp", true],
+      ["deploy-azure", "look-azure+look-aws", "site", "azure", true],
+      ["newer-aws", "deploy-azure", null, "", false],
+      ["deploy-aws", "look-aws+newer-aws", "site", "aws", true],
+      ["newer-gcp", "deploy-aws", null, "", false],
+      ["deploy-gcp", "look-gcp+newer-gcp", "site", "gcp", true],
+      ["release-gcp", "deploy-gcp", "site", "gcp", true],
+      ["seen", "release-gcp", null, "", false],
     ]);
     expect(said("nightly-destroy.yml")).toEqual([
       ["github", "", null, "", false],
@@ -56,9 +59,9 @@ describe("the workflows, as the pictures read them", () => {
       ["tell", "github+aws+azure+gcp", null, "", false],
     ]);
     // It takes the look's fingerprint, and the build's files as an artifact.
-    expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-aws")!.reads).toEqual(["build", "look-aws"]);
+    expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-aws")!.reads).toEqual(["build", "look-aws", "newer-aws"]);
     // Google's deploy waits for AWS's only for the order: it reads nothing of it.
-    expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-gcp")!.reads).toEqual(["build", "look-gcp"]);
+    expect(workflow("site.yml").jobs.find((one) => one.id === "deploy-gcp")!.reads).toEqual(["build", "look-gcp", "newer-gcp"]);
     // Google's live channel takes the mark through its deploy to the preview channel, and the files.
     expect(workflow("site.yml").jobs.find((one) => one.id === "release-gcp")!.reads).toEqual(["build", "deploy-gcp"]);
     expect(workflow("nightly-destroy.yml").jobs.find((one) => one.id === "tell")!.reads).toEqual(["aws", "azure", "gcp", "github"]);
@@ -167,9 +170,9 @@ describe("the workflows, as the pictures read them", () => {
   });
 
   it("reads the approvals that the checks hold GitHub to, the gate's hours, and whether a deploy asks about the night", () => {
-    expect([...ENVIRONMENTS.entries()]).toEqual([["plan", false], ["production", true], ["nightly-destroy", false], ["cost", false]]);
-    expect(() => environments('ENVIRONMENTS = {"plan": ("plan", "maybe")}', {})).toThrow(/cannot read/);
-    expect(() => environments("nothing", {})).toThrow(/ENVIRONMENTS/);
+    expect([...ENVIRONMENTS.entries()]).toEqual([["plan", false], ["production", true], ["nightly-destroy", false], ["cost", false], ["site", false]]);
+    expect(() => environments('ENVIRONMENTS = {"plan": ("plan", "maybe")}', {}, {})).toThrow(/cannot read/);
+    expect(() => environments("nothing", {}, {})).toThrow(/ENVIRONMENTS/);
     expect(HOURS).toBe(36);
     expect(read("bootstrap/scripts/github_checks.py")).toContain("MAX_HOURS_SINCE_DESTROY = 36\n");
     expect(() => gateHours("MAX_HOURS_SINCE_DESTROY = 36\nMAX_HOURS_SINCE_DESTROY = 48\n")).toThrow(/two/);
@@ -208,7 +211,8 @@ describe("A2, the site's run and the night", () => {
 
   it("marks what a person approves, in words too, and nothing else", () => {
     for (const [lang, { plan }] of plans) {
-      expect(plan.boxes.filter((box) => box.strong).map((box) => box.id), lang).toEqual(["deploy-azure", "deploy-aws", "deploy-gcp", "release-gcp"]);
+      // No job of the site or of the night waits for a person.
+      expect(plan.boxes.filter((box) => box.strong).map((box) => box.id), lang).toEqual([]);
       for (const box of plan.boxes) expect(box.note, `${lang} ${box.id}`).toBe(box.strong ? WORDS[lang].how.run.approval : undefined);
     }
   });
@@ -274,7 +278,7 @@ describe("A2, the site's run and the night", () => {
       const words = WORDS[lang].how.run;
       expect(rows.map((row) => row[0]), lang).toEqual([...workflow("nightly-destroy.yml").jobs, ...workflow("site.yml").jobs].map((one) => one.id));
       const deployAws = rows.find((row) => row[0] === "deploy-aws" && row[1] === "site.yml")!;
-      expect(deployAws, lang).toEqual(["deploy-aws", "site.yml", "look-aws, deploy-azure", "production", words.yes, "AWS", words.yes]);
+      expect(deployAws, lang).toEqual(["deploy-aws", "site.yml", "look-aws, newer-aws", "site", words.no, "AWS", words.yes]);
       expect(rows.find((row) => row[0] === "build")!.slice(2, 4), lang).toEqual(["—", "—"]);
       expect(rows.find((row) => row[0] === "tell")![2], lang).toBe("github, aws, azure, gcp");
     }
@@ -294,7 +298,7 @@ describe("A2, the site's run and the night", () => {
   });
 
   it("names each file it is drawn from with the start of its SHA-256", () => {
-    expect(PRINTS.run.map(({ file }) => file)).toEqual(["site.yml", "nightly-destroy.yml", "github_checks.py", "deploy.py"]);
+    expect(PRINTS.run.map(({ file }) => file)).toEqual(["site.yml", "nightly-destroy.yml", "github_checks.py", "deploy.py", "site.json"]);
     expect(PRINTS.run[0]!.print).toBe(print(read(".github/workflows/site.yml")));
     expect(print("")).toBe("e3b0c44298fc");
   });

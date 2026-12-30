@@ -144,6 +144,7 @@ export const fr: SiteWords = {
       tiers: [
         { name: "Plan", who: "La branche principale, d'elle-même", can: "Regarde, et ne peut rien changer", state: "tested" },
         { name: "Apply", who: "La branche principale, après une approbation depuis mon compte", can: "Déploie, mais ne peut pas administrer le compte", state: "used" },
+        { name: "Site", who: "La branche principale, après une fusion, sans approbation", can: "Déploie le site web, mais ne peut pas administrer le compte", state: "used" },
         { name: "Destroy", who: "L'exécution de nuit, sans approbation", can: "Supprime, et ne peut rien créer", state: "tested" },
       ],
       tested: "Testée en public", used: "Utilisée en public",
@@ -192,7 +193,7 @@ export const fr: SiteWords = {
       copy: (cloud) => `La copie sur ${cloud}`,
       list: "La liste des fichiers",
       off: (cloud) => `La copie sur ${cloud} est construite, et désactivée tant qu'elle n'est pas sur son offre gratuite.`,
-      firstSeen: (cloud) => `La copie sur ${cloud} est construite. Chaque déploiement la met d'abord pour un jour sur un canal à elle, et elle n'est publiée qu'une fois qu'une personne l'y a vue et a approuvé une deuxième étape. Elle n'est pas encore publiée.`,
+      firstSeen: (cloud) => `La copie sur ${cloud} est construite. Chaque déploiement la met d'abord pour un jour sur un canal à elle, et elle n'est publiée que lorsque ce canal a répondu exactement avec les fichiers de ce déploiement. Elle n'a pas encore été publiée.`,
       ignores: (cloud) => `La copie sur ${cloud} ne peut pas refuser ce qu'on lui envoie, comme le font les autres : son hébergeur n'a aucun réglage pour cela. Elle répond à tout par la page elle-même, et n'en garde rien ; le contrôle après chaque déploiement demande exactement cela.`,
     },
     front: {
@@ -360,7 +361,7 @@ export const fr: SiteWords = {
     person: {
       title: "Ce qui a encore besoin d'une personne",
       list: [
-        "Chaque fusion demande une approbation, tout comme un nouveau déploiement du site ou du récepteur de Google. Depuis le 28 décembre 2026, un agent peut la donner depuis mon compte, sur mon instruction. Depuis le 30 décembre 2026, les récepteurs dotés d'un retour en arrière se déploient après une fusion sans seconde approbation, tant que le retour en arrière est activé. Le retour en arrière revient sans elle.",
+        "Chaque fusion demande une approbation, tout comme un nouveau déploiement du récepteur de Google. Depuis le 28 décembre 2026, un agent peut la donner depuis mon compte, sur mon instruction. Depuis le 30 décembre 2026, les récepteurs dotés d'un retour en arrière se déploient après une fusion sans seconde approbation, tant que le retour en arrière est activé ; le site aussi, avec sa propre identité, qui peut le déployer et guère plus. Le retour en arrière revient sans elle.",
         "Rien ici n'écrit de correctif tout seul quand quelque chose casse.",
         "Chaque mise à jour de paquets attend une approbation, pour le site comme pour les récepteurs, images de base comprises.",
         "Quand le propriétaire est absent, le veilleur ne peut que rappeler. Ce qu'il a trouvé attend, sauf un événement perdu que le logiciel peut redemander.",

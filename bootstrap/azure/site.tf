@@ -1,6 +1,5 @@
-# The public site (site/ in cloud-labs). Prepared here: an identity of its own for deploying it, which only a job of cloud-labs
-# in the environment site on main can use. Nothing uses it until site.yml names that environment; nobody approves those jobs
-# then. So its rights lie on the one static web app that exists: it may read it, take and replace the key for uploads and add
+# The public site (site/ in cloud-labs). It is deployed by an identity of its own, which only a job of cloud-labs in the
+# environment site on main can use. Nobody approves those jobs. So its rights lie on the one static web app that exists: it may read it, take and replace the key for uploads and add
 # the copy's own name. It cannot write the app itself, so it cannot make another one or move this one to a paid plan. It may
 # see the resource providers, and read and write one blob: the site's state. It gives no role and takes none. Creating the app,
 # changing it and turning on its provider are cloud-labs' apply identity's, after a person's approval. A recreated app loses

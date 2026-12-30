@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Says whether a deploy of the site to one cloud would do nothing at all, so that nobody is asked to approve nothing.
+"""Says whether a deploy of the site to one cloud would do nothing at all, so that it is skipped.
 
   quiet.py aws | azure | gcp
 
@@ -14,8 +14,7 @@ A step of every look, after deploy.py. Writes changes=0 to the job's outputs onl
     look cannot see everything that they decide: not Azure's settings and the name it answers for, and not how long AWS lets
     browsers keep a file.
 
-Else, and also when GitHub does not answer or says something unexpected, changes=1, and the deploy asks for its approval as
-always. It is never red: whatever is not certain is a change.
+Else, and also when GitHub does not answer or says something unexpected, changes=1, and the site is deployed as always. It is never red: whatever is not certain is a change.
 
 It asks GitHub's API with the job's GITHUB_TOKEN only. The log is public, so it prints its own words, never an answer.
 """

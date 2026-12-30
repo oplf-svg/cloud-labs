@@ -132,15 +132,16 @@ class Quiet(unittest.TestCase):
         for folder, name in quiet.DECIDES:
             self.assertTrue((repo / folder / name).exists(), name)
         text = (repo / ".github/workflows" / quiet.WORKFLOW).read_text()
-        # Every job that waits for an approval, and no other: a new one has to be named here too. An environment written in any
+        # Every job that deploys, and no other: a new one has to be named here too. An environment written in any
         # other way would be missed here, so there is none.
         jobs = re.split(r"^  ([A-Za-z0-9_-]+):\n", text[text.index("\njobs:\n"):], flags=re.M)[1:]
-        waiting = []
+        deploying = []
         for name, job in zip(jobs[::2], jobs[1::2]):
             for line in re.findall(r"^ *environment.*$", job, re.M):
-                self.assertIn(line, ("    environment: plan", "    environment: production"), name)
-                waiting += [name] if line.endswith("production") else []
-        self.assertEqual(sorted(waiting), sorted(job for jobs in quiet.DEPLOYS.values() for job in jobs))
+                by_hand = "    environment: ${{ inputs.as-production && 'production' || 'site' }}"
+                self.assertIn(line, ("    environment: plan", "    environment: site", by_hand), name)
+                deploying += [name] if line in ("    environment: site", by_hand) else []
+        self.assertEqual(sorted(deploying), sorted(job for jobs in quiet.DEPLOYS.values() for job in jobs))
 
 
 class Patient(unittest.TestCase):

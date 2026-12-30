@@ -5,12 +5,12 @@
   deploy.py apply aws | azure | gcp    does that if it is still the same, and checks what visitors get
   deploy.py apply gcp live             puts what that step put on Google's preview channel on the live one, and checks it
 
-On Google a deploy goes to a preview channel first, which ends after a day. Only once a person has seen it, and approved a
-second step of its own, does the live channel get exactly that version.
+On Google a deploy goes to a preview channel first, which ends after a day. A second step of its own asks that channel for
+every page, and only if it answers with exactly this run's files does the live channel get exactly that version.
 
 Runs in GitHub Actions on main. A look runs in the plan environment, as an identity that can do nothing
-else, so nobody has to approve it. One that the clock starts ends red if there is anything to change. An
-apply runs in the production environment, after a person has approved it. Job logs are public, so it prints
+else. One that the clock starts ends red if there is anything to change. An apply runs in the environment
+site, as an identity that may deploy the site and little else, with no approval. Job logs are public, so it prints
 its own words, the names of public files, and errors without anything that could be an id or an address.
 """
 
@@ -40,8 +40,9 @@ import patient
 
 REPO = "cloud-labs"
 
-# Whose rights each step has.
-TIERS = {"look": "plan", "apply": "apply"}
+# Whose rights each step has: the environment of its job, and the one subject of GitHub that it takes.
+ENVIRONMENT = {"look": "plan", "apply": "site"}
+SUBJECT = {"look": SUBJECTS[REPO]["plan"], "apply": json.loads((SCRIPTS.parent / "site.json").read_text())[REPO]["site"]}
 
 # Everything that each stack may consist of. Anything else in a plan stops the deploy.
 STACK = {
@@ -399,7 +400,6 @@ class Refused(Stop):
 
 # The site's own identity, of the environment site (bootstrap/site.json), may change what exists and nothing more: of a plan,
 # only the code of these. Everything else is for cloud-labs' apply identity, in production, after a person's approval.
-SITE_SUBJECT = json.loads((SITE.parent / "bootstrap" / "site.json").read_text())["cloud-labs"]["site"]
 SITE_CHANGES = {"aws": ("aws_cloudfront_function.edge", "aws_cloudfront_function.headers"), "azure": ()}
 
 
@@ -413,8 +413,8 @@ def only_production(what, token, applying):
     """Says that a plan needs production, and stops a deploy as the site before the cloud refuses it halfway."""
     if not what:
         return
-    if applying and subject_of(token) == SITE_SUBJECT:
-        raise Stop(f"The site's own identity may not do this: {', '.join(what)}. Deploy it by hand as production, after an approval.")
+    if applying and subject_of(token) == SUBJECT["apply"]:
+        raise Stop(f"The site's own identity may not do this: {', '.join(what)}. Start this workflow by hand with as-production ticked.")
     print(f"Only production may do this, after an approval, and not the site's own identity: {', '.join(what)}.", flush=True)
 
 
@@ -896,8 +896,8 @@ HOSTING = SITE / "deploy" / "hosting.json"
 # The site's own name on Firebase: the first of these that is free. Never the project's default site, whose name is the
 # project's id, which is kept out of public logs and pages.
 GCP_SITES = ("oplf-cloud-labs", "oplf-svg-cloud-labs")
-# Until a person has seen the copy on Google, it goes to a channel of its own that ends after a day. The live channel takes
-# exactly that version afterwards, in a step that has its own approval.
+# A new version on Google goes first to a channel of its own that ends after a day. The live channel takes exactly that
+# version afterwards, in a step of its own, once the channel has answered with exactly this run's files.
 CHANNEL, CHANNEL_TTL = "preview", "86400s"
 LIVE = "live"
 # The live channel's address: the site's own name on Firebase's domain, never a channel's (name--channel-hash).
@@ -1107,25 +1107,32 @@ def release_to_preview(google, site, version):
             raise Refused(f"Google refused to open the channel: {code}.")
         google("PATCH", f"sites/{site}/channels/{CHANNEL}?updateMask=ttl", {"ttl": CHANNEL_TTL}, what="keep the channel for another day")
     google("POST", f"sites/{site}/channels/{CHANNEL}/releases?versionName={version}", {}, what="release the version on the channel")
-    host = urllib.parse.urlsplit(google("GET", f"sites/{site}/channels/{CHANNEL}", what="say where the channel is").get("url") or "").netloc
+    return preview_host(site, google("GET", f"sites/{site}/channels/{CHANNEL}", what="say where the channel is").get("url"))
+
+
+def preview_host(site, url):
+    """The preview channel's host, from the address that Google gives it. Stops if that is not of this site."""
+    host = urllib.parse.urlsplit(url if isinstance(url, str) else "").netloc
     if not re.fullmatch(rf"{re.escape(site)}--{CHANNEL}-[a-z0-9]{{4,16}}\.web\.app", host):
         raise Stop("Google gave the channel an address that is not of this site.")
     return host
 
 
-def to_live(google, site, files, mark):
-    """Puts the version that is on the preview channel on the live one, if it is this run's and holds exactly these files."""
+def to_live(google, site, files, mark, ask, sleep):
+    """Puts the version that is on the preview channel on the live one, if it is this run's, holds exactly these files, and
+    the channel answers a visitor with them on every page."""
     status, _, body = google.raw("GET", f"sites/{site}/channels/{CHANNEL}")
     if status == 404:
         raise Stop("The preview channel has ended, a day after its deploy. Run all jobs again.")
     if not 200 <= status < 300:
         raise Refused(f"Google refused to say what is on the preview channel: {google_code(status, body)}.")
-    version = (json.loads(body or b"{}").get("release") or {}).get("version") or {}
+    channel = json.loads(body or b"{}")
+    version = (channel.get("release") or {}).get("version") or {}
     name = version.get("name") if isinstance(version.get("name"), str) else ""
     if not re.fullmatch(rf"sites/{re.escape(site)}/versions/[A-Za-z0-9_-]{{1,64}}", name):
         raise Stop("The preview channel shows no version of this site. Run all jobs again.")
     if version.get("status") != "FINALIZED" or (version.get("labels") or {}).get("mark") != mark[:32]:
-        raise Stop("The preview channel shows a version of another deploy. Run all jobs again, so that someone can look at it.")
+        raise Stop("The preview channel shows a version of another deploy. Run all jobs again.")
     held, token = {}, ""
     while True:
         page = google("GET", f"{name}/files?pageSize=1000" + (f"&pageToken={urllib.parse.quote(token)}" if token else ""), what="list the version's files")
@@ -1145,6 +1152,10 @@ def to_live(google, site, files, mark):
     host = f"{site}.web.app"
     if not re.fullmatch(GCP_HOST, host):
         raise Stop("The site's name makes no address of the form that the pages know.")
+    # What Google says that the version holds is not what a visitor gets: the channel itself is asked, with no person to look.
+    preview = preview_host(site, channel.get("url"))
+    print(f"Asked first: https://{preview}/", flush=True)
+    check_public(preview, files, ask, sleep, writes=WRITES["gcp"])
     google("POST", f"sites/{site}/channels/{LIVE}/releases?versionName={name}", {}, what="release the version on the live channel")
     print(f"The version that was on the channel {CHANNEL} is live.", flush=True)
     return host
@@ -1194,7 +1205,7 @@ def mark_on_google(files, env):
 
 
 def look_gcp(token, env, run, send, ask, work, files):
-    print(f"The files: {len(files)}, all to the channel {CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, after a person has seen them.")
+    print(f"The files: {len(files)}, all to the channel {CHANNEL}, which ends after a day. The live channel takes them only in a step of its own, once that channel answers with exactly them.")
     print(f"The settings: {HOSTING.name}, {hashlib.sha256(HOSTING.read_bytes()).hexdigest()}", flush=True)
     print(f"The live step also has the site answer as {gcp_name()}, beside its web.app address.", flush=True)
     # The look signs in nowhere, so it asks what a visitor would: what the live channel serves, at the copy's own name. Only the
@@ -1237,7 +1248,7 @@ def apply_gcp(token, env, run, send, ask, sleep, work, files, folder, agreed, li
         site = found_site(google, env["GCP_SITE_PROJECT_ID"])
         if not site:
             raise Stop("There is no site on Google yet. Its deploy to the preview channel makes it.")
-        host = to_live(google, site, files, mark)
+        host = to_live(google, site, files, mark, ask, sleep)
     else:
         site = own_site(google, env["GCP_SITE_PROJECT_ID"])
         version = upload_to_google(google, site, files, mark)
@@ -1275,15 +1286,16 @@ def sign_in_with_github(step, cloud, env, send):
     if (step, cloud) == ("look", "gcp"):
         return None
     token = github_token(audience.format_map(env), env, send)
-    # A deploy may also come from the environment site, whose identity the clouds hold to less.
-    if subject_of(token) not in (SUBJECTS[REPO][TIERS[step]], *([SITE_SUBJECT] if step == "apply" else [])):
-        raise Stop(f"GitHub's subject is not this repo's {TIERS[step]}.")
+    # A deploy may also be the one that a person approves in production: the only one that may create, or change more than the
+    # site's own identity (the look says when).
+    if subject_of(token) not in (SUBJECT[step], *([SUBJECTS[REPO]["apply"]] if step == "apply" else [])):
+        raise Stop(f"GitHub's subject is not this repo's {ENVIRONMENT[step]}.")
     return token
 
 
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, fetch=get, sleep=time.sleep, folder=SITE / "out"):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=TIERS)
+    parser.add_argument("step", choices=ENVIRONMENT)
     parser.add_argument("cloud", choices=LOOK)
     # Only Google has a channel that people see before the live one.
     parser.add_argument("channel", nargs="?", choices=[LIVE])
@@ -1300,7 +1312,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
             problems = check_schedules(REPO, fetch, datetime.datetime.now(datetime.timezone.utc), args.cloud)
             if problems:
                 raise Stop(f"Not deployed, because of the night run: {'; '.join(problems)}.")
-            # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
+            # No cloud can see GitHub's rules. One that is gone is noticed here, before there is a token.
             problems = check_environments(REPO, fetch)
             if problems:
                 raise Stop(f"Not deployed, because of the rules on GitHub: {'; '.join(problems)}.")
@@ -1311,7 +1323,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
 
         def agreed(mark):
             if not hmac.compare_digest(mark, env["FINGERPRINT"]):
-                raise Stop("This is not what was looked at. Run all jobs again, so that someone can look at it.")
+                raise Stop("This is not what was looked at. Run all jobs again.")
 
         with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
             work = pathlib.Path(work)
@@ -1322,7 +1334,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
                 if env.get("GITHUB_EVENT_NAME") == "schedule":
                     # Nobody deploys what the clock has started, so it gives no fingerprint. It only says whether all is well.
                     if not nothing_to_do:
-                        raise Stop("What is live is not what main says: somebody has changed it, or a deploy is still to be approved.")
+                        raise Stop("What is live is not what main says: somebody has changed it, or a deploy has still to run.")
                     print("What is live is what main says.")
                 else:
                     with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

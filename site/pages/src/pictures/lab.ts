@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import CHECKS from "../../../../bootstrap/scripts/github_checks.py?raw";
 import COST from "../../../../bootstrap/cost.json";
 import COST_FILE from "../../../../bootstrap/cost.json?raw";
+import OWN from "../../../../bootstrap/site.json";
+import OWN_FILE from "../../../../bootstrap/site.json?raw";
 import SUBJECTS from "../../../../bootstrap/subjects.json";
 import STACKS_FILE from "../../../../stacks.json?raw";
 import CI from "../../../../.github/workflows/ci.yml?raw";
@@ -67,7 +69,7 @@ export const TERRAFORM: Stack[] = readStacks(STACK_FILES, IDS);
 export const DECLARED: { name: string; clouds: string[]; night: string; until?: string }[] = JSON.parse(STACKS_FILE).stacks;
 
 /** The environments and whether a person has to approve each job in it, as the checks before every deploy hold GitHub to. */
-export function environments(checks = CHECKS, cost: Record<string, Record<string, string>> = COST): Map<string, boolean> {
+export function environments(checks = CHECKS, cost: Record<string, Record<string, string>> = COST, own: Record<string, Record<string, string>> = OWN): Map<string, boolean> {
   const line = checks.split("\n").filter((one) => one.startsWith("ENVIRONMENTS = "));
   if (line.length !== 1) throw new Error("github_checks.py: no line ENVIRONMENTS, or two");
   const all = new Map<string, boolean>();
@@ -77,7 +79,8 @@ export function environments(checks = CHECKS, cost: Record<string, Record<string
     if (!hit) throw new Error(`github_checks.py: ENVIRONMENTS in a form that the pictures cannot read: ${part}`);
     all.set(hit[1]!, hit[2] === "True");
   }
-  for (const name of Object.keys(cost["cloud-labs"] ?? {})) all.set(name, false);
+  // The cost identity's and the site's own, each in a file of its own: nobody approves a job there.
+  for (const name of [...Object.keys(cost["cloud-labs"] ?? {}), ...Object.keys(own["cloud-labs"] ?? {})]) all.set(name, false);
   return all;
 }
 export const ENVIRONMENTS = environments();
@@ -155,7 +158,7 @@ export const NIGHT_TIMES = cronTimes(NIGHT);
 /** A fingerprint of each file that a picture is drawn from: anyone can check it against the file with sha256sum. */
 export const print = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
 export const PRINTS = {
-  run: [["site.yml", SITE], ["nightly-destroy.yml", NIGHT], ["github_checks.py", CHECKS], ["deploy.py", DEPLOY]].map(([file, text]) => ({ file: file!, print: print(text!) })),
+  run: [["site.yml", SITE], ["nightly-destroy.yml", NIGHT], ["github_checks.py", CHECKS], ["deploy.py", DEPLOY], ["site.json", OWN_FILE]].map(([file, text]) => ({ file: file!, print: print(text!) })),
   alone: [
     ...[...Object.entries(FILES), ["stacks.json", STACKS_FILE]].map(([file, text]) => ({ file: file!, tf: undefined as number | undefined, print: print(text!) })),
     // The .tf files of every stack, one after the other in the order of their paths.
