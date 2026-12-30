@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { APP_ID, byPerson, checked, collect, jobLog, keyFor, repairs, ROWS } from "./import-repairs.mjs";
+import { Patience } from "./patient.mjs";
 
 const HOME = "https://github.com/oplf-svg/cloud-labs";
 const APP = { id: APP_ID, type: "Bot", login: "oplf-svg-repair[bot]" };
@@ -347,6 +348,7 @@ describe("a job's log", () => {
       expect(await jobLog(7, "t")).toBe(null);
     }
     vi.stubGlobal("fetch", async () => new Response(null, { status: 500 }));
-    await expect(jobLog(7, "t")).rejects.toThrow("500");
+    const patience = new Patience({ rest: async () => {} });
+    await expect(jobLog(7, "t", patience)).rejects.toThrow("500");
   });
 });

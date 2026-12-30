@@ -360,6 +360,49 @@ class Deploy(unittest.TestCase):
                 self.assertTrue(all("-lockfile=readonly" in line for line in world.ran if " init " in line))
                 self.assertEqual(f"The settings: staticwebapp.config.json, {hashlib.sha256(deploy.SETTINGS.read_bytes()).hexdigest()}\n" in output, cloud == "azure")
 
+    def bumpy_look(self, *bad):
+        """A look at Azure's copy as it was built, where the list of files answers as said first."""
+        world = World("azure", plan=[], place=AZURE_PLACE)
+        world.published = dict(FILES)
+        bad, ask, asked = list(bad), world.ask, []
+
+        def bumpy(url, method="GET"):
+            if url.endswith("/files.txt"):
+                asked.append(url)
+                if bad:
+                    return bad.pop(0), {}, b""
+            return ask(url, method)
+
+        world.ask, self.waits = bumpy, []
+        world.sleep = self.waits.append
+        code, output = self.go("look", world)
+        self.assertEqual(code, 0, output)
+        return output, asked, world
+
+    def test_one_bad_answer_to_a_visit_is_not_a_missing_file(self):
+        good, once, _ = self.bumpy_look()
+        same = self.same
+        for bad in (502, 503, 0):
+            output, asked, world = self.bumpy_look(bad)
+            self.assertEqual((self.same, len(asked), output), (same, len(once) + 1, good), bad)
+
+    def test_visits_that_stay_bad_are_asked_for_about_a_minute_and_a_404_once(self):
+        _, once, _ = self.bumpy_look()
+        output, asked, world = self.bumpy_look(*[502] * 40)
+        self.assertTrue(0 < sum(self.waits) <= 60, self.waits)
+        self.assertIn("files.txt", output)
+        output, asked, world = self.bumpy_look(404)
+        self.assertEqual((len(asked), self.waits), (len(once), []))
+
+    def test_one_bad_answer_while_applying_is_not_another_site_than_was_looked_at(self):
+        world = World("azure", plan=[], place=AZURE_PLACE)
+        world.published = dict(FILES)
+        self.assertEqual(self.go("look", world)[0], 0)
+        mark, ask, bad = self.mark, world.ask, [502]
+        world.ask = lambda url, method="GET": (bad.pop(), {}, b"") if bad and url.endswith("azurestaticapps.net/") else ask(url, method)
+        code, output = self.go("apply", world, mark)
+        self.assertEqual((code, bad), (0, []), output)
+
     def test_looking_does_not_turn_anything_on(self):
         # Whoever looks may not ask whether they are on. They are where a site exists, and may not be where one is made:
         # the first time, or again after someone deleted it by hand.

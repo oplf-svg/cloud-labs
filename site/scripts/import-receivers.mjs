@@ -67,7 +67,9 @@ export function attested(ask, digest) {
   try {
     ask("attestation", "verify", `oci://${IMAGES}@${digest}`, "--repo", "oplf-svg/webhook-platform");
     return true;
-  } catch {
+  } catch (problem) {
+    // Anything but "there is none" or "it does not hold" is not an answer: a run kept without its image is never asked again.
+    if (!problem.none) throw problem;
     return false;
   }
 }

@@ -29,13 +29,18 @@ It uses GitHub's API with the job's GITHUB_TOKEN only. The log is public, so it 
 GitHub answered.
 """
 
+import http.client
 import json
 import os
+import pathlib
 import re
 import sys
 import time
 import urllib.error
 import urllib.request
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "bootstrap" / "scripts"))
+import patient  # noqa: E402
 
 API = "https://api.github.com"
 # A job that is running, or in a state that this script does not know, is never cancelled.
@@ -43,6 +48,8 @@ IDLE = {"completed", "waiting", "queued", "pending", "requested"}
 # Runs that can deploy. The others only look.
 DEPLOYING = {"push", "workflow_dispatch"}
 AGAIN = 60
+# The job supersede has 5 minutes. All its requests and waits end well before that, and a red run says why.
+JOB = 200
 
 
 class Stop(Exception):
@@ -52,26 +59,37 @@ class Stop(Exception):
 class GitHub:
     """GitHub's REST API, as this job's token sees it."""
 
-    def __init__(self, token, repository):
-        self.token, self.repository = token, repository
+    until, clock = float("inf"), staticmethod(time.monotonic)
+
+    def __init__(self, token, repository, patience=None, clock=time.monotonic):
+        self.token, self.repository, self.patience = token, repository, patience or patient.Patience()
+        self.clock, self.until = clock, clock() + JOB
+
+    def left(self):
+        """The seconds that this job still has for GitHub."""
+        return self.until - self.clock()
 
     def send(self, method, path):
+        """One request, once. Raises OSError or HTTPException if no answer came."""
+        if self.left() < 1:
+            raise Stop("GitHub's API answers too slowly: the time for this job is used up.")
         request = urllib.request.Request(
             f"{API}/repos/{self.repository}{path}",
             method=method,
             headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "cloud-labs-superseded"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=min(20, self.left())) as response:
                 status, body = response.status, response.read()
         except urllib.error.HTTPError as error:
-            status, body = error.code, b""
-        except (urllib.error.URLError, TimeoutError, OSError):
-            raise Stop("GitHub's API did not answer.") from None
+            return patient.answer(error.headers, error.code, b"")
         return status, body
 
     def get(self, path):
-        status, body = self.send("GET", path)
+        try:
+            status, body = self.patience(lambda: self.send("GET", path), lambda answer: answer[0])
+        except (OSError, http.client.HTTPException):
+            raise Stop("GitHub's API did not answer.") from None
         if status != 200:
             raise Stop(f"GitHub's API said {status} to a question.")
         try:
@@ -80,9 +98,11 @@ class GitHub:
             raise Stop("GitHub's API answered with something that is not JSON.") from None
 
     def cancel(self, run_id):
-        status, _ = self.send("POST", f"/actions/runs/{run_id}/cancel")
-        if status != 202:
-            raise Stop(f"GitHub's API said {status} to a cancel.")
+        """Asks once. The status, or None if no answer came: whoever asked reads the run and its jobs again before another try."""
+        try:
+            return self.send("POST", f"/actions/runs/{run_id}/cancel")[0]
+        except (OSError, http.client.HTTPException):
+            return None
 
 
 def this_run(github, run_id):
@@ -145,9 +165,18 @@ def look(github, run_id, output):
 
 def cancel(github, run_id, sleep=time.sleep):
     workflow, number, _ = this_run(github, run_id)
-    cancelled = cancel_older(github, workflow, number, set())
-    sleep(AGAIN)
-    cancelled |= cancel_older(github, workflow, number, cancelled)
+    # A cancel that failed in passing is left to the second look, which reads the run and its jobs again first.
+    cancelled = cancel_older(github, workflow, number, set(), [])
+    sleep(max(0, min(AGAIN, github.left())))
+
+    def second():
+        failed = []
+        cancelled.update(cancel_older(github, workflow, number, cancelled, failed))
+        return failed[0] if failed else 202
+
+    status = github.patience(second, lambda status: status)
+    if status != 202:
+        raise Stop(f"GitHub's API said {status} to a cancel.")
     print(f"{len(cancelled)} older run(s) cancelled." if cancelled else "No older run was cancelled.")
 
 
@@ -162,8 +191,9 @@ def works(job):
     return status not in IDLE or (status != "completed" and bool(job.get("steps") or job.get("runner_id")))
 
 
-def cancel_older(github, workflow, number, before):
-    """The runs it cancelled. Those of the look before are not asked again: GitHub may need a while to end them."""
+def cancel_older(github, workflow, number, before, failed):
+    """The runs it cancelled. Those of the look before are not asked again: GitHub may need a while to end them. A cancel that
+    failed in a way that passes by itself is noted in failed (503 for no answer); any other failure ends the script."""
     older = sorted((int(run["run_number"]), int(run["id"])) for run in pushed_to_main(github, workflow) if int(run["run_number"]) < number and run.get("status") != "completed")
     cancelled = set()
     for older_number, older_id in older:
@@ -185,7 +215,13 @@ def cancel_older(github, workflow, number, before):
         if not any(deploys(job.get("name")) and job.get("status") != "completed" for job in jobs["jobs"]):
             print(f"Run {older_number} has no deploy still to begin. Left alone.")
             continue
-        github.cancel(older_id)
+        status = github.cancel(older_id)
+        if status is not None and status != 202 and status not in patient.PASSING:
+            raise Stop(f"GitHub's API said {status} to a cancel.")
+        if status != 202:
+            failed.append(status or 503)
+            print(f"Run {older_number} may not be cancelled: {f'GitHub said {status}' if status else 'no answer'}.")
+            continue
         cancelled.add(older_id)
         print(f"Run {older_number} cancelled: a deploy of it had not begun, and run {number} is newer.")
     return cancelled

@@ -66,6 +66,21 @@ class Patience(unittest.TestCase):
             self.patience(ask)
         self.assertEqual(ask.tried, 2)
 
+    def test_it_waits_as_long_as_retry_after_says(self):
+        for first in (urllib.error.HTTPError("u", 429, "w", {"Retry-After": "20"}, None), patient.answer({"retry-after": "20"}, 429)):
+            self.waits.clear()
+            self.patience.spent = 0
+            self.patience(Ask(first, (200,)), lambda said: said[0])
+            self.assertEqual(self.waits, [20])
+
+    def test_a_retry_after_beyond_the_minute_ends_it_at_once(self):
+        ask = Ask(urllib.error.HTTPError("u", 429, "w", {"Retry-After": "3600"}, None))
+        with self.assertRaises(urllib.error.HTTPError):
+            self.patience(ask)
+        ask2 = Ask(patient.answer({"Retry-After": "61"}, 429))
+        self.assertEqual(self.patience(ask2, lambda said: said[0]), (429,))
+        self.assertEqual((ask.tried, ask2.tried, self.waits), (1, 1, []))
+
     def test_an_error_that_is_not_githubs_is_not_touched(self):
         ask = Ask(ValueError("x"))
         with self.assertRaises(ValueError):

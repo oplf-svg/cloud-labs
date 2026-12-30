@@ -4,13 +4,13 @@
 //   node scripts/import-live.mjs
 //
 // It needs gh. The answers are public; the copy has no account, address or name in it.
-import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { RUNS_URL, WORKFLOWS_URL, filterRuns, filterWorkflows, isFull } from "../pages/src/live/feed.ts";
+import { gh } from "./import-runs.mjs";
 
 const FILE = new URL("../pages/src/live/copy.json", import.meta.url);
-const ask = (url) => JSON.parse(execFileSync("gh", ["api", url.replace("https://api.github.com/", "")], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
+const ask = (url) => JSON.parse(gh("api", url.replace("https://api.github.com/", "")));
 
 /** The copy: when it was asked, the runs, whether each workflow is on, and whether the answer was full. */
 export function copy(runs, workflows, asked) {

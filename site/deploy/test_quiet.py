@@ -6,6 +6,8 @@ import pathlib
 import re
 import tempfile
 import unittest
+import urllib.error
+import unittest.mock
 
 import quiet
 
@@ -38,7 +40,7 @@ class Quiet(unittest.TestCase):
                 found = next(each["jobs"] for each in runs if each["id"] == int(jobs[1]))
                 return {"total_count": len(found) + short, "jobs": found}
             folder, commit = path.removeprefix("/contents/").split("?ref=")
-            names = {".github/workflows": ["ci.yml", "site.yml"], "site": ["deploy", "infra", "pages"], "dns": ["names.json", "README.md"]}[folder]
+            names = {".github/workflows": ["ci.yml", "site.yml"], "site": ["deploy", "infra", "pages"], "dns": ["names.json", "README.md"], "bootstrap/scripts": ["patient.py", "check_sign_in.py", "night.py"]}[folder]
             found = {name: trees.get((commit, name), "1" * 40) for name in names}
             return [{"name": name, "sha": sha} for name, sha in found.items() if sha]
 
@@ -139,6 +141,39 @@ class Quiet(unittest.TestCase):
                 self.assertIn(line, ("    environment: plan", "    environment: production"), name)
                 waiting += [name] if line.endswith("production") else []
         self.assertEqual(sorted(waiting), sorted(job for jobs in quiet.DEPLOYS.values() for job in jobs))
+
+
+class Patient(unittest.TestCase):
+    def ask(self, *said):
+        """github() against these answers, and the waits."""
+        said, waits, asked = list(said), [], []
+
+        def urlopen(request, timeout):
+            asked.append(request.full_url)
+            answer = said.pop(0) if len(said) > 1 else said[0]
+            if isinstance(answer, int):
+                raise urllib.error.HTTPError(request.full_url, answer, "words", {}, None)
+            if isinstance(answer, Exception):
+                raise answer
+            return io.BytesIO(answer)
+
+        env = {"GITHUB_REPOSITORY": "oplf-svg/cloud-labs", "GITHUB_TOKEN": "t"}
+        with unittest.mock.patch("urllib.request.urlopen", urlopen):
+            try:
+                got = quiet.github("/x", env, quiet.patient.Patience(sleep=waits.append))
+            except OSError as problem:
+                got = problem
+        self.assertLessEqual(sum(waits), 60)
+        return got, len(asked)
+
+    def test_one_bad_answer_passes(self):
+        for bad in (502, 429, TimeoutError()):
+            self.assertEqual(self.ask(bad, b"[1]"), ([1], 2))
+
+    def test_a_refusal_is_asked_once_and_a_lasting_failure_is_raised(self):
+        for code in (403, 404):
+            self.assertEqual(self.ask(code)[1], 1)
+        self.assertEqual(self.ask(502)[0].code, 502)
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@
 // dropped it since.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { patience } from "./patient.mjs";
 
 export const SOURCE = "oplf-svg/cloud-labs";
 /** The App oplf-svg-repair, as the author of an issue. */
@@ -53,26 +54,41 @@ const time = (value) => {
 /** The token for a question: only about runs and files, which the weekly import's token may read, and never about anything else. */
 export const keyFor = (path, token) => (token && /^\/(?:actions|contents)\//.test(path) ? { authorization: `Bearer ${token}` } : {});
 
+/** A GET, asked again after an answer that passes by itself (patient.mjs). `read` takes the body of a good answer. */
+async function got(url, options, read, patient, what) {
+  const broken = (problem) => problem instanceof TypeError || problem.name === "TimeoutError";
+  const once = async () => {
+    const answer = await fetch(url, { ...options, signal: AbortSignal.timeout(30_000) });
+    return { answer, body: answer.ok ? await read(answer) : null };
+  };
+  try {
+    return await patient.later(once, broken, ({ answer }) => answer.status, ({ answer }) => answer.headers.get("retry-after"));
+  } catch (problem) {
+    if (!broken(problem)) throw problem;
+    throw new Error(`no answer to ${what}`, { cause: problem });
+  }
+}
+
 /** GitHub's public answer. */
-export async function anybody(path) {
+export async function anybody(path, patient = patience) {
   const headers = { accept: "application/vnd.github+json", "user-agent": "import-repairs", "x-github-api-version": "2022-11-28", ...keyFor(path, process.env.GH_TOKEN) };
-  const answer = await fetch(`https://api.github.com/repos/${SOURCE}${path}`, { headers, redirect: "error" });
+  const { answer, body } = await got(`https://api.github.com/repos/${SOURCE}${path}`, { headers, redirect: "error" }, (good) => good.json(), patient, path.split("?")[0]);
   if (!answer.ok) throw new Error(`GitHub answered ${answer.status} to ${path.split("?")[0]}${answer.status === 403 || answer.status === 429 ? " (too many questions in an hour: try later)" : ""}`);
-  return answer.json();
+  return body;
 }
 
 /** A job's log, or null if it cannot be read: without a token, refused, or deleted by age. */
-export async function jobLog(id, token = process.env.GH_TOKEN) {
+export async function jobLog(id, token = process.env.GH_TOKEN, patient = patience) {
   if (!token) return null;
   const headers = { accept: "application/vnd.github+json", "user-agent": "import-repairs", "x-github-api-version": "2022-11-28", authorization: `Bearer ${token}` };
   // The log lies elsewhere. The token goes to GitHub's address only, so the redirect is followed here.
-  const first = await fetch(`https://api.github.com/repos/${SOURCE}/actions/jobs/${whole(id)}/logs`, { headers, redirect: "manual" });
+  const { answer: first } = await got(`https://api.github.com/repos/${SOURCE}/actions/jobs/${whole(id)}/logs`, { headers, redirect: "manual" }, () => null, patient, "a question for a log");
   if ([403, 404, 410].includes(first.status)) return null;
   const place = first.headers.get("location");
   if (first.status !== 302 || !place?.startsWith("https://")) throw new Error(`GitHub answered ${first.status} to a question for a log`);
-  const answer = await fetch(place, { redirect: "error" });
+  const { answer, body } = await got(place, { redirect: "error" }, (good) => good.text(), patient, "a question to a log's store");
   if (!answer.ok) throw new Error(`a log's store answered ${answer.status}`);
-  return answer.text();
+  return body;
 }
 
 /** Every page of a list. `of` takes the list out of an answer. */

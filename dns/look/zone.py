@@ -10,9 +10,16 @@ import datetime
 import json
 import pathlib
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "bootstrap" / "scripts"))
+import patient  # noqa: E402
+
+# One for the whole look: all its questions together wait about a minute at most.
+PATIENCE = patient.Patience()
 
 NAMES = json.loads((pathlib.Path(__file__).resolve().parent.parent / "names.json").read_text(encoding="utf-8"))
 API = "https://api.cloudflare.com/client/v4"
@@ -41,20 +48,24 @@ def short(name, domain):
 
 
 def fetch(url, headers=None):
-    """One GET, without following a redirect: a look reads what this address itself answers."""
+    """A GET, without following a redirect: a look reads what this address itself answers. Asked again after an answer that
+    passes by itself (patient.py); what still fails comes back as it was."""
 
     class Stay(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args, **kwargs):
             return None
 
     request = urllib.request.Request(url, headers={"User-Agent": "cloud-labs-dns-look", **(headers or {})})
-    try:
-        with urllib.request.build_opener(Stay).open(request, timeout=20) as answer:
-            return answer.status, {k.lower(): v for k, v in answer.headers.items()}, answer.read(LIMIT)
-    except urllib.error.HTTPError as answer:
-        return answer.code, {k.lower(): v for k, v in answer.headers.items()}, answer.read(LIMIT)
-    except (urllib.error.URLError, TimeoutError, OSError) as error:
-        return None, {}, f"no answer ({type(error).__name__})"
+    def once():
+        try:
+            with urllib.request.build_opener(Stay).open(request, timeout=20) as answer:
+                return answer.status, {k.lower(): v for k, v in answer.headers.items()}, answer.read(LIMIT)
+        except urllib.error.HTTPError as answer:
+            return patient.answer(answer.headers, answer.code, {k.lower(): v for k, v in answer.headers.items()}, answer.read(LIMIT))
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            return None, {}, f"no answer ({type(error).__name__})"
+
+    return PATIENCE(once, lambda answer: answer[0] or 503)
 
 
 def cloudflare(path, token, get=fetch):

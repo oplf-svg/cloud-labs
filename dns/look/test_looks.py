@@ -8,6 +8,7 @@ import datetime
 import io
 import json
 import unittest
+import urllib.error
 import urllib.parse
 from contextlib import redirect_stdout
 from unittest import mock
@@ -15,6 +16,7 @@ from unittest import mock
 import daily
 import drill
 import names
+import zone
 from zone import NAMES, RESOLVERS, TYPES, WWW_ASKED
 
 DOMAIN = "example.com"
@@ -958,6 +960,38 @@ class Agreement(unittest.TestCase):
         self.assertTrue(all(copy["type"] == "CNAME" for copy in NAMES["copies"].values()))
         for cloud, home in homes.items():
             self.assertTrue(home.endswith(NAMES["copies"][cloud]["ends"]))
+
+
+class Patient(unittest.TestCase):
+    def get(self, *said):
+        said, self.waits, self.asked = list(said), [], 0
+        outer = self
+
+        class Opener:
+            def open(self, request, timeout):
+                outer.asked += 1
+                answer = said.pop(0) if len(said) > 1 else said[0]
+                if isinstance(answer, int) and answer >= 300:
+                    raise urllib.error.HTTPError(request.full_url, answer, "words", {}, io.BytesIO(b""))
+                if isinstance(answer, Exception):
+                    raise answer
+                reply = io.BytesIO(b"words")
+                reply.status, reply.headers = answer, {}
+                return reply
+
+        with mock.patch.object(zone, "PATIENCE", zone.patient.Patience(sleep=self.waits.append)), mock.patch("urllib.request.build_opener", lambda *a: Opener()):
+            return zone.fetch("https://aws.example.com/")[0]
+
+    def test_one_bad_answer_passes(self):
+        for bad in (502, 429, TimeoutError()):
+            self.assertEqual((self.get(bad, 200), self.asked), (200, 2))
+
+    def test_lasting_ones_come_back_within_the_budget_and_a_refusal_is_asked_once(self):
+        for bad, status in ((502, 502), (OSError(), None)):
+            self.assertEqual(self.get(bad), status)
+            self.assertLessEqual(sum(self.waits), 60)
+        for code in (403, 404):
+            self.assertEqual((self.get(code), self.asked), (code, 1))
 
 
 if __name__ == "__main__":

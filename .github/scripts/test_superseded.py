@@ -7,6 +7,7 @@ import pathlib
 import re
 import sys
 import unittest
+import unittest.mock
 import urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -40,6 +41,8 @@ class Stand(superseded.GitHub):
         self.me = me or run(50, status="in_progress", jobs=("in_progress",))
         self.runs[9000] = self.me | {"id": 9000}
         self.calls, self.later, self.fail, self.done = [], later or {}, fail, []
+        self.waits = []
+        self.patience = superseded.patient.Patience(sleep=self.waits.append)
 
     def send(self, method, path):
         self.calls.append((method, path))
@@ -389,6 +392,98 @@ class Log(unittest.TestCase):
 
         self.assertEqual(go("check", Broken([]))[0], 1)
         self.assertEqual(go("cancel", Broken([]))[0], 1)
+
+
+class Bumpy(Stand):
+    """Answers as said, one for each question that matches, then as GitHub does."""
+
+    def __init__(self, runs, where, *bad, method="GET"):
+        super().__init__(runs)
+        self.where, self.bad, self.method, self.tried = where, list(bad), method, 0
+
+    def send(self, method, path):
+        if method == self.method and re.search(self.where, path):
+            self.tried += 1
+            if self.bad:
+                said = self.bad.pop(0)
+                if isinstance(said, Exception):
+                    raise said
+                return said, b""
+        return super().send(method, path)
+
+
+class Patient(unittest.TestCase):
+    def test_one_bad_answer_to_a_question_passes(self):
+        for bad in (502, 503, 429, TimeoutError(), OSError()):
+            with self.subTest(bad=bad):
+                stand = Bumpy([run(49)], r"/workflows/", bad)
+                self.assertEqual((go("check", stand)[0], stand.tried), (0, 2))
+
+    def test_answers_that_stay_bad_are_red_within_the_budget(self):
+        for bad, words in ((502, "said 502 to a question"), (OSError(), "did not answer")):
+            with self.subTest(bad=bad):
+                stand = Bumpy([run(49)], r"/workflows/", *[bad] * 20)
+                code, said = go("check", stand)
+                self.assertEqual(code, 1)
+                self.assertIn(words, said)
+                self.assertLessEqual(sum(stand.waits), 60)
+
+    def test_a_refusal_is_asked_once(self):
+        for code in (403, 404):
+            stand = Bumpy([run(49)], r"/workflows/", code, code)
+            self.assertEqual((go("check", stand)[0], stand.tried), (1, 1))
+
+    def test_a_cancel_that_failed_in_passing_is_left_to_the_next_look(self):
+        for bad in (502, OSError()):
+            with self.subTest(bad=bad):
+                stand = Bumpy([run(49, status="waiting", jobs=STUCK)], r"/cancel$", bad, method="POST")
+                code, said = go("cancel", stand)
+                self.assertEqual((code, stand.cancelled(), stand.tried), (0, [49], 2), said)
+                # The run's jobs were read again between the two.
+                first, second = [at for at, (method, _) in enumerate(stand.calls) if method == "SLEEP"][0], len(stand.calls)
+                self.assertIn(("GET", "/actions/runs/8049/jobs?filter=latest&per_page=100"), stand.calls[first:second])
+
+    def test_the_second_look_is_tried_again_after_a_cancel_that_failed_in_passing(self):
+        stand = Bumpy([run(49, status="waiting", jobs=STUCK)], r"/cancel$", 502, 502, method="POST")
+        code, said = go("cancel", stand)
+        self.assertEqual((code, stand.cancelled(), stand.tried), (0, [49], 3), said)
+
+    def test_four_cancels_that_all_time_out_end_within_the_job(self):
+        now, listed = [0], Stand([run(number, status="waiting", jobs=STUCK) for number in (46, 47, 48, 49)])
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        class Slow(superseded.GitHub):
+            def send(self, method, path):
+                return super().send(method, path)
+
+        def urlopen(request, timeout):
+            path = request.full_url.removeprefix(f"{superseded.API}/repos/oplf-svg/cloud-labs")
+            if request.method == "POST":
+                now[0] += timeout
+                raise TimeoutError
+            status, body = listed.answer("GET", path)
+            reply = io.BytesIO(body)
+            reply.status = status
+            return reply
+
+        github = Slow("t", "oplf-svg/cloud-labs", superseded.patient.Patience(sleep=sleep, clock=lambda: now[0]), clock=lambda: now[0])
+        out = io.StringIO()
+        with unittest.mock.patch("urllib.request.urlopen", urlopen), contextlib.redirect_stdout(out):
+            code = superseded.main(["superseded.py", "cancel"], ENV, github=github, sleep=sleep)
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertLessEqual(now[0], 240)
+
+    def test_a_cancel_that_stays_bad_is_red_and_a_refused_one_is_not_repeated(self):
+        for bad, tried in ((502, (2, 5)), (403, (1, 1))):
+            with self.subTest(bad=bad):
+                stand = Bumpy([run(49, status="waiting", jobs=STUCK)], r"/cancel$", *[bad] * 20, method="POST")
+                code, said = go("cancel", stand)
+                self.assertEqual(code, 1, said)
+                self.assertIn(f"said {bad} to a cancel", said)
+                self.assertTrue(tried[0] <= stand.tried <= tried[1], stand.tried)
+                self.assertLessEqual(sum(stand.waits), 60)
 
 
 if __name__ == "__main__":

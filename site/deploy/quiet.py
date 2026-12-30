@@ -22,26 +22,34 @@ It asks GitHub's API with the job's GITHUB_TOKEN only. The log is public, so it 
 
 import json
 import os
+import pathlib
 import re
 import sys
 import urllib.request
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "bootstrap" / "scripts"))
+import patient  # noqa: E402
 
 WORKFLOW = "site.yml"
 # The jobs that change what is live on each cloud, or prepare it.
 DEPLOYS = {"aws": ("deploy-aws",), "azure": ("deploy-azure",), "gcp": ("deploy-gcp", "release-gcp")}
 # What decides how the site is deployed, beside its files: the folder it stands in, and its name there.
-DECIDES = ((".github/workflows", WORKFLOW), ("site", "deploy"), ("site", "infra"), ("dns", "names.json"))
+DECIDES = ((".github/workflows", WORKFLOW), ("site", "deploy"), ("site", "infra"), ("dns", "names.json"),
+           ("bootstrap/scripts", "patient.py"), ("bootstrap/scripts", "check_sign_in.py"))
 # How many runs it goes back. Most of them deployed to every cloud, so it seldom needs more than the first.
 BACK = 15
 
 
-def github(path, env):
+def github(path, env, patience):
     request = urllib.request.Request(
         f"https://api.github.com/repos/{env['GITHUB_REPOSITORY']}{path}",
         headers={"Authorization": f"Bearer {env['GITHUB_TOKEN']}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "cloud-labs-quiet"},
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    def once():
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+
+    return patience(once)
 
 
 def before(number, ask):
@@ -95,9 +103,10 @@ def why_not(cloud, env, ask):
     return None
 
 
-def main(cloud, env=os.environ, ask=None):
+def main(cloud, env=os.environ, ask=None, patience=None):
+    patience = patience or patient.Patience()
     try:
-        reason = why_not(cloud, env, ask or (lambda path: github(path, env)))
+        reason = why_not(cloud, env, ask or (lambda path: github(path, env, patience)))
     except Exception as problem:
         # Not the problem itself: it could quote an answer.
         reason = f"it could not be told ({type(problem).__name__})"

@@ -12,6 +12,7 @@ error codes, and never what a cloud answered.
 
 import argparse
 import base64
+import http.client
 import json
 import os
 import pathlib
@@ -22,6 +23,8 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import patient
 
 OWNER = "oplf-svg"
 HERE = pathlib.Path(__file__).resolve().parent.parent
@@ -84,18 +87,23 @@ def answer(method, url, headers=None, body=None):
             return response.status, response.headers, response.read()
     except urllib.error.HTTPError as error:
         with error:
-            return error.code, error.headers, error.read()
+            return patient.answer(error.headers, error.code, error.headers, error.read())
 
 
 def verdict(code, allowed, denied):
     return ALLOWED if code in allowed else DENIED if code in denied else code
 
 
-def github_token(audience, env, send):
+def github_token(audience, env, send, patience=None):
     if not (env.get("ACTIONS_ID_TOKEN_REQUEST_URL") and env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")):
         raise Unusable("GitHub offers no OIDC token here. The job needs id-token: write.")
     url = env["ACTIONS_ID_TOKEN_REQUEST_URL"] + "&audience=" + urllib.parse.quote(audience, safe="")
-    status, _, body = send("GET", url, {"Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]})
+    # Only a question, so it is asked again after a bad moment (patient.py).
+    patience = patience or patient.Patience()
+    try:
+        status, _, body = patience(lambda: send("GET", url, {"Authorization": "Bearer " + env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}), lambda answer: answer[0])
+    except (OSError, http.client.HTTPException):
+        raise Unusable("GitHub gave no OIDC token: no answer.") from None
     if status != 200:
         raise Unusable(f"GitHub gave no OIDC token: HTTP {status}.")
     return json.loads(body)["value"]

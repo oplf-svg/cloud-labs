@@ -258,6 +258,11 @@ class Start(unittest.TestCase):
                 self.assertRegex(out, r"\AStopped\. The arrival test could not start: GitHub ")
                 self.assertNotIn("secret", out)
 
+    def test_a_dispatch_is_never_sent_twice(self):
+        # A second one would start a second run, and send GitHub's news twice.
+        for answer in ((502, {}, b""), (429, {}, b""), TimeoutError()):
+            self.assertEqual((self.start(answer)[0], len(self.asked)), (1, 1))
+
     def test_without_a_token_nothing_is_asked(self):
         self.assertEqual(self.start((200, {}, b""), GITHUB_TOKEN="")[0], 1)
         self.assertEqual(self.asked, [])

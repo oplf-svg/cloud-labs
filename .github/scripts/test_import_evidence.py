@@ -93,6 +93,8 @@ class Stand:
         self.calls.append((method, path, body, token))
         if self.fail and self.fail == (method, path.split("/repos/oplf-svg/cloud-labs")[1]):
             return 500, None
+        if "/pulls?head=" in path:
+            return 200, []
         if path.endswith("/pulls?state=open&per_page=100"):
             return 200, [{"head": {"ref": ref}} for ref in self.open_pulls]
         if method == "DELETE":
@@ -130,7 +132,8 @@ class Propose(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             try:
-                result = ie.propose(env or self.env, stand, day)
+                self.waits = []
+                result = ie.propose(env or self.env, stand, day, ie.patient.Patience(sleep=self.waits.append))
             except ie.Stop as error:
                 result = error
         self.assertNotIn(TOKEN, out.getvalue() + str(result))
@@ -161,7 +164,7 @@ class Propose(unittest.TestCase):
         for status in (200, 500, 403):
             error, stand = self.go(Stand(branch_there=status))
             self.assertIsInstance(error, ie.Stop)
-            self.assertEqual(len(stand.calls), 2)
+            self.assertEqual({method for method, *_ in stand.calls}, {"GET"})
 
     def test_an_import_that_still_waits_is_not_followed_by_another(self):
         self.put()
@@ -218,8 +221,151 @@ class Propose(unittest.TestCase):
             with self.subTest(step=step):
                 error, stand = self.go(Stand(fail=step))
                 self.assertIsInstance(error, ie.Stop)
-                last = [call for call in stand.calls if call[0] != "DELETE"][-1]
+                last = [call for call in stand.calls if call[0] != "DELETE" and "?head=" not in call[1]][-1]
                 self.assertEqual(last[1].split("cloud-labs")[1], step[1])
+
+
+class Bumpy(Stand):
+    """Answers as said for one request, one for each time it is made, then as GitHub does."""
+
+    def __init__(self, step, *bad):
+        super().__init__()
+        self.step, self.bad = step, list(bad)
+
+    def __call__(self, method, path, body, token):
+        answer = super().__call__(method, path, body, token)
+        if (method, path.split("cloud-labs")[1]) == self.step and self.bad:
+            said = self.bad.pop(0)
+            if isinstance(said, Exception):
+                raise said
+            return said, None
+        return answer
+
+    def times(self):
+        return sum((method, path.split("cloud-labs")[1]) == self.step for method, path, _, _ in self.calls)
+
+
+class Patient(Propose):
+    REPEATED = (("GET", "/pulls?state=open&per_page=100"), ("GET", f"/git/commits/{BASE}"), ("POST", "/git/blobs"), ("POST", "/git/trees"), ("POST", "/git/commits"))
+    ONCE = (("POST", "/git/refs"), ("POST", "/pulls"))
+
+    def test_one_bad_answer_passes_where_asking_twice_does_no_harm(self):
+        self.put()
+        for step in self.REPEATED:
+            for bad in (502, TimeoutError()):
+                with self.subTest(step=step, bad=bad):
+                    result, stand = self.go(Bumpy(step, bad))
+                    self.assertEqual((result, stand.times()), ("c" * 40, 2))
+
+    def test_the_branch_and_the_pull_request_are_asked_for_once(self):
+        self.put()
+        for step in self.ONCE:
+            for bad in (502, TimeoutError()):
+                with self.subTest(step=step, bad=bad):
+                    result, stand = self.go(Bumpy(step, bad))
+                    self.assertIsInstance(result, ie.Stop)
+                    self.assertEqual(stand.times(), 1)
+
+    def test_answers_that_stay_bad_are_red_within_the_budget_and_say_what(self):
+        self.put()
+        result, stand = self.go(Bumpy(("GET", "/pulls?state=open&per_page=100"), *[502] * 20))
+        self.assertIn("GitHub answered 502 to GET /pulls", str(result))
+        self.assertLessEqual(sum(self.waits), 60)
+        self.assertEqual(len(stand.calls), stand.times())
+        result, _ = self.go(Bumpy(("GET", "/pulls?state=open&per_page=100"), *[OSError()] * 20))
+        self.assertIn("GitHub did not answer GET /pulls", str(result))
+
+    def test_a_refusal_is_asked_once(self):
+        self.put()
+        for code in (403, 404):
+            result, stand = self.go(Bumpy(("GET", f"/git/commits/{BASE}"), code, code))
+            self.assertIsInstance(result, ie.Stop)
+            self.assertEqual(stand.times(), 1)
+
+    def test_a_delete_that_fails_does_not_hide_why(self):
+        self.put()
+        delete = ("DELETE", "/git/refs/heads/import/2026-12-09")
+
+        class Both(Bumpy):
+            def __call__(self, method, path, body, token):
+                if path.endswith("/pulls") and method == "POST":
+                    return 422, None
+                return super().__call__(method, path, body, token)
+
+        result, stand = self.go(Both(delete, 502))
+        self.assertEqual((str(result), stand.times()), ("GitHub answered 422 to POST /pulls.", 2))
+        result, _ = self.go(Both(delete, *[OSError()] * 20))
+        self.assertEqual(str(result), "GitHub answered 422 to POST /pulls.")
+
+
+class Unsure(Propose):
+    """POST /pulls without a clear answer: the branch goes only if no pull request was made."""
+
+    DELETE = ("DELETE", "/repos/oplf-svg/cloud-labs/git/refs/heads/import/2026-12-09")
+
+    def stand(self, said, found, looked=200, delete=()):
+        deletes = list(delete)
+
+        class Lost(Stand):
+            def __call__(self, method, path, body, token):
+                answer = super().__call__(method, path, body, token)
+                if method == "POST" and path.endswith("/pulls"):
+                    if isinstance(said, Exception):
+                        raise said
+                    return said, None
+                if "/pulls?head=oplf-svg%3Aimport%2F2026-12-09&state=open" in path:
+                    return looked, found
+                if method == "DELETE" and deletes:
+                    return deletes.pop(0), None
+                return answer
+
+        return Lost()
+
+    def deleted(self, stand):
+        return [call[:2] for call in stand.calls].count(self.DELETE)
+
+    def test_one_that_was_made_all_the_same_is_kept_and_gone_on_with(self):
+        self.put()
+        for said in (TimeoutError(), 502, 500):
+            result, stand = self.go(self.stand(said, [{"html_url": "u"}]))
+            self.assertEqual((result, self.deleted(stand)), ("c" * 40, 0), said)
+
+    def test_none_made_so_the_branch_goes(self):
+        self.put()
+        for said in (TimeoutError(), 502):
+            result, stand = self.go(self.stand(said, []))
+            self.assertEqual((type(result), self.deleted(stand)), (ie.Stop, 1), said)
+
+    def test_it_cannot_be_told_so_the_branch_stays_and_is_named(self):
+        self.put()
+        for looked in (502, 403):
+            result, stand = self.go(self.stand(TimeoutError(), None, looked))
+            self.assertIn("the branch import/2026-12-09 is left as it is", str(result))
+            self.assertEqual(self.deleted(stand), 0)
+
+    def test_a_refusal_made_nothing_and_is_not_looked_into(self):
+        self.put()
+        result, stand = self.go(self.stand(422, [{"html_url": "u"}]))
+        self.assertEqual((str(result), self.deleted(stand)), ("GitHub answered 422 to POST /pulls.", 1))
+        self.assertFalse(any("?head=" in path for _, path, _, _ in stand.calls))
+
+    def test_gone_at_the_second_delete_is_gone(self):
+        self.put()
+        for second, left in ((422, False), (404, False), (403, True)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                with self.assertRaises(ie.Stop):
+                    ie.propose(self.env, self.stand(422, [], delete=(502, second)), datetime.date(2026, 12, 9), ie.patient.Patience(sleep=lambda wait: None))
+            self.assertEqual("left behind" in out.getvalue(), left, second)
+
+
+for name in [name for name in vars(Propose) if name.startswith("test_")]:
+    setattr(Unsure, name, None)
+
+
+# Propose's own tests run once, not again as Patient's.
+for name in [name for name in vars(Propose) if name.startswith("test_")]:
+    setattr(Patient, name, None)
 
 
 class Api(unittest.TestCase):
