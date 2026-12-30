@@ -44,7 +44,7 @@ describe("A1, how GitHub reaches each cloud without a key", () => {
     const named = rows.map((row) => row[2]);
     for (const role of roles) {
       const name = /^\s*name\s*=\s*"([^"]+)"/.exec(role.body.find((line) => /^\s*name\s*=/.test(line))!)![1]!;
-      if (role.many) expect(named.filter((one) => one !== "—" && !/^gha-cloud-labs-(?:arena|cost|live-aws|dns|undo|think)$/.test(one!)).length, role.name).toBe(TIERS.length);
+      if (role.many) expect(named.filter((one) => one !== "—" && !/^gha-cloud-labs-(?:arena|cost|live-aws|dns|undo|think|site)$/.test(one!)).length, role.name).toBe(TIERS.length);
       else expect(named, role.name).toContain(name);
     }
     const credentials = RESOURCES.filter((one) => one.stack === "bootstrap/azure" && one.type === "azurerm_federated_identity_credential");
@@ -115,7 +115,7 @@ describe("A1, how GitHub reaches each cloud without a key", () => {
     expect(() => trusted(edit("aws_iam_role", "live_aws", (body) => body.filter((line) => !line.includes(':ref"'))))).toThrow("0 lines");
     expect(() => trusted(edit("azurerm_federated_identity_credential", "ci", (body) => body.map((line) => line.replace("each.value.subject", "var.any"))))).toThrow("cannot follow");
     expect(() => trusted(edit("azurerm_federated_identity_credential", "live", (body) => body.map((line) => line.replace("local.live_subject", "local.other_subject"))))).toThrow("0 definitions of local.other_subject");
-    expect(() => trusted(edit("google_iam_workload_identity_pool_provider", "github", (body) => body.map((line) => line.replace("Accepts 17", "Accepts 18"))))).toThrow("17 subjects");
+    expect(() => trusted(edit("google_iam_workload_identity_pool_provider", "github", (body) => body.map((line) => line.replace("Accepts 18", "Accepts 19"))))).toThrow("18 subjects");
     expect(() => trusted(edit("aws_iam_role", "ci", (body) => body.map((line) => line.replace("-${each.value.tier}", ""))))).toThrow("repo and tier");
     expect(() => trusted(RESOURCES.map((one) => (one.type === "azurerm_user_assigned_identity" && one.name === "ci" ? { ...one, many: "for_each = toset([])" } : one)))).toThrow("one for each subject");
     // A role more that trusts GitHub is followed, and stops the build if its subject's file is not there.
@@ -127,10 +127,10 @@ describe("A1, how GitHub reaches each cloud without a key", () => {
     expect(() => trusted(RESOURCES, { ...STACK_FILES, [gcp]: STACK_FILES[gcp]!.replace('&& assertion.ref == \\"refs/heads/main\\"', "") })).toThrow("to main");
     // Its subjects: the tiers', then single ones, the cost one among them, each once, each followed to its file.
     const condition = (from: string, to: string) => () => trusted(RESOURCES, { ...STACK_FILES, [gcp]: STACK_FILES[gcp]!.replace(from, to) });
-    expect(condition("[local.cost_subject, local.live_subject]", "[local.cost_subject, local.live_subject, local.identities]")).toThrow("other subjects");
-    expect(condition("[local.cost_subject, local.live_subject]", "[local.live_subject]")).toThrow("other subjects");
-    expect(condition("[local.cost_subject, local.live_subject]", "[local.cost_subject, local.live_subject, local.cost_subject]")).toThrow("other subjects");
-    expect(condition("[local.cost_subject, local.live_subject]", "[local.cost_subject, local.live_subject, local.more_subject]")).toThrow("0 definitions of local.more_subject");
+    expect(condition("[local.cost_subject, local.live_subject, local.site_subject]", "[local.cost_subject, local.live_subject, local.site_subject, local.identities]")).toThrow("other subjects");
+    expect(condition("[local.cost_subject, local.live_subject, local.site_subject]", "[local.live_subject]")).toThrow("other subjects");
+    expect(condition("[local.cost_subject, local.live_subject, local.site_subject]", "[local.cost_subject, local.live_subject, local.site_subject, local.cost_subject]")).toThrow("other subjects");
+    expect(condition("[local.cost_subject, local.live_subject, local.site_subject]", "[local.cost_subject, local.live_subject, local.site_subject, local.more_subject]")).toThrow("0 definitions of local.more_subject");
     // The live feed's own subject on Google: no tier, and no other cloud trusts it.
     expect(Object.fromEntries(keys("en").rows.map(([repo, environment, ...rest]) => [`${repo}/${environment}`, rest]))["cloud-labs/live-gcp"]).toEqual(["—", "—", "none"]);
   });
@@ -163,10 +163,10 @@ describe("A1's files", () => {
     const { WORDS } = await import("../src/text/recordings.ts");
     const sha = (path: string) => createHash("sha256").update(readFileSync(new URL(path, import.meta.url), "utf8")).digest("hex").slice(0, 12);
     // Every file of bootstrap/ that the code reads a subject from, and no other.
-    for (const lang of LANGS) expect(keys(lang).files.map(({ file }) => file), lang).toEqual(["subjects.json", "cost.json", "arena.json", "dns.json", "live-aws.json", "live-gcp.json", "live.json", "repair.json", "undo.json", WORDS[lang].how.run.joined(Object.keys(STACK_FILES).length)]);
-    expect(keys("en").files.slice(0, 9).map(({ print }) => print)).toEqual(["subjects", "cost", "arena", "dns", "live-aws", "live-gcp", "live", "repair", "undo"].map((name) => sha(`../../../bootstrap/${name}.json`)));
+    for (const lang of LANGS) expect(keys(lang).files.map(({ file }) => file), lang).toEqual(["subjects.json", "cost.json", "arena.json", "dns.json", "live-aws.json", "live-gcp.json", "live.json", "repair.json", "site.json", "undo.json", WORDS[lang].how.run.joined(Object.keys(STACK_FILES).length)]);
+    expect(keys("en").files.slice(0, 10).map(({ print }) => print)).toEqual(["subjects", "cost", "arena", "dns", "live-aws", "live-gcp", "live", "repair", "site", "undo"].map((name) => sha(`../../../bootstrap/${name}.json`)));
     // In the order of the files: the tiers first, then cost, then the other single ones, as the clouds' code reads them.
-    expect(keys("en").rows.map(([repo, environment]) => `${repo}/${environment}`).slice(-8)).toEqual(["cloud-labs/cost", "cloud-labs/arena", "cloud-labs/dns", "cloud-labs/live-aws", "cloud-labs/think", "cloud-labs/undo", "cloud-labs/live", "cloud-labs/live-gcp"]);
+    expect(keys("en").rows.map(([repo, environment]) => `${repo}/${environment}`).slice(-9)).toEqual(["cloud-labs/cost", "cloud-labs/arena", "cloud-labs/dns", "cloud-labs/live-aws", "cloud-labs/think", "cloud-labs/site", "cloud-labs/undo", "cloud-labs/live", "cloud-labs/live-gcp"]);
   });
 });
 

@@ -78,16 +78,17 @@ variables {
   }
   cost_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:cost:ref:refs/heads/main"
   live_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:live-gcp:ref:refs/heads/main"
+  site_subject = "repo:oplf-svg@228823995/cloud-labs@1469385611:environment:site:ref:refs/heads/main"
 }
 
 run "trust" {
   command = apply
 
   assert {
-    condition = toset(flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition))) == toset(concat([var.cost_subject, var.live_subject], flatten([
+    condition = toset(flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition))) == toset(concat([var.cost_subject, var.live_subject, var.site_subject], flatten([
       for repo, id in var.repo_ids : [for suffix in values(var.suffixes) : "repo:oplf-svg@228823995/${repo}@${id}:${suffix}"]
     ])))
-    error_message = "The provider must accept exactly the 17 literal subjects."
+    error_message = "The provider must accept exactly the 18 literal subjects."
   }
 
   assert {
@@ -106,6 +107,7 @@ run "trust" {
     condition = (
       !strcontains(google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.tier"], "environment:cost")
       && !strcontains(google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.tier"], "environment:live-gcp")
+      && !strcontains(google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.tier"], "environment:site")
       && toset(keys(local.tier_principals)) == toset(["plan", "apply", "destroy"])
       && alltrue([
         for m in concat(
@@ -120,7 +122,7 @@ run "trust" {
 
   assert {
     condition = google_iam_workload_identity_pool_provider.github.attribute_condition == join(" && ", [
-      "assertion.sub in ${jsonencode(sort(concat([var.cost_subject, var.live_subject], flatten([
+      "assertion.sub in ${jsonencode(sort(concat([var.cost_subject, var.live_subject, var.site_subject], flatten([
         for repo, id in var.repo_ids : [for suffix in values(var.suffixes) : "repo:oplf-svg@228823995/${repo}@${id}:${suffix}"]
       ]))))}",
       "assertion.ref == \"refs/heads/main\"",
@@ -130,9 +132,9 @@ run "trust" {
 
   assert {
     condition = alltrue([
-      for s in flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition)) : can(regex(":environment:(plan|production|nightly-destroy|cost|live-gcp):ref:refs/heads/main$", s))
+      for s in flatten(regexall("\"(repo:[^\"]+)\"", google_iam_workload_identity_pool_provider.github.attribute_condition)) : can(regex(":environment:(plan|production|nightly-destroy|cost|live-gcp|site):ref:refs/heads/main$", s))
     ])
-    error_message = "Only jobs in one of the five environments and on main may be trusted, so never a pull request."
+    error_message = "Only jobs in one of the six environments and on main may be trusted, so never a pull request."
   }
 
   assert {
@@ -395,7 +397,7 @@ run "cost" {
   }
 
   assert {
-    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 17
+    condition     = jsondecode(file("../cost.json")) == { cloud-labs = { cost = var.cost_subject } } && contains(output.trusted_subjects, var.cost_subject) && length(output.trusted_subjects) == 18
     error_message = "cost.json holds one subject, and the pool trusts that one, the live feed's and the 15."
   }
 }
@@ -491,6 +493,7 @@ run "github_secrets" {
           }, repo == "cloud-labs" ? {
           cost     = { GCP_COST_PROJECT_ID = "example-bootstrap-1" }
           live-gcp = { GCP_LIVE_PROJECT_ID = "example-live-1", GCP_LIVE_PROJECT_NUMBER = "210987654321" }
+          site     = { GCP_SITE_PROJECT_ID = "example-site-1" }
         } : {})
       }
     })
@@ -639,6 +642,21 @@ run "showcase" {
       && length(google_project_iam_member.site.condition) == 0
     )
     error_message = "In the site's project, cloud-labs' deploy may become site-deploy, which may publish to Firebase Hosting, and nothing else."
+  }
+
+  # The environment site, whose jobs nobody approves: that one subject, to become site-deploy. It has no tier, and this is the
+  # only thing anywhere that names it.
+  assert {
+    condition = (
+      google_service_account_iam_member.site_environment.service_account_id == google_service_account_iam_member.site_federated.service_account_id
+      && google_service_account_iam_member.site_environment.role == "roles/iam.workloadIdentityUser"
+      && google_service_account_iam_member.site_environment.member == "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/github-actions/subject/${var.site_subject}"
+      && sum([for f in fileset(".", "*.tf") : length(regexall("member += \"principal://[^\"]*local[.]site_subject", file(f)))]) == 1
+      && !strcontains(google_storage_bucket_iam_policy.state.policy_data, "environment:site")
+      && jsondecode(file("../site.json")) == { cloud-labs = { site = var.site_subject } }
+      && contains(output.trusted_subjects, var.site_subject)
+    )
+    error_message = "The site's environment may become site-deploy and has nothing else."
   }
 
   # Nothing else of this stack is in the site's project: one grant, no role of its own.

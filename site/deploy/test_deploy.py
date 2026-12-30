@@ -1041,6 +1041,50 @@ class Deploy(unittest.TestCase):
                 deploy.read_site(folder)
 
 
+class SiteIdentity(unittest.TestCase):
+    """What the site's own identity may carry out of a plan, and who is told to use production."""
+
+    setUp, go, looked, changed = Deploy.setUp, Deploy.go, Deploy.looked, Deploy.changed
+
+    def as_site(self, cloud, plan):
+        subject = jwt(deploy.SITE_SUBJECT)
+        looked = self.go("look", World(cloud, plan=plan))[1]
+        world = World(cloud, plan=plan)
+        fingerprint = self.looked(cloud, plan=plan)
+        with unittest.mock.patch.dict(TOKENS, {"apply": subject}):
+            code, output = self.go("apply", world, fingerprint)
+        return looked, code, output, world
+
+    def test_a_plan_that_makes_something_is_for_production(self):
+        for cloud in ("aws", "azure"):
+            with self.subTest(cloud=cloud):
+                looked, code, output, world = self.as_site(cloud, NEW[cloud])
+                self.assertIn("Only production may do this", looked)
+                self.assertEqual(code, 1)
+                self.assertIn("Deploy it by hand as production", output.splitlines()[-1])
+                self.assertEqual(self.changed(world), [])
+                self.assertEqual(self.go("apply", World(cloud), self.looked(cloud))[0], 0)
+
+    def test_the_code_of_a_function_is_the_sites_to_change(self):
+        for address in ("aws_cloudfront_function.edge", "aws_cloudfront_function.headers"):
+            plan = [change(address, "update", before={"code": "a"}, after={"code": "b"})]
+            self.assertEqual(deploy.beyond_the_site({"resource_changes": plan}, "aws"), [], address)
+            tagged = [change(address, "update", before={"tags": {}}, after={"tags": {"a": "b"}})]
+            self.assertEqual(deploy.beyond_the_site({"resource_changes": tagged}, "aws"), [address])
+        for address in ("aws_cloudfront_distribution.site", "aws_s3_bucket_policy.site", "aws_acm_certificate.front"):
+            plan = {"resource_changes": [change(address, "update", before={"comment": "a"}, after={"comment": "b"})]}
+            self.assertEqual(deploy.beyond_the_site(plan, "aws"), [address])
+        plan = {"resource_changes": [change("azapi_resource.site", "update", before={"tags": {}}, after={"tags": {"a": "b"}})]}
+        self.assertEqual(deploy.beyond_the_site(plan, "azure"), ["azapi_resource.site"])
+
+    def test_a_usual_deploy_is_the_sites_own(self):
+        for cloud in ("aws", "azure"):
+            with self.subTest(cloud=cloud):
+                looked, code, output, _ = self.as_site(cloud, [])
+                self.assertNotIn("Only production", looked)
+                self.assertEqual(code, 0, output)
+
+
 class Consistent(unittest.TestCase):
     def test_the_list_of_resources_is_the_stack(self):
         for cloud, expected in deploy.STACK.items():

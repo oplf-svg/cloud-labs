@@ -397,6 +397,27 @@ class Refused(Stop):
     pass
 
 
+# The site's own identity, of the environment site (bootstrap/site.json), may change what exists and nothing more: of a plan,
+# only the code of these. Everything else is for cloud-labs' apply identity, in production, after a person's approval.
+SITE_SUBJECT = json.loads((SITE.parent / "bootstrap" / "site.json").read_text())["cloud-labs"]["site"]
+SITE_CHANGES = {"aws": ("aws_cloudfront_function.edge", "aws_cloudfront_function.headers"), "azure": ()}
+
+
+def beyond_the_site(plan, cloud):
+    """The addresses in the plan that the site's own identity may not carry out."""
+    return [address for address, change in moves(plan)
+            if change["actions"] != ["update"] or address not in SITE_CHANGES[cloud] or {"tags", "tags_all"} & set(touched(change)[0])]
+
+
+def only_production(what, token, applying):
+    """Says that a plan needs production, and stops a deploy as the site before the cloud refuses it halfway."""
+    if not what:
+        return
+    if applying and subject_of(token) == SITE_SUBJECT:
+        raise Stop(f"The site's own identity may not do this: {', '.join(what)}. Deploy it by hand as production, after an approval.")
+    print(f"Only production may do this, after an approval, and not the site's own identity: {', '.join(what)}.", flush=True)
+
+
 def sign_in_to_aws(token, env, run, work):
     bare = {"PATH": env["PATH"], "HOME": str(work), "AWS_CLI_ERROR_FORMAT": "enhanced", "AWS_EC2_METADATA_DISABLED": "true", "AWS_PAGER": ""}
     file = work / "token"
@@ -514,6 +535,7 @@ def prepare_aws(token, env, run, work, files, lock):
     on_plan = on_free_plan(aws, distribution)
     print(f"The distribution {'is' if on_plan else 'is not'} on the free plan.")
     plan = terraform.plan(lock, account_id=env["AWS_ACCOUNT_ID"], addresses=sorted(addresses(files)), on_free_plan=on_plan)
+    only_production(beyond_the_site(plan, "aws"), token, lock)
     there = stored(aws, bucket) if bucket else {}
     print(*difference(files, there), sep="\n", flush=True)
     return aws, terraform, on_plan, settled(plan, files, there), terraform.mark(plan, files, there, env)
@@ -805,6 +827,7 @@ def prepare_azure(token, env, run, send, ask, work, files, lock):
     off = not azure.registered() if lock else any(change["actions"] == ["create"] for _, change in moves(plan))
     if off:
         print("     turn on static sites (Microsoft.Web) in the subscription" + ("" if lock else ", if they are off"))
+    only_production(beyond_the_site(plan, "azure") + (["the registration of Microsoft.Web"] if off else []), token, lock)
     there = served(host, files, ask) if host else {}
     print(*difference(files, there), sep="\n")
     print(f"The settings: {SETTINGS.name}, {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
@@ -1252,7 +1275,8 @@ def sign_in_with_github(step, cloud, env, send):
     if (step, cloud) == ("look", "gcp"):
         return None
     token = github_token(audience.format_map(env), env, send)
-    if subject_of(token) != SUBJECTS[REPO][TIERS[step]]:
+    # A deploy may also come from the environment site, whose identity the clouds hold to less.
+    if subject_of(token) not in (SUBJECTS[REPO][TIERS[step]], *([SITE_SUBJECT] if step == "apply" else [])):
         raise Stop(f"GitHub's subject is not this repo's {TIERS[step]}.")
     return token
 

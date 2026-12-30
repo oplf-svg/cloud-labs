@@ -39,12 +39,12 @@ output "github_secrets" {
         production = repo == "cloud-labs" ? { GCP_SITE_PROJECT_ID = var.site_project_id } : {}
         # The night of cloud-labs checks that it is refused there.
         nightly-destroy = repo == "cloud-labs" ? { GCP_SHOWCASE_PROJECT_ID = var.live_project_id } : {}
-      }, { for name, secrets in merge(local.cost_secrets, local.live_secrets) : name => secrets if repo == "cloud-labs" })
+      }, { for name, secrets in merge(local.cost_secrets, local.live_secrets, local.site_secrets) : name => secrets if repo == "cloud-labs" })
     }
   }
 }
 
 output "trusted_subjects" {
   description = "Every subject the pool trusts."
-  value       = sort(concat([for id in local.identities : id.subject], [local.cost_subject, local.live_subject]))
+  value       = sort(concat([for id in local.identities : id.subject], [local.cost_subject, local.live_subject, local.site_subject]))
 }

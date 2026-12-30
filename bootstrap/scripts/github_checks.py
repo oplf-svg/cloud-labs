@@ -37,6 +37,8 @@ UNREVIEWED = {"cloud-labs": ("live", "live-aws")}
 UNDO = json.loads((BOOTSTRAP / "undo.json").read_text())
 # The one that may ask a model for a fix (repair.json): nobody approves its jobs either, because it can change nothing.
 THINK = json.loads((BOOTSTRAP / "repair.json").read_text())
+# The one that deploys the site (site.json): nobody approves its jobs.
+SITE = json.loads((BOOTSTRAP / "site.json").read_text())
 # The environments that hold no cloud's identity but the key of an App of GitHub: the watcher's, the import's, the resend's and that of the
 # repair, which opens pull requests in webhook-platform. Nobody approves their jobs, because the clock or an issue starts them, so all that keeps a key in is that only main gets it.
 APP_KEYS = {"cloud-labs": ("watch", "import", "repair", "resend")}
@@ -129,6 +131,8 @@ def subject_problems(repo, prefix, fetch):
         problems.append("undo.json does not match the repo's ids")
     if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in THINK.get(repo, {}).items()):
         problems.append("repair.json does not match the repo's ids")
+    if any(subject != f"{prefix}:environment:{name}:{BRANCH}" for name, subject in SITE.get(repo, {}).items()):
+        problems.append("site.json does not match the repo's ids")
     template = fetch(f"/repos/{OWNER}/{repo}/actions/oidc/customization/sub") or {}
     if template.get("use_default") is not False or template.get("include_claim_keys") != TEMPLATE:
         problems.append("GitHub's subject does not end with the branch")
@@ -164,6 +168,8 @@ def check_environments(repo, fetch):
     extra = [*((name, False) for name in COST.get(repo, {})), *((name, name not in UNREVIEWED.get(repo, ())) for name in LIVE.get(repo, {})), *((name, False) for name in UNDO.get(repo, {})), *((name, False) for name in THINK.get(repo, {})), *((name, False) for name in APP_KEYS.get(repo, ()))]
     for name, reviewer_wanted in [*ENVIRONMENTS.values(), *extra]:
         problems += environment_problems(repo, name, listing, fetch, reviewer_wanted)
+    for name in SITE.get(repo, {}):
+        problems += environment_problems(repo, name, listing, fetch, False)
     return problems
 
 

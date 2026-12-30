@@ -32,6 +32,8 @@ NAMES = ("production", "nightly-destroy", "plan", "cost", "live", "live-aws", "l
 # Where a person approves every job. Not live and live-aws, which deploy by themselves after a merge.
 REVIEWED = ("production", "live-gcp", "dns", "arena")
 TEMPLATE = f"{BASE}/actions/oidc/customization/sub"
+# The site's, which must have no reviewer either.
+NAMES += ("site",)
 
 GOOD = {
     BASE: {"id": 1469385611, "owner": {"id": 228823995}, "private": False},
@@ -85,7 +87,7 @@ class Environments(unittest.TestCase):
         repo, subjects = "webhook-platform", checks.SUBJECTS
         data = json.loads(json.dumps(GOOD).replace("cloud-labs", repo).replace("1469385611", "1469384538"))
         listed = data[f"/repos/oplf-svg/{repo}/environments"]
-        listed["environments"] = [environment for environment in listed["environments"] if environment["name"] not in ("cost", "live", "live-aws", "live-gcp", "dns", "arena", "watch", "import", "repair", "resend")]
+        listed["environments"] = [environment for environment in listed["environments"] if environment["name"] not in ("cost", "live", "live-aws", "live-gcp", "dns", "arena", "watch", "import", "repair", "resend", "site")]
         for name in ("cost", "live", "live-aws", "live-gcp", "dns", "arena", "watch", "import", "repair", "resend"):
             del data[f"/repos/oplf-svg/{repo}/environments/{name}/deployment-branch-policies"]
         self.assertIn(repo, subjects)
@@ -154,7 +156,7 @@ class Environments(unittest.TestCase):
     def test_recreated_repo_has_a_new_id(self):
         self.assertEqual(
             self.problems(lambda d: (d[BASE].update(id=1), d[TEMPLATE].update(sub_claim_prefix=PREFIX.replace("1469385611", "1")))),
-            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids", "live.json, live-aws.json, live-gcp.json, dns.json or arena.json does not match the repo's ids", "undo.json does not match the repo's ids", "repair.json does not match the repo's ids"],
+            ["subjects.json does not match the repo's ids", "cost.json does not match the repo's ids", "live.json, live-aws.json, live-gcp.json, dns.json or arena.json does not match the repo's ids", "undo.json does not match the repo's ids", "repair.json does not match the repo's ids", "site.json does not match the repo's ids"],
         )
 
     def test_a_repo_that_is_not_public(self):
@@ -342,8 +344,8 @@ class Main(unittest.TestCase):
     def test_few_requests(self):
         asked = []
         checks.check_environments(REPO, lambda path: asked.append(path) or GOOD.get(path))
-        # The repo, its subject, main, the list of environments, and the branches of each of the fifteen.
-        self.assertEqual(len(asked), 19)
+        # The repo, its subject, main, the list of environments, and the branches of each of the sixteen.
+        self.assertEqual(len(asked), 20)
 
     def test_limit_reached_is_a_failure(self):
         def refuse(path):

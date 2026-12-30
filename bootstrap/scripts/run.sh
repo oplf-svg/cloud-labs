@@ -20,9 +20,9 @@ cloud=${1:-}
 # expected: what a first run creates. live: the file that names this cloud's identity of the live feed, if it has one. extra: the
 # files of other identities of cloud-labs on this cloud, if there are any (on AWS the domain's, for its state, on AWS and Azure the undo's, and on AWS the repair's and the arena's).
 case "$cloud" in
-  aws) expected=204 live=live-aws.json extra="dns.json undo.json repair.json arena.json" ;;
-  azure) expected=115 live=live.json extra="undo.json" ;;
-  gcp) expected=104 live=live-gcp.json extra="" ;;
+  aws) expected=209 live=live-aws.json extra="dns.json undo.json repair.json arena.json site.json" ;;
+  azure) expected=123 live=live.json extra="undo.json site.json" ;;
+  gcp) expected=105 live=live-gcp.json extra="site.json" ;;
   *)
     echo "usage: run.sh aws | azure | gcp" >&2
     exit 2
@@ -106,7 +106,7 @@ EOF
 }
 
 # checked look FILE: whether the same check has found GitHub's side right within this hour, with the same lists. checked
-# keep FILE: that it has. Every look asks GitHub 25 questions, and it answers 60 an hour to one address.
+# keep FILE: that it has. Every look asks GitHub 48 questions, and it answers 60 an hour to one address.
 checked() {
   python3 - "$1" "$2" "$scripts/github_checks.py" "$scripts"/../*.json << 'EOF'
 import hashlib, os, stat, sys, time
