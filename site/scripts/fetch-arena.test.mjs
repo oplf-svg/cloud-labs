@@ -138,3 +138,24 @@ test("asks only the arena's kind of address, with GET, and takes only a 200", as
   assert.deepEqual(asked, [["https://abcdefghij.lambda-url.eu-west-2.on.aws/rounds", "GET", "error"]]);
   await assert.rejects(get("/rounds"), /HTTP 503/);
 });
+
+test("brings 25 new rounds beside 25 on file, though the arena lists only its newest 30", async () => {
+  const names = Array.from({ length: 50 }, (_, i) => `20270110-1${String(i).padStart(5, "0")}-abc123`);
+  const rounds = names.map((name) => roundNamed(name));
+  const at = folder();
+  rmSync(join(at, `${OLD}.json`));
+  for (const file of rounds.slice(0, 25)) writeFileSync(join(at, `${file.round}.json`), JSON.stringify(file));
+  const { get, asked } = arena(rounds, { off: { survived: 50 } }, rounds.slice(-30).toReversed());
+  assert.deepEqual(await fetchRounds(get, at), { saved: names.slice(25), total: 50 });
+  assert.equal(asked.length, 26);
+});
+
+test("saves none of more than 30 new rounds until the ones the list no longer holds are named", async () => {
+  const names = Array.from({ length: 32 }, (_, i) => `20270111-1${String(i).padStart(5, "0")}-abc123`);
+  const rounds = names.map((name) => roundNamed(name));
+  const at = folder();
+  const { get } = arena(rounds, { off: { survived: 33 } }, rounds.slice(-30).toReversed());
+  await assert.rejects(fetchRounds(get, at), /the arena counts 33, the files would be 31/);
+  assert.equal(readdirSync(at).length, 2);
+  assert.equal((await fetchRounds(get, at, names.slice(0, 2))).total, 33);
+});
