@@ -221,7 +221,7 @@ resource "aws_cloudwatch_log_group" "function" {
   for_each = local.there ? local.functions : toset([])
 
   name              = "/aws/lambda/arena-${each.key}"
-  retention_in_days = 7
+  retention_in_days = 30
 }
 
 # The receiver: webhook-platform's function from its signed image, as live-aws runs it, with the arena's table, feed, repository and
