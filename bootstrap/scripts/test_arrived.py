@@ -225,12 +225,17 @@ class TurnedAway(unittest.TestCase):
 
     def test_it_is_said_in_one_line_and_written_down(self):
         for cloud, others in (("aws", ("azure", "gcp")), ("azure", ("aws", "gcp"))):
-            # Also one that was asked again at once, and then answered.
-            for until in (5, 60):
+            # Two looks are enough: at once and 15 seconds later.
+            for until in (20, 60):
                 code, wrote, out = self.go(cloud, **{cloud: self.turned(until=until)}, **{one: has() for one in others})
                 self.assertEqual((code, wrote), (1, "slowed=yes\n"), out)
                 self.assertEqual([line for line in out.splitlines() if line.startswith("Stopped.")], [f"{self.WORDS} This test undoes nothing itself."])
                 self.assertNotIn("should not stay", out)
+
+    def test_one_look_is_no_sign_yet(self):
+        code, wrote, out = self.go(aws=self.turned(until=5), azure=has(), gcp=has())
+        self.assertEqual((code, wrote), (1, ""), out)
+        self.assertIn("should not stay", out)
 
     def test_what_arrived_after_all_is_fine(self):
         code, wrote, out = self.go(aws=self.turned(then=((RUN, "completed"), BEFORE)), azure=has())

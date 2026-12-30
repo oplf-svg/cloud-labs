@@ -168,6 +168,8 @@ def decide(here, others):
     return CALL, "What GitHub sent did not arrive here, and the other receivers could not tell more."
 
 
+# In so many looks the receiver has to turn a call away before that explains a missing delivery.
+AWAY = 2
 TURNED_AWAY = "the receiver turned calls away while it was tested, so this does not show whether the new version works."
 
 # What the owner reads after the reason.
@@ -201,17 +203,19 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     print(f"Waiting for run {run} in the list of the receiver on {cloud}.", flush=True)
     if argv[0] == "wait" and rehearsal(cloud):
         print(f"Rehearsal {rehearsal(cloud)} of the undo is ordered: what arrives here will be taken for missing, for the whole ten minutes.", flush=True)
-    made_up = turned_away = False
+    made_up, away = False, set()
+    looks = 0
 
     def heard(*args):
         """What this receiver answers, noting a 429, also one that look() asked past."""
-        nonlocal turned_away
         answered = ask(*args)
-        turned_away = turned_away or answered[0] == 429
+        if answered[0] == 429:
+            away.add(looks)
         return answered
 
     def here():
-        nonlocal made_up
+        nonlocal made_up, looks
+        looks += 1
         # After an undo nothing is made up any more.
         found, made_up = (look(receivers[cloud], run, ask), False) if argv[0] == "again" else look_after_deploy(cloud, receivers[cloud], run, heard)
         return found
@@ -223,8 +227,8 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     if argv[0] == "again":
         print(f"Stopped. The arrival test after the undo did not pass: {why} Going back did not help, or the fault lies elsewhere. Nothing more is done by itself.")
         return 1
-    # What a rehearsal made up is not explained by calls that were turned away.
-    if turned_away and not made_up:
+    # Once is no sign yet. What a rehearsal made up is not explained by calls that were turned away.
+    if len(away) >= AWAY and not made_up:
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write("slowed=yes\n")
