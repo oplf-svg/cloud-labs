@@ -1,0 +1,44 @@
+name: live-aws-restart
+
+# After the automatic stop for its cost, the AWS receiver comes back by itself (approved by the owner, 30 December 2026). By the
+# clock, only while the variable RESTART is exactly on. Never after a stop by hand, only once it is quiet, and at most once in
+# 24 hours: live-aws/deploy/restart.py and bootstrap/scripts/after_stop.py, where the tests hold it. It has the identity of the
+# deploy and the switch (environment live-aws), and no line in common with them: it looks at GitHub for one of theirs at work and
+# then waits. live-aws/deploy/restart-workflow.yml is this file, byte for byte.
+on:
+  schedule:
+    - cron: "37 */4 * * *"
+
+permissions: {}
+
+# Its own group, so that it never takes the place of a deploy that is queued.
+concurrency:
+  group: live-aws-restart
+  cancel-in-progress: false
+
+jobs:
+  restart:
+    if: ${{ vars.RESTART == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: live-aws
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
+      GITHUB_TOKEN: ${{ github.token }}
+      RESTART: ${{ vars.RESTART }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: decide
+        run: python3 live-aws/deploy/restart.py decide
+      # Its name is the record that a try began (after_stop.py): GitHub lists it as begun before anything is switched.
+      - name: Switch the receiver on again
+        if: ${{ steps.decide.outputs.go == 'yes' }}
+        run: python3 live-aws/deploy/restart.py switch

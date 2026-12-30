@@ -88,7 +88,7 @@ A deploy that a merge started runs only while the variable `UNDO` is exactly `on
    `live-aws-mail`. If EventBridge cannot start the runbook, or the runbook fails, two more mails say so
    (`live-stop-not-started`, `live-stop-failed`): then it is not off, and the step `stop` below takes it off.
 2. **By hand:** the workflow `live-aws`, step `stop`: the same. It asks for no approval. Whoever has write access to the repo can start it.
-3. **On again:** the workflow `live-aws`, step `start`, or step `deploy` with `on` true, started by hand by whoever has write
+3. **On again by hand:** the workflow `live-aws`, step `start`, or step `deploy` with `on` true, started by hand by whoever has write
    access. A merge does not switch it on: a deploy that a push started stops, red, when the receiver is off and `on` is true. `start` does
    nothing while live-aws.json says `on` false, nor while the last five minutes or the last day still hold more calls than
    the limits: the alarms count those from before the stop too, so it would be stopped again at once. After a stop for the
@@ -99,7 +99,25 @@ A deploy that a merge started runs only while the variable `UNDO` is exactly `on
    The URL is open (GitHub cannot sign in to AWS), so a flood of forged requests is refused by the signature but still billed per
    request until the stop: at most `stop_after_requests_in_5_minutes` and a few minutes more. While it lasts, GitHub's own deliveries
    may get 429. CloudFront with a rate rule of AWS WAF in front would stop a flood earlier, at a monthly price; not done.
-4. **The budget,** 2 USD a month on what carries the tag `stack = live-aws`, mails at 50 % spent and at 100 % expected. It stops
+4. **On again by itself,** only while the variable `RESTART` is exactly `on`: the workflow `live-aws-restart` looks every four
+   hours ([deploy/restart.py](deploy/restart.py), [after_stop.py](../bootstrap/scripts/after_stop.py)) and does what `start`
+   does: on, the alarms armed, then it asks as a stranger. It does so only if all of this holds:
+   - `live-aws.json` says `on` and the receiver is off.
+   - **The stop was for the cost.** CloudWatch shows more calls than a limit in the five minutes or the day that ended shortly
+     before the last call, at most 14 days ago, and that the rule `live-stop` then started its runbook, without a failure.
+   - **Nobody stopped it by hand since those calls began:** no run of the step `stop`. A run that a person started counts as one
+     unless its title says `step deploy` or `step start`, so a stop made before runs had these titles counts too. **Once the
+     automatic stop has fired, a stop in AWS's console or with its command line at any time afterwards cannot be seen (there
+     it changes nothing). Who wants the receiver to stay off uses the workflow's step `stop`, or sets `RESTART` to `off`.**
+   - It is quiet: the day and the last five minutes are below the limits, and in the last hour every five minutes held no more
+     requests, refused ones too, than the limit of five minutes, and the hour less than a twenty-fourth of the day's.
+   - No deploy or switch of the workflow `live-aws` is at work or queued.
+   - No run of the last 24 hours began to switch it on, also one that broke off.
+   - No release was undone that `main` still names.
+   The alarms are armed and looked at before it switches on, and again after. A stop that arrives while it switches wins: it
+   is off again. It is also off again, and the run red, if the automatic stop is then not as it should be. A run that only waits, or leaves it off, is green and says why in one line. After a try that did not work, the runs
+   of the next 24 hours are red while it is off, so that the watcher sees it.
+5. **The budget,** 2 USD a month on what carries the tag `stack = live-aws`, mails at 50 % spent and at 100 % expected. It stops
    nothing.
 
 Each morning the workflow `live-aws` looks once by itself and turns red if what is live is not what `main` says, the automatic

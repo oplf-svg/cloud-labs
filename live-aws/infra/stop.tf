@@ -1,8 +1,9 @@
 # The automatic stop. AWS bills every call of the function, and a public address has no limit per caller; costs reach AWS hours
 # late. So more than stop_after_requests_in_5_minutes or stop_after_requests_in_a_day calls (live-aws.json) start, through
 # EventBridge, a runbook of AWS's own Automation that sets the function's concurrency to 0: the address then answers 429 and
-# nothing more runs. No code of ours does it. The owners get a mail through the topic that the bootstrap made. On again only by
-# the workflow live-aws, started by hand: step start or deploy.
+# nothing more runs. No code of ours does it. The owners get a mail through the topic that the bootstrap made. On again by the
+# workflow live-aws, started by hand (step start or deploy), or, while the variable RESTART is on, by itself once it is quiet
+# (the workflow live-aws-restart).
 
 locals {
   limits = length(local.function) == 0 ? {} : {

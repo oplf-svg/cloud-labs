@@ -24,6 +24,8 @@ ENVIRONMENTS |= SITE
 # The live feed's workflows, one per cloud, are written by agents in live/deploy, live-aws/deploy and live-gcp/deploy and added by
 # the owner. Until then each proposal is held to the same rules.
 PROPOSED = {"live.yml": ROOT / "live/deploy/workflow.yml", "live-aws.yml": ROOT / "live-aws/deploy/workflow.yml", "live-gcp.yml": ROOT / "live-gcp/deploy/workflow.yml",
+            # Brings a receiver back after the automatic stop for its cost, in the environment of its deploy.
+            "live-aws-restart.yml": ROOT / "live-aws/deploy/restart-workflow.yml",
             # The domain's zone on Cloudflare (dns/), whose identity is the bootstrap's dns.json.
             "dns.yml": ROOT / "dns/deploy/workflow.yml",
             # The arena, the small copy of the platform that visitors may take down.
@@ -136,6 +138,11 @@ def resend(file):
     }
 
 
+# After the automatic stop for its cost (bootstrap/scripts/after_stop.py): the workflow of each cloud that brings its receiver
+# back, and the deploy workflow that it must leave alone.
+RESTARTS = {"live-aws-restart.yml": "live-aws.yml"}
+
+
 def block(text):
     """The keys of a block and what belongs to each, two columns further to the left."""
     found = re.findall(r"^([A-Za-z_-]+):(.*(?:\n(?: .*)?)*)", text, re.M)
@@ -159,7 +166,7 @@ class Workflows(unittest.TestCase):
         for name, proposed in PROPOSED.items():
             paths.setdefault(name, proposed)
         self.texts = {name: re.sub(r"(?m)^ *#.*\n", "", path.read_text()) for name, path in paths.items()}
-        self.assertEqual(set(self.texts), {"arena.yml", "ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "repair.yml", "sign-in.yml", "site.yml", "watch.yml"})
+        self.assertEqual(set(self.texts), {"arena.yml", "ci.yml", "cost.yml", "dns.yml", "import.yml", "live.yml", "live-aws.yml", "live-aws-restart.yml", "live-gcp.yml", "nightly-destroy.yml", "probe.yml", "repair.yml", "sign-in.yml", "site.yml", "watch.yml"})
         self.workflows = {file: block(text) for file, text in self.texts.items()}
 
     def each_job(self):
@@ -182,9 +189,9 @@ class Workflows(unittest.TestCase):
 
     def test_only_the_live_feed_is_in_its_environment(self):
         found = {(file, name) for file, name, job, _ in self.each_job() if environment(job) in LIVE}
-        self.assertEqual(found, {(file, job) for file in OWN for job in ("deploy", "switch")})
+        self.assertEqual(found, {(file, job) for file in OWN for job in ("deploy", "switch")} | {(file, "restart") for file in RESTARTS})
         for file, name, job, _ in self.each_job():
-            if (file, name) in found:
+            if (file, name) in found and name != "restart":
                 folder = OWN[file]
                 self.assertEqual(job["environment"], folder)
                 self.assertTrue(job["steps"].endswith((f"- id: apply\n  run: python3 {folder}/deploy/deploy.py apply", f'- run: python3 {folder}/deploy/deploy.py "$STEP"')))
@@ -249,7 +256,8 @@ class Workflows(unittest.TestCase):
         weekly = ['- cron: "0 6 * * 1"']
         domain = ['- cron: "11 8 * * *"']
         watch = ['- cron: "47 8 * * *"', '- cron: "47 20 * * *"']
-        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp, "import.yml": weekly, "dns.yml": domain, "watch.yml": watch}
+        expected = {"nightly-destroy.yml": night, "site.yml": morning, "live.yml": live, "live-aws.yml": live_aws, "live-gcp.yml": live_gcp, "import.yml": weekly, "dns.yml": domain, "watch.yml": watch,
+                    "live-aws-restart.yml": ['- cron: "37 */4 * * *"']}
         self.assertEqual(starts, dict.fromkeys(self.workflows, never) | expected)
 
     def test_the_rules_are_looked_at_without_an_identity(self):
@@ -402,6 +410,26 @@ class Workflows(unittest.TestCase):
             # Its key is for that job alone, and no other workflow knows the switch.
             self.assertEqual((text.count("secrets.RESEND_APP_PRIVATE_KEY"), "vars.RESEND" in text, "resend.py" in text), (int(file in OWN), file in OWN, file in OWN), file)
 
+    def test_a_receiver_comes_back_only_by_the_clock_and_while_the_owner_has_it_on(self):
+        for file, deploys in RESTARTS.items():
+            folder = OWN[deploys]
+            workflow = self.workflows[file]
+            self.assertEqual(set(block(workflow["on"])), {"schedule"})
+            # A group of its own: it never takes the place of a deploy that is queued, and two of it never run at once.
+            self.assertEqual(block(workflow["concurrency"]), {"group": f"{folder}-restart", "cancel-in-progress": "false"})
+            (job,) = [block(text) for text in block(workflow["jobs"]).values()]
+            self.assertEqual(job["if"], "${{ vars.RESTART == 'on' }}")
+            self.assertEqual((job["environment"], job["permissions"]), (folder, "actions: read\ncontents: read\nid-token: write"))
+            self.assertIn("RESTART: ${{ vars.RESTART }}", job["env"].split("\n"))
+            # The second step's name is the record of a try, and it runs only on the first's word (after_stop.py).
+            self.assertEqual(job["steps"], CHECKOUT + f"- id: decide\n  run: python3 {folder}/deploy/restart.py decide\n"
+                             "- name: Switch the receiver on again\n  if: ${{ steps.decide.outputs.go == 'yes' }}\n"
+                             f"  run: python3 {folder}/deploy/restart.py switch")
+            # A stop by hand is told apart by the title of the run.
+            self.assertEqual(self.workflows[deploys]["run-name"], "${{ github.event_name == 'workflow_dispatch' && format('" + folder + " step {0}', inputs.step) || '' }}")
+        for file, text in self.texts.items():
+            self.assertEqual(("restart.py" in text, "vars.RESTART" in text), (file in RESTARTS,) * 2, file)
+
     def test_the_probe_does_nothing(self):
         self.assertEqual(self.texts["probe.yml"], 'name: probe\n\non:\n  workflow_dispatch:\n\npermissions: {}\n\njobs:\n  nothing:\n'
                          '    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: "true"\n')
@@ -416,7 +444,7 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"arena.yml": live | {"rounds"}, "ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-gcp.yml": live, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        self.assertEqual(found, {"arena.yml": live | {"rounds"}, "ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-aws-restart.yml": {"restart"}, "live-gcp.yml": live, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 
