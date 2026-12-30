@@ -13,6 +13,9 @@ An issue closes only when the same check ran again and is green, never because t
 is lost, so the owner may have to close what is about it. One about a change that went to main without the owner's yes is never over
 by itself, and is opened again unless the owner closed it. One that a person closed is not opened again for the same run. Nothing reads comments: anybody could write one. An issue that somebody else opened is never read
 further than its author.
+
+repair.yml is also started by each issue of the watcher's, and a failed run of those would be seen by nobody, so they are looked at
+too. Its issue is of the kind unknown, which repair.py does not answer: a failed repair starts no other.
 """
 
 import datetime
@@ -44,6 +47,11 @@ WAITED = datetime.timedelta(hours=24)
 RUNS, NEW, PAGES = 10, 10, 10
 # How many of the newest commits of main are looked at each time. That is some days of work, so a run that was missed misses nothing.
 COMMITS = 50
+# The App that the issues are written as, by number: a name can be given up and taken by somebody else. GitHub can filter a list of
+# runs by the name only, and without the filter a stranger's issues could fill the list.
+WATCHER, WATCHER_LOGIN = 373231382, "oplf-svg-repair[bot]"
+# The workflow that those issues start, and how many of its newest runs are asked for their jobs, to find RUNS that say something.
+REPAIR, LOOKED = "repair", 30
 # Beside this repository, the ones whose main is looked at too, and from which commit on: what is older was
 # merged in other ways, and would be an alarm for ever. No date, since whoever writes a commit can write any.
 OTHERS = {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"}
@@ -167,10 +175,10 @@ def problem(kind, workflow, job="", since="", runs=(), also=(), pull=0, young=Fa
     return {"kind": kind, "workflow": workflow, "job": job, "since": since, "runs": list(runs), "also": list(also), "pull": pull, "young": young}
 
 
-def results(name, clock, runs, jobs, log):
+def results(name, clock, runs, jobs, log, queued=False):
     """{job: (green, when it ended, first moment and numbers of its red runs in a row, kinds)} from the newest runs of one workflow,
     either those that the clock started or the others. What was skipped, replaced or is not over says nothing. jobs(run) gives the
-    jobs of a run, newest attempt first."""
+    jobs of a run, newest attempt first. queued: no run replaces another, each waits its turn."""
     found, done, unsure = {}, set(), set()
     for place, run in enumerate(runs[:RUNS]):
         if run["conclusion"] == "startup_failure":
@@ -186,7 +194,7 @@ def results(name, clock, runs, jobs, log):
             # GitHub calls a job cancelled that ran out of its time, too. One that never began only waited, and one that a newer run
             # follows was replaced. But one that had begun leaves it open how things stand, so nothing older makes it green; an
             # older red still counts.
-            if conclusion == "cancelled" and not clock and (place or not began):
+            if conclusion == "cancelled" and not clock and (not began or place and not queued):
                 if began:
                     unsure.add(job)
                 continue
@@ -254,6 +262,28 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
         before = [job for job in every if job["name"] == "resend" and job["id"] not in shown]
         return last + sorted(before, key=lambda job: job["run_attempt"], reverse=True)
 
+    def silent(job):
+        """Skipped, not over, cancelled before it began, or read green: an issue that is no error in a receiver gets that far."""
+        end = job["conclusion"]
+        return end in (None, "skipped") or end == "cancelled" and not job.get("steps") or (job["name"], end) == ("read", "success")
+
+    def speaking(runs):
+        """(the newest runs of repair that say something, {run: jobs of its first attempt}). Each job does something in the first
+        attempt only. A run whose jobs are all silent takes none of the RUNS places: every issue that the watcher opens starts one."""
+        kept, asked, of = [], 0, {}
+        for run in runs:
+            if run["conclusion"] == "skipped" and run.get("run_attempt", 1) == 1:
+                continue  # Not one job of it started.
+            if run["conclusion"] != "startup_failure":
+                if len(kept) == RUNS or asked == LOOKED:
+                    break
+                asked += 1
+                of[run["id"]] = fetch(f"{base}/actions/runs/{run['id']}/attempts/1/jobs?per_page=100")["jobs"]
+                if all(map(silent, of[run["id"]])):
+                    continue
+            kept.append(run)
+        return kept, of
+
     def waits(since, **more):
         since = min(map(moment, since))
         return problem("waits-for-owner", since=written(since), young=now - since <= WAITED, **more)
@@ -301,8 +331,19 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
             if workflow["state"] != "active" or now - moment(last) > allowed[name]:
                 found.append(problem("did-not-run", name, since=written(moment(last)), runs=[run["id"] for run in by_clock[:1]]))
         pushes = newest("push")
-        others = sorted(pushes + newest("workflow_dispatch"), key=lambda run: run["created_at"], reverse=True)
-        clock, other = results(name, True, by_clock, attempts, log), results(name, False, others, attempts, log)
+        others = pushes + newest("workflow_dispatch")
+        if name == REPAIR:
+            # Only what the watcher's own issues started. Anybody can open an issue, and each starts a run in which nothing runs.
+            listed = fetch(f"{base}/actions/workflows/{workflow['id']}/runs?branch=main&event=issues&actor={urllib.parse.quote(WATCHER_LOGIN)}&per_page=100")
+            others += [run for run in listed["workflow_runs"] if (run["actor"] or {}).get("id") == WATCHER]
+        others = sorted(others, key=lambda run: run["created_at"], reverse=True)
+        clock = results(name, True, by_clock, attempts, log)
+        if name == REPAIR:
+            kept, of = speaking(others)
+            # No log is read: no sentence of one may give a kind that repair.py answers, or say that the run was replaced.
+            other = results(name, False, kept, lambda run: of[run["id"]], lambda number: "", queued=True)
+        else:
+            other = results(name, False, others, attempts, log)
         if name in waiting:
             # A newer push takes the place of a run that waits, and the owner is waited for all along: so it counts from the first of
             # them in a row. One that was cancelled before the next began was not replaced, but stopped by somebody. One that skipped
@@ -633,6 +674,9 @@ def tell_github(env=os.environ, ask=github, patience=None):
     if aside.is_symlink() or aside.stat().st_size > 1024 * 1024:
         raise Stop("What the look put aside is not a small file.")
     tell(checked(json.loads(aside.read_text(encoding="utf-8"))), call, app, datetime.datetime.now(datetime.timezone.utc))
+    # The look asks for the runs by this name. Under another it would find none, without a word.
+    if app != WATCHER_LOGIN:
+        raise Stop("The App has another name than WATCHER_LOGIN says, so the runs of repair are not looked at.")
 
 
 def main(arguments):
