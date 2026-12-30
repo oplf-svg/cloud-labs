@@ -464,7 +464,7 @@ class Workflows(unittest.TestCase):
         """Anybody may open an issue here. So the first job asks who it was, by number, before it does anything, and every other needs that one."""
         workflow = self.workflows["repair.yml"]
         jobs = {name: block(text) for name, text in block(workflow["jobs"]).items()}
-        self.assertEqual(set(jobs), {"read", "think", "check", "think-again", "check-again", "propose", "answer"})
+        self.assertEqual(set(jobs), {"read", "ready", "think", "check", "think-again", "check-again", "propose", "answer"})
         starts = block(workflow["on"])
         self.assertEqual((set(starts), block(starts["issues"])), ({"issues", "workflow_dispatch"}, {"types": "[opened]"}))
         self.assertEqual(jobs["read"]["if"],
@@ -476,8 +476,13 @@ class Workflows(unittest.TestCase):
             self.assertRegex(job["if"], r"\A\$\{\{ (?:!cancelled\(\) && )?github\.run_attempt == 1 && ", name)
             if name != "read":
                 self.assertRegex(job["needs"], r"\A(?:read|\[read, .*\])\Z", name)
-        # One after the other and none dropped, so that the tries are counted right.
-        self.assertEqual(block(workflow["concurrency"]), {"group": "repair", "cancel-in-progress": "false", "queue": "max"})
+        # One after the other and none dropped, so that the tries are counted right. A stranger's issue waits in no line but its own:
+        # GitHub drops what comes after the hundredth, and the watcher's run could be that.
+        self.assertEqual(block(workflow["concurrency"]), {
+            "group": "${{ (github.event_name == 'workflow_dispatch' || github.event.sender.id == 373231382) && 'repair' || format('repair-other-{0}', github.run_id) }}",
+            "cancel-in-progress": "false", "queue": "max"})
+        # The script looks at the switch again: GitHub's == does not tell On from on.
+        self.assertIn("REPAIR: ${{ vars.REPAIR }}", jobs["read"]["steps"])
         # Nothing of an issue but its number is written out, and that only as the name of the run.
         self.assertEqual(set(re.findall(r"github\.event\.[a-z.]+", self.texts["repair.yml"])), {"github.event.sender.id", "github.event.issue.user.id", "github.event.issue.user.type", "github.event.issue.number"})
         cases = json.loads((ROOT / ".github/scripts/repair_cases.json").read_text())
@@ -486,10 +491,10 @@ class Workflows(unittest.TestCase):
     def test_the_parts_of_a_repair_share_no_key(self):
         jobs = {name: block(text) for name, text in block(self.workflows["repair.yml"]["jobs"]).items()}
         whole = {name: "\n".join(job.values()) for name, job in jobs.items()}
-        self.assertEqual({name: environment(job) for name, job in jobs.items() if "environment" in job}, {"think": "think", "think-again": "think", "propose": "repair", "answer": "watch"})
+        self.assertEqual({name: environment(job) for name, job in jobs.items() if "environment" in job}, {"ready": "repair", "think": "think", "think-again": "think", "propose": "repair", "answer": "watch"})
         self.assertEqual({name: set(re.findall(r"secrets\.\w+", text)) for name, text in whole.items()}, {
             "read": set(), "check": set(), "check-again": set(), "think": {"secrets.AWS_ROLE_ARN"}, "think-again": {"secrets.AWS_ROLE_ARN"},
-            "propose": {"secrets.FIX_APP_PRIVATE_KEY"}, "answer": {"secrets.REPAIR_APP_PRIVATE_KEY"}})
+            "ready": {"secrets.FIX_APP_PRIVATE_KEY"}, "propose": {"secrets.FIX_APP_PRIVATE_KEY"}, "answer": {"secrets.REPAIR_APP_PRIVATE_KEY"}})
         # What runs the model's words can only read public code, and holds not even the job's token.
         for name in ("check", "check-again"):
             self.assertEqual(jobs[name]["permissions"], "contents: read")
@@ -499,7 +504,16 @@ class Workflows(unittest.TestCase):
         self.assertEqual(sorted(re.findall(r"(?:permission-[a-z-]+|repositories|owner): \S+", whole["propose"])), ["owner: oplf-svg", "permission-contents: write", "permission-pull-requests: write", "repositories: webhook-platform"])
         self.assertEqual(re.findall(r"permission-[a-z-]+: \S+", whole["answer"]), ["permission-issues: write"])
         # Each job runs its own part. The thinking ones fetch their packages first, before anything that they were given is used.
+        # A key that is missing or no longer good is found before anything is paid for: ready asks for the very token that propose
+        # will ask for, and does nothing with it. No model is asked unless it got one.
+        token = lambda name: re.search(r"(?s)uses: actions/create-github-app-token@.*?permission-pull-requests: write", jobs[name]["steps"])[0]
+        self.assertEqual(token("ready"), token("propose"))
+        self.assertEqual(jobs["ready"]["steps"], "- " + token("ready"))
+        self.assertEqual((jobs["ready"]["permissions"], jobs["ready"]["needs"], jobs["ready"]["if"]), ("contents: read", "read", jobs["think"]["if"]))
+        self.assertEqual(jobs["think"]["needs"], "[read, ready]")
         for name, text in whole.items():
+            if name == "ready":
+                continue
             part = name.removesuffix("-again")
             self.assertEqual(re.findall(r"run: (.*)", text), [f"python3 .github/scripts/repair.py {one}" for one in (["packages"] if part == "think" else []) + [part]], name)
         # What was left for another job is taken by its name, into a folder of its own.

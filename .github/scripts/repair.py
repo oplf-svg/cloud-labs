@@ -21,6 +21,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
 
 import patch_rules
 import watch
@@ -29,6 +30,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 REPO, CODE = "oplf-svg/cloud-labs", "oplf-svg/webhook-platform"
 # By number: a name can be given up and taken by somebody else.
 WATCHER, OWNER = 373231382, 228823995
+# GitHub filters a list of runs by the name only. So tries() first asks whether the name still has this number.
+WATCHER_LOGIN = "oplf-svg-repair[bot]"
 CLOUDS = {"live": "azure", "live-aws": "aws", "live-gcp": "gcp"}
 KINDS = ("lost-events", "undone")
 CASES = pathlib.Path(__file__).with_name("repair_cases.json")
@@ -63,6 +66,7 @@ ENDS = {
     "large": "The code is too large to be sent within the limit of one try. No model was asked.",
     "limit": "No model was asked: {why} You can start it by hand later: Actions, repair, with the number of this issue.",
     "broken": "The tests could not run, so nothing is known about the fix. No fix is proposed.",
+    "unasked": "The step that asks the model did not finish, so there is no fix. The run's log says why.",
 }
 
 
@@ -114,24 +118,48 @@ def understood(issue):
     return {"kind": kind, "cloud": CLOUDS[workflow], "workflow": workflow, "job": job, "since": watch.written(watch.moment(mark[2])), "runs": [int(run) for run in runs[:watch.RUNS]]}
 
 
-def tries(fetch, now, own=None):
-    """[(what the run was for, when)] of every thinking job that started, from GitHub's own list. own: this run, whose jobs may be
-    listed already before they start."""
-    found = []
-    since = (now - WINDOW).date().isoformat()
+def listed(fetch, query):
+    """{number: run} of every run of repair.yml that GitHub lists for query. All of them, or it stops."""
+    found = {}
     for page in range(1, PAGES + 1):
-        runs = fetch(f"/repos/{REPO}/actions/workflows/repair.yml/runs?created=%3E%3D{since}&per_page=100&page={page}")["workflow_runs"]
-        for run in runs:
-            if str(run["id"]) == str(own):
-                continue
-            if run["event"] == "issues" and run["conclusion"] == "skipped" and run["run_attempt"] == 1:
-                continue  # Another issue. Not one job of it started.
-            for job in fetch(f"/repos/{REPO}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")["jobs"]:
-                if job["name"] in THINKING and job["conclusion"] != "skipped":
-                    found.append((str(run["display_title"]).removeprefix("repair "), watch.moment(job["started_at"] or run["created_at"])))
-        if len(runs) < 100:
+        answer = fetch(f"/repos/{REPO}/actions/workflows/repair.yml/runs?{query}&per_page=100&page={page}")
+        found |= {run["id"]: run for run in answer["workflow_runs"]}
+        if len(answer["workflow_runs"]) < 100:
+            if len(found) < answer["total_count"]:
+                raise Stop("GitHub gave fewer runs than it counts, so the tries could not be counted.")
             return found
     raise Stop("There are more runs than are read, so the tries could not be counted.")
+
+
+def tries(fetch, now, own):
+    """[(what the run was for, when)] of every thinking job that started, from GitHub's own list. own: this run, whose jobs may be
+    listed already before they start.
+
+    Only two kinds of run can have paid: one started by hand, and one that an issue of the watcher's App started. Only those are
+    asked for, so that a stranger's issues, which start a run each, cannot fill the list and stop every repair."""
+    login = urllib.parse.quote(WATCHER_LOGIN)
+    # After a rename the list by the old name would be empty, and nothing would seem to have been paid.
+    if fetch(f"/users/{login}")["id"] != WATCHER:
+        raise Stop("The watcher's name belongs to somebody else, so the tries could not be counted.")
+    since = f"created=%3E%3D{(now - WINDOW).date().isoformat()}"
+    by_watcher = listed(fetch, f"event=issues&actor={login}&{since}")
+    if any(run["actor"]["id"] != WATCHER for run in by_watcher.values()):
+        raise Stop("GitHub listed a run of somebody else, so the tries could not be counted.")
+    runs = by_watcher | listed(fetch, f"event=workflow_dispatch&{since}")
+    # A list that is empty or behind by mistake would let more be paid. This run has to be in it.
+    if int(own) not in runs:
+        raise Stop("GitHub does not list this run yet, so the tries could not be counted.")
+    found = []
+    for number, run in runs.items():
+        if number == int(own):
+            continue
+        if run["event"] == "issues" and run["conclusion"] == "skipped" and run["run_attempt"] == 1:
+            continue  # The switch was off. Not one job of it started.
+        # Only a first attempt asks a model (repair.yml). Over all attempts GitHub would list more jobs than are read here.
+        for job in fetch(f"/repos/{REPO}/actions/runs/{number}/attempts/1/jobs?per_page=100")["jobs"]:
+            if job["name"] in THINKING and job["conclusion"] != "skipped":
+                found.append((str(run["display_title"]).removeprefix("repair "), watch.moment(job["started_at"] or run["created_at"])))
+    return found
 
 
 def left(done, what, now):
@@ -184,9 +212,13 @@ def read(env=os.environ, now=None):
     now = now or datetime.datetime.now(datetime.timezone.utc)
     fetch, log = watch.reader(env["GH_TOKEN"])
     cases = json.loads(CASES.read_text(encoding="utf-8"))
-    what = asked(json.loads(pathlib.Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")), cases)
+    event = json.loads(pathlib.Path(env["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    what = asked(event, cases)
     if not what:
         raise Stop("This may not start a repair.")
+    # The workflow's own == also lets On and ON through. By hand, the switch does not matter.
+    if "inputs" not in event and env.get("REPAIR") != "on":
+        raise Stop("The variable REPAIR is not exactly on.")
     if "case" in what:
         about = cases[what["case"]]["about"]
     else:
@@ -327,6 +359,8 @@ def question(asked, files, code, before=None):
     return {
         "anthropic_version": "bedrock-2023-05-31", "max_tokens": OUT, "system": ORDER,
         "output_config": {"effort": "high", "format": {"type": "json_schema", "schema": FORM}},
+        # Left out, the thinking is sent as empty. Nothing keeps these summaries (heard), and they cost the same.
+        "thinking": {"type": "adaptive", "display": "summarized"},
         "messages": [{"role": "user", "content": "\n\n".join(parts)}],
     }
 
@@ -525,7 +559,8 @@ def ending(env):
         return "passed", "", again
     if result == "patch" and failed in FAILED:
         return "failed", FAILED[failed], again
-    return "broken", "", again
+    # No result at all: the thinking job, or the one before it, did not end. No test was ever run.
+    return ("broken" if result else "unasked"), "", again
 
 
 def answer(env=os.environ, ask=watch.github):
