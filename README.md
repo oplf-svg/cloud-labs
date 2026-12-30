@@ -31,7 +31,9 @@ cloud-labs did, and what they should have done and did not. Each copy's `/live/`
 [watch.py](.github/scripts/watch.py) looks twice a day at what is wrong in this repository and keeps one issue open for each
 problem: events that were lost, a deploy after which GitHub's message did not arrive, `once` not holding, a cloud or the domain not being what `main` says, a database open wider
 than it has to be, a security notice about a package, a check that did not run, a resend of a lost event that is broken, any red
-that it does not know, and an approval or a bot's pull request that has waited for more than a day. It also looks at each of the newest 50 commits of `main`: one that
+that it does not know, and an approval or a bot's pull request that has waited for more than a day. Of the workflow `repair`, which its
+issues start, it also looks at the runs that its own App started, and at no stranger's: a red one is an issue of a kind that
+starts no repair. It also looks at each of the newest 50 commits of `main`: one that
 the owner did not approve, exactly as it was merged, is an issue that only the owner ends. It does the same for `webhook-platform`, from here, so that whoever can write
 there cannot switch it off; there it begins after the last merge of 25 November 2026, since older ones were not squashed. An issue about anything else closes when the same check is green again, never because
 time has passed, and one that a person closed is not opened again for the same run. The kinds come from fixed sentences of our

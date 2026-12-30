@@ -12,7 +12,9 @@ import tempfile
 import types
 import unittest
 import unittest.mock
+import urllib.parse
 
+import repair
 import watch
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -278,6 +280,220 @@ class Runs(unittest.TestCase):
         github = GitHub(("schedule", 3, {"look": "success"}), ("push", 1, {"look": LOST}))
         github.runs[1][0]["head_repository"] = {"full_name": "someone/cloud-labs"}
         self.assertEqual(kinds(github.look()), [])
+
+
+JOBS = ("read", "ready", "think", "check", "think-again", "check-again", "propose", "answer")
+STRANGER = 41
+
+
+class Repair:
+    """The workflow repair. Each run: (event, hours ago, {job: conclusion, or the log of a red one}), and what else GitHub says of
+    it. A job that is not named was skipped. Its list of runs filters by event and actor and gives one page, as GitHub's does."""
+
+    def __init__(self, *runs, there=True):
+        self.there, self.asked, self.logs, self.runs = there, [], {}, []
+        for number, (event, hours, jobs, *more) in enumerate(runs, 1):
+            more = more[0] if more else {}
+            actor = more.get("actor", (watch.WATCHER_LOGIN, watch.WATCHER) if event == "issues" else ("somebody", 228823995))
+            entries = []
+            for place, job in enumerate(JOBS):
+                end = jobs.get(job, "skipped")
+                known = end in ("success", "skipped", "cancelled", "timeout", "never", None)
+                entries.append({"id": number * 100 + place, "name": job, "completed_at": ago(hours), "steps": [] if end in ("skipped", "never") else [{}],
+                                "conclusion": ("cancelled" if end in ("timeout", "never") else end) if known else "failure"})
+                if not known:
+                    self.logs[number * 100 + place] = f"2027-01-20T07:00:00.0000000Z {end}\n2027-01-20T07:00:01.0000000Z ##[error]Process completed with exit code 1."
+            ends = [one["conclusion"] for one in entries]
+            conclusion = next((one for one in ("failure", "cancelled", "success") if one in ends), "skipped")
+            run = {"id": number, "created_at": ago(hours), "updated_at": ago(hours), "run_started_at": ago(hours), "conclusion": more.get("conclusion", conclusion),
+                   "run_attempt": more.get("attempt", 1), "actor": {"login": actor[0], "id": actor[1]}, "head_repository": {"full_name": watch.REPO}}
+            self.runs.append((run, event, entries))
+
+    def fetch(self, path):
+        self.asked.append(path)
+        if "status=waiting" in path:
+            return {"total_count": 0, "workflow_runs": []}
+        if "/pulls?" in path:
+            return []
+        if "/actions/workflows?" in path:
+            return {"workflows": [{"id": 7, "path": ".github/workflows/repair.yml", "state": "active", "created_at": ago(500)}] if self.there else []}
+        listed = re.search(r"/workflows/7/runs\?(.*)", path)
+        if listed and self.there:
+            want = dict(urllib.parse.parse_qsl(listed[1]))
+            runs = [run for run, event, _ in self.runs if event == want["event"] and want.get("actor", run["actor"]["login"]) == run["actor"]["login"]]
+            return {"workflow_runs": sorted(runs, key=lambda run: run["created_at"], reverse=True)[:int(want["per_page"])]}
+        number, first = re.search(r"/runs/(\d+)(/attempts/1)?/jobs", path).groups()
+        run, _, jobs = self.runs[int(number) - 1]
+        if run["run_attempt"] > 1 and not first:  # Every job of repair.yml does nothing in a later attempt.
+            return {"jobs": [job | {"conclusion": "skipped", "steps": []} for job in jobs]}
+        return {"jobs": jobs}
+
+    def look(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "repair.yml").write_text("on:\n  issues:\n    types: [opened]\n  workflow_dispatch:\n")
+            return watch.checked(watch.problems(self.fetch, self.logs.__getitem__, lambda: False, NOW, pathlib.Path(folder)))
+
+    def job_questions(self):
+        return sum("/jobs" in path for path in self.asked)
+
+
+class RepairRuns(unittest.TestCase):
+    """A run of repair that an issue started. Nothing else looks at it."""
+
+    RED = "Stopped by KeyError."
+    FAILED = {"read": "success", "ready": "success", "think": RED}
+    GOOD = {"read": "success", "ready": "success", "think": "success", "check": "success", "propose": "success", "answer": "success"}
+    NOTHING = {"read": "success"}  # About an issue that is no error in a receiver, such as the watcher's own about repair.
+
+    def red(self, found):
+        return [(one["kind"], one["job"], one["runs"]) for one in found["problems"]]
+
+    def test_a_failed_run_that_the_watchers_issue_started_is_a_problem(self):
+        github = Repair(("issues", 3, self.FAILED))
+        found = github.look()
+        self.assertEqual(self.red(found), [("unknown", "think", [1])])
+        self.assertEqual(watch.title(found["problems"][0]), "repair: think is red, and no known sentence says why")
+        self.assertNotIn(["repair", "think"], found["green"])
+
+    def test_the_constants_are_those_of_repair(self):
+        self.assertEqual(watch.WATCHER, repair.WATCHER)
+
+    def test_strangers_issues_say_nothing_and_cost_no_question(self):
+        stranger = {"actor": ("stranger", STRANGER)}
+        runs = [("issues", 1, {}, stranger) for _ in range(300)]
+        github = Repair(("issues", 3, self.FAILED), *runs)
+        self.assertEqual(self.red(github.look()), [("unknown", "think", [1])])
+        self.assertEqual(github.job_questions(), 1)
+        alone = Repair(*runs)
+        found = alone.look()
+        self.assertEqual((found["problems"], alone.job_questions()), ([], 0))
+        self.assertNotIn(["repair", "think"], found["green"])
+
+    def test_only_a_run_of_the_apps_number_counts(self):
+        # The name can be given up and taken by somebody else.
+        github = Repair(("issues", 3, self.FAILED, {"actor": (watch.WATCHER_LOGIN, STRANGER)}))
+        self.assertEqual((github.look()["problems"], github.job_questions()), ([], 0))
+
+    def test_a_run_that_only_read_says_nothing(self):
+        # The watcher's issue about a failed repair starts one. It must not turn anything green.
+        found = Repair(("issues", 1, self.NOTHING), ("issues", 3, {"read": self.RED}), ("issues", 5, self.GOOD)).look()
+        self.assertEqual(self.red(found), [("unknown", "read", [2])])
+        self.assertEqual(found["green"].count(["repair", "read"]), 0)
+        found = Repair(("issues", 1, self.NOTHING)).look()
+        self.assertEqual([check for check in found["green"] if check[0] == "repair"], [])
+
+    def test_runs_that_say_nothing_do_not_push_a_failure_out_of_sight(self):
+        runs = [("issues", 2, self.NOTHING) for _ in range(15)] + [("workflow_dispatch", 2, self.NOTHING) for _ in range(5)]
+        github = Repair(("issues", 3, self.FAILED), *runs)
+        self.assertEqual(self.red(github.look()), [("unknown", "think", [1])])
+        self.assertEqual(github.job_questions(), 21)
+
+    def test_a_job_that_never_began_or_is_not_over_says_nothing(self):
+        for jobs in ({"read": "never"}, {"read": None}, {"read": "success", "think": None}):
+            newer = [("issues", 1, jobs, {"conclusion": "cancelled" if "never" in jobs.values() else None}) for _ in range(watch.RUNS)]
+            self.assertEqual(self.red(Repair(("issues", 3, self.FAILED), *newer).look()), [("unknown", "think", [1])], jobs)
+
+    def test_the_questions_for_jobs_have_an_end(self):
+        github = Repair(*(("issues", 2, self.NOTHING) for _ in range(200)))
+        github.look()
+        self.assertEqual(github.job_questions(), watch.LOOKED)
+
+    def test_the_questions_of_an_ordinary_look(self):
+        github = Repair(("issues", 3, self.GOOD), ("issues", 27, self.GOOD))
+        github.look()
+        self.assertEqual(sum("event=issues" in path for path in github.asked), 1)
+        self.assertEqual(github.job_questions(), 2)
+        # Enough runs that say something end the questions.
+        github = Repair(*(("issues", 3, self.GOOD) for _ in range(watch.RUNS * 2)))
+        github.look()
+        self.assertEqual(github.job_questions(), watch.RUNS)
+
+    def test_a_job_that_ran_out_of_its_time_is_red_although_runs_came_after_it(self):
+        # repair waits in line: a newer run replaces nothing.
+        found = Repair(("issues", 1, {"read": "success", "answer": "success"}), ("issues", 3, {"read": "success", "think": "timeout"}), ("issues", 9, self.GOOD)).look()
+        self.assertEqual(self.red(found), [("unknown", "think", [2])])
+        # One that never began only waited.
+        self.assertEqual(Repair(("issues", 3, {"read": "never"})).look()["problems"], [])
+
+    def test_running_a_run_again_does_not_hide_how_it_failed(self):
+        for event, conclusion in (("issues", "skipped"), ("issues", "success"), ("workflow_dispatch", "skipped")):
+            github = Repair((event, 3, self.FAILED, {"attempt": 2, "conclusion": conclusion}), ("issues", 27, self.GOOD))
+            found = github.look()
+            self.assertEqual(self.red(found), [("unknown", "think", [1])], conclusion)
+            self.assertNotIn(["repair", "think"], found["green"])
+
+    def test_a_later_run_that_works_ends_it(self):
+        found = Repair(("issues", 1, self.GOOD), ("issues", 3, self.FAILED)).look()
+        self.assertEqual(found["problems"], [])
+        self.assertIn(["repair", "think"], found["green"])
+        # A run where no model was asked ends no trouble of the job that asks one.
+        found = Repair(("issues", 1, {"read": "success", "answer": "success"}), ("issues", 3, self.FAILED)).look()
+        self.assertEqual(self.red(found), [("unknown", "think", [2])])
+
+    def test_one_started_by_hand_is_still_seen(self):
+        self.assertEqual(self.red(Repair(("workflow_dispatch", 3, self.FAILED)).look()), [("unknown", "think", [1])])
+
+    def test_a_run_that_could_not_start(self):
+        found = Repair(("issues", 3, {}, {"conclusion": "startup_failure"})).look()
+        self.assertEqual(self.red(found), [("unknown", "", [1])])
+
+    def test_nothing_is_asked_before_the_workflow_is_there(self):
+        github = Repair(there=False)
+        found = github.look()
+        self.assertEqual(found["problems"], [])
+        self.assertEqual([path for path in github.asked if "/workflows/" in path], [])
+
+    def test_a_404_for_a_workflow_that_is_listed_stops_the_look(self):
+        ask = lambda *_: (404, b"", None)
+        refused, _ = watch.reader("t", ask=ask, patience=quick())
+        for event in ("push", "workflow_dispatch", "issues"):
+            github = Repair()
+            fetch = github.fetch
+            github.fetch = lambda path: refused(path) if f"event={event}&" in path else fetch(path)
+            with self.subTest(event=event), self.assertRaisesRegex(watch.Stop, "404"):
+                github.look()
+
+    def test_no_sentence_in_a_log_of_repair_gives_another_kind(self):
+        for sentence in (*SAID, "Stopped. The import on import/2027-01-18 still waits to be merged or closed.", "639 package versions: 4 new, 0 looked at",
+                         "Run 9 of this workflow, started by a newer push to main, exists; run 8 does nothing."):
+            found = Repair(("issues", 3, {"think": sentence})).look()
+            self.assertEqual(self.red(found), [("unknown", "think", [1])], sentence)
+
+    def test_what_a_person_closed_stays_closed_and_a_good_run_closes(self):
+        def states(issues):
+            return [one["state"] for one in issues.issues.values()]
+
+        failed = Repair(("issues", 3, self.FAILED)).look()
+        good = Repair(("issues", 1, self.GOOD), ("issues", 3, self.FAILED)).look()
+        issues = Issues()
+        with contextlib.redirect_stdout(io.StringIO()):
+            watch.tell(failed, issues, APP, NOW)
+            watch.tell(good, issues, APP, NOW)
+            self.assertEqual(states(issues), ["closed"])
+            issues = Issues()
+            watch.tell(failed, issues, APP, NOW)
+            issues.close()
+            watch.tell(failed, issues, APP, NOW + datetime.timedelta(days=2))
+            self.assertEqual(states(issues), ["closed"])
+
+    def test_while_the_switch_is_off_the_runs_say_nothing_and_cost_no_question(self):
+        github = Repair(*(("issues", 1, {}) for _ in range(12)), ("issues", 3, self.FAILED))
+        self.assertEqual(self.red(github.look()), [("unknown", "think", [13])])
+        self.assertEqual(github.job_questions(), 1)
+
+
+class NoLoop(unittest.TestCase):
+    """Every issue of the watcher's starts repair, also the one about repair. A model that is asked costs money."""
+
+    def issue(self, one):
+        return {"user": {"id": repair.WATCHER, "type": "Bot"}, "state": "open", "number": 9, "body": watch.body(one, ago(1), "2027-01-20")}
+
+    def test_repair_answers_no_issue_about_itself(self):
+        real = watch.problem("lost-events", "live-aws", "look", ago(1), [1])
+        self.assertEqual(repair.understood(self.issue(real))["cloud"], "aws")
+        for kind in watch.KINDS:
+            for job in ("", *JOBS):
+                self.assertIsNone(repair.understood(self.issue(watch.problem(kind, "repair", job, ago(1), [1]))), (kind, job))
 
 
 class Attempts(unittest.TestCase):
@@ -929,6 +1145,22 @@ class Wire(unittest.TestCase):
             with self.assertRaisesRegex(watch.Stop, "^GitHub answered 502 to POST"):
                 watch.tell_github({"RUNNER_TEMP": folder, "GH_TOKEN": "secret", "APP_SLUG": "oplf-svg-repair"}, ask, quick())
             self.assertEqual(asked, ["GET", "GET", "GET", "POST"])
+
+    def test_an_app_under_another_name_is_told_of(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (pathlib.Path(folder) / "watch").mkdir()
+            (pathlib.Path(folder) / "watch" / watch.FILE).write_text(json.dumps({"problems": [watch.problem("unknown", "ci", "test", ago(1), [1])], "green": [], "looked": []}))
+            made = []
+
+            def ask(method, path, body, token):
+                if method == "GET":
+                    return 200, b"[]", None
+                made.append(path)
+                return 201, b'{"number": 5}', None
+
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(watch.Stop, "WATCHER_LOGIN"):
+                watch.tell_github({"RUNNER_TEMP": folder, "GH_TOKEN": "secret", "APP_SLUG": "renamed"}, ask, quick())
+            self.assertEqual(made, [f"/repos/{watch.REPO}/issues"])  # Told first: nothing of the look is lost.
 
     def test_what_osv_says(self):
         def run(code, text):
