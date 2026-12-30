@@ -107,7 +107,8 @@ const found = (lines, pattern) => lines.map((line) => pattern.exec(line)).filter
 /**
  * Whether the software repaired what a closed issue about lost events was about: it asked GitHub again for every run that was
  * missing, and the first check after the last request found nothing missing. {resend, count, at} if all of that is shown, null if it
- * is not, undefined if a log could not be read. A request alone shows nothing, and neither does a green check alone: it is green as
+ * is not. A run that was started again was started by a person, so nothing is shown by it: its first try may have been red, too.
+ * It is undefined if a log could not be read. A request alone shows nothing, and neither does a green check alone: it is green as
  * well when a loss was accepted, or when the list on Azure no longer shows the run.
  */
 async function askedAgain(ask, log, issue) {
@@ -117,35 +118,26 @@ async function askedAgain(ask, log, issue) {
     if (jobs.length < total) throw new Error(`run ${run}: GitHub gave ${jobs.length} jobs of ${total}`);
     return jobs;
   };
+  const startedAgain = (jobs) => jobs.some((job) => job.run_attempt !== 1);
   const mornings = [];
   for (const run of issue.runs) {
     const jobs = await jobsOf(run);
-    // The earliest first: GitHub promises no order of attempts.
-    const looks = jobs.filter((job) => job.name === "look" && job.conclusion === "failure").toSorted((a, b) => time(a.started_at).localeCompare(time(b.started_at)));
-    if (looks.length === 0) return null;
-    const missing = new Set();
-    const named_at = [];
-    for (const look of looks) {
-      const text = await log(look.id);
-      if (text === null) return undefined;
-      const lines = linesOf(text);
-      const named = found(lines, MISSED);
-      if (named.length === 0 || lines.some((line) => UNSURE.test(line))) return null;
-      const numbers = named.flatMap((hit) => hit[1].split(", ").map(Number));
-      for (const number of numbers) missing.add(number);
-      named_at.push({ started: time(look.started_at), numbers });
-    }
+    const look = jobs.find((job) => job.name === "look" && job.conclusion === "failure");
+    if (!look || startedAgain(jobs)) return null;
+    const text = await log(look.id);
+    if (text === null) return undefined;
+    const lines = linesOf(text);
+    const named = found(lines, MISSED);
+    if (named.length === 0 || lines.some((line) => UNSURE.test(line))) return null;
+    const missing = new Set(named.flatMap((hit) => hit[1].split(", ").map(Number)));
     const asked = new Map();
-    // Only the first attempt of a run can ask.
-    const resend = jobs.find((job) => job.name === "resend" && job.run_attempt === 1 && job.conclusion === "success");
+    const resend = jobs.find((job) => job.name === "resend" && job.conclusion === "success");
     if (resend) {
       const text = await log(resend.id);
       if (text === null) return undefined;
       for (const hit of found(linesOf(text), ASKED)) asked.set(Number(hit[1]), Number(hit[2]));
     }
-    // A look of this run that began after the request and still missed what was asked for.
-    if (asked.size > 0 && named_at.some((look) => look.started > time(resend.completed_at) && look.numbers.some((number) => asked.has(number)))) return null;
-    mornings.push({ run, started: time(looks[0].started_at), ended: asked.size > 0 ? time(resend.completed_at) : null, missing, asked });
+    mornings.push({ run, started: time(look.started_at), ended: asked.size > 0 ? time(resend.completed_at) : null, missing, asked });
   }
   mornings.sort((a, b) => a.started.localeCompare(b.started));
   const asked = new Map();
@@ -162,8 +154,9 @@ async function askedAgain(ask, log, issue) {
   const later = await all(ask, `/actions/workflows/${issue.workflow}.yml/runs?branch=main&event=schedule&created=${encodeURIComponent(`>=${mornings[0].started.slice(0, 10)}`)}`, (answer) => answer.workflow_runs);
   const next = later.filter((run) => run.created_at > last.ended).toSorted((a, b) => a.created_at.localeCompare(b.created_at))[0];
   if (!next) return null;
-  const look = (await jobsOf(next.id)).filter((job) => job.name === "look").toSorted((a, b) => b.run_attempt - a.run_attempt)[0];
-  if (look?.conclusion !== "success" || time(look.completed_at) > issue.closed) return null;
+  const counting = await jobsOf(next.id);
+  const look = counting.find((job) => job.name === "look");
+  if (look?.conclusion !== "success" || startedAgain(counting) || time(look.completed_at) > issue.closed) return null;
   const text = await log(look.id);
   if (text === null) return undefined;
   const lines = linesOf(text);

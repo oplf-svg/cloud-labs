@@ -195,8 +195,9 @@ def results(name, clock, runs, jobs, log):
                     found.setdefault(job, {"green": True, "ended": ended, "started": run["run_started_at"]})
                 done.add(job)
                 continue
-            # Of the job resend every attempt of a run counts: a later one never asks, so it takes nothing back.
-            another = job == "resend" and job in found and found[job]["runs"][-1] == run["id"]
+            # Of the job resend every attempt of a run counts: a later one never asks, so it takes nothing back. Of the newest red run
+            # only: what an older one was refused is not said again.
+            another = job == "resend" and job in found and found[job]["runs"] == [run["id"]]
             if job not in found or another:
                 kinds = reasons(log(number)) if number and conclusion == "failure" else []
                 if kinds is None:

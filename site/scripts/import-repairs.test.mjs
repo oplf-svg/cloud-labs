@@ -264,6 +264,24 @@ describe("a lost event that the software asked for again", () => {
     expect(await lostBy({ again: ["41"] })).toEqual(["not"]);
   });
 
+  it("is not when a person started a morning's run again, or the run that counted", async () => {
+    const changed = (run, more) => {
+      const { ask, log } = lost();
+      return collect(async (path) => {
+        const answer = await ask(path);
+        if (!path.startsWith(`/actions/runs/${run}/jobs?filter=all`)) return answer;
+        const jobs = more(answer.jobs);
+        return { total_count: jobs.length, jobs };
+      }, undefined, NOW, async (id) => (id === 8 ? log(1) : log(id === 9 ? 3 : id)));
+    };
+    // The count was red first, with the event still missing, and green only on a second try.
+    const second = await changed(901, ([look]) => [{ ...look, id: 8, conclusion: "failure" }, { ...look, id: 9, run_attempt: 2 }]);
+    expect(second.entries).toMatchObject([{ by: "not" }]);
+    // The red morning itself was started again, and was green then: somebody was at it.
+    const morning = await changed(900, (jobs) => [...jobs, { ...jobs[0], id: 9, run_attempt: 2, conclusion: "success" }]);
+    expect(morning.entries).toMatchObject([{ by: "not" }]);
+  });
+
   it("is not on Azure when the job beside the database had failed on a red morning, since it may miss more than is named", async () => {
     expect(await lostBy({ workflow: "live", red: ["Stopped. Whether events were lost could not be checked, or some were: the newest run of the job job-live-lost says Failed. Its log in Azure says which."] })).toEqual(["not"]);
   });

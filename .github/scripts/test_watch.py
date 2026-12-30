@@ -323,6 +323,25 @@ class Attempts(unittest.TestCase):
         quiet = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down."
         self.assertEqual(kinds(self.again({"look": LOST, "resend": quiet}, {"look": LOST, "resend": self.LATER})), [("lost-events", "check", "look")])
 
+    def test_an_older_run_adds_no_reason_however_often_it_was_started(self):
+        quiet = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down."
+        github = GitHub(("schedule", 3, {"look": LOST, "resend": quiet}), ("schedule", 27, {"look": LOST, "resend": self.REFUSED}))
+        # The older one was handled long ago, and then another job of it was run again: GitHub lists its resend twice, with the same log.
+        run, event, first = github.runs[1]
+        first = [entry | {"run_attempt": 1} for entry in first]
+        copies = [entry | {"run_attempt": 2, "id": entry["id"] + 50} for entry in first]
+        github.logs |= {entry["id"] + 50: github.logs[entry["id"]] for entry in first}
+        github.runs[1] = (run | {"run_attempt": 2}, event, copies)
+        fetch = github.fetch
+
+        def answered(path):
+            if "/runs/2/jobs" in path and "filter=all" in path:
+                return {"total_count": 4, "jobs": first + copies}
+            return fetch(path)
+
+        github.fetch = answered
+        self.assertEqual(kinds(github.look()), [("lost-events", "check", "look")])
+
     def test_other_jobs_are_green_when_the_last_attempt_is(self):
         self.assertEqual(kinds(self.again({"look": LOST, "deploy": "Stopped. Busy."}, {"look": "success", "deploy": "success"})), [])
 
