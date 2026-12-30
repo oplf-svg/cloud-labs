@@ -14,7 +14,6 @@ export interface ArenaWords {
   events: { begin: string; refuses: string; takes: string; failed: string; end: string; forged: (refused: number, accepted: number) => string; gap: (from: number, to: number) => string };
   healer: Record<HealerWord, (n: number) => string>;
   attacks: Record<Attack, { name: string; does: string; done: string; follows: string }>;
-  round: (attack: Attack, verdict: Verdict | null) => string;
   results: Record<Verdict["result"], string> & { none: string };
   verdict: (verdict: Verdict) => string;
   why: Record<Reason, string>;
@@ -23,6 +22,7 @@ export interface ArenaWords {
   log: { title: string; caption: string; second: string; what: string };
   list: { title: string; lead: string };
   tally: { title: string; sum: (rounds: number, day: string) => string; results: (survived: number, won: number, unjudged: number) => string; attack: string; survived: string; of: (some: number, all: number) => string; down: string; unmeasured: string; each: string };
+  group: { counts: (played: number, survived: number, won: number, unjudged: number) => string; unmeasured: (rounds: number) => string; lost: (messages: number, judged: number) => string; noneJudged: string };
   proof: { title: string; list: string[]; file: string; judge: string; healer: string; code: string };
   limits: { title: string; list: string[] };
   noScript: string;
@@ -76,7 +76,6 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       ten: { name: "Send everything ten times", does: "Each message arrives ten times.", done: "From the start, every message is sent ten times.", follows: "Has to bounce off: each is stored once. Nothing to heal." },
       other: { name: "Another attack", does: "This page does not know it.", done: "An attack that this page does not know.", follows: "This page does not know it." },
     },
-    round: (attack, verdict) => `${ARENA.en.attacks[attack].name}: ${ARENA.en.results[verdict?.result ?? "none"]}`,
     results: { survived: "The platform survived", won: "The attack won", unjudged: "Could not be judged", none: "No verdict yet" },
     verdict: ({ down, sent, stored }) => `Messages were refused for ${s(down, "second", "seconds")}. ${stored} of ${sent} are stored.`,
     why: {
@@ -92,6 +91,12 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       sum: (rounds, day) => `${s(rounds, "round", "rounds")} up to ${day}.`,
       results: (survived, won, unjudged) => `The platform survived ${s(survived, "time", "times")}. The attack won ${s(won, "time", "times")}. Could not be judged: ${unjudged}. For each attack, the stage shows the newest round that began.`,
       attack: "Attack", survived: "Survived", of: (some, all) => `${some} of ${all}`, down: "Most seconds refused", unmeasured: "not measured", each: "Each round, to download (JSON)",
+    },
+    group: {
+      counts: (played, survived, won, unjudged) => `${s(played, "round", "rounds")}: ${survived} survived, ${won} won by the attack, ${unjudged} not judged`,
+      unmeasured: (rounds) => `not measured in ${s(rounds, "round", "rounds")}`,
+      lost: (messages, judged) => `Messages lost in ${s(judged, "judged round", "judged rounds")}: ${messages}`,
+      noneJudged: "Messages lost: no round was judged",
     },
     proof: {
       title: "Check it yourself",
@@ -149,7 +154,6 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       ten: { name: "Enviar todo diez veces", does: "Cada mensaje llega diez veces.", done: "Desde el principio, cada mensaje se envía diez veces.", follows: "Tiene que rebotar: cada uno se guarda una vez. No hay nada que reparar." },
       other: { name: "Otro ataque", does: "Esta página no lo conoce.", done: "Un ataque que esta página no conoce.", follows: "Esta página no lo conoce." },
     },
-    round: (attack, verdict) => `${ARENA.es.attacks[attack].name}: ${ARENA.es.results[verdict?.result ?? "none"]}`,
     results: { survived: "La plataforma resistió", won: "Ganó el ataque", unjudged: "No se pudo juzgar", none: "Aún sin veredicto" },
     verdict: ({ down, sent, stored }) => `Se rechazaron mensajes durante ${s(down, "segundo", "segundos")}. ${stored} de ${sent} están guardados.`,
     why: {
@@ -165,6 +169,12 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       sum: (rounds, day) => `${s(rounds, "ronda", "rondas")} hasta el ${day}.`,
       results: (survived, won, unjudged) => `La plataforma resistió ${s(survived, "vez", "veces")}. El ataque ganó ${s(won, "vez", "veces")}. Sin poder juzgar: ${unjudged}. Para cada ataque, el escenario muestra la ronda más reciente que llegó a empezar.`,
       attack: "Ataque", survived: "Superadas", of: (some, all) => `${some} de ${all}`, down: "Máximo de segundos con rechazo", unmeasured: "sin medir", each: "Cada ronda, para descargar (JSON)",
+    },
+    group: {
+      counts: (played, survived, won, unjudged) => `${s(played, "ronda", "rondas")}: superadas ${survived}, ganadas por el ataque ${won}, sin juzgar ${unjudged}`,
+      unmeasured: (rounds) => `sin medir en ${s(rounds, "ronda", "rondas")}`,
+      lost: (messages, judged) => `Mensajes perdidos en ${s(judged, "ronda juzgada", "rondas juzgadas")}: ${messages}`,
+      noneJudged: "Mensajes perdidos: no se juzgó ninguna ronda",
     },
     proof: {
       title: "Compruébalo tú",
@@ -222,7 +232,6 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       ten: { name: "Tout envoyer dix fois", does: "Chaque message arrive dix fois.", done: "Depuis le début, chaque message est envoyé dix fois.", follows: "Doit rebondir : chacun est enregistré une fois. Il n'y a rien à réparer." },
       other: { name: "Une autre attaque", does: "Cette page ne la connaît pas.", done: "Une attaque que cette page ne connaît pas.", follows: "Cette page ne la connaît pas." },
     },
-    round: (attack, verdict) => `${ARENA.fr.attacks[attack].name} : ${ARENA.fr.results[verdict?.result ?? "none"]}`,
     results: { survived: "La plateforme a tenu", won: "L'attaque a gagné", unjudged: "Impossible à juger", none: "Pas encore de verdict" },
     verdict: ({ down, sent, stored }) => `Des messages ont été refusés pendant ${down} ${down < 2 ? "seconde" : "secondes"}. ${stored} sur ${sent} sont enregistrés.`,
     why: {
@@ -238,6 +247,12 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       sum: (rounds, day) => `${s(rounds, "manche", "manches")} jusqu'au ${day}.`,
       results: (survived, won, unjudged) => `La plateforme a tenu ${survived} fois. L'attaque a gagné ${won} fois. Impossible à juger : ${unjudged}. Pour chaque attaque, la scène montre la manche la plus récente qui a commencé.`,
       attack: "Attaque", survived: "Tenues", of: (some, all) => `${some} sur ${all}`, down: "Maximum de secondes de refus", unmeasured: "non mesuré", each: "Chaque manche, à télécharger (JSON)",
+    },
+    group: {
+      counts: (played, survived, won, unjudged) => `${played} ${played < 2 ? "manche" : "manches"} : tenues ${survived}, gagnées par l'attaque ${won}, non jugées ${unjudged}`,
+      unmeasured: (rounds) => `non mesuré dans ${rounds} ${rounds < 2 ? "manche" : "manches"}`,
+      lost: (messages, judged) => `Messages perdus dans ${judged} ${judged < 2 ? "manche jugée" : "manches jugées"} : ${messages}`,
+      noneJudged: "Messages perdus : aucune manche n'a été jugée",
     },
     proof: {
       title: "Vérifiez vous-même",

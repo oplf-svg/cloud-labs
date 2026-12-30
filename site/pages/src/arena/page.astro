@@ -1,6 +1,6 @@
 ---
 import { ATTACKS } from "./record.ts";
-import { RECORDINGS, STAGE, TRIAL, mostDown, tally, whyNot, type Recording } from "./recordings.ts";
+import { RECORDINGS, STAGE, TRIAL, groups, mostDown, tally, whyNot, type Recording } from "./recordings.ts";
 import { say, view } from "./view.ts";
 import Arena from "../components/Arena.astro";
 import Part from "../components/Part.astro";
@@ -8,6 +8,7 @@ import Page from "../layouts/Page.astro";
 import { ARENA } from "../text/arena.ts";
 import { day, everyLang } from "../text/paths.ts";
 import type { Lang } from "../text/types.ts";
+import { colon } from "../text/typeset.ts";
 
 // astro.config.mjs adds this page only if there is a round to play.
 export const getStaticPaths = everyLang;
@@ -58,12 +59,22 @@ const data = first.file;
       <thead><tr><th scope="col">{words.tally.attack}</th><th scope="col">{words.tally.survived}</th><th scope="col">{words.tally.down}</th></tr></thead>
       <tbody>{rows.map((row) => <tr><th scope="row">{words.attacks[row.attack].name}</th><td>{words.tally.of(row.survived, row.played)}</td><td>{mostDown(row, words)}</td></tr>)}</tbody>
     </table>
-    <details>
-      <summary>{words.tally.each}</summary>
-      <ul class="each" id="arena-each">
-        {RECORDINGS.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {words.round(one.round.attack, one.round.verdict)}{whyNot(one, words) && <span>{whyNot(one, words)}</span>}</li>)}
-      </ul>
-    </details>
+    <h3>{words.tally.each}</h3>
+    <div id="arena-each">
+      {groups(RECORDINGS).map((group) => (
+        <details data-attack={group.attack}>
+          <summary><span class="sum">
+            <strong>{words.attacks[group.attack].name}</strong>
+            <span>{words.group.counts(group.played, group.survived, group.won, group.unjudged)}</span>
+            <span>{words.tally.down}{colon(lang)}{mostDown(group, words)}{group.down !== null && group.unmeasured > 0 && ` (${words.group.unmeasured(group.unmeasured)})`}</span>
+            <span>{group.lost === null ? words.group.noneJudged : words.group.lost(group.lost, group.judged)}</span>
+          </span></summary>
+          <ul class="each">
+            {group.rounds.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {words.results[one.round.verdict?.result ?? "none"]}{whyNot(one, words) && <span>{whyNot(one, words)}</span>}</li>)}
+          </ul>
+        </details>
+      ))}
+    </div>
   </Part>
   <Part id="check" title={words.proof.title}>
     <div class="prose">
@@ -103,6 +114,15 @@ const data = first.file;
   dd strong { font-weight: 600; }
   #arena-log th { width: 6rem; font-variant-numeric: tabular-nums; }
   #arena-tally td { font-variant-numeric: tabular-nums; }
+  h3 { margin-block: 2rem 0.5rem; }
+  #arena-each { border-top: 1px solid var(--ink); }
+  #arena-each details { margin: 0; border-bottom: 1px solid var(--hair); }
+  #arena-each summary { align-items: flex-start; padding-block: 0.75rem; }
+  .sum { min-width: 0; }
+  .sum strong { display: block; }
+  .sum span { display: block; color: var(--ink-2); font-weight: 400; font-variant-numeric: tabular-nums; }
+  #arena-each details[open] summary { border-bottom: 1px solid var(--hair); }
+  #arena-each ul { padding-inline-start: calc(1ch + 0.5rem); }
   .each { list-style: none; margin: 0; padding: 0; }
   .each li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; max-width: none; margin: 0; border-bottom: 1px solid var(--hair); }
   .each span { color: var(--ink-2); }

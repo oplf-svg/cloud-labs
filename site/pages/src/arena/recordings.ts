@@ -36,20 +36,49 @@ export interface Tally {
   down: number | null;
 }
 
-/** For how long one round refused messages: the judge's count, or where nobody counted, what the written seconds show, as on the stage. */
-function measured({ round }: Recording): number | null {
+const judged = ({ round: { verdict } }: Recording) => verdict?.result === "survived" || verdict?.result === "won";
+
+/** For how long one round refused messages: the judge's count, or where nobody counted, what the written seconds show, as on the stage.
+    Of a round that nobody judged, no refusal that was written down is not the same as none: it was not measured. */
+function measured(one: Recording): number | null {
+  const { round } = one;
   if (round.seconds.length === 0) return null;
-  return round.verdict && round.verdict.sent > 0 ? round.verdict.down : downOf(round.seconds, round.ended !== null);
+  const down = round.verdict && round.verdict.sent > 0 ? round.verdict.down : downOf(round.seconds, round.ended !== null);
+  return down === 0 && !judged(one) ? null : down;
 }
 
 /** Every round counts, also one without a verdict: nobody could judge it. */
 export function tally(all: Recording[]): Tally[] {
-  return ATTACKS.flatMap((attack) => {
+  return ([...ATTACKS, "other"] as const).flatMap((attack) => {
     const these = all.filter(({ round }) => round.attack === attack);
     const rounds = these.map(({ round }) => round.verdict);
     const downs = these.map(measured).filter((down) => down !== null);
     const of = (result: string) => rounds.filter((verdict) => (verdict?.result ?? "unjudged") === result).length;
     return rounds.length === 0 ? [] : [{ attack, played: rounds.length, survived: of("survived"), won: of("won"), unjudged: of("unjudged"), down: downs.length === 0 ? null : Math.max(...downs) }];
+  });
+}
+
+export interface Group extends Tally {
+  /** In the order in which they were given: the newest first. */
+  rounds: Recording[];
+  /** How many of them gave no number of seconds. */
+  unmeasured: number;
+  /** How many were judged, and how many messages the judge missed in those. Null if none was judged: of the others nobody counted. */
+  judged: number;
+  lost: number | null;
+}
+
+/** The rounds of each attack, for the list, with what can be said of them together. */
+export function groups(all: Recording[]): Group[] {
+  return tally(all).map((row) => {
+    const rounds = all.filter(({ round }) => round.attack === row.attack);
+    const counted = rounds.filter(judged).map(({ round }) => round.verdict!);
+    return {
+      ...row, rounds,
+      unmeasured: rounds.filter((one) => measured(one) === null).length,
+      judged: counted.length,
+      lost: counted.length === 0 ? null : counted.reduce((sum, { sent, stored }) => sum + Math.max(0, sent - stored), 0),
+    };
   });
 }
 

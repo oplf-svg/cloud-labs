@@ -230,7 +230,13 @@ test("is part of the site that is published only with real rounds, and counts al
   for (const { name, file } of REAL.filter(({ file }) => file.verdict.result !== "survived")) {
     for (const why of file.verdict.why) await expect(line(page, name.replace(".json", ""))).toContainText(why === "part_died" && file.steps.length === 0 ? EN.diedEarly : EN.why[why as "lost"]);
   }
-  expect(await page.locator("#arena-each a").evaluateAll((all) => all.map((one) => one.getAttribute("href")))).toEqual(REAL.map(({ name }) => `/arena/${name}`));
+  // One group for each attack that was played, in the order of the attacks, the newest first within it, and none left out.
+  expect(await page.locator("#arena-each details").evaluateAll((all) => all.map((one) => [...one.querySelectorAll("a")].map((link) => link.getAttribute("href"))))).toEqual(played.map((attack) => count(attack).map(({ name }) => `/arena/${name}`)));
+  for (const [i, attack] of played.entries()) {
+    const summary = page.locator("#arena-each summary").nth(i);
+    await expect(summary).toContainText(EN.attacks[attack].name);
+    await expect(summary).toContainText(EN.group.counts(count(attack).length, count(attack, "survived").length, count(attack, "won").length, count(attack, "unjudged").length));
+  }
   for (const { name, file } of [REAL[0]!, REAL.at(-1)!]) expect(await (await request.get(`http://localhost:4330/arena/${name}`)).json()).toEqual(file);
 });
 
@@ -275,3 +281,33 @@ test("shows the stage when an attack is chosen on a phone, and nobody has to wai
   await expect(skip).toBeDisabled();
   await expect(page.getByRole("button", { name: EN.controls.again })).toBeFocused();
 });
+
+for (const script of [true, false]) {
+  test(`keeps the rounds closed in one group for each attack, which the keyboard opens${script ? "" : " also without scripts"}`, async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: script, reducedMotion: "reduce", viewport: { width: 375, height: 812 } });
+    const page = await context.newPage();
+    await page.goto("http://localhost:4331/arena/");
+    await expect(line(page, "off")).toBeHidden();
+    const crowded = page.locator("#arena-each details", { has: page.locator('a[href="/arena/crowded.json"]') });
+    const summary = crowded.locator("summary");
+    // Closed, it already says how many nobody judged, and counts none of them as survived.
+    const files = readdirSync(new URL("../pages/fixtures/arena/", import.meta.url)).filter((name) => !name.startsWith("door-")).map((name) => raw(name.replace(".json", "")));
+    const rounds = files.filter((file) => file.attack === raw("crowded").attack).map((file) => file.verdict);
+    const count = (result: string) => rounds.filter((verdict) => verdict.result === result).length;
+    expect(count("unjudged")).toBeGreaterThan(0);
+    await expect(summary).toContainText(EN.group.counts(rounds.length, count("survived"), count("won"), count("unjudged")));
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(line(page, "crowded")).toBeVisible();
+    await expect(line(page, "crowded").getByRole("link")).toHaveAttribute("href", "/arena/crowded.json");
+    // All of them open, at the narrowest phones.
+    for (const other of await page.locator("#arena-each details").all()) if ((await other.getAttribute("open")) === null) await other.locator("summary").press("Enter");
+    await expect(page.locator("#arena-each details:not([open])")).toHaveCount(0);
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), String(width)).toBeLessThanOrEqual(0);
+    }
+    if (script) expect((await new AxeBuilder({ page }).include("#rounds, #arena-each").analyze()).violations).toEqual([]);
+    await context.close();
+  });
+}
