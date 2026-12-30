@@ -15,6 +15,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 import deploy
+import once
 
 
 # The real sender, and the real wait, for the tests of them alone.
@@ -1291,6 +1292,24 @@ def subscription(arn, endpoint=ADDRESS_OF_THE_OWNER):
 
 
 CONFIRMED = subscription(f"{TOPIC}:0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0")
+
+
+class Patience(unittest.TestCase):
+    """AWS slows reading the whole table down. The CLI asks three times by itself; only that reading may ask more often."""
+
+    def test_only_reading_the_whole_table_asks_more_often(self):
+        world, tries = World(None), {}
+
+        def run(command, env=None, **options):
+            tries[" ".join(command[1:3])] = env.get("AWS_MAX_ATTEMPTS")
+            return world.run(command, env=env, **options) if command[1] != "dynamodb" else subprocess.CompletedProcess(command, 0, '{"Items": []}', "")
+
+        with deploy.workplace(ENV) as work:
+            aws = deploy.sign_in_to_aws("token", ENV, run, work)[1]
+            once.runs(aws, "a/b")
+            once.scanned(aws)
+            aws("lambda", "get-function", "--function-name", "x")
+        self.assertEqual(tries, {"sts assume-role-with-web-identity": None, "dynamodb scan": "12", "lambda get-function": None})
 
 
 class Mails(unittest.TestCase):
