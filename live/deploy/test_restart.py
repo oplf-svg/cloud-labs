@@ -42,6 +42,23 @@ def run(name="r1", start=STOPPED, status="Succeeded", off="Succeeded"):
     return {"name": name, "properties": {"startTime": stamp(start), "endTime": stamp(start + 60), "status": status}, "off": off}
 
 
+WRITE = "Microsoft.App/containerApps/write"
+STOP_BUTTON = "Microsoft.App/containerApps/stop/action"
+PERSON = "dddddddd-0000-0000-0000-00000000000d"
+
+
+def entry(at=STOPPED + 20, operation=WRITE, who=None, resource=APP_ID, status="Succeeded", caller=None, category="Administrative"):
+    """A line of the Activity Log. who: the client id of the identity, the stop's own where nothing is said."""
+    who = STOPPER["clientId"] if who is None else who
+    return {"eventTimestamp": stamp(at), "operationName": {"value": operation}, "resourceId": resource, "status": {"value": status},
+            "category": {"value": category}, "caller": caller if caller is not None else who, "claims": {"appid": who} if who else {}}
+
+
+def our_run(start=NOW - 3000, end=NOW - 2900, number=7):
+    return {"id": number, "status": "completed", "conclusion": "success", "event": "push", "display_title": "x",
+            "created_at": stamp(start), "run_started_at": stamp(start), "updated_at": stamp(end)}
+
+
 def alert(key, limit, window, **changes):
     name = f"alert-live-requests-{key}"
     return name, {"properties": {"enabled": True, "scopes": [APP_ID], "windowSize": window,
@@ -57,7 +74,8 @@ class Cloud(World):
         self.minutes = flood() if counted is None else counted
         self.runs = [run()] if runs is None else runs
         self.versions = [version(1, NOW - 90_000, 1), version(2, STOPPED + 20, 0, True)] if versions is None else versions
-        self.by, self.running = by, running
+        self.by, self.running, self.modified = by, running, STOPPED + 20
+        self.log, self.endless, self.after_armed = [entry()], False, None
         self.alert_bodies = dict([alert("five-minutes", FIVE, "PT5M"), alert("day", DAY, "P1D")])
         self.group = {"properties": {"enabled": True, "logicAppReceivers": [{"resourceId": f"/subscriptions/x/{deploy.GROUP}/providers/Microsoft.Logic/workflows/logic-live-stop"}]}}
         self.logic = {"properties": {"state": "Enabled"}, "identity": {"userAssignedIdentities": {f"/subscriptions/x/{deploy.GROUP}/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-live-stop": {}}}}
@@ -82,6 +100,14 @@ class Cloud(World):
             first, last = (deploy.when(one).timestamp() for one in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["timespan"][0].split("/"))
             points = [{"timeStamp": stamp(at), "total": total} for at, total in self.minutes.items() if first <= at < last]
             return said({"value": [self.metric | {"timeseries": [{"data": points}] if points else []}]})
+        if path.endswith("/providers/Microsoft.Insights/eventtypes/management/values"):
+            self.sent.append((method, url, body))
+            if "log" in self.unreadable:
+                return 403, {}, b"{}"
+            page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("page", ["0"])[0])
+            # Two entries to a page, as Azure hands out a long list in parts.
+            more = {"nextLink": f"https://management.azure.com{path}?page={page + 1}"} if self.endless or len(self.log) > 2 * page + 2 else {}
+            return said({"value": self.log[2 * page:2 * page + 2]} | more)
         if path.endswith("/userAssignedIdentities/id-live-stop"):
             return said({"properties": STOPPER})
         if path.endswith("/workflows/logic-live-stop/runs"):
@@ -91,7 +117,11 @@ class Cloud(World):
             off = next(one["off"] for one in self.runs if one["name"] == found.group(1))
             return said({"value": [{"name": "fired", "properties": {"status": "Succeeded"}}, {"name": "off", "properties": {"status": off}}]})
         if path.endswith("/workflows/logic-live-stop"):
-            return said(self.logic)
+            answered = said(self.logic)
+            if self.after_armed:
+                self.after_armed, change = None, self.after_armed
+                change(self)
+            return answered
         if path.endswith("/actionGroups/ag-live-stop"):
             return said(self.group)
         found = re.search(r"/metricAlerts/([a-z-]+)$", path)
@@ -104,6 +134,8 @@ class Cloud(World):
                 for one in self.versions:
                     one["properties"]["active"] = False
                 self.versions.append(version(len(self.versions) + 1, NOW, on, True))
+                self.by, self.modified = ENV["AZURE_CLIENT_ID"], NOW
+                self.log.append(entry(NOW, who=ENV["AZURE_CLIENT_ID"]))
                 if on and self.after_on:
                     self.after_on(self)
                 return answered
@@ -115,7 +147,8 @@ class Cloud(World):
             if app["properties"]["configuration"]["ingress"]:
                 app["properties"]["configuration"]["ingress"]["fqdn"] = host
             app["properties"] |= {"latestReadyRevisionName": app["properties"]["latestRevisionName"], "provisioningState": "Succeeded", "runningStatus": self.running}
-            return said(app | {"systemData": {"lastModifiedBy": self.by}})
+            data = {"lastModifiedBy": self.by} | ({"lastModifiedAt": stamp(self.modified)} if self.modified else {})
+            return said(app | {"systemData": data})
         return super().send(method, url, headers, body)
 
     def changed(self):
@@ -176,11 +209,99 @@ class CostStop(unittest.TestCase):
                 self.assertIsNone(self.proof(**more))
 
 
+    def test_somebody_stopped_it_by_hand_just_before_the_stop_came(self):
+        # A scale change by hand left no replica and more than one allowed; the stop's version came after it.
+        before = [version(1, NOW - 90_000, 1), version(2, STOPPED - 3000, 0), version(3, STOPPED + 20, 0, True)]
+        self.assertIsNone(self.proof(versions=before))
+
+    def test_a_change_between_two_runs_of_the_stop(self):
+        for modified in (STOPPED - 3000, STOPPED + 900, None):
+            cloud = Cloud()
+            cloud.modified = modified
+            with self.subTest(modified=modified):
+                self.assertIsNone(receiver(cloud).cost_stop(NOW))
+
     def test_it_asks_with_a_version_that_says_whether_it_runs(self):
         cloud = Cloud()
         receiver(cloud).cost_stop(NOW)
         asked = [url for _, url, _ in cloud.sent if urllib.parse.urlsplit(url).path.endswith("/containerApps/ca-live")]
         self.assertIn("api-version=2025-01-01", asked[0])
+
+
+class Log(unittest.TestCase):
+    """What the Activity Log has to show: nobody but the stop and our own runs touched the app."""
+
+    def proof(self, *more, log=None, runs=(), **options):
+        cloud = Cloud(**options)
+        cloud.log = [entry(), *more] if log is None else log
+        def github(path):
+            found = list(runs) if "/live.yml/" in path and path.endswith("&page=1") else []
+            return {"total_count": len(found), "workflow_runs": found}
+        return receiver(cloud, github).cost_stop(NOW)
+
+    def test_only_the_stop(self):
+        self.assertIsNotNone(self.proof())
+
+    def test_a_hand_stop_before_or_after_leaves_it_off(self):
+        for operation, at in ((STOP_BUTTON, STOPPED - 900), (STOP_BUTTON, STOPPED + 900), (WRITE, STOPPED - 900), (WRITE, STOPPED - 3000),
+                              ("Microsoft.App/containerApps/start/action", STOPPED - 900), ("Microsoft.App/containerApps/delete", STOPPED - 900),
+                              ("Microsoft.App/containerApps/revisions/deactivate/action", STOPPED - 900)):
+            for status in ("Started", "Succeeded", "Failed"):
+                resource = f"{APP_ID.upper()}/revisions/x" if "revisions" in operation else APP_ID.lower()
+                with self.subTest(operation=operation, at=at, status=status):
+                    self.assertIsNone(self.proof(entry(at, operation, PERSON, resource, status, "someone@example.invalid")))
+
+    def test_the_stop_button_and_then_the_stop_reads_as_running(self):
+        # The Logic App's change after the button: the app says Running again, and every other sign is the stop's.
+        self.assertIsNone(self.proof(entry(STOPPED - 1000, STOP_BUTTON, PERSON), running="Running"))
+
+    def test_a_caller_that_cannot_be_told(self):
+        for who, caller in (("", ""), ("", "someone@example.invalid"), (PERSON, STOPPER["principalId"])):
+            with self.subTest(who=who, caller=caller):
+                self.assertIsNone(self.proof(entry(STOPPED - 900, who=who, caller=caller)))
+        # Without claims the caller says who it was.
+        self.assertIsNotNone(self.proof(log=[entry(who="", caller=STOPPER["principalId"])]))
+
+    def test_our_own_identity_only_within_a_run_that_github_knows(self):
+        ours = entry(NOW - 2950, who=ENV["AZURE_CLIENT_ID"])
+        self.assertIsNone(self.proof(ours))
+        self.assertIsNone(self.proof(ours, runs=[our_run(NOW - 5000, NOW - 4000)]))
+        self.assertIsNotNone(self.proof(ours, runs=[our_run()]))
+
+    def test_what_changes_nothing_or_is_about_something_else(self):
+        for more in (entry(STOPPED - 900, "Microsoft.App/containerApps/listSecrets/action", PERSON),
+                     entry(STOPPED - 900, "Microsoft.App/containerApps/getAuthToken/action", PERSON),
+                     entry(STOPPED - 900, who=PERSON, resource=f"{APP_ID}-other"),
+                     entry(STOPPED - 900, "Microsoft.Authorization/policies/audit/action", PERSON, category="Policy")):
+            self.assertIsNotNone(self.proof(more))
+
+    def test_every_page_is_read(self):
+        self.assertIsNone(self.proof(entry(), entry(), entry(), entry(STOPPED - 900, STOP_BUTTON, PERSON)))
+
+    def test_a_log_that_is_not_all_there_cannot_tell(self):
+        for log in ([], [entry(STOPPED - 3000)], [entry(who=PERSON, resource=f"{APP_ID}-other")]):
+            with self.subTest(log=log), self.assertRaises(after_stop.Cannot):
+                self.proof(log=log)
+        for change in (lambda cloud: cloud.unreadable.add("log"), lambda cloud: setattr(cloud, "endless", True)):
+            cloud = Cloud()
+            change(cloud)
+            with self.assertRaises(after_stop.Cannot):
+                receiver(cloud).cost_stop(NOW)
+
+    def test_it_waits_for_what_comes_late_into_the_log(self):
+        cloud = Cloud(counted=flood(end=NOW - 720), runs=[run(start=NOW - 600)], versions=[version(1, NOW - 90_000, 1), version(2, NOW - 580, 0, True)])
+        cloud.modified, cloud.log = NOW - 580, [entry(NOW - 580)]
+        self.assertIsNone(receiver(cloud).cost_stop(NOW))
+        self.assertIsNotNone(receiver(cloud).cost_stop(NOW + 3600))
+
+    def test_it_reads_the_group_from_well_before(self):
+        cloud = Cloud()
+        began = receiver(cloud).cost_stop(NOW)
+        asked = [url for _, url, _ in cloud.sent if "eventtypes" in url][0]
+        self.assertNotIn(" ", asked)
+        said = urllib.parse.parse_qs(urllib.parse.urlsplit(asked).query)["$filter"][0]
+        self.assertIn(f"resourceGroupName eq '{deploy.GROUP.split('/')[1]}'", said)
+        self.assertLessEqual(deploy.when(re.search(r"ge '([^']+)'", said).group(1)).timestamp(), began - 86400)
 
 
 class Quiet(unittest.TestCase):
@@ -236,7 +357,7 @@ class Armed(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    def go(self, step="switch", cloud=None, env=None, settings=None, fetch=None, dispatched=(), undone=None):
+    def go(self, step="switch", cloud=None, env=None, settings=None, fetch=None, dispatched=(), undone=None, history=()):
         cloud = cloud or Cloud()
         output = tempfile.NamedTemporaryFile("r")
         self.addCleanup(output.close)
@@ -246,6 +367,8 @@ class Main(unittest.TestCase):
             if "/commits?" in path:
                 return [{"sha": "b" * 40}]
             runs = list(dispatched) if "event=workflow_dispatch" in path and "created=" in path else []
+            if "live-restart.yml" in path:
+                runs = list(history)
             return {"total_count": len(runs), "workflow_runs": runs}
 
         said = io.StringIO()
@@ -325,7 +448,7 @@ class Main(unittest.TestCase):
         self.assertNotRegex(said, "(?i)alert|armed|logic|live-stop")
 
     def test_the_log_does_not_say_which_part_of_the_stop_is_not_there(self):
-        for gone in ("/logic-live-stop/runs", "/runs/r1/actions", "/id-live-stop", "/alert-live-requests-day/status", "/providers/Microsoft.Insights/metrics"):
+        for gone in ("/logic-live-stop/runs", "/runs/r1/actions", "/id-live-stop", "/alert-live-requests-day/status", "/providers/Microsoft.Insights/metrics", "/eventtypes/management/values"):
             with self.subTest(gone=gone):
                 cloud = Cloud()
                 cloud.gone = gone
@@ -341,6 +464,23 @@ class Main(unittest.TestCase):
         self.assertEqual(code, 1, said)
         self.assertEqual(cloud.apps["ca-live"], {"external": False, "min": 0})
         self.assertEqual(cloud.delivered, 0)
+
+    def test_a_change_between_the_look_and_the_switch_is_not_written_over(self):
+        for change in ({"modified": NOW - 1, "by": "someone@example.invalid"}, {"modified": NOW - 1}, {"running": "Stopped"}):
+            cloud = Cloud()
+            cloud.after_armed = lambda world: vars(world).update(change)
+            code, said, _, cloud = self.go(cloud=cloud)
+            with self.subTest(change=change):
+                # Not even off again: that would be a change too.
+                self.assertEqual((code, cloud.changed()), (1, []), said)
+
+    def test_on_after_a_run_that_failed_is_red_until_the_answers_are_right(self):
+        failed = our_run(NOW - 100_000, NOW - 99_000, 40) | {"conclusion": "failure"}
+        for wrong, expected in ((True, 1), (False, 0)):
+            cloud = Cloud(app={"external": True, "min": 1})
+            cloud.wrong = wrong
+            code, said, output, cloud = self.go("decide", cloud=cloud, history=(failed,))
+            self.assertEqual((code, output, cloud.changed()), (expected, "", []), said)
 
     def test_red_when_a_stranger_gets_a_wrong_answer(self):
         cloud = Cloud()

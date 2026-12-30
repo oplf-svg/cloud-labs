@@ -10,6 +10,9 @@ The cloud's own part (live-aws/deploy/restart.py) hands over a `cloud` with:
   not_armed()         why the automatic stop would not work, or None
   wrong_answers()     why a stranger does not get the right answers, or None
 
+Where it is on and the last run of RESTARTS did not work, the runs stay red until a stranger gets the right answers again or a
+person has run start or deploy: a green one would close the watcher's issue.
+
 It comes back only after a stop for the cost, never after a stop by hand, only once it is quiet, and at most once in 24 hours.
 What people did and what this did before stands in GitHub's lists of runs, and where GitHub does not say, nothing is switched.
 A stop by hand is a run of the deploy workflow that a person started, unless its title says another step (the workflow's run-name):
@@ -98,12 +101,40 @@ def created(since, now):
     return f"created={day(since - RUN_AGAIN)}..{day(now + DAY)}"
 
 
+def by_a_person(fetch, cloud, since, now):
+    """(the runs that a person started and that did something since then, the titles of those that switch it on)."""
+    name = cloud.DEPLOYS.removesuffix(".yml")
+    runs = listed(fetch, f"{runs_of(cloud.DEPLOYS)}event=workflow_dispatch&{created(since, now)}")
+    return [run for run in runs if when(run["updated_at"]) >= since], {f"{name} step {step}" for step in ("deploy", "start")}
+
+
 def stopped_by_hand(fetch, cloud, since, now):
     """Whether a person may have stopped the receiver since then."""
-    name = cloud.DEPLOYS.removesuffix(".yml")
-    others = {f"{name} step {step}" for step in ("deploy", "start")}
-    runs = listed(fetch, f"{runs_of(cloud.DEPLOYS)}event=workflow_dispatch&{created(since, now)}")
-    return any(run.get("display_title") not in others and when(run["updated_at"]) >= since for run in runs)
+    runs, on = by_a_person(fetch, cloud, since, now)
+    return any(run.get("display_title") not in on for run in runs)
+
+
+def failed_before(fetch, cloud, env, now):
+    """When the newest earlier run of the restart's own workflow began, if it did not work, or None. A run that stays red for it
+    did not work either, so this is carried from run to run."""
+    runs = [run for run in listed(fetch, f"{runs_of(cloud.RESTARTS)}{created(now - DAY, now)}")
+            if run.get("status") == "completed" and run.get("conclusion") != "skipped" and str(run["id"]) != env.get("GITHUB_RUN_ID")]
+    newest = max(runs, key=lambda run: when(run["created_at"]), default=None)
+    return None if newest is None or newest.get("conclusion") == "success" else when(newest["created_at"])
+
+
+def still_wrong(cloud, env, fetch, now):
+    """Why a run that finds it on has to be red, or None."""
+    since = failed_before(fetch, cloud, env, now)
+    if since is None:
+        return None
+    runs, on = by_a_person(fetch, cloud, since, now)
+    if any(run.get("display_title") in on and run.get("conclusion") == "success" for run in runs):
+        return None
+    try:
+        return cloud.wrong_answers()
+    except Exception:
+        return "Whether a stranger gets the right answers could not be told."
 
 
 def at_work(fetch, cloud):
@@ -144,6 +175,10 @@ def judge(cloud, env, fetch, now):
         return False, f"restart: {words}", None
 
     state = cloud.standing()
+    if state == "on":
+        why = still_wrong(cloud, env, fetch, now)
+        if why:
+            raise Cannot(f"An earlier run did not work, and it is still not right. {why}")
     if state != "off":
         return no(f"the receiver is {'on' if state == 'on' else 'not there'}, so there is nothing to do.")
     tried = last_try(fetch, cloud, env, now)

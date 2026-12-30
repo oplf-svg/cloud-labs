@@ -9,15 +9,18 @@ When it may, and what GitHub's runs say about it: bootstrap/scripts/after_stop.p
 one that the deploy and the switch have (environment live), and it does nothing that the step start does not do. Job logs are
 public, so it prints its own words and short error codes.
 
-That the calls stopped it, all of this has to show: the newest version without a replica was made while a run of the stop's Logic
-App switched the app off; shortly before that run, the requests were above a limit of live.json; and nobody but the stop's own
-identity has changed the app since. A change by anyone else, in the portal too, leaves it off.
+That the calls stopped it, all of this has to show: the newest version is one without a replica, it came after one with a
+replica, and it was made while a run of the stop's Logic App switched the app off, which is also when the app was changed last;
+shortly before that run, the requests were above a limit of live.json; and Azure's Activity Log shows that since a day before then
+nobody touched the app but the stop's own identity and, within runs that GitHub knows, this one. A change or a stop by anyone
+else, in the portal too, leaves it off, and so does a log that does not show it all.
 """
 
 import argparse
 import os
 import sys
 import time
+import urllib.parse
 
 import deploy
 from check_sign_in import Unusable, answer
@@ -38,6 +41,28 @@ LATE = 900
 SLACK = 60
 # The deploy's version of the interface (deploy.APPS) does not say whether the app is running or stopped. This stable one does.
 RUNNING_APPS = "2025-01-01"
+LOG = "providers/Microsoft.Insights/eventtypes/management/values"
+# Microsoft writes that an entry of the Activity Log is there 3 to 20 minutes after what it tells of. So long after the stop's run
+# nothing is decided.
+SETTLES = 3600
+# The log is read from this long before the calls were too many: a stop by hand just before the automatic one leaves the same app.
+BEFORE = 86400
+WRITE = "microsoft.app/containerapps/write"
+# Asked for with a POST, so they are in the log, and they change nothing.
+ONLY_READS = {"microsoft.app/containerapps/listsecrets/action", "microsoft.app/containerapps/getauthtoken/action"}
+# Entries that Azure writes about a resource without anybody doing something to it.
+ABOUT_IT = {"Alert", "Autoscale", "Policy", "Recommendation", "ResourceHealth", "Security", "ServiceHealth"}
+
+
+def kept(version):
+    """How many replicas a version keeps at least."""
+    return ((version.get("template") or {}).get("scale") or {}).get("minReplicas")
+
+
+def looks(app):
+    """What of the app would show a change or a stop."""
+    data = app.get("systemData") or {}
+    return (app.get("properties") or {}).get("runningStatus"), data.get("lastModifiedBy"), data.get("lastModifiedAt")
 
 
 class Receiver:
@@ -47,6 +72,8 @@ class Receiver:
 
     def __init__(self, azure, settings, fetch, send, sleep):
         self.azure, self.settings, self.fetch, self.send, self.sleep = azure, settings, fetch, send, sleep
+        # How the app looked when the calls were last found to have stopped it, and whether switch() has left it as it was.
+        self.seen, self.untouched = None, False
 
     def standing(self):
         state = self.azure.standing().get("ca-live")
@@ -57,8 +84,12 @@ class Receiver:
 
     def listed(self, path, what):
         """Every entry of a list of the Logic App's, or Stop."""
-        found, answered = [], self.azure("GET", path, LOGIC_API, what=what)
-        for _ in range(20):
+        return self.whole(self.azure("GET", path, LOGIC_API, what=what), what)
+
+    def whole(self, answered, what):
+        """Every entry of a list that Azure hands out in parts, or Stop."""
+        found = []
+        for _ in range(100):
             found += answered.get("value") or []
             url = answered.get("nextLink")
             if not url:
@@ -75,26 +106,40 @@ class Receiver:
             # Not what Azure refused: the public log would say which part of the automatic stop is not there.
             raise after_stop.Cannot(after_stop.UNSURE) from problem
 
+    def app(self):
+        return self.azure("GET", deploy.APP, RUNNING_APPS, what="read the programs", missing=True)
+
     def proven(self, now):
-        app = self.azure("GET", deploy.APP, RUNNING_APPS, what="read the programs", missing=True)
+        app = self.app()
         # Stopped is the portal's button, so anything but Running, also nothing said, is not switched on. Exactly off is what the
         # automatic stop leaves.
         if app is None or (app.get("properties") or {}).get("runningStatus") != "Running" or self.azure.standing().get("ca-live") != deploy.OFF["ca-live"]:
             return None
-        ids = self.azure("GET", STOPPER, "2023-01-31", what="read the stop's identity").get("properties") or {}
-        by = str((app.get("systemData") or {}).get("lastModifiedBy")).lower()
-        if by not in {str(ids.get(name)).lower() for name in ("principalId", "clientId") if ids.get(name)}:
+        found = self.azure("GET", STOPPER, "2023-01-31", what="read the stop's identity").get("properties") or {}
+        stopper = {str(found[name]).lower() for name in ("principalId", "clientId") if found.get(name)}
+        _, by, changed = looks(app)
+        if str(by).lower() not in stopper or not changed:
             return None
-        empty = [deploy.when(one["createdTime"]).timestamp() for one in self.azure.versions()[1]
-                 if not ((one.get("template") or {}).get("scale") or {}).get("minReplicas")]
-        if not empty:
+        # Oldest first. A stop of an app that was on: one by hand before it would have left no replica already.
+        versions = self.azure.versions()[1]
+        if len(versions) < 2 or kept(versions[-1]) or not kept(versions[-2]):
             return None
-        ran = self.ran_when(max(empty))
-        return None if ran is None else self.over(ran)
+        ran = self.ran_when(deploy.when(versions[-1]["createdTime"]).timestamp())
+        if ran is None:
+            return None
+        start, end = ran
+        # Changed last by that run, so not by hand between it and another one.
+        if not start - SLACK <= deploy.when(changed).timestamp() <= end + SLACK or now < end + SETTLES:
+            return None
+        began = self.over(start)
+        if began is None or not self.nobody_else(stopper, ran, began - BEFORE, now):
+            return None
+        self.seen = looks(app)
+        return began
 
     def ran_when(self, made):
-        """When the run of the Logic App began that switched the app off and made the version of this moment, or None. The news that
-        an alert is over starts a run too, which does nothing."""
+        """(began, ended) of the run of the Logic App that switched the app off and made the version of this moment, or None. The
+        news that an alert is over starts a run too, which does nothing."""
         for run in self.listed(f"{LOGIC}/runs", "list the stop's runs"):
             properties = run.get("properties") or {}
             if properties.get("status") != "Succeeded" or not properties.get("endTime"):
@@ -104,8 +149,49 @@ class Receiver:
                 continue
             actions = self.listed(f"{LOGIC}/runs/{run['name']}/actions", "read what the stop's run did")
             if any(one.get("name") == "off" and (one.get("properties") or {}).get("status") == "Succeeded" for one in actions):
-                return start
+                return start, end
         return None
+
+    def activity(self, since, until):
+        """What the Activity Log says was done in the live feed's resource group."""
+        stamp = "%Y-%m-%dT%H:%M:%SZ"
+        first, last = (time.strftime(stamp, time.gmtime(one)) for one in (since, until))
+        asked = urllib.parse.urlencode({"api-version": "2015-04-01", "$filter": f"eventTimestamp ge '{first}' and eventTimestamp le "
+                                        f"'{last}' and resourceGroupName eq '{deploy.GROUP.split('/')[-1]}'"}, quote_via=urllib.parse.quote)
+        what = "read the Activity Log"
+        url = f"https://management.azure.com/subscriptions/{self.azure.env['AZURE_SUBSCRIPTION_ID']}/{LOG}?{asked}"
+        return self.whole(self.azure("GET", None, None, what=what, url=url), what)
+
+    def nobody_else(self, stopper, ran, since, now):
+        """Whether nobody has touched the app since then but the stop and runs that GitHub knows. The stop's own change has to be in
+        the log: one that does not show it does not show all, and then this cannot tell."""
+        app = f"/subscriptions/{self.azure.env['AZURE_SUBSCRIPTION_ID']}/{deploy.APP}".lower()
+        deployer, stopped, ours = str(self.azure.env["AZURE_CLIENT_ID"]).lower(), False, []
+        for entry in self.activity(since, now):
+            resource = str(entry.get("resourceId")).lower()
+            operation = str((entry.get("operationName") or {}).get("value")).lower()
+            if (resource != app and not resource.startswith(f"{app}/")) or operation in ONLY_READS \
+                    or (entry.get("category") or {}).get("value") in ABOUT_IT:
+                continue
+            # The application that asked, where Azure says it. The caller only where it says nothing else.
+            who = str((entry.get("claims") or {}).get("appid") or entry.get("caller")).lower()
+            at = deploy.when(entry.get("eventTimestamp")).timestamp()
+            if who in stopper:
+                stopped = stopped or operation == WRITE and ran[0] - SLACK <= at <= ran[1] + SLACK
+            elif who == deployer:
+                ours.append(at)
+            else:
+                return False
+        if not stopped:
+            raise after_stop.Cannot(after_stop.UNSURE)
+        return not ours or self.within_runs(ours, since, now)
+
+    def within_runs(self, moments, since, now):
+        """Whether each moment lies within a run of the deploy or the restart workflow, as GitHub lists them."""
+        runs = [run for workflow in (self.DEPLOYS, self.RESTARTS)
+                for run in after_stop.listed(self.fetch, f"{after_stop.runs_of(workflow)}{after_stop.created(since, now)}")]
+        spans = [(after_stop.when(run.get("run_started_at") or run["created_at"]), after_stop.when(run["updated_at"])) for run in runs]
+        return all(any(start - SLACK <= at <= end + SLACK for start, end in spans) for at in moments)
 
     def over(self, ran):
         """From when the requests were above a limit, in a window that ended shortly before the run, or None."""
@@ -130,9 +216,17 @@ class Receiver:
 
     def switch(self, on):
         if not on:
-            deploy.switch(self.azure, deploy.OFF, self.sleep)
+            # Not where nothing was switched: off again would write over what somebody just did.
+            if not self.untouched:
+                deploy.switch(self.azure, deploy.OFF, self.sleep)
             return
+        self.untouched = True
         known = {version["name"] for version in self.azure.versions()[1]}
+        # Once more right before the change. Azure documents no way to make the change itself depend on this.
+        app = self.app()
+        if app is None or looks(app) != self.seen or self.azure.standing().get("ca-live") != deploy.OFF["ca-live"]:
+            raise deploy.Stop("It changed while this run looked, so it was not switched.")
+        self.untouched = False
         deploy.switch(self.azure, deploy.ON, self.sleep)
         deploy.fit_firewall(self.azure, self.sleep)
         # Every stop makes a version without a replica (deploy.py, stays_stopped), so one that came meanwhile shows.
