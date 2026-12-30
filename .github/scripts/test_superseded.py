@@ -271,7 +271,7 @@ class Cancel(unittest.TestCase):
     def test_never_a_run_that_is_over(self):
         stand = Stand([run(45), run(48, jobs=STUCK)])
         said = self.left_alone(stand)
-        self.assertIn("No older run had a deploy still to begin.", said)
+        self.assertIn("No older run was cancelled.", said)
         # Nor asked about: most of the runs that GitHub lists are over.
         self.assertFalse([path for method, path in stand.calls if method == "GET" and "/actions/runs/80" in path])
 
@@ -317,6 +317,16 @@ class Cancel(unittest.TestCase):
         stand = Stand([run(49, status="waiting", jobs=("completed", "waiting"))])
         go("cancel", stand)
         self.assertEqual([call for call in stand.calls if call[0] == "POST"], [("POST", "/actions/runs/8049/cancel")])
+
+    def test_a_run_that_github_takes_long_to_end_is_asked_once(self):
+        class Slow(Stand):
+            def answer(self, method, path):
+                status = self.runs[8049]["status"]
+                said = super().answer(method, path)
+                self.runs[8049]["status"] = status  # A minute later it is still not over.
+                return said
+
+        self.assertIn("1 older run(s) cancelled.", self.ended(Slow([run(49, status="waiting", jobs=("completed", "waiting"))])))
 
     def test_an_error_of_the_api_cancels_nothing(self):
         for where in (r"^/actions/runs/9000$", r"/workflows/", r"^/actions/runs/8049$", r"/jobs", r"/cancel"):

@@ -22,7 +22,8 @@ Why that is safe: cancel only ever picks a run older than its own, and once its 
 itself at check, before it signs in anywhere. So if a person approves an older run at the very second it is cancelled, the
 cancel lands in a job that was going to stop anyway. The same holds for a deploy that was approved a moment ago and has no
 runner yet, which looks like one that is stuck. A deploy that already applies has a job that works, so it is left alone, and the
-concurrency group makes the newer run wait for it. Runs that a person or the clock starts are never stopped or cancelled.
+concurrency group makes the newer run wait for it. Runs that a person or the clock starts are never cancelled; a deploy that a
+person started still stops at check.
 
 It uses GitHub's API with the job's GITHUB_TOKEN only. The log is public, so it prints run numbers and its own words, never what
 GitHub answered.
@@ -144,10 +145,10 @@ def look(github, run_id, output):
 
 def cancel(github, run_id, sleep=time.sleep):
     workflow, number, _ = this_run(github, run_id)
-    cancelled = cancel_older(github, workflow, number)
+    cancelled = cancel_older(github, workflow, number, set())
     sleep(AGAIN)
-    cancelled += cancel_older(github, workflow, number)
-    print(f"{cancelled} older run(s) cancelled." if cancelled else "No older run had a deploy still to begin.")
+    cancelled |= cancel_older(github, workflow, number, cancelled)
+    print(f"{len(cancelled)} older run(s) cancelled." if cancelled else "No older run was cancelled.")
 
 
 def deploys(name):
@@ -161,10 +162,13 @@ def works(job):
     return status not in IDLE or (status != "completed" and bool(job.get("steps") or job.get("runner_id")))
 
 
-def cancel_older(github, workflow, number):
+def cancel_older(github, workflow, number, before):
+    """The runs it cancelled. Those of the look before are not asked again: GitHub may need a while to end them."""
     older = sorted((int(run["run_number"]), int(run["id"])) for run in pushed_to_main(github, workflow) if int(run["run_number"]) < number and run.get("status") != "completed")
-    cancelled = 0
+    cancelled = set()
     for older_number, older_id in older:
+        if older_id in before:
+            continue
         # Each read just before the cancel, and the jobs last.
         again = github.get(f"/actions/runs/{older_id}")
         if again.get("status") == "completed" or int(again.get("run_number", -1)) != older_number or int(again.get("workflow_id", -1)) != workflow:
@@ -182,8 +186,8 @@ def cancel_older(github, workflow, number):
             print(f"Run {older_number} has no deploy still to begin. Left alone.")
             continue
         github.cancel(older_id)
-        cancelled += 1
-        print(f"Run {older_number} cancelled: its deploy had not begun, and run {number} is newer.")
+        cancelled.add(older_id)
+        print(f"Run {older_number} cancelled: a deploy of it had not begun, and run {number} is newer.")
     return cancelled
 
 

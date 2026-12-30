@@ -304,14 +304,14 @@ export const CLAIMS = typeset<Claim[]>([
     id: "newer", doors: ["cloud", "agents"], project: "cloud-labs", holds: "here",
     name: { en: "an approval never deploys something older", es: "una aprobación nunca despliega algo anterior", fr: "une approbation ne déploie jamais plus ancien" },
     claim: {
-      en: "A new push to main cancels the older runs that still wait for an approval, and only those, so an approval never deploys something older.",
-      es: "Un push nuevo a main cancela las ejecuciones anteriores que aún esperan una aprobación, y solo esas, así que una aprobación nunca despliega algo anterior.",
-      fr: "Un nouveau push sur main annule les exécutions plus anciennes qui attendent encore une approbation, et seulement celles-là : une approbation ne déploie donc jamais quelque chose de plus ancien.",
+      en: "A new push to main cancels the older runs that have a deploy still to begin and none under way, so an approval never deploys something older.",
+      es: "Un push nuevo a main cancela las ejecuciones anteriores a las que les falta empezar un despliegue y no tienen ninguno en marcha, así que una aprobación nunca despliega algo anterior.",
+      fr: "Un nouveau push sur main annule les exécutions plus anciennes qui ont encore un déploiement à commencer et aucun en cours : une approbation ne déploie donc jamais quelque chose de plus ancien.",
     },
     limit: {
-      en: "Seen in public twice on 3 December, in the deploy of this site and in that of one of the live feed's receivers. The other receiver's deploy has the same step, and has not had to cancel yet.",
-      es: "Visto en público dos veces el 3 de diciembre, en el despliegue de este sitio y en el de uno de los receptores del feed en directo. El despliegue del otro receptor tiene el mismo paso, y aún no ha tenido que cancelar.",
-      fr: "Vu en public deux fois le 3 décembre, dans le déploiement de ce site et dans celui de l'un des récepteurs du flux en direct. Le déploiement de l'autre récepteur a la même étape, et n'a pas encore eu à annuler.",
+      en: "Seen in public twice on 3 December, in the deploy of this site and in that of one of the live feed's receivers. The other receiver's deploy has the same step, and has not had to cancel yet. On 30 December the step missed an older run that had been stuck for 84 minutes, because GitHub did not list it as waiting, and that run was cancelled by hand. The step looks for such runs too since then.",
+      es: "Visto en público dos veces el 3 de diciembre, en el despliegue de este sitio y en el de uno de los receptores del feed en directo. El despliegue del otro receptor tiene el mismo paso, y aún no ha tenido que cancelar. El 30 de diciembre se le escapó una ejecución anterior atascada durante 84 minutos, porque GitHub no la mostraba como en espera, y se canceló a mano. Desde entonces el paso busca también esas ejecuciones.",
+      fr: "Vu en public deux fois le 3 décembre, dans le déploiement de ce site et dans celui de l'un des récepteurs du flux en direct. Le déploiement de l'autre récepteur a la même étape, et n'a pas encore eu à annuler. Le 30 décembre, une exécution plus ancienne, bloquée pendant 84 minutes, lui a échappé, car GitHub ne la montrait pas comme en attente, et elle a été annulée à la main. Depuis, l'étape cherche aussi ces exécutions-là.",
     },
     evidence: [
       tests(".github/scripts/test_superseded.py"),
