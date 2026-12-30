@@ -88,7 +88,7 @@ test("plays by itself: it falls, is healed, and the judge has the last word", as
   expect(seen).toEqual(expect.arrayContaining(order));
   expect(flew).toBeGreaterThan(0);
   const { verdict } = raw("off");
-  await expect(page.locator("#arena-verdict")).toHaveText(EN.verdict(verdict));
+  await expect(page.locator("#arena-verdict")).toHaveText(EN.verdict(verdict, true));
   await expect(page.locator("#arena-clock")).toHaveText(EN.clock.seconds(verdict.down));
   await expect(page.locator("#arena-store")).toHaveText(EN.stored(51, 51));
   await expect(page.getByRole("button", { name: EN.controls.again })).toBeVisible();
@@ -118,6 +118,12 @@ test("says who won, also when it was the attack or nobody", async ({ page }) => 
     await expect(page.locator("#arena-log tr"), name).not.toHaveCount(0);
   }
   await expect(page.locator("#arena-log")).toContainText(EN.events.forged(20, 0));
+  // The list says why, too.
+  for (const [name, why] of [["lost-off", "too_late"], ["lost-record", "changed"], ["crowded", "crowded"], ["part-died", "part_died"]] as const) await expect(line(page, name), name).toContainText(EN.why[why]);
+  // Six refused seconds are written down of the round whose part died, though nobody judged it.
+  await choose(page, "part-died");
+  await last(page);
+  await expect(page.locator("#arena-clock")).toHaveText(EN.clock.seconds(6));
   await choose(page, "lost-record");
   await last(page);
   await expect(page.locator("#arena-cells .changed")).toHaveCount(1);
@@ -188,7 +194,22 @@ test("serves each round as it was written", async ({ request }) => {
 
 const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted().reverse()
   .map((name) => ({ name, file: JSON.parse(readFileSync(new URL(`../evidence/arena/${name}`, import.meta.url), "utf8")) }));
-const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack)!;
+const began = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind !== "unready");
+/** Whether there is anything to play: of a round that only wrote down its beginning, the stage shows the end at once. */
+const playable = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind !== "unready" && kind !== "begin");
+/** The one that the stage offers: a round that never began cannot be played. */
+const newestOf = (attack: string) => REAL.find(({ file }) => file.verdict.attack === attack && began(file))!;
+/** Whether any second of it was written down: without one nothing was measured. */
+const looked = (file: { steps: { kind: string }[] }) => file.steps.some(({ kind }) => kind === "second");
+/** Whether "no second refused" was measured: a judged round, or one of which every look is in its place. */
+const measuredZero = ({ verdict: { result, why }, steps }: { verdict: { result: string; why: string[] }; steps: { kind: string; second?: number }[] }) => {
+  const seconds = steps.filter(({ kind }) => kind === "second").map(({ second }) => second!);
+  // The judge takes looks up to six seconds apart, from the first second of the round to its last but six (arena/parts/judge.py).
+  const whole = seconds[0] === 0 && seconds.at(-1)! >= 104 && seconds.every((second, i) => i === 0 || second - seconds[i - 1]! <= 6);
+  return result !== "unjudged" || why.every((one) => one === "attack_failed" || one === "healer_died" || (one === "too_slow" && whole));
+};
+/** The line of one round in the list of all of them. */
+const line = (page: Page, name: string) => page.locator("#arena-each li").filter({ has: page.locator(`a[href="/arena/${name}.json"]`) });
 
 test("is part of the site that is published only with real rounds, and counts all of them", async ({ page, request }) => {
   const answer = await page.goto("http://localhost:4330/arena/");
@@ -206,9 +227,28 @@ test("is part of the site that is published only with real rounds, and counts al
   await expect(page.locator("main")).toContainText(new RegExp(`The platform survived ${ended("survived")} times?\\. The attack won ${ended("won")} times?\\. Could not be judged: ${ended("unjudged")}\\.`));
   // The table and the list hold every round, also one that the attack won.
   const count = (attack: string, result?: string) => REAL.filter(({ file }) => file.verdict.attack === attack && (!result || file.verdict.result === result));
-  expect(await page.locator("#arena-tally tbody tr").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent)))).toEqual(
-    shown.map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length), EN.clock.seconds(Math.max(...count(attack).map(({ file }) => file.verdict.down)))]));
-  expect(await page.locator("#arena-each a").evaluateAll((all) => all.map((one) => one.getAttribute("href")))).toEqual(REAL.map(({ name }) => `/arena/${name}`));
+  const cells = await page.locator("#arena-tally tbody tr").evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => cell.textContent!)));
+  const played = ATTACKS.filter((attack) => count(attack).length > 0);
+  expect(cells.map((row) => row.slice(0, 2))).toEqual(played.map((attack) => [EN.attacks[attack].name, EN.tally.of(count(attack, "survived").length, count(attack).length)]));
+  for (const [i, attack] of played.entries()) {
+    // Where the judge counted every round, the cell is the most that the judge says. Where not, it is no less, or says that nothing was measured.
+    const judged = count(attack).filter(({ file }) => file.verdict.sent > 0 && looked(file));
+    const most = Math.max(0, ...judged.map(({ file }) => file.verdict.down));
+    const known = judged.filter(({ file }) => file.verdict.down > 0 || measuredZero(file)).length;
+    const note = known < judged.length ? ` (${EN.group.unmeasured(judged.length - known)})` : "";
+    if (judged.length === count(attack).length) expect(cells[i]![2]).toBe(known === 0 ? EN.tally.unmeasured : `${EN.clock.seconds(most)}${note}`);
+    else if (cells[i]![2] !== EN.tally.unmeasured) expect(parseInt(cells[i]![2]!, 10)).toBeGreaterThanOrEqual(most);
+  }
+  for (const { name, file } of REAL.filter(({ file }) => file.verdict.result !== "survived")) {
+    for (const why of file.verdict.why) await expect(line(page, name.replace(".json", ""))).toContainText(why === "part_died" && !began(file) ? EN.diedEarly : EN.why[why as "lost"]);
+  }
+  // One group for each attack that was played, in the order of the attacks, the newest first within it, and none left out.
+  expect(await page.locator("#arena-each details").evaluateAll((all) => all.map((one) => [...one.querySelectorAll("a")].map((link) => link.getAttribute("href"))))).toEqual(played.map((attack) => count(attack).map(({ name }) => `/arena/${name}`)));
+  for (const [i, attack] of played.entries()) {
+    const summary = page.locator("#arena-each summary").nth(i);
+    await expect(summary).toContainText(EN.attacks[attack].name);
+    await expect(summary).toContainText(EN.group.counts(count(attack).length, count(attack, "survived").length, count(attack, "won").length, count(attack, "unjudged").length));
+  }
   for (const { name, file } of [REAL[0]!, REAL.at(-1)!]) expect(await (await request.get(`http://localhost:4330/arena/${name}`)).json()).toEqual(file);
 });
 
@@ -220,9 +260,15 @@ test("plays each real attack to its end, as the judge counted it", async ({ page
     const { name, file } = newestOf(attack);
     await choose(page, name.replace(".json", ""));
     // Until it has been played, the stage does not tell how it ends.
-    await expect(page.locator("#arena-verdict"), attack).toBeHidden();
+    if (playable(file)) await expect(page.locator("#arena-verdict"), attack).toBeHidden();
     await last(page);
     await expect(page.locator("#arena-now"), attack).toHaveText(EN.results[file.verdict.result as "survived"]);
+    if (!looked(file) || (file.verdict.sent > 0 && file.verdict.down === 0 && !measuredZero(file))) {
+      await expect(page.locator("#arena-clock"), attack).toHaveText(EN.tally.unmeasured);
+      continue;
+    }
+    // A round whose part died was never counted, and its zeros are not shown.
+    if (file.verdict.sent === 0) continue;
     await expect(page.locator("#arena-clock"), attack).toHaveText(EN.clock.seconds(file.verdict.down));
     await expect(page.locator("#arena-store"), attack).toHaveText(EN.stored(file.verdict.stored, file.verdict.sent));
   }
@@ -231,7 +277,7 @@ test("plays each real attack to its end, as the judge counted it", async ({ page
 test("shows the stage when an attack is chosen on a phone, and nobody has to wait for the judge", async ({ page }) => {
   // The real page: the trial offers nine rounds, and their names alone fill a phone.
   const broken = newestOf("broken");
-  test.skip(!broken);
+  test.skip(!broken || !playable(broken.file));
   await page.setViewportSize({ width: 375, height: 800 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("http://localhost:4330/arena/");
@@ -247,3 +293,33 @@ test("shows the stage when an attack is chosen on a phone, and nobody has to wai
   await expect(skip).toBeDisabled();
   await expect(page.getByRole("button", { name: EN.controls.again })).toBeFocused();
 });
+
+for (const script of [true, false]) {
+  test(`keeps the rounds closed in one group for each attack, which the keyboard opens${script ? "" : " also without scripts"}`, async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: script, reducedMotion: "reduce", viewport: { width: 375, height: 812 } });
+    const page = await context.newPage();
+    await page.goto("http://localhost:4331/arena/");
+    await expect(line(page, "off")).toBeHidden();
+    const crowded = page.locator("#arena-each details", { has: page.locator('a[href="/arena/crowded.json"]') });
+    const summary = crowded.locator("summary");
+    // Closed, it already says how many nobody judged, and counts none of them as survived.
+    const files = readdirSync(new URL("../pages/fixtures/arena/", import.meta.url)).filter((name) => !name.startsWith("door-")).map((name) => raw(name.replace(".json", "")));
+    const rounds = files.filter((file) => file.attack === raw("crowded").attack).map((file) => file.verdict);
+    const count = (result: string) => rounds.filter((verdict) => verdict.result === result).length;
+    expect(count("unjudged")).toBeGreaterThan(0);
+    await expect(summary).toContainText(EN.group.counts(rounds.length, count("survived"), count("won"), count("unjudged")));
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(line(page, "crowded")).toBeVisible();
+    await expect(line(page, "crowded").getByRole("link")).toHaveAttribute("href", "/arena/crowded.json");
+    // All of them open, at the narrowest phones.
+    for (const other of await page.locator("#arena-each details").all()) if ((await other.getAttribute("open")) === null) await other.locator("summary").press("Enter");
+    await expect(page.locator("#arena-each details:not([open])")).toHaveCount(0);
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), String(width)).toBeLessThanOrEqual(0);
+    }
+    if (script) expect((await new AxeBuilder({ page }).include("#rounds, #arena-each").analyze()).violations).toEqual([]);
+    await context.close();
+  });
+}

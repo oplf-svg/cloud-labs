@@ -60,6 +60,20 @@ function verdictOf(value: unknown): Verdict | null {
   return { result, why: list(told["why"], 10).map((why) => known(REASONS, why)), down, sent, stored };
 }
 
+/** The second in which the attack is made (arena/parts/common.py). */
+const ATTACK = 20;
+/** When a round began whose first step is not written down, told by a later one that only a round that began can have. */
+function begunBy(steps: { step: Fields; at: number }[]): number | undefined {
+  const after = { second: (step: Fields) => whole(step["second"], END), attack: () => ATTACK, struck: () => ATTACK, end: () => END };
+  for (const [kind, seconds] of Object.entries(after)) {
+    for (const { step, at } of steps) {
+      const second = step["kind"] === kind ? seconds(step) : null;
+      if (second !== null) return at - second * 1000;
+    }
+  }
+  return undefined;
+}
+
 /** The round in a file or an answer. Null if there is none in it, or none that began: so a round for which the arena was not ready is
     never a recording, and a live page has to say that in its own way. A step that is not in its form is left out, and so shows as a gap. */
 export function roundOf(answer: unknown): Round | null {
@@ -68,7 +82,7 @@ export function roundOf(answer: unknown): Round | null {
     const at = whole(step["at"], MOST_AT);
     return at === null ? [] : [{ step, at }];
   });
-  const begin = steps.find(({ step }) => step["kind"] === "begin")?.at;
+  const begin = steps.find(({ step }) => step["kind"] === "begin")?.at ?? begunBy(steps);
   if (begin === undefined) return null;
   const since = (at: number) => at - begin;
   const inside = (at: number) => at >= 0 && at <= LONGEST;
@@ -99,5 +113,22 @@ export function roundOf(answer: unknown): Round | null {
     healer,
     ended: ended ? since(ended.at) : null,
     verdict: verdictOf(told["verdict"]),
+  };
+}
+
+/** A round that has a verdict and never began: the arena was not ready, or a part died first. It is counted and listed like every
+    other one, and nothing of it can be played. */
+export function unplayed(answer: unknown): Round | null {
+  const told = fields(answer);
+  const verdict = verdictOf(told["verdict"]);
+  // Any step but the one that says why it was not begun is a sign that it was.
+  if (!verdict || !Array.isArray(told["steps"]) || told["steps"].some((step) => fields(step)["kind"] !== "unready")) return null;
+  const judged = fields(told["verdict"]);
+  const image = told["image"] ?? judged["image"];
+  return {
+    attack: known(ATTACKS, told["attack"] ?? judged["attack"]),
+    image: typeof image === "string" && /^[0-9a-f]{40}$/.test(image) ? image : null,
+    seconds: [], attacked: null, struck: null, healer: [], ended: null,
+    verdict,
   };
 }
