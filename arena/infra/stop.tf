@@ -149,7 +149,8 @@ resource "aws_cloudwatch_event_target" "stop_failed" {
 # An arena that stays stuck must not be silent either: nobody can start a round, and nothing else says so. The reset ends in an error
 # when its try went wrong, and tries again after five minutes. One error is not mailed, because the next try may put it right. Two in
 # half an hour are, and so is a reset that dies twice. A shorter window would lose sight of an error between two slow tries, and mail
-# again each time. It cannot see a reset or a round that is never started, nor a deploy that died and holds the arena for an hour.
+# again each time. It cannot see a reset or a round that is never started, a deploy that died and holds the arena for an hour, or a
+# door that is broken.
 resource "aws_cloudwatch_metric_alarm" "stuck" {
   for_each = local.one
 
