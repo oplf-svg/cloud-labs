@@ -75,7 +75,7 @@ resource "aws_dynamodb_table" "live" {
 
 resource "aws_cloudwatch_log_group" "live" {
   name              = "/aws/lambda/live-receiver"
-  retention_in_days = 7
+  retention_in_days = 30
 }
 
 # The receiver's roles and their rights are the bootstrap's (bootstrap/aws/live.tf), where the owner reads them in the plan. This

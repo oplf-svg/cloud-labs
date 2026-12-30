@@ -16,7 +16,7 @@ the tests say so.
 | alias `live` | The pointer: which published version of the function answers. Each deploy that changes the function publishes a version and moves the pointer to it. AWS keeps every version, its settings too, so no secret may stand in them | on one version, for every call |
 | its function URL | The address of the pointer on the internet, HTTPS only, no sign-in of AWS's: GitHub's signature is the wall. No CORS of the URL's own: the function answers only the AWS site's origin | |
 | `live` | DynamoDB table: key `pk`, index `newest` (`shown_pk`, `shown_sk`), projection ALL. Nothing expires: a forgotten delivery could be sent again as new. Deletion protection on | 10 read and 10 write units, the index 5 and 5 |
-| `/aws/lambda/live-receiver` | The function's logs, JSON, kept 7 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
+| `/aws/lambda/live-receiver` | The function's logs, JSON, kept 30 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
 | role `live-receiver` | The function's role, made by the bootstrap, under the workload boundary: write and check items of its table, query its index, read its one parameter (and decrypt it through SSM only), write its logs. Nothing else, no reads of single items, no scans | |
 | `live-requests-five-minutes`, `live-requests-day`, `live-stop` | The automatic stop. Its roles `live-stop` and `live-start-stop` are the bootstrap's too | |
 | `live-errors` | A mail when the address answers 5xx more than twice in 15 minutes (`Url5xxCount`): a 503 of the function itself when it cannot reach its table or its secret, and its crashes and timeouts. Not a 429 | |

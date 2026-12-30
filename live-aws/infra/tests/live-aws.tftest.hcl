@@ -67,8 +67,8 @@ run "the_table_is_free_and_kept" {
   }
 
   assert {
-    condition     = aws_cloudwatch_log_group.live.name == "/aws/lambda/live-receiver" && aws_cloudwatch_log_group.live.retention_in_days == 7
-    error_message = "The function's logs, kept 7 days."
+    condition     = aws_cloudwatch_log_group.live.name == "/aws/lambda/live-receiver" && aws_cloudwatch_log_group.live.retention_in_days == 30
+    error_message = "The function's logs, kept 30 days."
   }
 }
 
