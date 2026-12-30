@@ -35,6 +35,8 @@ ENV = {
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "request",
 }
 DIGEST = "sha256:" + "1" * 64
+LIMITS = {"stop_after_requests_in_5_minutes": 100, "stop_after_requests_in_a_day": 1000}
+ON = {"on": True, "image": {"digest": DIGEST, "commit": "2" * 40}} | LIMITS
 COMMIT = "2" * 40
 
 
@@ -74,6 +76,11 @@ class World:
         self.addresses, self.servers = list(addresses), list(servers)
         self.jobs = jobs if jobs is not None else {"job-live-migrate": list(addresses), "job-live-roles": list(addresses)}
         self.rules, self.busy = dict(rules or {}), busy
+        # What Azure counted, by the length of the window in seconds, and what it says of each alert. Quiet, unless a test says so.
+        self.counted = {300: 0, 86400: 0}
+        self.alerts = {"alert-live-requests-five-minutes": ["Healthy"], "alert-live-requests-day": ["Healthy"]}
+        self.metric = {"name": {"value": "Requests"}, "errorCode": "Success"}
+        self.unreadable = set()  # "metrics", or an alert's name
         self.versions = [{"name": "ca-live--0000001", "properties": {"active": True, "createdTime": "2026-12-28T00:30:00+00:00"}}]
 
     def send(self, method, url, headers=None, body=None):
@@ -99,6 +106,24 @@ class World:
                 return 202, {}, b""
         if re.search(r"/flexibleServers\?", url):
             return 200, {}, json.dumps({"value": [{"name": name} for name in self.servers]}).encode()
+        if "/providers/Microsoft.Insights/metrics?" in url:
+            if "metrics" in self.unreadable:
+                return 403, {}, b'{"error": {"code": "AuthorizationFailed"}}'
+            first, last = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["timespan"][0].split("/")
+            seconds = round((deploy.when(last) - deploy.when(first)).total_seconds())
+            total = self.counted[seconds]
+            # A minute without requests has no total, and an app that was off has no series at all.
+            points = [{"timeStamp": first, "total": total - total // 2}, {"timeStamp": first}, {"timeStamp": last, "total": total // 2}]
+            series = [{"metadatavalues": [], "data": points}] if total else []
+            return 200, {}, json.dumps({"value": [self.metric | {"timeseries": series}]}).encode()
+        found = re.search(r"/metricAlerts/([a-z-]+)/status\?", url)
+        if found:
+            name = found.group(1)
+            if name in self.unreadable:
+                return 403, {}, b'{"error": {"code": "AuthorizationFailed"}}'
+            if name not in self.alerts:
+                return 404, {}, b"{}"
+            return 200, {}, json.dumps({"value": [{"properties": {"status": status}} for status in self.alerts[name]]}).encode()
         found = re.search(r"/jobs/([a-z-]+)\?", url)
         if found:
             if found.group(1) not in self.jobs:
@@ -416,7 +441,7 @@ class Plans(unittest.TestCase):
 class Switch(unittest.TestCase):
     def go(self, step, world, rules=fine_rules):
         out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), mock.patch.object(deploy, "read_settings", lambda: ON):
             code = deploy.main([step], env=ENV, send=world.send, fetch=rules, sleep=lambda _: None)
         return code, out.getvalue()
 
@@ -474,6 +499,132 @@ class Switch(unittest.TestCase):
             code = deploy.main(["stop"], env=ENV | {"GITHUB_REPOSITORY": "someone/cloud-labs"}, send=world.send, fetch=fine_rules, sleep=lambda _: None)
         self.assertEqual(code, 1)
         self.assertEqual(world.sent, [])
+
+
+# The one sentence of a refusal, and the one line of a look. Job logs are public: neither says what is not quiet.
+NOT_QUIET = "Stopped. It is not quiet yet, or that could not be told, so nothing is switched on: look in Azure Monitor, and start later."
+ALL_QUIET = "The start check: both request counts and both alerts read, all quiet."
+
+# What makes a start come too early.
+TOO_EARLY = {
+    "five minutes over": lambda world: world.counted.update({300: 101}),
+    "day over": lambda world: world.counted.update({86400: 1001}),
+    "five minutes alert fired": lambda world: world.alerts.update({"alert-live-requests-five-minutes": ["Unhealthy"]}),
+    "day alert fired": lambda world: world.alerts.update({"alert-live-requests-day": ["Healthy", "Unhealthy"]}),
+    "no status": lambda world: world.alerts.update({"alert-live-requests-day": []}),
+    "no alert": lambda world: world.alerts.pop("alert-live-requests-day"),
+    "metrics unreadable": lambda world: world.unreadable.add("metrics"),
+    "alert unreadable": lambda world: world.unreadable.add("alert-live-requests-five-minutes"),
+    "no metric": lambda world: world.metric.update({"errorCode": "Throttled"}),
+}
+
+
+class Quiet(unittest.TestCase):
+    """A start is refused while the stop's windows are over, or one of its alerts still stands: it would not call the stop again."""
+
+    OFF = {"external": False, "min": 0}
+
+    def start(self, busy=None, app=None):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live": dict(app or self.OFF)}, rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
+        if busy:
+            busy(world)
+        out = io.StringIO()
+        limits = {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}} | LIMITS
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), mock.patch.object(deploy, "read_settings", lambda: limits):
+            code = deploy.main(["start"], env=ENV, send=world.send, fetch=fine_rules, sleep=lambda _: None, now=lambda: 1_800_000_000)
+        return code, world, out.getvalue()
+
+    def test_too_early_and_nothing_is_changed(self):
+        for name, busy in TOO_EARLY.items():
+            with self.subTest(name):
+                code, world, out = self.start(busy)
+                self.assertEqual((code, out), (1, NOT_QUIET + "\n"))
+                self.assertEqual(world.apps["ca-live"], self.OFF)
+                self.assertNotIn("PATCH", [method for method, _, _ in world.sent])
+
+    def test_at_the_limits_it_starts(self):
+        code, world, out = self.start(lambda world: world.counted.update({300: 100, 86400: 1000}))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(world.apps["ca-live"], {"external": True, "min": 1})
+
+    def test_half_off_is_off(self):
+        for app in ({"external": True, "min": 0}, {"external": False, "min": 1}, {"external": None, "min": 1}):
+            with self.subTest(app=app):
+                code, world, out = self.start(TOO_EARLY["day alert fired"], app=app)
+                self.assertEqual(code, 1, out)
+                self.assertNotIn("PATCH", [method for method, _, _ in world.sent])
+
+    def test_a_receiver_that_is_on_is_still_repaired(self):
+        code, world, out = self.start(TOO_EARLY["day alert fired"], app={"external": True, "min": 1})
+        self.assertEqual(code, 0, out)
+        self.assertEqual(world.rules, Firewall.ONE)
+
+    def test_live_json_off_is_not_started(self):
+        world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live": dict(self.OFF)})
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), mock.patch.object(deploy, "read_settings", lambda: ON | {"on": False}):
+            code = deploy.main(["start"], env=ENV, send=world.send, fetch=fine_rules, sleep=lambda _: None)
+        self.assertEqual((code, world.sent), (1, []), out.getvalue())
+        self.assertEqual(out.getvalue(), "Stopped. live.json says on false. A pull request that sets it to true, then deploy.\n")
+
+    def test_what_is_asked(self):
+        _, world, _ = self.start()
+        asked = [urllib.parse.urlsplit(url) for _, url, _ in world.sent if "Microsoft.Insights" in url]
+        metrics = [urllib.parse.parse_qs(one.query) for one in asked if one.path.endswith("/metrics")]
+        self.assertTrue(all(one.path.endswith("/containerApps/ca-live/providers/Microsoft.Insights/metrics") for one in asked if one.path.endswith("/metrics")))
+        self.assertEqual([one["timespan"] for one in metrics], [["2027-01-15T07:55:00Z/2027-01-15T08:00:00Z"], ["2027-01-14T08:00:00Z/2027-01-15T08:00:00Z"]])
+        for one in metrics:
+            self.assertEqual((one["metricnames"], one["aggregation"], one["interval"]), (["Requests"], ["Total"], ["PT1M"]))
+        # The same names as stop.tf gives the alerts.
+        stop = (deploy.LIVE / "infra/stop.tf").read_text()
+        self.assertIn('name      = "alert-live-requests-${each.key}"', stop)
+        self.assertEqual([one.path.split("/")[-2] for one in asked if one.path.endswith("/status")], [f"alert-live-requests-{key}" for key in ("five-minutes", "day")])
+        for key in ("five-minutes", "day"):
+            self.assertRegex(stop, rf"(?m)^    {key} += \{{")
+
+
+class Said(unittest.TestCase):
+    """Every look says whether a start would find it quiet, so that the reading is seen to work while the receiver is on. One
+    line, which tells nothing about the traffic or the alerts, and never turns a look red."""
+
+    def look(self, busy=None, event="push", settings=ON):
+        world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
+        world.counted = {300: 7, 86400: 70}
+        if busy:
+            busy(world)
+
+        def prepare(*arguments, **options):
+            return deploy.Azure("token", ENV, world.send), None, plan(), "f" * 64
+
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "read_settings", lambda: settings), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), \
+                mock.patch.object(deploy, "prepare", prepare), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "look_at_once", lambda *a: None), mock.patch.object(deploy, "look_at_lost", lambda *a: None), \
+                mock.patch.object(deploy, "firewall_state", lambda azure: "fits"), mock.patch.object(deploy.lost, "check", lambda *a, **k: None):
+            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event}, send=world.send, fetch=fine_rules, sleep=lambda _: None,
+                               now=lambda: 1_800_000_000)
+        lines = [line for line in out.getvalue().splitlines() if line.startswith("The start check")]
+        return code, lines, out.getvalue()
+
+    def test_both_looks_say_it(self):
+        for event in ("push", "schedule"):
+            with self.subTest(event):
+                code, lines, out = self.look(event=event)
+                self.assertEqual((code, lines), (0, [ALL_QUIET]), out)
+
+    def test_not_quiet_is_said_without_a_word_of_why_and_stays_green(self):
+        for name, busy in TOO_EARLY.items():
+            for event in ("push", "schedule"):
+                with self.subTest(name, event=event):
+                    code, lines, out = self.look(busy, event)
+                    code_of = {"metrics unreadable": " (HTTP 403)", "alert unreadable": " (HTTP 403)", "no alert": " (HTTP 404)"}.get(name, "")
+                    self.assertEqual((code, lines), (0, [f"The start check: not quiet, or not readable{code_of}."]), out)
+                    for told in ("alert-live", "requests in", "Healthy", "101", "1001"):
+                        self.assertNotIn(told, out)
+
+    def test_without_an_image_there_is_nothing_to_read(self):
+        code, lines, out = self.look(settings=ON | {"image": None, "on": False})
+        self.assertEqual((code, lines), (0, []), out)
 
 
 class Firewall(unittest.TestCase):
@@ -550,7 +701,7 @@ class Firewall(unittest.TestCase):
     def test_start_puts_it_right_again(self):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"], {"ca-live": {"external": False, "min": 0}}, rules={"app-20-0-0-1": ("20.0.0.1", "20.0.0.1")})
         out = io.StringIO()
-        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []):
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), mock.patch.object(deploy, "read_settings", lambda: ON):
             self.assertEqual(deploy.main(["start"], env=ENV, send=world.send, fetch=fine_rules, sleep=lambda _: None), 0, out.getvalue())
         self.assertEqual(world.rules, self.ONE)
 
@@ -576,7 +727,7 @@ class Morning(unittest.TestCase):
                 mock.patch.object(deploy.Azure, "address", lambda self: address), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
-                mock.patch.object(deploy, "read_settings", lambda: {"on": on, "image": {"digest": DIGEST, "commit": COMMIT}}), \
+                mock.patch.object(deploy, "read_settings", lambda: {"on": on, "image": {"digest": DIGEST, "commit": COMMIT}} | LIMITS), \
                 mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")), \
                 mock.patch.object(deploy, "look_at_lost", lambda *a: print("lost: the job looked.")):
             code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name} | env, send=send,
@@ -1065,8 +1216,11 @@ class NoUndoNoDeploy(unittest.TestCase):
 class AStopDuringADeploy(unittest.TestCase):
     """live.json says on. A stop, by hand or automatic, comes at one of four moments of a deploy; the world is Azure's."""
 
-    def deploy(self, when, event="push", fails=False, off_at_first=False, stop_fails=False):
+    def deploy(self, when, event="push", fails=False, off_at_first=False, stop_fails=False, busy=None):
         world = World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"])
+        if busy:
+            busy(world)
+        self.world = world
         for version in world.versions:
             version["properties"]["template"] = {"scale": {"minReplicas": 1}}
         app = world.apps["ca-live"]
@@ -1126,7 +1280,7 @@ class AStopDuringADeploy(unittest.TestCase):
                 mock.patch.object(deploy, "before_the_apply_is_read", seen), mock.patch.object(deploy, "switch", switch), \
                 mock.patch.object(deploy, "newest_answers", lambda azure, sleep: None), mock.patch.object(deploy, "ask_as_stranger", lambda *a: None), \
                 mock.patch.object(deploy.Azure, "address", lambda self: None), mock.patch.object(deploy, "say_way_back", lambda *a: False), \
-                mock.patch.object(deploy, "read_settings", lambda: {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}}):
+                mock.patch.object(deploy, "read_settings", lambda: {"on": True, "image": {"digest": DIGEST, "commit": COMMIT}} | LIMITS):
             env = ENV | {"FINGERPRINT": "f" * 64, "GITHUB_OUTPUT": output.name, "GITHUB_EVENT_NAME": event, "UNDO": "on"}
             code = deploy.main(["apply"], env=env, send=world.send, fetch=lambda path: {"workflow_runs": []} if "/live.yml/runs?" in path else [{"sha": "c" * 40}], sleep=lambda s: None)
         return code, terraform.apply.called, (app["external"], app["min"]), out.getvalue()
@@ -1165,6 +1319,24 @@ class AStopDuringADeploy(unittest.TestCase):
 
     def test_a_run_by_hand_still_switches_on_what_was_off(self):
         self.assertEqual(self.deploy(None, "workflow_dispatch", off_at_first=True)[:3], (0, True, (True, 1)))
+
+    def test_a_run_by_hand_does_not_switch_on_too_early(self):
+        for name, busy in TOO_EARLY.items():
+            with self.subTest(name):
+                code, applied, state, out = self.deploy(None, "workflow_dispatch", off_at_first=True, busy=busy)
+                self.assertEqual((code, applied, state), (1, False, (False, 0)), out)
+                self.assertIn(NOT_QUIET, out.splitlines())
+
+    def test_a_push_that_a_stop_overtook_says_that_live_differs_also_when_it_is_busy(self):
+        # The watcher knows the reason by these first words (.github/scripts/watch.py).
+        code, applied, state, out = self.deploy("before", "push", busy=TOO_EARLY["day alert fired"])
+        self.assertEqual((code, applied, state), (1, False, (False, 0)), out)
+        self.assertTrue(out.splitlines()[-1].startswith("Stopped. What is live is not what main says"), out)
+
+    def test_a_deploy_of_a_receiver_that_is_on_is_not_held_up(self):
+        busy = TOO_EARLY["day alert fired"]
+        self.assertEqual(self.deploy(None, "workflow_dispatch", busy=busy)[:3], (0, True, (True, 1)))
+        self.assertEqual(self.deploy(None, "push", busy=busy)[:3], (0, True, (True, 1)))
 
 
 if __name__ == "__main__":

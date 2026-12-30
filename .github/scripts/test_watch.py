@@ -90,7 +90,7 @@ SAID = {
     "Stopped. once was not counted, or does not hold: the job's newest run says Failed.": "once-broken",
     "Stopped. once does not hold, or could not be counted: the table lost what it held between two readings.": "once-broken",
     DIFFERS: "live-differs",
-    "Stopped. The database's firewall is not Azure's services only: run the workflow live, step start.": "firewall-open",
+    "Stopped. The database's firewall is not Azure's services only: run the workflow live, step start. If that refuses, live/README.md says what then.": "firewall-open",
     "Stopped. The arrival test did not pass: What GitHub sent arrived at another receiver, and not here.": "not-arrived",
     "Stopped. The arrival test could not start: GitHub said 403.": "not-arrived",
     "Stopped. What main says was undone: run 7 brought version 4, and went back to 3.": "undone",
