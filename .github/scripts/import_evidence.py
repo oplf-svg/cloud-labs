@@ -10,6 +10,7 @@ JSON, and writes them with GitHub's API, so that GitHub signs the commit as the 
 """
 
 import datetime
+import http.client
 import json
 import os
 import pathlib
@@ -20,6 +21,9 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "bootstrap" / "scripts"))
+import patient  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REPO = "oplf-svg/cloud-labs"
@@ -118,7 +122,7 @@ def github(method, path, body=None, token=None):
         with OPEN(request, timeout=30) as response:
             return response.status, json.loads(response.read().decode() or "null")
     except urllib.error.HTTPError as error:
-        return error.code, None
+        return patient.answer(error.headers, error.code, None)
 
 
 def monday(today):
@@ -126,7 +130,7 @@ def monday(today):
     return (today - datetime.timedelta(days=today.weekday())).isoformat()
 
 
-def propose(env=os.environ, ask=github, today=None):
+def propose(env=os.environ, ask=github, today=None, patience=None):
     """One commit with the files on top of the commit that this run started from, on import/<date>, and a pull request."""
     token, base = env.get("GH_TOKEN", ""), env.get("GITHUB_SHA", "")
     if not token:
@@ -139,8 +143,20 @@ def propose(env=os.environ, ask=github, today=None):
     branch = f"import/{date.isoformat()}"
     title = f"Evidence on file, week of {week}"
 
-    def call(method, path, body=None, wanted=(200,)):
-        status, answer = ask(method, f"/repos/{REPO}{path}", body, token)
+    patience = patience or patient.Patience()
+
+    def send(method, path, body=None, repeat=False):
+        """GitHub's status and answer. repeat: only for a question, and for a change that does no harm when made twice."""
+        def once():
+            return ask(method, f"/repos/{REPO}{path}", body, token)
+
+        try:
+            return patience(once, lambda answer: answer[0]) if repeat or method == "GET" else once()
+        except (OSError, http.client.HTTPException):
+            raise Stop(f"GitHub did not answer {method} {path.split('?')[0]}.") from None
+
+    def call(method, path, body=None, wanted=(200,), repeat=False):
+        status, answer = send(method, path, body, repeat)
         if status not in wanted:
             raise Stop(f"GitHub answered {status} to {method} {path.split('?')[0]}.")
         return answer
@@ -149,32 +165,72 @@ def propose(env=os.environ, ask=github, today=None):
     waiting = [pull["head"]["ref"] for pull in call("GET", "/pulls?state=open&per_page=100") or [] if pull.get("head", {}).get("ref", "").startswith("import/")]
     if waiting:
         raise Stop(f"The import on {waiting[0]} still waits to be merged or closed. Nothing was changed.")
-    status, _ = ask("GET", f"/repos/{REPO}/git/ref/heads/{urllib.parse.quote(branch)}", None, token)
+    status, _ = send("GET", f"/git/ref/heads/{urllib.parse.quote(branch)}")
     if status != 404:
         raise Stop(f"The branch {branch} is there already, or GitHub did not say ({status}). Nothing was changed.")
     tree = call("GET", f"/git/commits/{base}")["tree"]["sha"]
+    # Blobs and trees are named by what is in them, so one made twice is one. A commit made twice leaves one that no branch holds.
+    # The branch and the pull request are asked for once: the second request would be refused, or make a second one.
     entries = []
     for path, data in sorted(files.items()):
-        blob = call("POST", "/git/blobs", {"content": data.decode("utf-8"), "encoding": "utf-8"}, wanted=(201,))["sha"]
+        blob = call("POST", "/git/blobs", {"content": data.decode("utf-8"), "encoding": "utf-8"}, wanted=(201,), repeat=True)["sha"]
         entries.append({"path": path, "mode": "100644", "type": "blob", "sha": blob})
-    new_tree = call("POST", "/git/trees", {"base_tree": tree, "tree": entries}, wanted=(201,))["sha"]
+    new_tree = call("POST", "/git/trees", {"base_tree": tree, "tree": entries}, wanted=(201,), repeat=True)["sha"]
     if new_tree == tree:
         print("The files are the same as on main. Nothing was changed.")
         return None
     message = f"{title}\n\nFetched again by import.yml from GitHub's public answers: {', '.join(sorted(files))}."
-    commit = call("POST", "/git/commits", {"message": message, "tree": new_tree, "parents": [base]}, wanted=(201,))["sha"]
+    commit = call("POST", "/git/commits", {"message": message, "tree": new_tree, "parents": [base]}, wanted=(201,), repeat=True)["sha"]
     call("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit}, wanted=(201,))
     body = ("Fetched again by the workflow import.yml, as every Monday, from GitHub's public answers. It changes only these files:\n\n"
             + "".join(f"- `{path}`\n" for path in sorted(files))
             + "\nApprove it only if the diff holds nothing but these data files. Merged, /proof/ shows the newer dates.\n")
-    try:
-        pull = call("POST", "/pulls", {"title": title, "head": branch, "base": "main", "body": body}, wanted=(201,))
-    except Stop:
-        # Without its pull request the branch would only stop the next run of the day.
-        ask("DELETE", f"/repos/{REPO}/git/refs/heads/{urllib.parse.quote(branch)}", None, token)
-        raise
+    pull = open_pull(send, {"title": title, "head": branch, "base": "main", "body": body}, patience, ask, token)
     print(f"Opened {pull.get('html_url', 'a pull request')} on {branch}, commit {commit[:12]}.")
     return commit
+
+
+def open_pull(send, wanted, patience, ask, token):
+    """The pull request. The branch is deleted only when it is certain that none was made: deleting it would close one."""
+    branch = wanted["head"]
+    try:
+        status, answer = send("POST", "/pulls", wanted)
+        if status == 201:
+            return answer
+        problem = Stop(f"GitHub answered {status} to POST /pulls.")
+    except Stop as unanswered:
+        status, problem = None, unanswered
+    # A refusal made nothing. After no answer, or an error of GitHub's own, it may have been made all the same.
+    if status is None or not 400 <= status < 500:
+        head = urllib.parse.quote(f"{REPO.split('/')[0]}:{branch}", safe="")
+        try:
+            status, found = send("GET", f"/pulls?head={head}&state=open")
+        except Stop:
+            status, found = None, None
+        if status != 200 or not isinstance(found, list):
+            raise Stop(f"{problem} Whether a pull request was made cannot be told, so the branch {branch} is left as it is.")
+        if found:
+            return found[0]
+    delete_branch(branch, patience, ask, token)
+    raise problem
+
+
+def delete_branch(branch, patience, ask, token):
+    """Without its pull request the branch would only stop the next run of the day. Deleting twice does no harm, and a delete
+    that fails must not hide why the pull request was not opened."""
+    tries = []
+
+    def once():
+        tries.append(1)
+        return ask("DELETE", f"/repos/{REPO}/git/refs/heads/{urllib.parse.quote(branch)}", None, token)
+
+    try:
+        status = patience(once, lambda answer: answer[0])[0]
+    except (OSError, http.client.HTTPException):
+        status = None
+    # Not there at a later try: an earlier one, whose answer was bad, deleted it.
+    if status != 204 and not (status in (404, 422) and len(tries) > 1):
+        print(f"The branch {branch} is left behind. GitHub {f'answered {status} to' if status else 'did not answer'} the delete.")
 
 
 def main(arguments):

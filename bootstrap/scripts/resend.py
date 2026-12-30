@@ -88,7 +88,7 @@ def answered(method, url, headers):
         with urllib.request.build_opener(NoRedirect).open(urllib.request.Request(url, method=method, headers=headers), timeout=30) as response:
             return response.status, {key.lower(): value for key, value in response.headers.items()}, response.read()
     except urllib.error.HTTPError as problem:
-        return problem.code, {}, b""
+        return patient.answer(problem.headers, problem.code, {}, b"")
 
 
 class Webhooks:

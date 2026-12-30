@@ -8,7 +8,9 @@ import pathlib
 import re
 import subprocess
 import tempfile
+import functools
 import unittest
+import unittest.mock
 import urllib.parse
 
 import check_sign_in as checks
@@ -670,7 +672,8 @@ class Preparation(Base):
 
     def test_github_gives_no_token(self):
         web = FakeWeb({"https://token.example/": (500, {}, b"")})
-        self.assert_not_checked("GitHub gave no OIDC token: HTTP 500.", web=web)
+        with unittest.mock.patch.object(checks.patient, "Patience", functools.partial(checks.patient.Patience, sleep=lambda wait: None)):
+            self.assert_not_checked("GitHub gave no OIDC token: HTTP 500.", web=web)
 
     def test_another_subject(self):
         for sent, shown in (
@@ -758,6 +761,36 @@ class Workflow(unittest.TestCase):
         used = set(re.findall(r"uses: (\S+)", self.text))
         self.assertEqual(len(used), 1)
         self.assertLessEqual(used, set(re.findall(r"uses: (\S+)", (ROOT / ".github/workflows/ci.yml").read_text())))
+
+
+class OidcToken(unittest.TestCase):
+    def ask(self, *said):
+        said, self.waits, self.asked = list(said), [], 0
+
+        def send(method, url, headers=None, body=None):
+            self.asked += 1
+            answer = said.pop(0) if len(said) > 1 else said[0]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer, {}, b'{"value": "a-token"}'
+
+        env = {"ACTIONS_ID_TOKEN_REQUEST_URL": "https://token.example/?x=1", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "t"}
+        try:
+            return checks.github_token("a", env, send, checks.patient.Patience(sleep=self.waits.append))
+        except checks.Unusable as problem:
+            return str(problem)
+
+    def test_one_bad_answer_passes(self):
+        for bad in (502, 429, TimeoutError()):
+            self.assertEqual((self.ask(bad, 200), self.asked), ("a-token", 2))
+
+    def test_lasting_ones_are_red_within_the_budget_and_a_refusal_is_asked_once(self):
+        for bad, words in ((502, "HTTP 502"), (OSError(), "no answer")):
+            self.assertIn(words, self.ask(bad))
+            self.assertLessEqual(sum(self.waits), 60)
+        for code in (403, 404):
+            self.assertIn(f"HTTP {code}", self.ask(code))
+            self.assertEqual(self.asked, 1)
 
 
 if __name__ == "__main__":

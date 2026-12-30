@@ -36,6 +36,7 @@ SCRIPTS = SITE.parent / "bootstrap" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from check_sign_in import CLOUDS, OWNER, SUBJECTS, Unusable, answer, github_token, subject_of
 from github_checks import check_environments, check_schedules, get
+import patient
 
 REPO = "cloud-labs"
 
@@ -690,6 +691,18 @@ def host_on_azure(known):
     return host
 
 
+def patiently(ask, sleep):
+    """ask(), for the visits that find out what is live: one bad answer is not a missing file. Asked again, about a minute for
+    all of them (patient.py); visit() gives 0 for no answer. What still fails after that counts as different, as before, so that
+    a deploy can repair a site that is down. Not for the checks that already ask until they are content."""
+    patience = patient.Patience(sleep=sleep)
+    def once(question):
+        said = ask(*question)
+        return patient.answer(said[1], *said)
+
+    return lambda *question: patience(lambda: once(question), lambda answer: answer[0] or 503)
+
+
 def served(host, files, ask):
     """The MD5 of what visitors get now, by name. Azure has no list of its own, so the one that is served with the site is used."""
     there, (status, _, body) = {}, ask(f"https://{host}/{LIST}")
@@ -804,7 +817,7 @@ def look_azure(token, env, run, send, ask, work, files):
 
 
 def apply_azure(token, env, run, send, ask, sleep, work, files, folder, agreed):
-    azure, terraform, _, mark = prepare_azure(token, env, run, send, ask, work, files, lock=True)
+    azure, terraform, _, mark = prepare_azure(token, env, run, send, patiently(ask, sleep), work, files, lock=True)
     agreed(mark)
     if not azure.registered():
         azure("POST", "providers/Microsoft.Web/register", "2021-04-01", what="turn on static sites")
@@ -1281,7 +1294,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, ask=visit, 
             if args.step == "apply":
                 APPLY[args.cloud](token, env, run, send, ask, sleep, work, files, folder, agreed, **({"live": True} if args.channel else {}))
             else:
-                nothing_to_do, mark = LOOK[args.cloud](token, env, run, send, ask, work, files)
+                nothing_to_do, mark = LOOK[args.cloud](token, env, run, send, patiently(ask, sleep), work, files)
                 if env.get("GITHUB_EVENT_NAME") == "schedule":
                     # Nobody deploys what the clock has started, so it gives no fingerprint. It only says whether all is well.
                     if not nothing_to_do:

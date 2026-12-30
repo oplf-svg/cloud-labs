@@ -8,6 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { PASSING, patience } from "./patient.mjs";
 
 const SOURCE = "oplf-svg/cloud-labs";
 const WORKFLOW = "sign-in.yml";
@@ -105,13 +106,32 @@ export function toRun(info, checks) {
   };
 }
 
-export function gh(...args) {
-  try {
-    return execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] });
-  } catch {
-    throw new Error(`gh ${args.join(" ")}: no answer`);
-  }
+// What gh says when it got no answer at all. It names the status when it got one, and then only the status counts.
+const NOTHING = /i\/o timeout|TLS handshake timeout|connection (?:reset|refused|timed out)|unexpected EOF|: EOF\b|error connecting to|context deadline exceeded|Client\.Timeout|no such host/i;
+
+// A try that runs into this still leaves room for one more within the minute.
+export const TIMEOUT = 30_000;
+// What says that there is no attestation, or that it does not hold. Anything else is not an answer to that question.
+const NONE = /no attestations found|HTTP 404: Not Found \([^)]*\/attestations\/|verification failed|verifying with issuer/i;
+
+/** gh, asked again after an answer that passes by itself. Only for questions: what is asked with this changes nothing. */
+export function asker(run = execFileSync, patient = patience) {
+  const once = (args) => {
+    try {
+      return run("gh", args, { encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT });
+    } catch (problem) {
+      const said = String(problem.stderr ?? "");
+      const status = Number(/\bHTTP (\d{3})\b/.exec(said)?.[1]) || null;
+      // Only the status is taken from what gh said: the rest may quote an answer.
+      const error = new Error(`gh ${args.join(" ")}: no answer${status ? ` (HTTP ${status})` : ""}`);
+      error.passing = status ? PASSING.includes(status) : problem.code === "ETIMEDOUT" || NOTHING.test(said);
+      error.none = NONE.test(said);
+      throw error;
+    }
+  };
+  return (...args) => patient.sync(() => once(args), (problem) => problem.passing);
 }
+export const gh = asker();
 /** The logs of those jobs that began. GitHub has none of the others, and asked for all at once it would give none at all. */
 export const logs = (ask, source, jobs) => jobs.filter(({ steps }) => steps.length > 0).map(({ databaseId }) => ask("run", "view", "--repo", source, "--job", `${databaseId}`, "--log")).join("\n");
 

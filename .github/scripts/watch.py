@@ -477,7 +477,7 @@ def github(method, path, body=None, token=None):
             return response.status, response.read(), None
     except urllib.error.HTTPError as error:
         with error:
-            return error.code, b"", error.headers.get("Location")
+            return patient.answer(error.headers, error.code, b"", error.headers.get("Location"))
 
 
 def reader(token, ask=github, get=lambda url: urllib.request.urlopen(url, timeout=60).read(), patience=None):

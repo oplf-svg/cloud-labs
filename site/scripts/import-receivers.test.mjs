@@ -67,7 +67,7 @@ test("says that an image is webhook-platform's only where GitHub holds its attes
   const asked = [];
   const yes = (...args) => (asked.push(args.join(" ")), "");
   const no = () => {
-    throw new Error("no attestation");
+    throw Object.assign(new Error("no attestation"), { none: true });
   };
   assert.equal(attested(yes, IMAGE), true);
   assert.deepEqual(asked, [`attestation verify oci://ghcr.io/oplf-svg/webhook-platform@${IMAGE} --repo oplf-svg/webhook-platform`]);
@@ -83,7 +83,7 @@ test("keeps every attempt on main of each receiver's deploy that asked, with its
     asked.push(args.join(" "));
     if (args[0] === "attestation") {
       if (args[2].endsWith("c".repeat(64))) return "";
-      throw new Error("no");
+      throw Object.assign(new Error("no"), { none: true });
     }
     if (args[1] === "list") {
       const workflow = args[args.indexOf("--workflow") + 1];
