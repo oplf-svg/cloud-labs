@@ -4,7 +4,8 @@
   deploy.py look     says what would change, and changes nothing
   deploy.py apply    does that if it is still the same
   deploy.py stop     takes the API off the internet and lets both programs scale to 0, as the automatic stop does
-  deploy.py start    puts both back as live/infra declares them
+  deploy.py start    puts both back as live/infra declares them, only while live.json says on, and only once the automatic stop's
+                     windows are quiet
 
 Runs in GitHub Actions on main, in the workflow live (.github/workflows/live.yml, a copy of live/deploy/workflow.yml). A look
 runs in the environment plan, as cloud-labs' identity that can only look. The others run in the environment live, as the
@@ -54,6 +55,13 @@ GROUP = "resourceGroups/rg-cloud-labs-live"
 APP = f"{GROUP}/providers/Microsoft.App/containerApps/ca-live"
 STATE = "cloud-labs-live/live/terraform.tfstate"
 APPS = "2024-03-01"
+METRICS = "2023-10-01"
+ALERT_STATUS = "2018-03-01"
+# The automatic stop's two alerts (infra/stop.tf): the end of the name, how long it looks back, and live.json's limit.
+WINDOWS = (
+    ("five-minutes", datetime.timedelta(minutes=5), "stop_after_requests_in_5_minutes"),
+    ("day", datetime.timedelta(days=1), "stop_after_requests_in_a_day"),
+)
 
 # Whose rights each step has.
 SUBJECT = {
@@ -342,6 +350,66 @@ def fit_firewall(azure, sleep):
         settle(azure, sleep, "DELETE", f"{base}/{urllib.parse.quote(str(name), safe='')}", None, "take another rule out",
                lambda name=name: name not in azure.rules(server))
     print(f"The database's firewall: Azure's services only, {len(set(there) - set(FIREWALL))} other rules taken out.")
+
+
+def requests_in(azure, window, now):
+    """How many requests Azure counts for the app in the last so long."""
+    last = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+    query = urllib.parse.urlencode({
+        "api-version": METRICS, "metricnamespace": "Microsoft.App/containerApps", "metricnames": "Requests", "aggregation": "Total",
+        "interval": "PT1M", "timespan": f"{last - window:%Y-%m-%dT%H:%M:%SZ}/{last:%Y-%m-%dT%H:%M:%SZ}",
+    })
+    url = f"https://management.azure.com/subscriptions/{azure.env['AZURE_SUBSCRIPTION_ID']}/{APP}/providers/Microsoft.Insights/metrics?{query}"
+    found = azure("GET", None, None, what="read the requests", url=url).get("value") or []
+    if [(one.get("name") or {}).get("value") for one in found] != ["Requests"] or found[0].get("errorCode") != "Success":
+        raise Stop("Azure did not count the requests.")
+    # Without requests there is no total, and for an app that was off there may be no series at all: that is none.
+    return int(sum(point.get("total") or 0 for series in found[0].get("timeseries") or [] for point in series.get("data") or []))
+
+
+def statuses(azure, alert):
+    """What Azure says of this alert: a status for each thing that it watches."""
+    said = azure("GET", f"{GROUP}/providers/Microsoft.Insights/metricAlerts/{alert}/status", ALERT_STATUS, what="say how an alert stands")
+    return [(one.get("properties") or {}).get("status") for one in said.get("value") or []]
+
+
+def resolved(azure, alert):
+    """Whether Azure says that this alert is not fired. Anything but its word "Healthy", also nothing at all, is no."""
+    found = statuses(azure, alert)
+    return bool(found) and all(status == "Healthy" for status in found)
+
+
+def quiet(azure, settings, now):
+    """The alerts count the requests of the last five minutes and of the last day, those from before a stop too. While they are
+    above the limits, a start would be stopped again. And an alert that is still fired does not call the stop again until it has
+    resolved. So: whether both counts are within the limits and both alerts resolved, and the status codes of the calls that
+    failed. What cannot be read is taken for not quiet."""
+    calm, codes = True, {}
+    for key, window, name in WINDOWS:
+        for read in (lambda: requests_in(azure, window, now) <= settings[name], lambda: resolved(azure, f"alert-live-requests-{key}")):
+            try:
+                calm = read() and calm
+            except Exception as problem:
+                calm = False
+                if getattr(problem, "status", None):
+                    codes[f"HTTP {problem.status}"] = None
+    return calm, list(codes)
+
+
+def say_quiet(azure, settings, now):
+    """Every look says how quiet() finds it, so that the reading is seen to work before a start depends on it. It only says: a
+    look is never red because of this. Job logs are public, so it says nothing of the traffic or of an alert."""
+    if settings["image"] is None:
+        return
+    calm, codes = quiet(azure, settings, now)
+    failed = f" ({', '.join(codes)})" if codes else ""
+    print("The start check: " + ("both request counts and both alerts read, all quiet." if calm else f"not quiet, or not readable{failed}."))
+
+
+def quiet_enough(azure, settings, now):
+    """Nothing is switched on unless it is quiet. Which part is not, the public log does not say."""
+    if not quiet(azure, settings, now)[0]:
+        raise Stop("It is not quiet yet, or that could not be told, so nothing is switched on: look in Azure Monitor, and start later.")
 
 
 def switch(azure, wanted, sleep, tries=40):
@@ -1010,10 +1078,11 @@ def sign_in_with_github(step, env, send):
     return token
 
 
-def morning(env, run, send, fetch, work, settings, sleep):
+def morning(env, run, send, fetch, work, settings, sleep, now):
     """The look by the clock: every check, also after one that stopped, and a line for each reason. Nobody deploys what the clock
     started. Lost events first, before what can stop by itself: the image's signature and the plan."""
     azure = Azure(sign_in_with_github("look", env, send), env, send)
+    say_quiet(azure, settings, now())
 
     def stored():
         address = azure.address()
@@ -1042,7 +1111,8 @@ def morning(env, run, send, fetch, work, settings, sleep):
 
     def firewall():
         if firewall_state(azure) not in ("none", "fits"):
-            raise Stop("The database's firewall is not Azure's services only: run the workflow live, step start.")
+            raise Stop("The database's firewall is not Azure's services only: run the workflow live, step start. "
+                       "If that refuses, live/README.md says what then.")
 
     # The claim once is as the job in Azure counted it: red if its newest run failed or is too old.
     stopped = lost.every((events, compared, lambda: look_at_once(azure), as_main_says, firewall), (Stop, Unusable, once.Broken))
@@ -1055,7 +1125,7 @@ NO_UNDO = ("What is live is not what main says: nothing was deployed, because th
            "starts by itself without the undo behind it. A person can start it by hand: the workflow live, step deploy.")
 
 
-def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep):
+def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=SUBJECT)
     args = parser.parse_args(argv)
@@ -1078,9 +1148,11 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if not re.fullmatch("[0-9a-f]{64}", env.get("FINGERPRINT", "")):
                 raise Stop("Nobody has looked at this yet.")
             refuse_an_old_version(env, fetch)
+        if args.step == "start" and not settings["on"]:
+            raise Stop("live.json says on false. A pull request that sets it to true, then deploy.")
         if args.step == "look" and env.get("GITHUB_EVENT_NAME") == "schedule":
             with tempfile.TemporaryDirectory(dir=env.get("RUNNER_TEMP")) as work:
-                stopped = morning(env, run, send, fetch, pathlib.Path(work), settings, sleep)
+                stopped = morning(env, run, send, fetch, pathlib.Path(work), settings, sleep, now)
             print("\n".join(stopped), end="\n" if stopped else "", flush=True)
             return 1 if stopped else 0
         if args.step == "apply":
@@ -1096,6 +1168,9 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 if args.step == "start":
                     # It changes the scale, and so makes a version of what Azure's record names. The step stop asks nobody: it only takes away.
                     refuse_what_was_undone(azure, fetch)
+                    # A receiver that is already fully on is only put right again (the firewall), however busy it is.
+                    if azure.standing().get("ca-live") not in (None, ON["ca-live"]):
+                        quiet_enough(azure, settings, now())
                 switch(azure, OFF if args.step == "stop" else ON, sleep)
                 if args.step == "start":
                     # Also puts the firewall right, if someone changed it while the app was off.
@@ -1107,6 +1182,8 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if "rehearsal" in settings and not can_go_back:
                 raise Stop("The undo could not go back, so there is nothing to rehearse.")
             if args.step == "look":
+                # First, so that a red once never hides it.
+                say_quiet(azure, settings, now())
                 # The claim once, as the job in Azure counted it: red if its newest run failed or is too old.
                 count_before_a_deploy(azure)
             if args.step == "look":
@@ -1116,6 +1193,10 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if not hmac.compare_digest(mark, env["FINGERPRINT"]):
                 raise Stop("This is not what was looked at. Run all jobs again, so that it is looked at again.")
             seen = before_the_apply_is_read(azure)
+            # A push that finds it off is refused below, in the words that the watcher knows.
+            if settings["on"] and seen[1] and env.get("GITHUB_EVENT_NAME") != "push":
+                # Switched on by a deploy that a person started: the same wait as for a start, before anything changes.
+                quiet_enough(azure, settings, now())
             register(azure, sleep)
             not_stopped_since(env, settings, azure, seen)
             try:

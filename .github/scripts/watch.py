@@ -122,7 +122,7 @@ KINDS = {
     "undo-failed": ("{workflow}: going back to the version before did not work ({job})",
                     "A release had to be undone, and that failed or did not help. Nothing more is done by itself: look at the receiver now."),
     "firewall-open": ("{workflow}: the database's firewall lets in more than it has to",
-                      "Azure's database for the receiver does not take Azure's own services only. Run the workflow by hand, step start, and look who changed it."),
+                      "Azure's database for the receiver does not take Azure's own services only. Run the workflow by hand, step start, and look who changed it. If start refuses, the stack's README says what then."),
     "zone-wrong": ("{workflow}: a check of the domain does not hold",
                    "A name points at nothing of ours, or one of the domain's protections is missing, or that could not be checked. The run's log says which."),
     "package-notice": ("site: a new security notice about a package",

@@ -57,6 +57,22 @@ Azure bills each request that reaches a container app, also with one replica, an
 3. **On again:** the workflow `live`, step `start`, or step `deploy`, started by hand by whoever has write access. A merge does
    not switch it on: a deploy that a push started stops, red, when the receiver is off and `live.json` says on. The look names what a
    deploy changes, path by path: `body.properties.configuration.ingress.external` means that it turns the API on again.
+   Both refuse to switch it on, and change nothing, while the last five minutes or the last day hold more requests than
+   `live.json` allows, or while one of the two alerts does not read `Healthy`: an alert that is still fired does not call the
+   stop again. When either cannot be read, they refuse as well. They do not say which of these it is, because job logs are
+   public: look in Azure Monitor. A fired alert has to resolve first, and Azure's documentation says it does after three checks
+   without the reason for it. The day's alert is checked every hour ([stop.tf](infra/stop.tf)), so for that one this takes
+   hours. The step `start` also refuses while `live.json` says on false. The morning look, and a deploy's look that gets past
+   its plan, print one line, `The start check`, once there is an image; it never turns a look red.
+
+   **If an alert never reads `Healthy`** (none of this is proven on Azure):
+   - An alert that was deleted (Azure Monitor no longer lists it): merge `on: false`: that deploy skips the check, and
+     Terraform makes what is gone. It does not touch an alert that is there and only stuck. Then merge `on: true`: the deploy
+     that this merge starts is red, because a merge does not switch on what is off. Then run `live`, step `deploy`, by hand.
+     A new alert may have no status until its first check.
+   - Last resort, with `live.json` on true, in the portal: give `ca-live` ingress from anywhere and a minimum of one replica,
+     then run `live`, step `start`, which skips the check when the receiver is fully on. The automatic stop may not work while that alert is stuck: watch the
+     requests until it reads `Healthy`.
 4. **A stop that failed is not silent.** The mail of step 1 says only that the stop was started. If `logic-live-stop` runs and
    fails, for example because `id-live-stop` may no longer change the app, the app is locked, or Azure refused the change, the
    API is NOT off: `alert-live-stop-failed` (failed runs of the Logic App, more than 0 in five minutes, checked every minute)
@@ -80,7 +96,9 @@ Azure bills each request that reaches a container app, also with one replica, an
 Two watches that stop nothing: more than two answers with an error (5xx) in 15 minutes mail the owners (`alert-live-errors`), and
 each morning the workflow `live` looks once by itself and turns red if what is live is not what `main` says (also when it is
 switched off) or if the database's firewall holds anything but its one rule. Either way: run `live`, step `start`, which
-puts the firewall right again. GitHub does not send again what failed in the meantime.
+puts the firewall right again. It refuses while `live.json` says on false, and while the receiver is off and not quiet; so does a
+deploy by hand in the second case. Then wait until it is quiet. Or deploy with `live.json` on false (merge it, or run step
+`deploy` by hand when `main` says it already): that puts the firewall right too, and leaves the receiver off. GitHub does not send again what failed in the meantime.
 
 Every look also reads the claim `once` ([deploy/once.py](deploy/once.py)). The database takes only Azure's own addresses, so a
 runner of GitHub's cannot ask it, and its firewall is not opened for that. Instead the job `job-live-once` counts beside it every
