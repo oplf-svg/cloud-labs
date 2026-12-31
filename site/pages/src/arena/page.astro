@@ -1,4 +1,7 @@
 ---
+import DOOR from "../../../packages/core/data/arena.json";
+import PLACES from "../../../packages/core/data/places.json";
+import { NAME, checkDoors } from "./door.ts";
 import { ATTACKS } from "./record.ts";
 import { RECORDINGS, STAGE, TRIAL, groups, mostDown, tally, whyNot, type Recording } from "./recordings.ts";
 import { say, view } from "./view.ts";
@@ -6,7 +9,7 @@ import Arena from "../components/Arena.astro";
 import Part from "../components/Part.astro";
 import Page from "../layouts/Page.astro";
 import { ARENA } from "../text/arena.ts";
-import { day, everyLang } from "../text/paths.ts";
+import { day, everyLang, to } from "../text/paths.ts";
 import type { Lang } from "../text/types.ts";
 import { colon } from "../text/typeset.ts";
 
@@ -24,6 +27,10 @@ const sum = (key: "played" | "survived" | "won" | "unjudged") => rows.reduce((al
 const { events } = view(first.round, Infinity, words).frame;
 const CODE = "https://github.com/oplf-svg/cloud-labs/blob/main/arena";
 const data = first.file;
+checkDoors(DOOR);
+// The tests' own build asks two addresses that no name can have, and they answer for them (e2e/arena-live.spec.ts).
+const doors = TRIAL ? { start: "https://start.invalid", read: "https://read.invalid" } : DOOR;
+const aws = PLACES.aws === "off" ? null : `https://${PLACES.aws}${to(lang, "/arena/")}`;
 ---
 
 <Page lang={lang} path="/arena/" title={words.name} description={`${words.title} ${words.lead}`}>
@@ -35,11 +42,16 @@ const data = first.file;
     {/* Without the ending: that is for the stage to tell. */}
     {STAGE.length > 1 && (
       <fieldset class="choose" id="arena-choose" hidden><legend>{words.controls.choose}</legend>
-        {STAGE.map((one) => <label><input type="radio" name="arena-round" value={one.id} data-when={when(one)} checked={one === first} autocomplete="off" />{TRIAL ? one.id : words.attacks[one.round.attack].name}</label>)}
+        {STAGE.map((one) => <label><input type="radio" name="arena-round" value={one.id} data-attack={one.round.attack} data-when={when(one)} checked={one === first} autocomplete="off" />{TRIAL ? one.id : words.attacks[one.round.attack].name}</label>)}
       </fieldset>
     )}
     <p class="when" id="arena-when" role="status">{when(first)}</p>
+    <p class="note" id="arena-note" role="status" tabindex="-1"></p>
     <Arena recording={first} words={words} />
+    {/* What can be pressed here is made by the script (live.ts): nothing stands in the page that a person cannot see. */}
+    <div id="arena-live" data-start={doors.start ?? ""} data-read={doors.read ?? ""} data-aws={aws ?? ""}>
+      <p id="arena-door" role="status" tabindex="-1">{words.live.closed}</p>
+    </div>
     <noscript><p>{words.noScript}</p></noscript>
   </div>
   <Part id="log" title={words.log.title}>
@@ -70,7 +82,7 @@ const data = first.file;
             <span>{group.lost === null ? words.group.noneJudged : words.group.lost(group.lost, group.judged)}</span>
           </span></summary>
           <ul class="each">
-            {group.rounds.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {words.results[one.round.verdict?.result ?? "none"]}{whyNot(one, words) && <span>{whyNot(one, words)}</span>}</li>)}
+            {group.rounds.map((one) => <li><a href={`/arena/${one.id}.json`}>{TRIAL ? one.id : moment(one)}</a> {!one.unplayed && NAME.test(one.id) && <a href={`?round=${one.id}`} aria-label={`${words.live.watch}${colon(lang)}${moment(one)}`}>{words.live.watch}</a>} {words.results[one.round.verdict?.result ?? "none"]}{whyNot(one, words) && <span>{whyNot(one, words)}</span>}</li>)}
           </ul>
         </details>
       ))}
@@ -92,7 +104,7 @@ const data = first.file;
 </Page>
 
 <script>
-  import "./player.ts";
+  import "./live.ts";
 </script>
 
 <style>
@@ -107,6 +119,19 @@ const data = first.file;
   .choose label:has(:focus-visible) { outline: 3px solid var(--pen-blue); outline-offset: 2px; }
   .choose input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .when { padding-block: 0.5rem 0.75rem; color: var(--ink-2); }
+  .note { max-width: 65ch; font-weight: 600; }
+  .note:not(:empty) { margin-bottom: 0.75rem; }
+  /* What live.ts makes. */
+  .play :global(.showing) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
+  .play :global(.shared), #arena-live { margin-top: 0.75rem; }
+  .play :global(.shared a), #arena-live :global(a) { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  #arena-live :global(fieldset) { display: flex; flex-wrap: wrap; gap: 0.5rem; min-width: 0; margin: 0.75rem 0 0; padding: 0; border: 0; }
+  #arena-live :global(legend) { padding: 0 0 0.5rem; font-weight: 600; }
+  .play :global(.press) { min-height: 2.75rem; padding-inline: 0.9rem; border: 1px solid var(--ink); border-radius: 3px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .play :global(.press:disabled) { border-color: var(--hair); color: var(--ink-2); cursor: default; }
+  /* For a big screen (?show): the stage, and what steers it. */
+  :global(body.arena-show) { font-size: 1.375rem; }
+  :global(body.arena-show) :global(:is(header, footer, .part, .page-head .lead, .shared, .elsewhere)) { display: none; }
   dl { margin: 0; }
   dl div { padding-block: 0.9rem; border-bottom: 1px solid var(--hair); }
   dt { font-weight: 600; }

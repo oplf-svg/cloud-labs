@@ -10,7 +10,7 @@ const RECEIVERS = JSON.parse(read("../packages/core/data/receivers.json")) as { 
 const HEADER = {
   azure: JSON.parse(read("../deploy/staticwebapp.config.json")).globalHeaders["content-security-policy"] as string,
   // The function as CloudFront runs it: Terraform fills in the receiver (infra/aws/main.tf).
-  aws: (new Function(`${read("../infra/aws/headers.js").replace('/* receiver */"', `${RECEIVERS.aws}"`)}; return handler;`)() as (event: object) => { headers: Record<string, { value: string }> })({ response: { headers: {} } }).headers["content-security-policy"]!.value,
+  aws: (new Function(`${read("../infra/aws/headers.js").replace('/* receiver *//* door */"', `${RECEIVERS.aws}"`)}; return handler;`)() as (event: object) => { headers: Record<string, { value: string }> })({ response: { headers: {} } }).headers["content-security-policy"]!.value,
   // Firebase Hosting sends the pages' rule on /live/ (deploy/hosting.json).
   gcp: JSON.parse(read("../deploy/hosting.json")).headers[0].headers["content-security-policy"] as string,
 };

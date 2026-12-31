@@ -66,26 +66,34 @@ describe("L1, each copy reads its own cloud's receiver", () => {
 
   it("lets each copy call only its own receiver: the page names all, each copy's header only its own", () => {
     const config = read("../astro.config.mjs");
-    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}`");
+    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}${DOORS}`");
     const azure = JSON.parse(read("../../deploy/staticwebapp.config.json")).globalHeaders["content-security-policy"];
     expect(azure).toBe(policy(RECEIVERS.azure));
     expect(azure).not.toContain(RECEIVERS.aws);
     expect(azure).not.toContain(RECEIVERS.gcp);
     for (const rule of JSON.parse(read("../../deploy/hosting.json")).headers) expect(rule.headers["content-security-policy"]).toBe(policy(RECEIVERS.gcp));
     const aws = read("../../infra/aws/headers.js");
-    expect(aws).toContain(`const policy = "${policy("/* receiver */")}";`);
+    expect(aws).toContain(`const policy = "${policy("/* receiver *//* door */")}";`);
     expect(aws).not.toContain(RECEIVERS.azure);
     expect(aws).not.toContain(RECEIVERS.gcp);
     expect(read("../../infra/aws/main.tf")).toContain('receiver = jsondecode(file("${path.module}/../../packages/core/data/receivers.json")).aws');
   });
 
   it("sets the header that CloudFront's function adds on every answer, with the receiver filled in", async () => {
-    const code = read("../../infra/aws/headers.js").replace('/* receiver */"', `${RECEIVERS.aws}"`);
+    const code = read("../../infra/aws/headers.js").replace('/* receiver *//* door */"', `${RECEIVERS.aws}"`);
     const handler = new Function(`${code}; return handler;`)() as (event: { response: { headers: Record<string, { value: string }> } }) => { headers: Record<string, { value: string }> };
     const answer = handler({ response: { headers: { "content-type": { value: "text/html" } } } });
     expect(answer.headers["content-security-policy"]).toEqual({ value: policy(RECEIVERS.aws) });
     expect(answer.headers["content-type"]).toEqual({ value: "text/html" });
     expect(answer.headers["x-copy"]).toEqual({ value: "aws" });
+  });
+
+  it("adds the arena's two addresses to the policy of the copy on AWS, once there are any", () => {
+    const doors = "https://abcdefghij0123456789.lambda-url.eu-west-2.on.aws https://klmnopqrst0123456789.lambda-url.eu-west-2.on.aws";
+    const code = read("../../infra/aws/headers.js").replace('/* receiver *//* door */"', `${RECEIVERS.aws} ${doors}"`);
+    const handler = new Function(`${code}; return handler;`)() as (event: { response: { headers: object } }) => { headers: Record<string, { value: string }> };
+    expect(handler({ response: { headers: {} } }).headers["content-security-policy"]!.value).toBe(`${policy(RECEIVERS.aws)} ${doors}`);
+    expect(read("../../infra/aws/tests/site.tftest.hcl")).toContain("core/data/arena.json");
   });
 
   it("has every copy say which copy it is, with a header of the site's own, on every answer", () => {

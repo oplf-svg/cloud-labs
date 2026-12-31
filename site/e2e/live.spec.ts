@@ -328,7 +328,9 @@ test("builds a policy that names GitHub and every receiver, and nothing else, fo
   await page.goto("/live/");
   const policy = await page.locator('meta[http-equiv="content-security-policy"]').getAttribute("content");
   const connect = policy!.split(";").map((one) => one.trim()).find((one) => one.startsWith("connect-src"));
-  expect(connect).toBe(`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}`);
+  // The arena's two addresses come last, once they are on file.
+  const arena = JSON.parse(readFileSync(new URL("../packages/core/data/arena.json", import.meta.url), "utf8")) as { start: string | null; read: string | null };
+  expect(connect).toBe(["connect-src 'self' https://api.github.com", RECEIVERS.azure, RECEIVERS.aws, RECEIVERS.gcp, arena.start, arena.read].filter(Boolean).join(" "));
 });
 
 test("sets a receiver's hostile answer as text", async ({ page }) => {

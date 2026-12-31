@@ -13,8 +13,8 @@ export default defineConfig({
   // CHROME says where it is, if it is not where it is usually installed.
   use: process.env["CHROME"] ? { launchOptions: { executablePath: process.env["CHROME"] } } : { channel: "chrome" },
   projects: [
-    { name: "site", testIgnore: "arena.spec.ts", use: { baseURL: "http://localhost:4330" } },
-    { name: "arena", testMatch: "arena.spec.ts", use: { baseURL: "http://localhost:4331" } },
+    { name: "site", testIgnore: "arena*.spec.ts", use: { baseURL: "http://localhost:4330" } },
+    { name: "arena", testMatch: "arena*.spec.ts", use: { baseURL: "http://localhost:4331" } },
   ],
   webServer: [server(4330), server(4331, "ARENA_TRIAL=1 ")],
 });

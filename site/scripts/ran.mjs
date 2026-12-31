@@ -5,7 +5,7 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const SPECS = ["arena", "copies", "live", "pages", "pictures", "recorder", "seen"].map((name) => `${name}.spec.ts`);
+export const SPECS = ["arena-live", "arena", "copies", "live", "pages", "pictures", "recorder", "seen"].map((name) => `${name}.spec.ts`);
 
 /** The files of SPECS that have no passed test in Playwright's report. */
 export function without(report) {

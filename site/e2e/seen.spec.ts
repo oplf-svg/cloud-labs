@@ -8,7 +8,7 @@ const RECEIVERS = JSON.parse(read("../packages/core/data/receivers.json")) as Re
 const POLICY = "content-security-policy";
 const HEADERS = {
   azure: JSON.parse(read("../deploy/staticwebapp.config.json")).globalHeaders as Record<string, string>,
-  aws: Object.fromEntries(Object.entries((new Function(`${read("../infra/aws/headers.js").replace('/* receiver */"', `${RECEIVERS.aws}"`)}; return handler;`)() as (event: object) => { headers: Record<string, { value: string }> })({ response: { headers: {} } }).headers).map(([name, { value }]) => [name, value])),
+  aws: Object.fromEntries(Object.entries((new Function(`${read("../infra/aws/headers.js").replace('/* receiver *//* door */"', `${RECEIVERS.aws}"`)}; return handler;`)() as (event: object) => { headers: Record<string, { value: string }> })({ response: { headers: {} } }).headers).map(([name, { value }]) => [name, value])),
   gcp: JSON.parse(read("../deploy/hosting.json")).headers[0].headers as Record<string, string>,
 };
 

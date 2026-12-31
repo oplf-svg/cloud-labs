@@ -243,7 +243,7 @@ test("is part of the site that is published only with real rounds, and counts al
     for (const why of file.verdict.why) await expect(line(page, name.replace(".json", ""))).toContainText(why === "part_died" && !began(file) ? EN.diedEarly : EN.why[why as "lost"]);
   }
   // One group for each attack that was played, in the order of the attacks, the newest first within it, and none left out.
-  expect(await page.locator("#arena-each details").evaluateAll((all) => all.map((one) => [...one.querySelectorAll("a")].map((link) => link.getAttribute("href"))))).toEqual(played.map((attack) => count(attack).map(({ name }) => `/arena/${name}`)));
+  expect(await page.locator("#arena-each details").evaluateAll((all) => all.map((one) => [...one.querySelectorAll('a[href$=".json"]')].map((link) => link.getAttribute("href"))))).toEqual(played.map((attack) => count(attack).map(({ name }) => `/arena/${name}`)));
   for (const [i, attack] of played.entries()) {
     const summary = page.locator("#arena-each summary").nth(i);
     await expect(summary).toContainText(EN.attacks[attack].name);
