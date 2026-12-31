@@ -50,7 +50,7 @@ const aws = PLACES.aws === "off" ? null : `https://${PLACES.aws}${to(lang, "/are
     <Arena recording={first} words={words} />
     {/* What can be pressed here is made by the script (live.ts): nothing stands in the page that a person cannot see. */}
     <div id="arena-live" data-start={doors.start ?? ""} data-read={doors.read ?? ""} data-aws={aws ?? ""}>
-      <p id="arena-door" role="status">{words.live.closed}</p>
+      <p id="arena-door" role="status" tabindex="-1">{words.live.closed}</p>
     </div>
     <noscript><p>{words.noScript}</p></noscript>
   </div>

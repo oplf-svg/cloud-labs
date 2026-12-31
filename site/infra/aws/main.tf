@@ -115,7 +115,7 @@ locals {
 # L1: the one header that no policy that AWS provides can set. Only this copy's own receiver may be called from its pages.
 resource "aws_cloudfront_function" "headers" {
   name    = "cloud-labs-site-headers"
-  comment = "Lets the pages call GitHub and the receiver on AWS, and nothing else."
+  comment = "Lets the pages call GitHub, the receiver on AWS and the arena there, and nothing else."
   runtime = "cloudfront-js-2.0"
   code    = local.headers
   publish = true

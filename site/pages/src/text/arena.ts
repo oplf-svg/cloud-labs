@@ -28,7 +28,7 @@ export interface ArenaWords {
   limits: { title: string; list: string[] };
   /** A round that runs now, and the door that starts one (arena/door.ts). */
   live: {
-    closed: string; unreachable: string; stuck: string;
+    closed: string; shut: string; unreachable: string; stuck: string;
     open: (left: number) => string; used: string; yours: string; soon: (seconds: number) => string; running: string;
     off: string; trouble: string; busy: string; noAnswer: string;
     legend: string; start: (attack: string) => string; elsewhere: string; there: string;
@@ -121,6 +121,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     },
     live: {
       closed: "The arena is closed to visitors. What you see here are recordings of real rounds.",
+      shut: "The arena is closed to visitors.",
       unreachable: "The arena cannot be reached, so it counts as closed. What you see here are recordings.",
       stuck: "The arena cannot start a round just now.",
       open: (n) => `The arena is open. Rounds left today for all visitors: ${n}.`,
@@ -232,6 +233,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     },
     live: {
       closed: "La arena está cerrada para los visitantes. Lo que ves aquí son grabaciones de rondas reales.",
+      shut: "La arena está cerrada para los visitantes.",
       unreachable: "No se puede llegar a la arena, así que cuenta como cerrada. Lo que ves aquí son grabaciones.",
       stuck: "Ahora mismo la arena no puede empezar una ronda.",
       open: (n) => `La arena está abierta. Rondas que quedan hoy para todos los visitantes: ${n}.`,
@@ -343,6 +345,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
     },
     live: {
       closed: "L'arène est fermée aux visiteurs. Ce que vous voyez ici sont des enregistrements de vraies manches.",
+      shut: "L'arène est fermée aux visiteurs.",
       unreachable: "L'arène ne peut pas être jointe, elle compte donc comme fermée. Ce que vous voyez ici sont des enregistrements.",
       stuck: "Pour le moment, l'arène ne peut pas lancer de manche.",
       open: (n) => `L'arène est ouverte. Manches restantes aujourd'hui pour tous les visiteurs : ${n}.`,

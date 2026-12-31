@@ -55,15 +55,18 @@ test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
 });
 
-test("is closed on the published site while no door is on file, and asks nobody", async ({ page }) => {
+const ON_FILE = JSON.parse(readFileSync(new URL("../packages/core/data/arena.json", import.meta.url), "utf8")) as { start: string | null; read: string | null };
+test("is closed on the published site: with no address on file it asks nobody", async ({ page }) => {
   const outside: string[] = [];
   page.on("request", (request) => !["localhost", `${DOMAIN.copies.aws}.${DOMAIN.domain}`].includes(new URL(request.url()).hostname) && outside.push(request.url()));
   await serve(page, closedDoor, "aws", 4330);
+  // An address that is on file is answered here too, as closed.
+  if (ON_FILE.read) await page.route(`${ON_FILE.read}/**`, (route) => route.fulfill({ headers: { "access-control-allow-origin": AWS }, json: state("closed") }));
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
   await expect(page.locator("#arena-start")).toBeHidden();
   expect(await page.content()).not.toContain(".invalid");
-  expect(outside).toEqual([]);
+  expect(outside.filter((url) => url !== `${ON_FILE.read}/state`)).toEqual([]);
 });
 
 test("is closed while the door says so: no button, a recording on the stage, and one question", async ({ page }) => {
@@ -79,7 +82,7 @@ test("is closed while the door says so: no button, a recording on the stage, and
 
 test("is closed while the door cannot be reached or read", async ({ page }) => {
   for (const reply of ["gone", { status: 503, body: { error: "trouble" } }, { body: { on: true } }, { status: 429, body: "Rate Exceeded" }] as Reply[]) {
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: "wait" });
     await serve(page, () => reply);
     await page.goto(`${AWS}/arena/`);
     await expect(page.locator("#arena-door"), JSON.stringify(reply)).toHaveText(LIVE.unreachable);
@@ -92,7 +95,8 @@ test("reads without a way to start: it watches the round that runs and offers no
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
   await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
-  await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
+  // What is on the stage runs now, so nothing calls it a recording.
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.shut);
   await expect(page.locator("#arena-start")).toHaveCount(0);
   expect(calls.every((call) => call.method() === "GET")).toBe(true);
 });
@@ -194,6 +198,52 @@ for (const [reply, says] of [[{ status: 409, body: { error: "busy" } }, LIVE.bus
   });
 }
 
+test("does not take another's round for over because one copy of the reader is behind", async ({ page }) => {
+  let pressed = false;
+  let looks = 0;
+  await serve(page, (path) => {
+    if (path === "/start") {
+      pressed = true;
+      return { status: 409, body: { error: "busy" } };
+    }
+    if (path !== "/state") return json("door/unknown");
+    if (!pressed) return { body: state("open") };
+    return { body: ++looks === 2 ? state("open") : running() };
+  });
+  await page.goto(`${AWS}/arena/`);
+  await startButtons(page).first().click();
+  await expect.poll(() => looks, { timeout: 10_000 }).toBeGreaterThan(3);
+  await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
+});
+
+// 2
+for (const [name, reply, says] of [["yours", json("door/limit"), LIVE.yours], ["day", { status: 409, body: { error: "day" } }, LIVE.used]] as [string, Reply, string][]) {
+  test(`takes a reader on a phone to why, after "${name}"`, async ({ page }) => {
+    let pressed = false;
+    await page.setViewportSize({ width: 375, height: 700 });
+    await serve(page, (path) => {
+      if (path !== "/start") return { body: state("open", { left: pressed && name === "day" ? 0 : 5 }) };
+      pressed = true;
+      return reply;
+    });
+    await page.goto(`${AWS}/arena/`);
+    await startButtons(page).last().press("Enter");
+    await expect(page.locator("#arena-door")).toHaveText(says);
+    await expect(page.locator("#arena-door")).toBeFocused();
+    await expect(page.locator("#arena-door")).toBeInViewport();
+  });
+}
+
+// 4
+test("gives the recording that it puts back its own address", async ({ page }) => {
+  const verdict = { ...OFF.verdict, result: "unjudged", why: ["not_ready"] };
+  await serve(page, () => ({ body: state("open", { state: "resetting", round: NAME, attack: "off", steps: [{ kind: "unready", at: 1798459204000 }], healer: [], verdict }) }), "aws", 4330);
+  await page.route(`${ON_FILE.read ?? "https://none.invalid"}/**`, (route) => route.abort());
+  await page.goto(`${AWS}/arena/?show`);
+  const own = await page.locator("#arena-address").getAttribute("href");
+  expect(own).not.toContain(NAME);
+});
+
 test("says so when somebody else has used up the day just now", async ({ page }) => {
   let pressed = false;
   await serve(page, (path) => {
@@ -247,7 +297,7 @@ test("starts the show again on a reload", async ({ page }) => {
 
 test("says why a start was refused, and never sends it again", async ({ page }) => {
   for (const [reply, says] of [[json("door/limit"), LIVE.yours], [{ status: 503, body: { error: "off" } }, LIVE.off], [{ status: 503, body: { error: "trouble" } }, LIVE.trouble], ["gone", LIVE.noAnswer]] as [Reply, string][]) {
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: "wait" });
     const calls = await serve(page, (path) => (path === "/start" ? reply : { body: state("open") }));
     await page.goto(`${AWS}/arena/`);
     await startButtons(page).first().click();
@@ -260,7 +310,7 @@ test("says why a start was refused, and never sends it again", async ({ page }) 
 
 test("says when the day is used up, the arena is stuck, or a pause is on", async ({ page }) => {
   for (const [over, says] of [[{ left: 0 }, LIVE.used], [{ state: "stuck" }, LIVE.stuck], [{ next: 1798459100 }, LIVE.soon(100)]] as const) {
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: "wait" });
     await serve(page, () => ({ body: state("open", over) }));
     await page.goto(`${AWS}/arena/`);
     await expect(page.locator("#arena-door")).toHaveText(says);
@@ -273,7 +323,7 @@ test("says that a round was lost, and draws no end for it", async ({ page }) => 
   let looks = 0;
   await serve(page, (path) => {
     if (path !== "/state") return { body: lost };
-    return { body: ++looks < 3 ? state("open", { ...lost, state: "running", round: NAME, attack: "off", started: 1798459204, time: 1798459235 }) : state("open") };
+    return { body: ++looks < 3 ? state("open", { ...lost, state: "running", round: NAME, attack: "off", started: 1798459204, time: 1798459235 }) : state("open", { time: 1798459500 }) };
   });
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
@@ -329,7 +379,7 @@ test("watches on when the arena closes in the middle of a round, and takes the b
   await serve(page, () => ({ body: running({ on: ++looks < 3 }) }));
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-start")).toBeVisible();
-  await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.shut);
   await expect(page.locator("#arena-start")).toBeHidden();
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
 });
@@ -356,7 +406,7 @@ test("shows a round of the door by its address, also while the arena is closed",
 const REAL = readdirSync(new URL("../evidence/arena/", import.meta.url)).filter((name) => name.endsWith(".json")).toSorted()[0]!.replace(".json", "");
 test("shows a recorded round by its address on every copy, without asking the door", async ({ page }) => {
   for (const host of [PLACES.azure, PLACES.gcp]) {
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: "wait" });
     const calls = await serve(page, closedDoor, "azure", 4330);
     await page.goto(`https://${host}/arena/?round=${REAL}`);
     await expect(page.locator("#arena-address")).toHaveAttribute("href", `/arena/?round=${REAL}`);
@@ -370,7 +420,7 @@ test("shows a recorded round by its address on every copy, without asking the do
 
 test("asks the door from the domain only when the copy on AWS has answered", async ({ page }) => {
   for (const [copy, asked] of [["azure", 0], ["gcp", 0], ["aws", 1]] as const) {
-    await page.unrouteAll();
+    await page.unrouteAll({ behavior: "wait" });
     const calls = await serve(page, closedDoor, copy);
     await page.goto(`https://${DOMAIN.domain}/arena/`);
     await expect.poll(() => calls.length, copy).toBe(asked);

@@ -34,7 +34,7 @@ const linked = make("p", { className: "shared" }, link);
 const EVERY = 2000;
 /** So many answers that do not come, and the page stops asking. */
 const PATIENCE = 5;
-/** So long after a start, an answer that does not know the round says nothing about it. Milliseconds. */
+/** So long after a round began, an answer that does not know it says nothing about it. Milliseconds. */
 const UNHEARD = 30 * 1000;
 /** A round's parts have their leases for less than this (arena/parts/common.py). So after it, no verdict will come. Seconds. */
 const LONGEST = 600;
@@ -81,7 +81,7 @@ function doorSays(state: State | null, over?: string): void {
   if (!open) start.remove();
   else if (!start.isConnected) $("live").append(start);
   if (!state) return set("door", live.unreachable);
-  if (!open) return set("door", live.closed);
+  if (!open) return set("door", following ? live.shut : live.closed);
   const wait = state.next - state.time;
   const busy = state.state !== "free" && state.state !== "stuck" && !(state.round === over && wait > 0);
   const free = state.state === "free" && state.left > 0 && wait <= 0 && !spent;
@@ -124,8 +124,8 @@ function leave(): void {
 }
 
 /** Watches one round until it has a verdict or is lost. attack: what was asked for, as long as the record does not name it. why:
-    what goes on standing above it. fresh: this page has just started it. */
-async function followRound(name: string, attack: string | null, why = "", fresh = false): Promise<void> {
+    what goes on standing above it. */
+async function followRound(name: string, attack: string | null, why = ""): Promise<void> {
   const mine = Date.now();
   const since = performance.now();
   // What was on the stage, to be put back if nothing of this round can ever be drawn.
@@ -140,6 +140,8 @@ async function followRound(name: string, attack: string | null, why = "", fresh 
   const restore = () => {
     onStage(true);
     set("when", before);
+    // The address is the one of what is back on the stage, if that has one.
+    shareable(document.querySelector<HTMLInputElement>("input[name=arena-round]:checked")?.value ?? "", false);
   };
   let failed = 0;
   const step = async (): Promise<void> => {
@@ -173,8 +175,8 @@ async function followRound(name: string, attack: string | null, why = "", fresh 
     const round = roundOf(whole);
     const judged = !!answer["verdict"];
     const current = state.round === name && state.state !== "free" && state.state !== "stuck" && state.time - state.started < LONGEST;
-    // A round that was just started may not be known yet: the reader's copies each keep what they read for a moment.
-    const unheard = fresh && !judged && state.round !== name && performance.now() - since < UNHEARD;
+    // A young round may not be known yet to every copy of the reader: each keeps what it read for a moment.
+    const unheard = !judged && state.round !== name && state.time - begunAt(name) < UNHEARD / 1000 && performance.now() - since < UNHEARD;
     const file = `${readAt}/rounds/${name}`;
     if (judged || (!current && !unheard)) {
       following = 0;
@@ -205,6 +207,8 @@ async function followRound(name: string, attack: string | null, why = "", fresh 
   await step();
 }
 
+/** When a round began, by its name, in seconds. */
+const begunAt = (name: string) => Date.parse(`${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)}T${name.slice(9, 11)}:${name.slice(11, 13)}:${name.slice(13, 15)}Z`) / 1000;
 const steps = (answer: Record<string, unknown>) => (Array.isArray(answer["steps"]) ? answer["steps"] : []) as { kind?: unknown; at?: unknown }[];
 /** How long the round has run, by the door's clock, so that a record that stands still shows as one. Never less than what is written. */
 function atNow(answer: Record<string, unknown>, round: Round, state: State): number {
@@ -222,14 +226,16 @@ async function press(attack: string): Promise<void> {
   const told = answer && startAnswer(answer.status, answer.body);
   if (told && "round" in told) {
     $("note").focus();
-    return followRound(told.round, attack, "", true);
+    return followRound(told.round, attack);
   }
   if (told?.refused === "yours") spent = true;
   const why = !told ? live.noAnswer : { yours: "", day: "", busy: live.busy, off: live.off, trouble: live.trouble }[told.refused];
   note(why);
-  $("note").focus();
+  if (why) $("note").focus();
   // Whose round runs after no answer, nobody here knows; it is shown all the same.
   await look(!told || told.refused === "busy", why);
+  // Of a share that is used up, the line below the stage says why: the reader is taken there.
+  if (!why) $("door").focus();
 }
 /** The round that the address asks for: from the site's own recordings, or from the door. Of anything else it is said that it is not there. */
 async function shared(name: string): Promise<void> {
