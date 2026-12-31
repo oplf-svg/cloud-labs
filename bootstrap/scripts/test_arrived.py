@@ -237,6 +237,32 @@ class TurnedAway(unittest.TestCase):
         self.assertEqual((code, wrote), (1, ""), out)
         self.assertIn("should not stay", out)
 
+    def test_looks_that_do_not_follow_each_other_explain_nothing(self):
+        # Turned away at once and 45 seconds later, and fine between and after.
+        code, wrote, out = self.go(aws=[(0, 429), (5, 200, listed(BEFORE)), (45, 429), (50, 200, listed(BEFORE))], azure=has(), gcp=has())
+        self.assertEqual((code, wrote), (1, ""), out)
+        self.assertIn("should not stay", out)
+
+    def test_what_comes_after_the_news_was_due_explains_nothing(self):
+        for since, wanted in ((arrived.DUE - 15, "slowed=yes\n"), (arrived.DUE, ""), (300, "")):
+            code, wrote, out = self.go(aws=[(0, 200, listed(BEFORE)), (since, 429), (since + 60, 200, listed(BEFORE))], azure=has(), gcp=has())
+            self.assertEqual((code, wrote), (1, wanted), out)
+            self.assertEqual("should not stay" in out, not wanted)
+
+    def test_a_429_that_a_second_question_got_past_counts_too(self):
+        # look() asks again at once. Each look is turned away first and answered then.
+        world, asked = World(azure=has(), gcp=has()), []
+
+        def send(method, url, *more):
+            if url.startswith(RECEIVERS["aws"]) and world.now <= 15:
+                asked.append(world.now)
+                if asked.count(world.now) == 1:
+                    return 429, {}, b""
+            return world.send(method, url, *more)
+        with tempfile.NamedTemporaryFile("r") as output, contextlib.redirect_stdout(io.StringIO()):
+            arrived.main(["wait", "aws"], {"PROBE_RUN": str(RUN), "GITHUB_OUTPUT": output.name}, send, world.sleep, world.clock)
+            self.assertEqual((asked, output.read()), ([0, 0, 15, 15], "slowed=yes\n"))
+
     def test_what_arrived_after_all_is_fine(self):
         code, wrote, out = self.go(aws=self.turned(then=((RUN, "completed"), BEFORE)), azure=has())
         self.assertEqual((code, wrote), (0, ""), out)
@@ -246,6 +272,7 @@ class TurnedAway(unittest.TestCase):
         code, wrote, out = self.go(aws=self.turned())
         self.assertEqual((code, wrote), (1, "slowed=yes\n"), out)
         self.assertIn("arrived at no receiver", out)
+        self.assertIn("It also turned calls away", out)
 
     def test_no_other_answer_counts(self):
         for status in (403, 404, 500, 503):

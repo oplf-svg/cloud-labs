@@ -12,9 +12,10 @@ If the run is not there in time, the two other receivers are asked. One that has
 trouble may be GitHub's, and going back to an earlier version would repair nothing. A receiver that is off, or that the automatic stop
 took off, is no fault of the new version either. In doubt the answer is to call the owner.
 
-If the receiver answered 429 while the test waited, it was not taking all calls then, and a missing delivery does not show that the
-new version is at fault. The test is red, says so, and writes slowed=yes to the job's outputs. Only a 429 counts: it is the cloud's
-own answer, which the receiver's program does not give.
+If the receiver answered 429 while GitHub's news was due, it was not taking all calls then, and a missing delivery does not show that
+the new version is at fault. The test is red, says so, and writes slowed=yes to the job's outputs. It takes two looks in a row at the
+start of the wait: a single one, or one that comes later, explains nothing. Only a 429 counts: it is the cloud's own answer, which the
+receiver's program does not give.
 
 In a rehearsal of the undo, which only the cloud's own file on main can order (live-aws/live-aws.json, live/live.json), one thing is made
 up: what did arrive there is taken for missing. The log says so. The test after the undo makes nothing up, and neither does this script where it is the deploy that fails.
@@ -168,8 +169,8 @@ def decide(here, others):
     return CALL, "What GitHub sent did not arrive here, and the other receivers could not tell more."
 
 
-# In so many looks the receiver has to turn a call away before that explains a missing delivery.
-AWAY = 2
+# GitHub sends the news of the run within moments. Calls turned away after so many seconds of waiting do not explain that it is missing.
+DUE = 120
 TURNED_AWAY = "the receiver turned calls away while it was tested, so this does not show whether the new version works."
 
 # What the owner reads after the reason.
@@ -204,12 +205,12 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     if argv[0] == "wait" and rehearsal(cloud):
         print(f"Rehearsal {rehearsal(cloud)} of the undo is ordered: what arrives here will be taken for missing, for the whole ten minutes.", flush=True)
     made_up, away = False, set()
-    looks = 0
+    looks, began = 0, clock()
 
     def heard(*args):
-        """What this receiver answers, noting a 429, also one that look() asked past."""
+        """What this receiver answers, noting an early 429, also one that look() asked past."""
         answered = ask(*args)
-        if answered[0] == 429:
+        if answered[0] == 429 and clock() - began <= DUE:
             away.add(looks)
         return answered
 
@@ -227,14 +228,15 @@ def main(argv, env, ask=send, sleep=time.sleep, clock=time.monotonic):
     if argv[0] == "again":
         print(f"Stopped. The arrival test after the undo did not pass: {why} Going back did not help, or the fault lies elsewhere. Nothing more is done by itself.")
         return 1
-    # Once is no sign yet. What a rehearsal made up is not explained by calls that were turned away.
-    if len(away) >= AWAY and not made_up:
+    # One look is no sign yet: it takes two in a row. What a rehearsal made up is not explained by calls that were turned away.
+    if any(one + 1 in away for one in away) and not made_up:
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write("slowed=yes\n")
         if answer == UNDO:
             print(f"Stopped. The arrival test did not pass: {TURNED_AWAY} This test undoes nothing itself.")
             return 1
+        why += " It also turned calls away while it was tested."
     if made_up and answer == UNDO:
         say_rehearsal(cloud)
     print(f"Stopped. The arrival test did not pass: {why} {THEN[answer]} This test undoes nothing itself. To test again, start the job probe again: this one alone would wait for the same run.")
