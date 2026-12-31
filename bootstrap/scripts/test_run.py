@@ -321,6 +321,27 @@ class Run(unittest.TestCase):
                     self.assertIn("Remove it?", self.out)
                     self.assertEqual((self.box / "firewall").exists(), stays, self.out)
 
+    def test_only_a_plan_that_is_active_counts(self):
+        rule = {"Action": {"Block": {}}, "Statement": {"RateBasedStatement": {"Limit": 90, "AggregateKeyType": "IP", "EvaluationWindowSec": 300}}}
+        for status in ("PENDING_APPROVAL", "SYNC_IN_PROGRESS", "FAILED", "CANCELLED", "SOMETHING_NEW"):
+            plan = [{"status": status, "resourceArns": [self.ARN, self.ACL]}]
+            waits = status in ("PENDING_APPROVAL", "SYNC_IN_PROGRESS")
+            with self.subTest(status=status, on=True):
+                self.assertEqual(self.door(on=True, attached=self.ACL, firewall=True, plans=plan, rules=[rule]), 1, self.out)
+                self.assertNotIn("a plan, and a limit", self.out)
+                self.assertIn("Switch its distribution off", self.out)
+                self.assertNotIn("create-subscription", self.log())
+            with self.subTest(status=status, on=False):
+                code = self.door(answer="no", attached=self.ACL, firewall=True, plans=plan, rules=[rule])
+                self.assertNotIn('"Enabled": true', (self.box / "distribution").read_text() if (self.box / "distribution").exists() else "")
+                if waits:
+                    # Waited for, and neither offered for removal nor taken for capped.
+                    self.assertEqual((code, (self.box / "firewall").exists()), (1, True), self.out)
+                    self.assertIn("not active yet", self.out)
+                else:
+                    self.assertEqual((code, (self.box / "firewall").exists()), (0, False), self.out)
+                    self.assertIn("An earlier run left the firewall", self.out)
+
     def test_an_address_that_is_on_needs_its_plan_and_its_limit(self):
         plan = [{"status": "ACTIVE", "resourceArns": [self.ARN, self.ACL]}]
         limit = {"Limit": 90, "AggregateKeyType": "IP", "EvaluationWindowSec": 300}

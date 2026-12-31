@@ -191,9 +191,14 @@ arena_plans() {
     stop "The plans of the distributions could not be read. Update the AWS CLI and run the same command again."
 }
 
-# $1 the distribution, $2 the plans, $3 the state that a plan has to be in, or nothing for any.
+# Only a plan that is ACTIVE covers the distribution. These states are on their way to it, and are waited for. Every other one,
+# also FAILED and one that is not known here, is no plan.
+ARENA_ACTIVE='"ACTIVE"'
+ARENA_COMING='"ACTIVE","PENDING_APPROVAL","SYNC_IN_PROGRESS"'
+
+# $1 the distribution, $2 the plans, $3 the states that count.
 arena_planned() {
-  jq -e --arg arn "$1" --arg state "${3:-}" 'any(.subscriptionSummaries[]?; ($state == "" or .status == $state) and any(.resourceArns[]?; . == $arn))' <<< "$2" > /dev/null
+  jq -e --arg arn "$1" --argjson states "[$3]" 'any(.subscriptionSummaries[]?; (.status as $status | $states | index($status)) and any(.resourceArns[]?; . == $arn))' <<< "$2" > /dev/null
 }
 
 arena_firewall() {
@@ -249,7 +254,7 @@ arena_address() {
     return 0
   fi
   plans=$(arena_plans)
-  if ! arena_planned "$arn" "$plans"; then
+  if ! arena_planned "$arn" "$plans" "$ARENA_COMING"; then
     [ -z "$acl" ] || echo "An earlier run left the firewall $ARENA_FIREWALL without a plan, and it is billed by the month (about 6 USD). A yes to the next question puts it on the plan; anything else removes it."
     [ "$enabled" != True ] ||
       stop "The arena's public address is on without a flat-rate plan: CloudFront would bill every request. Switch its distribution off in the console, and run this again."
@@ -277,7 +282,7 @@ arena_address() {
     if ! { arena_set "$id" "$acl" false && aws pricing-plan-manager create-subscription --region us-east-1 --plan-family CloudFront --plan-tier FREE --resource-arns "$arn" "$acl" > /dev/null; }; then
       # It may have been made although the answer was lost.
       plans=$(arena_plans)
-      if ! arena_planned "$arn" "$plans"; then
+      if ! arena_planned "$arn" "$plans" "$ARENA_COMING"; then
         arena_remove_firewall "$id" "$acl"
         echo "AWS did not put the arena's address on the Free plan (an account on the AWS Free Tier cannot, and an account may hold three). The firewall is removed again and the distribution stays off: it costs nothing, and the arena takes no starts from the site."
         note "AWS refused the plan of the arena's address"
@@ -285,9 +290,13 @@ arena_address() {
       fi
     fi
   fi
-  until plans=$(arena_plans) && arena_planned "$arn" "$plans" ACTIVE; do
+  until plans=$(arena_plans) && arena_planned "$arn" "$plans" "$ARENA_ACTIVE"; do
     waited=$((waited + 1))
-    [ "$waited" -le 30 ] || stop "The plan of the arena's address is not active yet. Run the same command again in a few minutes."
+    if [ "$waited" -gt 30 ]; then
+      [ "$enabled" != True ] ||
+        stop "The arena's public address is on and its flat-rate plan is not active: CloudFront would bill every request. Switch its distribution off in the console, and run this again."
+      stop "The plan of the arena's address is not active yet. Run the same command again in a few minutes."
+    fi
     sleep "${RUN_WAIT:-10}"
   done
   if [ "$enabled" != True ]; then
