@@ -429,6 +429,32 @@ class Plans(unittest.TestCase):
         listed = {re.sub(r"\[.*\]$", "", address) for address in deploy.STACK}
         self.assertEqual({f"{kind}.{name}" for kind, name in declared}, listed)
 
+    def roles(self, ids, before=None, env=None, command=("a", "b")):
+        """The job roles as Terraform shows it while its image changes: two identities, which the provider reads out of an unordered map."""
+        def side(identities, image):
+            return {"identity": [{"type": "UserAssigned", "identity_ids": identities}], "body": {"image": image, "command": list(command)}}
+        return plan(("azapi_resource.roles[0]", ["update"], side(before or ids, "one"), side(ids, "two")))
+
+    def test_the_order_of_a_jobs_identities_is_no_part_of_the_mark(self):
+        terraform = deploy.Terraform.__new__(deploy.Terraform)
+        terraform.secret = "secret"
+        looked = self.roles(["id-a", "id-b"])
+        swapped = self.roles(["id-b", "id-a"])
+        unchanged = json.dumps(swapped)
+        self.assertEqual(terraform.mark(looked, {}, ENV), terraform.mark(swapped, {}, ENV))
+        self.assertEqual(terraform.handed(looked, {}, ENV), terraform.handed(swapped, {}, ENV))
+        # The plan itself is left as Terraform gave it.
+        self.assertEqual(json.dumps(swapped), unchanged)
+
+    def test_other_identities_or_another_order_of_a_command_are_another_plan(self):
+        terraform = deploy.Terraform.__new__(deploy.Terraform)
+        terraform.secret = "secret"
+        one = terraform.mark(self.roles(["id-a", "id-b"]), {}, ENV)
+        for other in (self.roles(["id-a", "id-c"]), self.roles(["id-a"]), self.roles(["id-a", "id-b"], before=["id-a", "id-c"]),
+                      self.roles(["id-a", "id-b"], command=("b", "a")), self.roles(["id-a", None])):
+            with self.subTest(other=other):
+                self.assertNotEqual(one, terraform.mark(other, {}, ENV))
+
     def test_the_mark_covers_the_settings(self):
         terraform = deploy.Terraform.__new__(deploy.Terraform)
         terraform.secret = "secret"
@@ -1266,6 +1292,50 @@ class NoUndoNoDeploy(unittest.TestCase):
                 # As far as the next thing that it asks: nobody has looked at this here.
                 self.assertEqual((code, said), (1, "began=1\n"))
                 self.assertIn("Nobody has looked", out)
+
+
+class NotWhatWasLookedAt(unittest.TestCase):
+    """The deploy's plan against the fingerprint of another look."""
+
+    def apply(self, looked, now):
+        terraform = deploy.Terraform.__new__(deploy.Terraform)
+        terraform.secret, terraform.apply = "secret", mock.Mock()
+        mark = lambda plan: f"{terraform.mark(plan, ON, ENV)}.{terraform.handed(plan, ON, ENV)}"
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch.object(deploy, "check_environments", lambda repo, fetch: []), mock.patch.object(deploy, "check_image", lambda *a: None), \
+                mock.patch.object(deploy, "read_settings", lambda: ON), mock.patch.object(deploy, "say_way_back", lambda *a: False), \
+                mock.patch.object(deploy, "prepare", lambda *a, **k: (None, terraform, now, mark(now))):
+            code = deploy.main(["apply"], env=ENV | {"FINGERPRINT": looked(mark)}, send=World(deploy.LIVE_SUBJECTS["cloud-labs"]["live"]).send,
+                               fetch=lambda path: {"workflow_runs": []} if "/live.yml/runs?" in path else [{"sha": "c" * 40}], sleep=lambda _: None)
+        terraform.apply.assert_not_called()
+        return code, out.getvalue()
+
+    @staticmethod
+    def changed(image):
+        return plan(("azapi_resource.app[0]", ["update"], {"body": {"image": "old"}}, {"body": {"image": image}}))
+
+    def test_the_log_names_the_resource_and_the_path_and_no_value(self):
+        code, out = self.apply(lambda mark: mark(self.changed("looked-at")), self.changed("now-another"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("azapi_resource.app[0]: differs at after.body.image\nStopped. This is not what was looked at.", out)
+        for value in ("looked-at", "now-another"):
+            self.assertNotIn(value, out)
+
+    def test_hashes_that_cannot_be_read_stop_it_all_the_same(self):
+        for paths in ("", ".", ".no json", '.{"a": 1}'):
+            with self.subTest(paths=paths):
+                code, out = self.apply(lambda mark: "e" * 64 + paths, self.changed("now"))
+                self.assertEqual(code, 1, out)
+                self.assertIn("Stopped. This is not what was looked at.", out)
+
+    def test_the_mark_alone_lets_it_go_on(self):
+        for paths in ("", ".", ".no json", '.{"a": 1}'):
+            # The next step after the comparison. It ends the run here.
+            with self.subTest(paths=paths), mock.patch.object(deploy, "before_the_apply_is_read", side_effect=deploy.Stop("It went on.")) as after:
+                code, out = self.apply(lambda mark: mark(self.changed("now")).partition(".")[0] + paths, self.changed("now"))
+                after.assert_called_once()
+                self.assertIn("It went on.", out)
+                self.assertNotIn("not what was looked at", out)
 
 
 class AStopDuringADeploy(unittest.TestCase):

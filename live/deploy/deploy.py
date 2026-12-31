@@ -47,6 +47,7 @@ import once
 import proof
 import resend
 import shown
+import unlike
 
 REPO = "cloud-labs"
 SETTINGS = LIVE / "live.json"
@@ -818,10 +819,17 @@ class Terraform:
     def mark(self, plan, settings, env):
         """Stands for exactly this step: from what is there now to this plan, in this attempt of this run."""
         run = [env[name] for name in ("GITHUB_SHA", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
-        wanted = [[address, change["actions"], change.get("before"), change.get("after"), change.get("after_unknown")] for address, change in moves(plan)]
+        wanted = [[address, change["actions"], change.get("before"), change.get("after"), change.get("after_unknown")] for address, change in compared(plan)]
         text = json.dumps([run, wanted, settings], sort_keys=True)
         # It is public, so it depends on values that are not.
         return hmac.new(self.secret.encode(), text.encode(), "sha256").hexdigest()
+
+    def handed(self, plan, settings, env):
+        """What the look hands the deploy beside the mark, so that the deploy can say where its plan differs (unlike.py)."""
+        return unlike.handed(compared(plan), settings, env, self.secret)
+
+    def differences(self, looked, plan, settings, env):
+        return unlike.differences(looked, compared(plan), settings, env, self.secret)
 
     def apply(self):
         self("apply", "-no-color", str(self.work / "tfplan"))
@@ -838,6 +846,22 @@ def moves(plan):
     for change in sorted(plan.get("resource_changes", []), key=lambda change: change["address"]):
         if change["change"]["actions"] != ["no-op"]:
             yield change["address"], change["change"]
+
+
+def compared(plan):
+    """The changes as the mark and the log compare them. azapi (2.14.0, FlattenIdentity) reads a resource's identities out of an
+    unordered map, so their order can be new at every plan, before and after alike: a job with two could stop a deploy that nothing
+    had changed. Azure takes them as a map, so their order is no part of what is applied. Only that order is put right."""
+    def side(value):
+        if not isinstance(value, dict) or not isinstance(value.get("identity"), list):
+            return value
+        return value | {"identity": [
+            one | {"identity_ids": sorted(one["identity_ids"])}
+            if isinstance(one, dict) and isinstance(one.get("identity_ids"), list) and all(isinstance(name, str) for name in one["identity_ids"])
+            else one for one in value["identity"]]}
+
+    for address, change in moves(plan):
+        yield address, change | {part: side(change.get(part)) for part in ("before", "after")}
 
 
 def unknown_in(value):
@@ -979,7 +1003,7 @@ def prepare(token, env, run, send, work, settings, lock, fetch=get):
     state = firewall_state(azure)
     print("The database's firewall: " + {"none": "no database yet", "fits": "Azure's services only", "differs": "not Azure's services only; the deploy puts it right"}[state])
     print(f"live.json: {hashlib.sha256(SETTINGS.read_bytes()).hexdigest()}", flush=True)
-    return azure, terraform, plan, terraform.mark(plan, settings, env)
+    return azure, terraform, plan, f"{terraform.mark(plan, settings, env)}.{terraform.handed(plan, settings, env)}"
 
 
 def refuse_an_old_version(env, fetch):
@@ -1191,7 +1215,7 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             if problems:
                 raise Stop(f"Nothing is done, because of the rules on GitHub: {'; '.join(problems)}.")
         if args.step == "apply":
-            if not re.fullmatch("[0-9a-f]{64}", env.get("FINGERPRINT", "")):
+            if not re.fullmatch(r"[0-9a-f]{64}(\..*)?", env.get("FINGERPRINT", "")):
                 raise Stop("Nobody has looked at this yet.")
             refuse_an_old_version(env, fetch)
         if args.step == "start" and not settings["on"]:
@@ -1236,7 +1260,11 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
                 with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"fingerprint={mark}\n")
                 return 0
-            if not hmac.compare_digest(mark, env["FINGERPRINT"]):
+            # A fingerprint is the mark, which alone decides, and behind a dot what names the paths that differ (unlike.py).
+            looked, _, paths = env["FINGERPRINT"].partition(".")
+            if not hmac.compare_digest(mark.partition(".")[0], looked):
+                for line in terraform.differences(paths, plan, settings, env):
+                    print(line)
                 raise Stop("This is not what was looked at. Run all jobs again, so that it is looked at again.")
             seen = before_the_apply_is_read(azure)
             # A push that finds it off is refused below, in the words that the watcher knows.
