@@ -19,6 +19,10 @@ class ArenaEvidence(unittest.TestCase):
         self.assertIn('Action = ["s3:GetObject"] Resource = "${local.arena_results_arn}/rounds/*"', said)
         self.assertIn('arena_results_arn = "arn:aws:s3:::arena-results-${random_id.suffix.hex}"', RIGHTS)
 
+    def test_the_plan_lists_the_rounds_and_nothing_else_of_the_bucket(self):
+        said = statement("ListTheResults")
+        self.assertIn('Action = ["s3:ListBucket"] Resource = local.arena_results_arn Condition = { StringLike = { "s3:prefix" = "rounds/*" } }', said)
+
     def test_no_other_pipeline_reads_a_result(self):
         said = statement("OnlyThePlanReadsAResult")
         self.assertIn('Effect = "Deny" Action = "s3:GetObject" Resource = local.arena_bucket_and_all', said)

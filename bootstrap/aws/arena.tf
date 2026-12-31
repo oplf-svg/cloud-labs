@@ -495,6 +495,14 @@ resource "aws_iam_role_policy" "arena_look" {
         Resource = "${local.arena_results_arn}/rounds/*"
       },
       {
+        # And may list them, so that a copy that lacks one is noticed. Their names are all that this adds.
+        Sid       = "ListTheResults"
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = local.arena_results_arn
+        Condition = { StringLike = { "s3:prefix" = "rounds/*" } }
+      },
+      {
         # The daily look: the public address has its plan and its limit by address.
         Sid      = "SeeWhatStandsInFront"
         Effect   = "Allow"
