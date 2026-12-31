@@ -85,8 +85,8 @@ stack's state, which must be empty. The first such stack, [nothing-left](nothing
 destroyed nothing. On Google it also checks that its identity is refused the Cloud Run services of the receiver's
 project, and once the Google receiver's end date in `stacks.json` has passed, its night turns red until it is gone.
 
-Every change to `main` needs an approval. Since 30 December 2026 the receivers on Azure and AWS then deploy by themselves, only
-while the variable `UNDO` is exactly `on`, with the automatic undo behind them; it takes back a bad new version of the program,
+Every change to `main` needs an approval, and only the owner's account can merge it, no App. After
+a merge the receivers on Azure and AWS deploy by themselves, since 30 December 2026, only while the variable `UNDO` is exactly `on`, with the automatic undo behind them; it takes back a bad new version of the program,
 not every bad change. The site deploys by itself too, as an identity of its own on each cloud that may deploy the site and
 little else. The receiver on Google, the domain and the arena deploy only after a second approval, in an environment with a
 reviewer. Nothing is deployed from a pull request. The bootstrap itself is applied by hand, with `run.sh`.
