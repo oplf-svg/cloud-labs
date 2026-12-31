@@ -19,6 +19,7 @@ the tests say so.
 | `/aws/lambda/live-receiver` | The function's logs, JSON, kept 30 days. Lambda's own lines per request are left out (system level WARN), so a flood writes none | |
 | role `live-receiver` | The function's role, made by the bootstrap, under the workload boundary: write and check items of its table, query its index, read its one parameter (and decrypt it through SSM only), write its logs. Nothing else, no reads of single items, no scans | |
 | `live-requests-five-minutes`, `live-requests-day`, `live-stop` | The automatic stop. Its roles `live-stop` and `live-start-stop` are the bootstrap's too | |
+| `live-refused-all`, `live-refused-many` | Mails about calls turned away below the stop. They stop nothing and say nothing when they are over. **All** (look today): in the last twelve hours an answer of 4xx other than 429 and not one write to the table, as with a wrong secret; while events arrive, strangers cannot set it off, and in twelve hours without an event one call of theirs is enough, for one mail. It can also mail once after a flood that the cost stop ended. **Many** (no hurry): more than 10 answers of 4xx in one minute; at most one mail a day | |
 | `live-errors` | A mail when the address answers 5xx more than twice in 15 minutes (`Url5xxCount`): a 503 of the function itself when it cannot reach its table or its secret, and its crashes and timeouts. Not a 429 | |
 
 The function's files come from webhook-platform's signed image, `ghcr.io/oplf-svg/webhook-platform`, by the fingerprint and
@@ -240,7 +241,7 @@ step only.
 |---|---|---|
 | Lambda | 0.20 per million requests, 0.0000166667 per GB-second; 1 million requests and 400,000 GB-seconds free each month | 0 below the free amounts. The day's stop limit, 300,000 calls, is about 9 million in a month at most |
 | DynamoDB, 15 read and 15 write units | 0.00013 per read unit-hour, 0.00065 per write unit-hour; 25 and 25 free, and 25 GB | 0 within the free units |
-| Four alarms | 0.10 each; 10 free | 0 |
+| Four alarms, and the two about refused calls, which count four alarm metrics | 0.10 per alarm metric; 10 free | 0 within the free ones, else at most 0.40 for the two |
 | Logs | 0.50 per GB; 5 GB free | 0 |
 | SSM parameter (standard) | free; Automation 0.002 per step | 0, a fraction of a cent when the stop fires |
 | EventBridge, AWS's own events | free | 0 |
@@ -299,6 +300,9 @@ Done in December 2026, when a deploy still waited for an approval.
   the pointer shows it; if it is refused, the old address goes on answering, and the deploy can run again once the right is there.
 
 - Whether AWS takes everything as it is written here: it is tested against a stand-in only. The first look shows it.
+- Whether `live-refused-all` weighs a table that wrote nothing as none written (its metric math), whether the address counts its 429s in
+  `Url4xxCount` and throttled calls in `Throttles`, and whether it and
+  `live-refused-many` mail.
 - Whether `live-errors` fires: no 5xx answer of the address has been seen to set it off yet. AWS's page of the URL's metrics does
   not name their namespace. On 30 December 2026 the account showed them under Lambda, and this function's requests in `AWS/Lambda`.
 - Whether the account's Lambda concurrency allows 5 reserved (step 1).

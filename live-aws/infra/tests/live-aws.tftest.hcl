@@ -38,7 +38,7 @@ run "before_there_is_an_image" {
   assert {
     condition = (
       length(aws_lambda_function.live) + length(aws_lambda_alias.live) + length(aws_lambda_function_url.alias) + length(aws_lambda_permission.alias_url) + length(aws_lambda_permission.alias_through_url)
-      + length(aws_cloudwatch_metric_alarm.requests) + length(aws_cloudwatch_metric_alarm.errors) + length(aws_ssm_document.stop) + length(aws_cloudwatch_event_rule.stop)
+      + length(aws_cloudwatch_metric_alarm.requests) + length(aws_cloudwatch_metric_alarm.errors) + length(aws_cloudwatch_metric_alarm.refused_all) + length(aws_cloudwatch_metric_alarm.refused_many) + length(aws_ssm_document.stop) + length(aws_cloudwatch_event_rule.stop)
     ) == 0
     error_message = "Without an image there is no function, and nothing to stop."
   }

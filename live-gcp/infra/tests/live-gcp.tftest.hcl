@@ -207,7 +207,7 @@ run "every_alert_says_what_fired" {
     error_message = "A stop that did not stop is critical."
   }
   assert {
-    condition = alltrue([for policy in concat(values(google_monitoring_alert_policy.requests), values(google_monitoring_alert_policy.errors), values(google_monitoring_alert_policy.stop_not_started), values(google_monitoring_alert_policy.stop_failed)) :
+    condition = alltrue([for policy in concat(values(google_monitoring_alert_policy.requests), values(google_monitoring_alert_policy.errors), values(google_monitoring_alert_policy.stop_not_started), values(google_monitoring_alert_policy.stop_failed), values(google_monitoring_alert_policy.refused_all), values(google_monitoring_alert_policy.refused_many)) :
     policy.severity != null && startswith(policy.documentation[0].subject, policy.display_name)])
     error_message = "Every alert must have a severity and a subject that starts with its name."
   }

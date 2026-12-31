@@ -70,6 +70,8 @@ STACK = {
     "aws_cloudwatch_event_target.stop_failed[\"one\"]",
     "aws_cloudwatch_log_group.live",
     "aws_cloudwatch_metric_alarm.errors[\"one\"]",
+    "aws_cloudwatch_metric_alarm.refused_all[\"one\"]",
+    "aws_cloudwatch_metric_alarm.refused_many[\"one\"]",
     "aws_cloudwatch_metric_alarm.requests[\"day\"]",
     "aws_cloudwatch_metric_alarm.requests[\"five-minutes\"]",
     "aws_cloudwatch_metric_alarm.stop_failed[\"one\"]",
@@ -86,7 +88,8 @@ STACK = {
 # address of the function (GitHub's webhook and the site know it) or the pointer that the address belongs to.
 REMADE = {
     "aws_cloudwatch_event_rule.stop", "aws_cloudwatch_event_rule.stop_failed", "aws_cloudwatch_event_target.stop", "aws_cloudwatch_event_target.stop_failed",
-    "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed",
+    "aws_cloudwatch_metric_alarm.errors", "aws_cloudwatch_metric_alarm.refused_all",
+    "aws_cloudwatch_metric_alarm.refused_many", "aws_cloudwatch_metric_alarm.requests", "aws_cloudwatch_metric_alarm.stop_failed",
     "aws_lambda_permission.alias_through_url", "aws_lambda_permission.alias_url", "aws_ssm_document.stop",
 }
 

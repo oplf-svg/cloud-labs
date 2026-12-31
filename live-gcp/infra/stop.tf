@@ -73,6 +73,71 @@ resource "google_monitoring_alert_policy" "errors" {
   }
 }
 
+# Not a stop, mails: calls turned away below the stop's limits, through the mail channel only, never the stop's. The first one
+# is what a wrong secret looks like: calls refused as wrongly signed in six hours and not one delivery stored (202) in twelve,
+# which takes the right secret, so no stranger can set it off or hide it while events arrive. Scheduled workflows are due every
+# four hours, and often late. The longer look for a 202 is for a flood that the cost stop then ends: its refusals are gone from the six hours
+# before the last real event is gone from the twelve. Held for 12 hours (a day of looking back in all), so that it opens twice a
+# day at most. Google charges nothing for alerting before 1 September 2027; this stack ends before that.
+resource "google_monitoring_alert_policy" "refused_all" {
+  for_each = local.service
+
+  display_name = "live-refused-all"
+  combiner     = "OR"
+  severity     = "ERROR"
+
+  conditions {
+    display_name = "calls refused as wrongly signed and none stored in 12 hours"
+    condition_prometheus_query_language {
+      query               = "max_over_time((sum by (service_name) (increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"live-receiver\",response_code=\"401\"}[6h])) > 2 unless sum by (service_name) (increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"live-receiver\",response_code=\"202\"}[12h])) > 0)[12h:5m]) > 0"
+      duration            = "0s"
+      evaluation_interval = "60s"
+    }
+  }
+
+  notification_channels = [data.google_monitoring_notification_channel.mail.id]
+
+  # No mail when it closes.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+  }
+
+  documentation {
+    subject = "live-refused-all: please look today, calls refused and none stored, the secret may be wrong"
+    content = "Calls were refused as wrongly signed and no delivery was stored in twelve hours. Look at the webhook's recent deliveries in GitHub: refused there means a wrong secret. This stops nothing."
+  }
+}
+
+# Strangers knock. Held for 23 hours after the last time it was over, so that it opens, and mails, once a day at most.
+resource "google_monitoring_alert_policy" "refused_many" {
+  for_each = local.service
+
+  display_name = "live-refused-many"
+  combiner     = "OR"
+  severity     = "WARNING"
+
+  conditions {
+    display_name = "many calls turned away within an hour"
+    condition_prometheus_query_language {
+      query               = "max_over_time((sum by (service_name) (increase(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"live-receiver\",response_code_class=\"4xx\"}[1h])))[23h:5m]) > 500"
+      duration            = "0s"
+      evaluation_interval = "60s"
+    }
+  }
+
+  notification_channels = [data.google_monitoring_notification_channel.mail.id]
+
+  # No mail when it closes.
+  alert_strategy {
+    notification_prompts = ["OPENED"]
+  }
+
+  documentation {
+    subject = "live-refused-many: no hurry, many calls were turned away"
+    content = "Many calls of the receiver were turned away within an hour. If live-refused-all came too, that one counts. This stops nothing."
+  }
+}
+
 # The runbook: one call, the ingress to internal, and nothing else. Its account may update this one service only (bootstrap).
 resource "google_workflows_workflow" "stop" {
   for_each = local.service

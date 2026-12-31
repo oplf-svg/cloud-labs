@@ -68,6 +68,8 @@ STACK = {
     "google_firestore_database.live",
     "google_firestore_index.newest",
     "google_monitoring_alert_policy.errors[\"one\"]",
+    "google_monitoring_alert_policy.refused_all[\"one\"]",
+    "google_monitoring_alert_policy.refused_many[\"one\"]",
     "google_monitoring_alert_policy.requests[\"day\"]",
     "google_monitoring_alert_policy.requests[\"five-minutes\"]",
     "google_monitoring_alert_policy.stop_failed[\"one\"]",
@@ -80,6 +82,7 @@ STACK = {
 REMADE = {
     "google_eventarc_trigger.stop", "google_firestore_index.newest", "google_monitoring_alert_policy.errors",
     "google_monitoring_alert_policy.requests", "google_monitoring_alert_policy.stop_failed",
+    "google_monitoring_alert_policy.refused_all", "google_monitoring_alert_policy.refused_many",
     "google_monitoring_alert_policy.stop_not_started", "google_workflows_workflow.stop",
 }
 

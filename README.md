@@ -43,6 +43,11 @@ and whose key only `main` can use, in the environment `watch`. If it stops
 itself, the night run is red and opens an issue of its own. Not watched yet: the clouds' own alarms and the receivers' error
 counts, which need new rights to read.
 
+Calls that a receiver turns away below its automatic stop mail the owner on AWS and on Google Cloud (their READMEs). Azure has
+no such mail. A wrong secret there is still found, by the morning's look for lost events: what GitHub has and the receiver
+refused is not in its list, so that look, or the job proof after it, is red, up to about a day after the first refused event.
+Strangers' calls below the stop are told to nobody there.
+
 ## What a change is asked
 
 [LAWS.md](LAWS.md) sorts 164 laws of engineering by what can be done with them: 15 questions for the review of every change, the
