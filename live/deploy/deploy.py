@@ -850,7 +850,7 @@ def moves(plan):
 
 def compared(plan):
     """The changes as the mark and the log compare them. azapi (2.14.0, FlattenIdentity) reads a resource's identities out of an
-    unordered map, so their order is new at every plan, before and after alike, and a job with two stopped deploys that nothing
+    unordered map, so their order can be new at every plan, before and after alike: a job with two could stop a deploy that nothing
     had changed. Azure takes them as a map, so their order is no part of what is applied. Only that order is put right."""
     def side(value):
         if not isinstance(value, dict) or not isinstance(value.get("identity"), list):
