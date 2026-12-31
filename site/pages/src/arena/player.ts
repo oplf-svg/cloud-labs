@@ -45,13 +45,15 @@ function mark(at: number): HTMLElement {
 function fly(taken: boolean, late: number): void {
   const dot = document.createElement("i");
   if (!taken) dot.className = "no";
+  // Not seen until it sets out.
+  dot.style.opacity = "0";
   air.append(dot);
   // The middles of the three stations.
   const [from, middle, to] = [".sender", ".server", ".store"].map((name) => {
     const [box, ground] = [stage.querySelector(name)!.getBoundingClientRect(), air.getBoundingClientRect()];
     return `translateX(${box.left + box.width / 2 - ground.left}px)`;
   });
-  const flight = dot.animate({ transform: [from!, middle!, taken ? to! : from!] }, { duration: 700 / Math.sqrt(speed()), delay: late, easing: taken ? "linear" : "ease-out", fill: "both" });
+  const flight = dot.animate({ transform: [from!, middle!, taken ? to! : from!], opacity: [1, 1, 1] }, { duration: 700 / Math.sqrt(speed()), delay: late, easing: taken ? "linear" : "ease-out", fill: "forwards" });
   flight.onfinish = flight.oncancel = () => dot.remove();
 }
 
@@ -155,6 +157,8 @@ function words_(): void {
 
 function open(next: Round): void {
   running = false;
+  // What was still to fly belongs to what was on the stage.
+  air.replaceChildren();
   round = next;
   end = lengthOf(round);
   now = start();
@@ -198,7 +202,7 @@ export function atEnd(): void {
 }
 
 /** A round that runs: what is written down so far, and at most up to `at`. Nothing is played, so nothing is drawn that is not written. */
-export function follow(next: Round, at: number, file: string, label: string): void {
+export function follow(next: Round, at: number, file: string, label: string, wait: number): void {
   const before = running ? round.seconds.length : next.seconds.length;
   if (!running) {
     unchoose();
@@ -217,10 +221,13 @@ export function follow(next: Round, at: number, file: string, label: string): vo
   shown = "";
   show();
   if (still.matches) return;
-  for (const { taken, refused, waiting } of next.seconds.slice(before)) {
-    taken.slice(0, FLOCK).forEach((_, i) => fly(true, i * 60));
-    if (refused && waiting > 0) fly(false, 0);
-  }
+  // The seconds that are new since the last answer, one after the other over the time until the next. Only what is written flies.
+  const fresh = next.seconds.slice(before).slice(-wait / 1000);
+  fresh.forEach(({ taken, refused, waiting }, second) => {
+    const late = (second / fresh.length) * wait;
+    taken.slice(0, FLOCK).forEach((_, i) => fly(true, late + i * 60));
+    if (refused && waiting > 0) fly(false, late);
+  });
 }
 
 /** No radio holds what is on the stage, and a choice that is still on its way must not come down on it. */
@@ -257,7 +264,7 @@ export async function pick(choice: string): Promise<void> {
   const [{ dataset }, mine] = [radio, ++asked];
   let next: Round | null = null;
   try {
-    const answer = await fetch(`/arena/${choice}.json`);
+    const answer = await fetch(`/arena/${choice}.json`, { signal: AbortSignal.timeout(8000) });
     if (answer.ok) next = roundOf(await answer.json());
   } catch {
     // Said below, as for every other round that does not come.

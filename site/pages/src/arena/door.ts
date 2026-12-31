@@ -5,10 +5,13 @@ import PLACES from "../../../packages/core/data/places.json";
 
 /** A round's name (arena/parts/common.py). Only a name in this form goes into an address. */
 export const NAME = /^[0-9]{8}-[0-9]{6}-[a-z0-9]{6}$/;
-const FORM = /^https:\/\/[a-z0-9]{10,64}\.lambda-url\.eu-west-2\.on\.aws$/;
-/** Stops at an address that is neither none nor of AWS's form, and at one address for both. */
+const START = /^https:\/\/[a-z0-9]{10,64}\.lambda-url\.eu-west-2\.on\.aws$/;
+/** Reading may be from any one host: no path, no port and no star, since it goes into the content security policy as it is. */
+const READ = /^https:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+/** Stops at an address that is neither none nor of its form, and at one address for both. */
 export function checkDoors({ start, read }: { start: string | null; read: string | null }): void {
-  for (const one of [start, read]) if (one !== null && !FORM.test(one)) throw new Error("arena.json: not an address of the form https://name.lambda-url.eu-west-2.on.aws");
+  if (start !== null && !START.test(start)) throw new Error("arena.json: start is not an address of the form https://name.lambda-url.eu-west-2.on.aws");
+  if (read !== null && !READ.test(read)) throw new Error("arena.json: read is not an address of the form https://host, without a path");
   if (start !== null && start === read) throw new Error("arena.json: start and read have one address");
 }
 

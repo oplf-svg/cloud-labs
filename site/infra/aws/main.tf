@@ -126,8 +126,11 @@ resource "aws_cloudfront_function" "headers" {
       error_message = "receivers.json: the receiver on AWS is not an address of the form https://name."
     }
     precondition {
-      condition     = alltrue([for one in local.doors : can(regex("^https://[a-z0-9]{10,64}\\.lambda-url\\.eu-west-2\\.on\\.aws$", one))])
-      error_message = "arena.json: an address of the arena is not of the form https://name.lambda-url.eu-west-2.on.aws."
+      condition = (
+        (local.arena.start == null || can(regex("^https://[a-z0-9]{10,64}\\.lambda-url\\.eu-west-2\\.on\\.aws$", local.arena.start))) &&
+        (local.arena.read == null || can(regex("^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", local.arena.read)))
+      )
+      error_message = "arena.json: start is https://name.lambda-url.eu-west-2.on.aws, read is https://host without a path."
     }
   }
 }

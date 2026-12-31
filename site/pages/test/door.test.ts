@@ -15,7 +15,11 @@ describe("the arena's door", () => {
     expect(() => checkDoors(DOOR)).not.toThrow();
     for (const [start, read] of [[null, null], [address, null], [null, address], [address, other]] as const) expect(() => checkDoors({ start, read })).not.toThrow();
     expect(() => checkDoors({ start: address, read: address })).toThrow(/one address/);
-    for (const wrong of ["", "https://example.com", `${address}/`, address.replace("https", "http"), `x ${address}`]) {
+    for (const host of ["https://d111111abcdef8.cloudfront.net", "https://read.oplf.dev"]) {
+      expect(() => checkDoors({ start: address, read: host }), host).not.toThrow();
+      expect(() => checkDoors({ start: host, read: null }), host).toThrow();
+    }
+    for (const wrong of ["", "https://example.com/", "https://example.com/state", "https://*.cloudfront.net", "https://a.example:8443", "https://localhost", "https://a.example https://b.example", "https://a.example;", `${address}/`, address.replace("https", "http"), `x ${address}`]) {
       expect(() => checkDoors({ start: wrong, read: null }), wrong).toThrow();
       expect(() => checkDoors({ start: null, read: wrong }), wrong).toThrow();
     }

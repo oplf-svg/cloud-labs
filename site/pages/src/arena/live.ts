@@ -30,10 +30,15 @@ const start = make("fieldset", { id: "arena-start" }, make("legend", {}, live.le
 const link = make("a", { id: "arena-address" }, live.address);
 const linked = make("p", { className: "shared" }, link);
 
-/** While a round runs, the arena is asked this often, and only while the tab is seen: calls of the door switch the arena off if they are too many. */
-const EVERY = 2000;
-/** So many answers that do not come, and the page stops asking. */
-const PATIENCE = 5;
+/** While a round runs, the arena is asked this often, a little sooner or later each time so that pages do not all ask together,
+    and only while the tab is seen. */
+const EVERY = 10 * 1000;
+/** While no answer comes, the page waits twice as long each time, up to this. It goes on asking. */
+const LONGEST_WAIT = 60 * 1000;
+/** What /state says may be a file written a while ago. Older than this, it does not say how things stand now. Seconds. */
+const STALE = 60;
+/** An answer is a few thousand bytes. A longer one than this is not read. */
+const MOST_BYTES = 500_000;
 /** So long after a round began, an answer that does not know it says nothing about it. Milliseconds. */
 const UNHEARD = 30 * 1000;
 /** A round's parts have their leases for less than this (arena/parts/common.py). So after it, no verdict will come. Seconds. */
@@ -49,38 +54,95 @@ const MOST_REASKED = 30;
 /** This visitor has had their share of the day. */
 let spent = false;
 let following = 0;
+/** The door's time in the last answer, and since when it has stood there: a reader's clock may be behind. */
+let toldTime = 0;
+let toldSince = 0;
+/** How often in a row /state has not answered. */
+let missed = 0;
+/** The reader has chosen something: nothing that runs takes its place by itself any more. */
+let chose = false;
 let again: ReturnType<typeof setTimeout> | undefined;
 
 const set = (id: string, text: string) => {
   if ($(id).textContent !== text) $(id).textContent = text;
 };
 const note = (text: string) => set("note", text);
+const soon = (failed: number) => Math.min(EVERY * 2 ** Math.max(0, failed - 1), LONGEST_WAIT) * (0.8 + 0.4 * Math.random());
+/** Comes when the tab is seen: a hidden one asks nothing. */
+const seen = () =>
+  new Promise<void>((done) => {
+    if (!document.hidden) return done();
+    const look = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", look);
+      done();
+    };
+    document.addEventListener("visibilitychange", look);
+  });
 
-interface Answer { status: number; body: unknown }
+/** The answer's JSON, or null if it is none, or longer than an answer of the arena can be. */
+async function jsonOf(answer: Response): Promise<unknown> {
+  const reader = answer.body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let text = "";
+  for (let size = 0; ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MOST_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  try {
+    return JSON.parse(text + decoder.decode());
+  } catch {
+    return null;
+  }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+/** Whether an answer has the outline of a round: anything else counts as no answer. */
+const isRound = (value: unknown): value is Record<string, unknown> =>
+  isObject(value) && Array.isArray(value["steps"]) && value["steps"].every(isObject) && (value["healer"] === undefined || (Array.isArray(value["healer"]) && value["healer"].every(isObject))) && (value["verdict"] === null || value["verdict"] === undefined || isObject(value["verdict"]));
+
+/** page: a web page came, which is how an address that gives out files may say that it has none of that name. */
+interface Answer { status: number; body: unknown; page: boolean }
 /** One call of one of the arena's addresses, or null if nothing came that a browser lets the page read. A start sends a plain string and no header of
     its own, so that the browser asks no question before it (the door would not answer one). */
 async function ask(address: string, send?: string): Promise<Answer | null> {
   try {
     const answer = await fetch(address, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(8000), ...(send === undefined ? {} : { method: "POST", body: send }) });
-    return { status: answer.status, body: await answer.json().catch(() => null) };
+    return { status: answer.status, body: await jsonOf(answer), page: !!answer.headers.get("content-type")?.includes("text/html") };
   } catch {
     return null;
   }
 }
-async function askState(): Promise<{ state: State; body: Record<string, unknown> } | null> {
+const noSuch = (found: Answer | null) => !!found && (found.page || found.status === 404);
+
+/** late: what was told is too old to say how things stand now. */
+type Told = State & { late: boolean };
+async function askState(): Promise<{ state: Told; body: Record<string, unknown> } | null> {
+  await seen();
   const answer = await ask(`${readAt}/state`);
-  const state = answer?.status === 200 ? readState(answer.body) : null;
-  return state && { state, body: answer!.body as Record<string, unknown> };
+  const read = answer && !answer.page && answer.status === 200 ? readState(answer.body) : null;
+  if (!read) return null;
+  if (read.time !== toldTime) [toldTime, toldSince] = [read.time, performance.now()];
+  const late = read.time > 0 && (Date.now() / 1000 - read.time > STALE || performance.now() - toldSince > STALE * 1000);
+  return { state: { ...read, late }, body: answer!.body as Record<string, unknown> };
 }
 
 /** What an answer to /state means for the buttons. Without one, or with one that does not say open, or where nothing can be
     started at, there are none. over: a round that has just come to its end, though the arena may still put things back. */
-function doorSays(state: State | null, over?: string): void {
+function doorSays(state: Told | null, over?: string): void {
   clearTimeout(again);
-  const open = !!state?.on && starts;
+  const open = !!state?.on && !state.late && starts;
   if (!open) start.remove();
   else if (!start.isConnected) $("live").append(start);
   if (!state) return set("door", live.unreachable);
+  if (state.on && state.late) return set("door", live.stale);
   if (!open) return set("door", following ? live.shut : live.closed);
   const wait = state.next - state.time;
   const busy = state.state !== "free" && state.state !== "stuck" && !(state.round === over && wait > 0);
@@ -95,9 +157,16 @@ function doorSays(state: State | null, over?: string): void {
 /** Asks once how the arena stands, and watches the round that runs, if there is one. why: what goes on standing above it. */
 async function look(watch: boolean, why = ""): Promise<void> {
   const told = await askState();
+  // A round that is watched by now says these things itself.
+  if (following) return;
   doorSays(told?.state ?? null);
-  const { state } = told ?? {};
-  if (watch && state?.on && state.round && state.state !== "free" && state.state !== "stuck") void followRound(state.round, null, why);
+  if (!told || (told.state.on && told.state.late)) {
+    again = setTimeout(() => void look(watch, why), soon(++missed));
+    return;
+  }
+  missed = 0;
+  const { state } = told;
+  if (watch && !chose && state.on && state.round && state.state !== "free" && state.state !== "stuck") void followRound(state.round, null, why);
 }
 
 function shareable(name: string, keep = true): void {
@@ -144,32 +213,39 @@ async function followRound(name: string, attack: string | null, why = ""): Promi
     shareable(document.querySelector<HTMLInputElement>("input[name=arena-round]:checked")?.value ?? "", false);
   };
   let failed = 0;
+  let restored = false;
   const step = async (): Promise<void> => {
     if (following !== mine) return;
-    if (document.hidden) return void setTimeout(step, EVERY);
     const told = await askState();
     let answer: Record<string, unknown> | null = null;
     const state = told?.state ?? null;
-    if (state?.round === name) answer = told!.body;
+    if (state?.round === name) answer = isRound(told!.body) ? told!.body : null;
     else if (state) {
       // The arena has moved on: the round is asked for by its name.
       const found = await ask(`${readAt}/rounds/${name}`);
-      answer = found?.status === 200 ? (found.body as Record<string, unknown>) : found?.status === 404 ? {} : null;
+      answer = noSuch(found) ? { steps: [] } : found?.status === 200 && isRound(found.body) ? found.body : null;
     }
     if (following !== mine) return;
-    if (!state || !answer) {
-      if (++failed < PATIENCE) {
-        note(live.news);
-        return void setTimeout(step, EVERY);
-      }
-      following = 0;
+    // Of something old, only a verdict is still true.
+    if (!state || !answer || (state.late && !answer["verdict"])) {
+      // No news: what was drawn stays and is not called live, and where nothing was, the recording comes back.
       start.remove();
       set("door", "");
       if (drawn) set("when", "");
-      else restore();
-      return note(live.gaveUp);
+      else {
+        restore();
+        restored = true;
+      }
+      note(drawn ? live.news : live.unfetched);
+      return void setTimeout(step, soon(++failed));
     }
     failed = 0;
+    if (restored) {
+      restored = false;
+      onStage(false);
+      set("when", "");
+      shareable(name);
+    }
     attack = typeof answer["attack"] === "string" && answer["attack"] !== "none" ? answer["attack"] : attack;
     const whole = { ...answer, attack };
     const round = roundOf(whole);
@@ -196,13 +272,13 @@ async function followRound(name: string, attack: string | null, why = ""): Promi
     if (round) {
       drawn = true;
       onStage(true);
-      draw(round, atNow(whole, round, state), file, live.now);
+      draw(round, atNow(whole, round, state), file, live.now, EVERY);
       note(why);
     } else {
       if (current) set("when", live.now);
       note(steps(whole).some((one) => one.kind === "unready") ? live.unready : live.starting);
     }
-    setTimeout(step, EVERY);
+    setTimeout(step, soon(0));
   };
   await step();
 }
@@ -218,6 +294,7 @@ function atNow(answer: Record<string, unknown>, round: Round, state: State): num
 
 async function press(attack: string): Promise<void> {
   clearTimeout(again);
+  chose = false;
   for (const button of buttons) button.disabled = true;
   stopShow();
   note("");
@@ -245,16 +322,18 @@ async function shared(name: string): Promise<void> {
   };
   if (!NAME.test(name)) return otherwise(live.unknown);
   let file = `/arena/${name}.json`;
-  let answer: unknown = await fetch(file).then((found) => (found.ok ? found.json() : null)).catch(() => null);
+  let answer: unknown = await fetch(file, { signal: AbortSignal.timeout(8000) }).then((found) => (found.ok ? found.json() : null)).catch(() => null);
   if (!answer) {
     if (!reads) return otherwise(live.unknown);
     const found = await ask(`${readAt}/rounds/${name}`);
-    if (found?.status === 404) return otherwise(live.unknown);
-    if (found?.status !== 200) return otherwise(live.unfetched);
+    // A round that has just begun may have no file yet.
+    if (noSuch(found)) return Math.abs(Date.now() / 1000 - begunAt(name)) < LONGEST ? followRound(name, null) : otherwise(live.unknown);
+    // An answer that did not come, or is none: watching asks again.
+    if (found?.status !== 200 || !isRound(found.body)) return followRound(name, null);
     answer = found.body;
     file = `${readAt}/rounds/${name}`;
     // One without a verdict may still run.
-    if (!(answer as { verdict?: unknown }).verdict) return followRound(name, null);
+    if (!found.body["verdict"]) return followRound(name, null);
   }
   const round = roundOf(answer);
   if (!round) return otherwise(unplayed(answer) ? live.unplayed : live.unknown);
@@ -271,7 +350,8 @@ let waits: ReturnType<typeof setTimeout> | undefined;
 function stopShow(): void {
   shows = [];
   clearTimeout(waits);
-  nextButton.hidden = true;
+  // What it says of the stage is not true of what comes now.
+  document.querySelector("#arena-showing")?.remove();
 }
 function next(): void {
   clearTimeout(waits);
@@ -301,6 +381,7 @@ heard.chosen = (name) => {
 // Who chooses by hand has ended the show, and stops watching at once: the chosen round may be slow to come.
 document.querySelector("#arena-choose")?.addEventListener("change", () => {
   stopShow();
+  chose = true;
   if (!following) return;
   leave();
   void look(false);
@@ -309,13 +390,13 @@ document.querySelector("#arena-choose")?.addEventListener("change", () => {
 void (async () => {
   let where = whereAt(location.hostname);
   if (where === "domain") {
-    const copy = await fetch(location.pathname, { method: "HEAD" }).then((answer) => answer.headers.get("x-copy")).catch(() => null);
+    const copy = await fetch(location.pathname, { method: "HEAD", signal: AbortSignal.timeout(8000) }).then((answer) => answer.headers.get("x-copy")).catch(() => null);
     where = copy === "aws" ? "aws" : "other";
   }
   // Another copy says where a live round can be started, with the address that was asked for.
   const asked = address.get("round");
-  if (where !== "aws" && aws) {
-    // Whether the arena is open, this copy cannot know.
+  // Without both addresses the arena is closed, and every copy says so. With them, another copy cannot know how it stands.
+  if (where !== "aws" && aws && readAt && startAt) {
     $("door").remove();
     const there = `${aws}${asked && NAME.test(asked) ? `?round=${asked}` : ""}`;
     $("live").append(make("p", { id: "arena-elsewhere", className: "elsewhere" }, `${live.elsewhere} `, make("a", { href: there }, live.there)));

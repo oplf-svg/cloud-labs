@@ -51,7 +51,28 @@ const NAME = "20261228-120004-e41jrq";
 /** A round that runs: the door's answer to /state, and then what it says next. */
 const running = (over: object = {}) => ({ ...json("arena/door-running"), ...over });
 
+/** The page's clock starts shortly after what the fixtures that stand still were written, and then runs. */
+const THEN = 1798459005_000;
+/** Lets the page's clock run on, so that it asks again. */
+async function later(page: Page, ms: number): Promise<void> {
+  for (let past = 0; past < ms; past += 2000) {
+    await page.clock.runFor(2000);
+    await page.waitForTimeout(50);
+  }
+}
+/** Holds once the page has asked often enough. */
+const eventually = (page: Page, check: () => Promise<unknown>) =>
+  expect(async () => {
+    await page.clock.runFor(3000);
+    await check();
+  }).toPass({ timeout: 20_000, intervals: [100] });
+const now = { timeout: 100 };
+
+// A request that is still on its way when a test ends is not its concern.
+test.afterEach(async ({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: THEN });
   await page.emulateMedia({ reducedMotion: "reduce" });
 });
 
@@ -73,7 +94,7 @@ test("is closed while the door says so: no button, a recording on the stage, and
   const calls = await serve(page, closedDoor);
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
-  await page.waitForTimeout(2500);
+  await later(page, 30_000);
   await expect(page.locator("#arena-start")).toBeHidden();
   await expect(page.locator("#arena-when")).toHaveText(EN.trial);
   await expect(page.locator("#arena-elsewhere")).toBeHidden();
@@ -105,7 +126,7 @@ test("has a way to start but none to read: closed, and it asks nobody", async ({
   const calls = await serve(page, () => ({ body: state("open") }), "aws", 4331, "read");
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
-  await page.waitForTimeout(1500);
+  await later(page, 30_000);
   await expect(page.locator("#arena-start")).toHaveCount(0);
   expect(calls).toEqual([]);
 });
@@ -139,6 +160,7 @@ test("starts a round with the keyboard, shows only what is written down, and end
   await startButtons(page).first().press("Enter");
   await expect(page.locator("#arena-note")).toHaveText(LIVE.starting);
   await expect(page.locator("#arena")).toBeHidden();
+  await eventually(page, () => expect(page.locator("#arena-server")).toHaveText(EN.server.refuses, now));
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
   await expect(page).toHaveURL(`${AWS}/arena/?round=${NAME}`);
   await expect(page.locator("#arena")).toBeVisible();
@@ -147,8 +169,8 @@ test("starts a round with the keyboard, shows only what is written down, and end
   await expect(page.locator("#arena-verdict")).toBeHidden();
   await expect(startButtons(page).first()).toBeDisabled();
   await expect(page.locator("#arena-door")).toHaveText(LIVE.running);
+  await eventually(page, () => expect(page.locator("#arena-when")).toHaveText(LIVE.over, now));
   await expect(page.locator("#arena-now")).toHaveText(EN.results.survived);
-  await expect(page.locator("#arena-when")).toHaveText(LIVE.over);
   await expect(page.locator("#arena-controls")).toBeVisible();
   await expect(page.locator("#arena-address")).toHaveAttribute("href", `/arena/?round=${NAME}`);
   // The round is over, though the arena still puts things back: the page says when the next can be started.
@@ -159,7 +181,7 @@ test("starts a round with the keyboard, shows only what is written down, and end
   expect(post[0]!.postData()).toBe('{"attack":"off"}');
   expect(post[0]!.headers()["content-type"]).toBe("text/plain;charset=UTF-8");
   const after = calls.length;
-  await page.waitForTimeout(2500);
+  await later(page, 30_000);
   expect(calls.length).toBe(after);
 });
 
@@ -178,7 +200,7 @@ test("does not take a round for over because the reader has not heard of it yet"
   await page.goto(`${AWS}/arena/`);
   await startButtons(page).first().click();
   await expect(page.locator("#arena-note")).toHaveText(LIVE.starting);
-  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await eventually(page, () => expect(page.locator("#arena-server")).toHaveText(EN.server.refuses, now));
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
 });
 
@@ -193,7 +215,7 @@ for (const [reply, says] of [[{ status: 409, body: { error: "busy" } }, LIVE.bus
     await page.goto(`${AWS}/arena/`);
     await startButtons(page).first().click();
     await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
-    await page.waitForTimeout(2500);
+    await later(page, 30_000);
     await expect(page.locator("#arena-note")).toHaveText(says);
   });
 }
@@ -212,7 +234,7 @@ test("does not take another's round for over because one copy of the reader is b
   });
   await page.goto(`${AWS}/arena/`);
   await startButtons(page).first().click();
-  await expect.poll(() => looks, { timeout: 10_000 }).toBeGreaterThan(3);
+  await eventually(page, async () => expect(looks).toBeGreaterThan(3));
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
 });
 
@@ -234,14 +256,14 @@ for (const [name, reply, says] of [["yours", json("door/limit"), LIVE.yours], ["
   });
 }
 
-// 4
-test("gives the recording that it puts back its own address", async ({ page }) => {
+// 4: on the build whose radios hold made-up names, which have no address, a link that stays would be the failed round's.
+test("takes the address of a failed round away with it", async ({ page }) => {
   const verdict = { ...OFF.verdict, result: "unjudged", why: ["not_ready"] };
-  await serve(page, () => ({ body: state("open", { state: "resetting", round: NAME, attack: "off", steps: [{ kind: "unready", at: 1798459204000 }], healer: [], verdict }) }), "aws", 4330);
-  await page.route(`${ON_FILE.read ?? "https://none.invalid"}/**`, (route) => route.abort());
-  await page.goto(`${AWS}/arena/?show`);
-  const own = await page.locator("#arena-address").getAttribute("href");
-  expect(own).not.toContain(NAME);
+  await serve(page, () => ({ body: state("open", { state: "resetting", round: NAME, attack: "off", steps: [{ kind: "unready", at: 1798459204000 }], healer: [], verdict }) }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-note")).toHaveText(LIVE.unready);
+  await expect(page.locator("#arena-when")).toHaveText(EN.trial);
+  await expect(page.locator("#arena-address")).toHaveCount(0);
 });
 
 test("says so when somebody else has used up the day just now", async ({ page }) => {
@@ -268,7 +290,7 @@ test("keeps the reader's choice while a round runs, however slowly it comes", as
   await expect(page.locator("#arena-when")).toHaveText(EN.trial, { timeout: 10_000 });
   await expect(page.locator('#arena-choose input[value="record"]')).toBeChecked();
   await expect(page.locator("#arena-controls")).toBeVisible();
-  await page.waitForTimeout(2500);
+  await later(page, 30_000);
   await expect(page.locator("#arena-when")).toHaveText(EN.trial);
 });
 
@@ -281,7 +303,7 @@ test("does not say a word twice to a screen reader while a round runs", async ({
     (window as unknown as { changes: string[] }).changes = changes;
     for (const one of document.querySelectorAll('[role="status"]')) new MutationObserver(() => changes.push(one.textContent!)).observe(one, { childList: true, subtree: true, characterData: true });
   });
-  await page.waitForTimeout(4500);
+  await later(page, 30_000);
   expect(await page.evaluate(() => (window as unknown as { changes: string[] }).changes)).toEqual([]);
 });
 
@@ -327,7 +349,7 @@ test("says that a round was lost, and draws no end for it", async ({ page }) => 
   });
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
-  await expect(page.locator("#arena-note")).toHaveText(LIVE.lost);
+  await eventually(page, () => expect(page.locator("#arena-note")).toHaveText(LIVE.lost, now));
   await expect(page.locator("#arena-verdict")).toBeHidden();
   await expect(page.locator("#arena-log")).not.toContainText(EN.events.end);
   await expect(page.locator("#arena-server")).toHaveText(EN.server.missing);
@@ -342,7 +364,7 @@ for (const [name, why] of [["part-died", "part_died"], ["crowded", "crowded"]] a
       return { body: state("open", { ...file, state: current ? "running" : "resetting", verdict: current ? null : file.verdict, round: file.round, started: 1798459204, time: 1798459240 }) };
     });
     await page.goto(`${AWS}/arena/`);
-    await expect(page.locator("#arena-now")).toHaveText(EN.results.unjudged);
+    await eventually(page, () => expect(page.locator("#arena-now")).toHaveText(EN.results.unjudged, now));
     await expect(page.locator("#arena-verdict")).toContainText(EN.why[why]);
   });
 }
@@ -357,29 +379,115 @@ test("says that a round never began if the arena was not ready", async ({ page }
   await expect(page.locator("#arena-when")).toHaveText(EN.trial);
 });
 
-test("keeps the last picture when the news stops, says so, and in the end stops asking", async ({ page }) => {
+test("keeps the last picture when the news stops, says so, and goes on asking, more slowly", async ({ page }) => {
   let looks = 0;
-  const calls = await serve(page, () => (++looks < 3 ? { body: running({ on: looks === 1, started: 1798459204 }) } : "gone"));
+  let back = false;
+  const calls = await serve(page, () => (++looks < 3 || back ? { body: running({ on: looks === 1, started: 1798459204 }) } : "gone"));
   await page.goto(`${AWS}/arena/`);
-  await expect(page.locator("#arena-note")).toHaveText(LIVE.news);
+  await eventually(page, () => expect(page.locator("#arena-note")).toHaveText(LIVE.news, now));
   const picture = await page.locator(".floor").innerText();
-  await expect(page.locator("#arena-note")).toHaveText(LIVE.gaveUp, { timeout: 20_000 });
+  const before = calls.length;
+  await later(page, 180_000);
+  // Still asking after three minutes, less often than every ten seconds.
+  expect(calls.length).toBeGreaterThan(before + 1);
+  expect(calls.length).toBeLessThan(before + 9);
   expect(await page.locator(".floor").innerText()).toBe(picture);
   await expect(page.locator("#arena-start")).toBeHidden();
   // Nothing says any more that the round runs, or that this is a recording.
   await expect(page.locator("#arena-when")).toHaveText("");
   await expect(page.locator("#arena-door")).toHaveText("");
-  const after = calls.length;
-  await page.waitForTimeout(2500);
-  expect(calls.length).toBe(after);
+  await expect(page.locator("#arena-note")).toHaveText(LIVE.news);
+  back = true;
+  // What comes back is as old as it was: still late, and so not shown as running.
+  await later(page, 80_000);
+  await expect(page.locator("#arena-when")).toHaveText("");
 });
+
+test("asks again after a first question that nobody answered", async ({ page }) => {
+  let looks = 0;
+  await serve(page, () => (++looks < 3 ? "gone" : { body: state("open", { time: 1798459030 }) }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.unreachable);
+  await eventually(page, () => expect(page.locator("#arena-door")).toHaveText(LIVE.open(19), now));
+});
+
+test("comes back to the round after news that failed before anything was drawn", async ({ page }) => {
+  let looks = 0;
+  await serve(page, () => (++looks === 2 || looks === 3 ? "gone" : { body: looks === 1 ? running({ steps: [] }) : running() }));
+  await page.goto(`${AWS}/arena/`);
+  await eventually(page, () => expect(page.locator("#arena-note")).toHaveText(LIVE.unfetched, now));
+  await expect(page.locator("#arena-when")).toHaveText(EN.trial);
+  await eventually(page, () => expect(page.locator("#arena-when")).toHaveText(LIVE.now, now));
+  await expect(page).toHaveURL(`${AWS}/arena/?round=${NAME}`);
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+});
+
+test("asks nothing while the tab is hidden, and asks when it is seen again", async ({ page }) => {
+  const calls = await serve(page, () => ({ body: running() }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
+  const hide = (hidden: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await hide(true);
+  await later(page, 14_000);
+  const before = calls.length;
+  await later(page, 60_000);
+  expect(calls.length).toBe(before);
+  await hide(false);
+  await expect.poll(() => calls.length).toBeGreaterThan(before);
+});
+
+test("asks nothing at all from a tab that is opened hidden", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(document, "hidden", { configurable: true, get: () => !(window as unknown as { seen?: boolean }).seen }));
+  const calls = await serve(page, () => ({ body: state("open") }));
+  await page.goto(`${AWS}/arena/`);
+  await later(page, 30_000);
+  expect(calls).toEqual([]);
+  await page.evaluate(() => {
+    (window as unknown as { seen: boolean }).seen = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect.poll(() => calls.length).toBe(1);
+});
+
+test("says that the news is late, and shows nothing old as running or open", async ({ page }) => {
+  await serve(page, () => ({ body: running({ time: THEN / 1000 - 200 }) }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.stale);
+  await expect(page.locator("#arena-start")).toHaveCount(0);
+  await expect(page.locator("#arena-when")).toHaveText(EN.trial);
+});
+
+for (const [name, reply] of [["is no JSON", { body: "x" }], ["is null", { body: null }], ["has a step that is null", { body: running({ steps: [null] }) }], ["is too long", { body: running({ filler: "x".repeat(600_000) }) }]] as [string, Reply][]) {
+  test(`takes an answer that ${name} for no answer, and never leaves the stage empty`, async ({ page }) => {
+    let looks = 0;
+    await serve(page, () => (++looks === 1 ? { body: running({ steps: [] }) } : reply));
+    await page.goto(`${AWS}/arena/`);
+    await eventually(page, () => expect(page.locator("#arena-note")).toHaveText(LIVE.unfetched, now));
+    await expect(page.locator("#arena")).toBeVisible();
+    const before = looks;
+    await eventually(page, async () => expect(looks).toBeGreaterThan(before));
+  });
+}
+
+for (const status of [200, 403, 404, 503]) {
+  test(`reads a web page with status ${status} as no such round`, async ({ page }) => {
+    await serve(page, () => ({ body: state("open") }));
+    await page.route("https://read.invalid/rounds/**", (route) => route.fulfill({ status, contentType: "text/html", headers: { "access-control-allow-origin": AWS }, body: "<!doctype html><p>No such file" }));
+    await page.goto(`${AWS}/arena/?round=20261227-000000-abcdef`);
+    await expect(page.locator("#arena-note")).toHaveText(LIVE.unknown);
+  });
+}
 
 test("watches on when the arena closes in the middle of a round, and takes the buttons away", async ({ page }) => {
   let looks = 0;
   await serve(page, () => ({ body: running({ on: ++looks < 3 }) }));
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-start")).toBeVisible();
-  await expect(page.locator("#arena-door")).toHaveText(LIVE.shut);
+  await eventually(page, () => expect(page.locator("#arena-door")).toHaveText(LIVE.shut, now));
   await expect(page.locator("#arena-start")).toBeHidden();
   await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
 });
@@ -412,11 +520,29 @@ test("shows a recorded round by its address on every copy, without asking the do
     await expect(page.locator("#arena-address")).toHaveAttribute("href", `/arena/?round=${REAL}`);
     await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${REAL}.json`);
     await expect(page.locator("#arena-when")).not.toHaveText(EN.trial);
-    await expect(page.locator("#arena-door")).toHaveCount(0);
-    await expect(page.locator("#arena-elsewhere a")).toHaveAttribute("href", `https://${PLACES.aws}/arena/?round=${REAL}`);
+    // While an address is missing, every copy says that the arena is closed.
+    if (ON_FILE.start && ON_FILE.read) await expect(page.locator("#arena-elsewhere a")).toHaveAttribute("href", `https://${PLACES.aws}/arena/?round=${REAL}`);
+    else await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
     expect(calls).toEqual([]);
   }
 });
+
+test("on another copy, with both addresses, says where a round can be started, and keeps the address asked for", async ({ page }) => {
+  const calls = await serve(page, closedDoor, "azure");
+  await page.goto(`https://${PLACES.azure}/arena/?round=${NAME}`);
+  await expect(page.locator("#arena-elsewhere a")).toHaveAttribute("href", `https://${PLACES.aws}/arena/?round=${NAME}`);
+  await expect(page.locator("#arena-door")).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+for (const without of ["start", "read"] as const) {
+  test(`on another copy says that the arena is closed while there is no address to ${without} at`, async ({ page }) => {
+    await serve(page, closedDoor, "azure", 4331, without);
+    await page.goto(`https://${PLACES.azure}/arena/`);
+    await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
+    await expect(page.locator("#arena-elsewhere")).toHaveCount(0);
+  });
+}
 
 test("asks the door from the domain only when the copy on AWS has answered", async ({ page }) => {
   for (const [copy, asked] of [["azure", 0], ["gcp", 0], ["aws", 1]] as const) {
@@ -430,7 +556,6 @@ test("asks the door from the domain only when the copy on AWS has answered", asy
 
 test("presents the three attacks that do damage from recordings, and starts nothing by itself", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.clock.install();
   const calls = await serve(page, () => ({ body: state("open") }));
   await page.goto(`${AWS}/arena/?show`);
   await expect(page.locator("#arena-showing p")).toHaveText(LIVE.show);
@@ -453,10 +578,18 @@ test("waits for a press in a presentation for somebody who asked for less motion
   const on = page.locator("input[name=arena-round]:checked");
   await expect(on).toHaveAttribute("data-attack", "off");
   const place = await page.locator("#arena-place").inputValue();
-  await page.waitForTimeout(1500);
+  await later(page, 10_000);
   await expect(page.locator("#arena-place")).toHaveValue(place);
   await page.getByRole("button", { name: LIVE.next }).press("Enter");
   await expect(on).toHaveAttribute("data-attack", "broken");
+});
+
+test("says no more that the show runs, once a round is started or chosen", async ({ page }) => {
+  await serve(page, (path) => (path === "/start" ? { status: 202, body: { round: NAME } } : { body: state("open") }));
+  await page.goto(`${AWS}/arena/?show`);
+  await expect(page.locator("#arena-showing")).toBeVisible();
+  await startButtons(page).first().click();
+  await expect(page.locator("#arena-showing")).toHaveCount(0);
 });
 
 for (const [lang, prefix] of [["en", ""], ["es", "/es"], ["fr", "/fr"]] as const) {

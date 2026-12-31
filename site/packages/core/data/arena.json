@@ -1,5 +1,5 @@
 {
-  "why": "The two addresses of the arena on AWS, which only the pages of the copy on AWS may call: start is the door's (arena/parts/door.py), read is the reader's (/state and /rounds). No output of the stack names them, so a person puts them here, by a reviewed change: https://….lambda-url.eu-west-2.on.aws without the last slash. While read is null every copy shows recordings only and says that the arena is closed; while start is null nothing offers to start a round.",
+  "why": "The two addresses of the arena on AWS, which only the pages of the copy on AWS may call: start is the door's (arena/parts/door.py), read is the reader's (/state and /rounds). No output of the stack names them, so a person puts them here, by a reviewed change, without the last slash: start is https://….lambda-url.eu-west-2.on.aws; read is https:// and one host, with no path, which may answer with files (/state, /rounds, /rounds/<name>), must let this site's pages read them (access-control-allow-origin, also on a missing one) and writes /state again within a minute. While read is null every copy shows recordings only and says that the arena is closed; while start is null nothing offers to start a round.",
   "start": null,
   "read": null
 }

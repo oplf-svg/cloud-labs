@@ -28,12 +28,12 @@ export interface ArenaWords {
   limits: { title: string; list: string[] };
   /** A round that runs now, and the door that starts one (arena/door.ts). */
   live: {
-    closed: string; shut: string; unreachable: string; stuck: string;
+    closed: string; shut: string; unreachable: string; stale: string; stuck: string;
     open: (left: number) => string; used: string; yours: string; soon: (seconds: number) => string; running: string;
     off: string; trouble: string; busy: string; noAnswer: string;
     legend: string; start: (attack: string) => string; elsewhere: string; there: string;
     address: string; watch: string; now: string; over: string;
-    starting: string; unready: string; lost: string; empty: string; news: string; gaveUp: string;
+    starting: string; unready: string; lost: string; empty: string; news: string;
     unknown: string; unfetched: string; unplayed: string;
     show: string; next: string;
   };
@@ -123,6 +123,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       closed: "The arena is closed to visitors. What you see here are recordings of real rounds.",
       shut: "The arena is closed to visitors.",
       unreachable: "The arena cannot be reached, so it counts as closed. What you see here are recordings.",
+      stale: "The news from the arena is old, so it counts as closed for now. What you see here are recordings, and the page asks again.",
       stuck: "The arena cannot start a round just now.",
       open: (n) => `The arena is open. Rounds left today for all visitors: ${n}.`,
       used: "Today's rounds are used up. The next one is possible from 00:00 UTC.",
@@ -145,10 +146,9 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       unready: "The arena was not ready, so this round never began.",
       lost: "This round was lost: it ended without a verdict.",
       empty: "Nothing was written down of this round.",
-      news: "No news from the arena. The picture stays as it was last told, and the page asks again.",
-      gaveUp: "No news from the arena. The picture stays as it was last told. The page has stopped asking: load it again.",
+      news: "News from the arena is late. The picture stays as it was last told, and the page asks again.",
       unknown: "No round of that name is known here. The round below is another one.",
-      unfetched: "That round could not be fetched. The round below is another one.",
+      unfetched: "News of that round is late. The round below is another one. The page asks again.",
       unplayed: "That round never began, so there is nothing to play. The round below is another one.",
       show: "Recordings, 4 times as fast.",
       next: "Next attack",
@@ -235,6 +235,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       closed: "La arena está cerrada para los visitantes. Lo que ves aquí son grabaciones de rondas reales.",
       shut: "La arena está cerrada para los visitantes.",
       unreachable: "No se puede llegar a la arena, así que cuenta como cerrada. Lo que ves aquí son grabaciones.",
+      stale: "Las noticias de la arena son antiguas, así que por ahora cuenta como cerrada. Lo que ves aquí son grabaciones, y la página vuelve a preguntar.",
       stuck: "Ahora mismo la arena no puede empezar una ronda.",
       open: (n) => `La arena está abierta. Rondas que quedan hoy para todos los visitantes: ${n}.`,
       used: "Las rondas de hoy se han agotado. La próxima será posible desde las 00:00 UTC.",
@@ -257,10 +258,9 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       unready: "La arena no estaba lista, así que esta ronda no llegó a empezar.",
       lost: "Esta ronda se perdió: terminó sin veredicto.",
       empty: "De esta ronda no se anotó nada.",
-      news: "No hay noticias de la arena. El dibujo queda como se contó la última vez, y la página vuelve a preguntar.",
-      gaveUp: "No hay noticias de la arena. El dibujo queda como se contó la última vez. La página ha dejado de preguntar: vuelve a cargarla.",
+      news: "Las noticias de la arena se retrasan. El dibujo queda como se contó la última vez, y la página vuelve a preguntar.",
       unknown: "Aquí no se conoce ninguna ronda con ese nombre. La de abajo es otra.",
-      unfetched: "Esa ronda no se pudo traer. La de abajo es otra.",
+      unfetched: "Las noticias de esa ronda se retrasan. La de abajo es otra. La página vuelve a preguntar.",
       unplayed: "Esa ronda no llegó a empezar, así que no hay nada que reproducir. La de abajo es otra.",
       show: "Grabaciones, 4 veces más rápido.",
       next: "Siguiente ataque",
@@ -347,6 +347,7 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       closed: "L'arène est fermée aux visiteurs. Ce que vous voyez ici sont des enregistrements de vraies manches.",
       shut: "L'arène est fermée aux visiteurs.",
       unreachable: "L'arène ne peut pas être jointe, elle compte donc comme fermée. Ce que vous voyez ici sont des enregistrements.",
+      stale: "Les nouvelles de l'arène sont anciennes, elle compte donc comme fermée pour l'instant. Ce que vous voyez ici sont des enregistrements, et la page redemande.",
       stuck: "Pour le moment, l'arène ne peut pas lancer de manche.",
       open: (n) => `L'arène est ouverte. Manches restantes aujourd'hui pour tous les visiteurs : ${n}.`,
       used: "Les manches d'aujourd'hui sont épuisées. La prochaine sera possible à partir de 00:00 UTC.",
@@ -369,10 +370,9 @@ export const ARENA: Record<Lang, ArenaWords> = typeset({
       unready: "L'arène n'était pas prête, cette manche n'a donc jamais commencé.",
       lost: "Cette manche est perdue : elle s'est terminée sans verdict.",
       empty: "Rien n'a été noté de cette manche.",
-      news: "Pas de nouvelles de l'arène. L'image reste telle qu'on l'a dite en dernier, et la page redemande.",
-      gaveUp: "Pas de nouvelles de l'arène. L'image reste telle qu'on l'a dite en dernier. La page ne demande plus : rechargez-la.",
+      news: "Les nouvelles de l'arène tardent. L'image reste telle qu'on l'a dite en dernier, et la page redemande.",
       unknown: "Aucune manche de ce nom n'est connue ici. Celle d'en dessous en est une autre.",
-      unfetched: "Cette manche n'a pas pu être obtenue. Celle d'en dessous en est une autre.",
+      unfetched: "Les nouvelles de cette manche tardent. Celle d'en dessous en est une autre. La page redemande.",
       unplayed: "Cette manche n'a jamais commencé, il n'y a donc rien à lire. Celle d'en dessous en est une autre.",
       show: "Des enregistrements, 4 fois plus vite.",
       next: "Attaque suivante",
