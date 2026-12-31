@@ -37,7 +37,7 @@ starts no repair. It also looks at each of the newest 50 commits of `main`: one 
 the owner did not approve, exactly as it was merged, is an issue that only the owner ends. It does the same for `webhook-platform`, from here, so that whoever can write
 there cannot switch it off; there it begins after the last merge of 25 November 2026, since older ones were not squashed. An issue also says when GitHub has not started `webhook-platform`'s daily check for more than 3 days, or it is
 switched off, when the newest run of its image build or of its daily check on `main` is red (one issue for each, until a later run is green), and when a file that ends up in the
-image changed there more than 3 days ago and one of the three live receivers still names an older one. Tests, documents,
+image changed there more than 3 days ago and one of the three live receivers that runs it still names an older one. Tests, documents,
 workflows and licence texts do not count. An issue that stays open gets a comment after 3 days and then every week, except one about something that waits for the owner, which has
 its own comment each day. An issue about anything else closes when the same check is green again, never because
 time has passed, and one that a person closed is not opened again for the same run. The kinds come from fixed sentences of our

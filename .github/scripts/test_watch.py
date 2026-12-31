@@ -1172,15 +1172,17 @@ class RedElsewhere(unittest.TestCase):
     IMAGE, DAILY = "image.yml of webhook-platform", "watch.yml of webhook-platform"
 
     def red(self, job, *runs):
-        """runs, newest first: (conclusion, event, hours ago). One that is "timed out" is cancelled after its job had begun."""
+        """runs, newest first: (conclusion, event, hours ago[, attempt]). One that is "timed out" is cancelled after its job had begun;
+        one with the conclusion None is not over."""
         def fetch(path):
             name = job.split(" ")[0]
             if "/jobs?" in path:
                 number = int(re.fullmatch(r"/repos/oplf-svg/webhook-platform/actions/runs/(\d+)/jobs\?per_page=100", path)[1])
                 began = runs[100 - number][0] == "timed out"
                 return {"jobs": [{"conclusion": "success", "steps": [{}]}, {"conclusion": "cancelled", "steps": [{}] if began else []}]}
-            self.assertEqual(path, f"/repos/oplf-svg/webhook-platform/actions/workflows/{name}/runs?branch=main&status=completed&per_page={watch.RUNS * 3}")
-            return {"workflow_runs": [{"id": 100 - n, "conclusion": "cancelled" if end == "timed out" else end, "event": event, "created_at": ago(hours)} for n, (end, event, hours) in enumerate(runs)]}
+            self.assertEqual(path, f"/repos/oplf-svg/webhook-platform/actions/workflows/{name}/runs?branch=main&per_page={watch.RUNS * 3}")
+            return {"workflow_runs": [{"id": 100 - n, "conclusion": "cancelled" if end == "timed out" else end, "status": "completed" if end else "in_progress",
+                                       "event": event, "created_at": ago(hours), "run_attempt": next(iter(more), 1)} for n, (end, event, hours, *more) in enumerate(runs)]}
         found = watch.red(fetch, NOW, "webhook-platform", job.split(" ")[0])
         if found is not None:
             watch.checked({"problems": found, "green": [], "looked": []})
@@ -1207,6 +1209,47 @@ class RedElsewhere(unittest.TestCase):
     def test_no_run_that_says_something_closes_nothing(self):
         for runs in ((), (("cancelled", "push", 1),), (("success", "pull_request", 1), ("failure", "workflow_dispatch", 2))):
             self.assertIsNone(self.red(self.IMAGE, *runs), runs)
+
+    def test_the_streak_ends_at_the_last_green_run(self):
+        (one,) = self.red(self.IMAGE, ("failure", "push", 1), ("success", "push", 2), ("failure", "push", 3))
+        self.assertEqual((one["runs"], one["since"]), ([100], ago(1)))
+
+    def test_a_run_that_is_not_over_neither_opens_nor_closes(self):
+        for runs in (((None, "push", 1), ("success", "push", 2)), ((None, "push", 1), ("failure", "push", 2)), (("success", "push", 1), (None, "push", 2)),
+                     (("failure", "push", 1), (None, "push", 2))):
+            self.assertIsNone(self.red(self.IMAGE, *runs), runs)
+        # Another event's run says nothing about this workflow.
+        self.assertEqual(self.red(self.IMAGE, (None, "pull_request", 1), ("success", "push", 2)), [])
+
+    def told_after(self, issues, *runs):
+        found = self.red(self.IMAGE, *runs)
+        told(found or [], issues, green=[["watch", self.IMAGE]] if found == [] else [])
+        return [one["state"] for one in issues.issues.values()]
+
+    RED, AGAIN, OLD = ("failure", "push", 2), ("failure", "push", 2, 2), ("success", "push", 30)
+
+    def test_red_run_again_red_again_green(self):
+        issues = Issues()
+        self.assertEqual(self.told_after(issues, self.RED, self.OLD), ["open"])
+        self.assertEqual(self.told_after(issues, (None, "push", 2, 2), self.OLD), ["open"])
+        self.assertEqual(self.told_after(issues, self.AGAIN, self.OLD), ["open"])
+        self.assertIn("/webhook-platform/actions/runs/100/attempts/2\n", issues.issues[1]["body"])
+        self.assertEqual(self.told_after(issues, ("success", "push", 2, 3), self.OLD), ["closed"])
+
+    def test_a_failed_second_attempt_is_told_again(self):
+        issues = Issues()
+        self.told_after(issues, self.RED, self.OLD)
+        issues.close()
+        self.assertEqual(self.told_after(issues, self.RED, self.OLD), ["closed"])
+        self.assertEqual(self.told_after(issues, self.AGAIN, self.OLD), ["closed", "open"])
+        issues.close()
+        self.assertEqual(self.told_after(issues, self.AGAIN, self.OLD), ["closed", "closed"])
+
+    def test_what_the_watcher_closed_itself_silences_nothing(self):
+        issues = Issues()
+        self.told_after(issues, self.RED, self.OLD)
+        self.told_after(issues, ("success", "push", 1), self.RED, self.OLD)
+        self.assertEqual(self.told_after(issues, self.RED, self.OLD), ["closed", "open"])
 
     def look(self, image, daily, silent=()):
         answers = {"image.yml": image, "watch.yml": daily}
@@ -1239,19 +1282,38 @@ class Behind(unittest.TestCase):
 
     PINS = ("a" * 40, "a" * 40, "a" * 40)
 
-    def look(self, commits=(), net=None, status="ahead", pins=PINS, down=()):
-        """commits, oldest first: (hours ago, [files]). net: the files that differ, all of them if none."""
-        files = [name for _, names in commits for name in names] if net is None else net
-        shas = [f"{n:040x}" for n in range(len(commits))]
+    def look(self, commits=(), status="ahead", pins=PINS, down=(), histories=None):
+        """commits, oldest first: (hours ago, [files]). "-name" puts a file back as the pinned commit has it, (new, old) renames one.
+        histories: {pin: commits} where the pins have not the same."""
+        histories = histories or {pin: commits for pin in pins}
+
+        def entry(name):
+            return {"filename": name[0], "previous_filename": name[1]} if isinstance(name, tuple) else {"filename": name.removeprefix("-")}
+
+        def differs(history):
+            state = {}
+            for _, names in history:
+                for name in names:
+                    if isinstance(name, str) and name.startswith("-"):
+                        state.pop(name[1:], None)
+                    else:
+                        state[entry(name)["filename"]] = entry(name)
+            return list(state.values())
 
         def fetch(path):
             self.assertTrue(path.startswith("/repos/oplf-svg/webhook-platform/"), path)
             if "/compare/" in path:
-                pin = re.search(r"/compare/([0-9a-f]{40})\.\.\.main\?per_page=100\Z", path)[1]
-                self.assertIn(pin, pins)
-                return {"status": status if commits else "identical", "files": [{"filename": name} for name in files], "commits": [{"sha": sha} for sha in shas]}
-            hours, names = commits[shas.index(path.rpartition("/")[2])]
-            return {"commit": {"committer": {"date": ago(hours)}}, "files": [{"filename": name} for name in names]}
+                pin, head, more = re.search(r"/compare/([0-9a-f]{40})\.\.\.(main|[0-9a-f]{40})\?(.*)\Z", path).groups()
+                history = histories[pin]
+                shas = [f"{pin[0]}{n:039x}" for n in range(len(history))]
+                if head != "main":
+                    return {"files": differs(history[:shas.index(head) + 1])}
+                page = int(re.fullmatch(r"per_page=100&page=(\d+)", more)[1])
+                return {"status": status if history else "identical", "files": differs(history), "commits": [{"sha": sha} for sha in shas[page * 100 - 100:page * 100]]}
+            sha = path.rpartition("/")[2]
+            pin = next(pin for pin in histories if pin[0] == sha[0])
+            hours, names = histories[pin][int(sha[1:], 16)]
+            return {"commit": {"committer": {"date": ago(hours)}}, "files": [entry(name) for name in names]}
 
         with tempfile.TemporaryDirectory() as folder:
             for name, pin in zip(watch.PINS["webhook-platform"], pins):
@@ -1266,19 +1328,20 @@ class Behind(unittest.TestCase):
         return [("behind-main", "watch", "images of webhook-platform", ago(hours))]
 
     def test_the_three_receivers_are_watched_and_not_the_arena(self):
-        self.assertEqual(watch.PINS, {"webhook-platform": ("live/live.json", "live-aws/live-aws.json", "live-gcp/live-gcp.json")})
+        self.assertEqual(list(watch.PINS["webhook-platform"]), ["live/live.json", "live-aws/live-aws.json", "live-gcp/live-gcp.json"])
         for name in watch.PINS["webhook-platform"]:
             self.assertRegex(json.loads((ROOT / name).read_text())["image"]["commit"], r"\A[0-9a-f]{40}\Z")
 
     def test_what_is_in_the_image(self):
         for name in ("src/Platform.Lambda/Entry.cs", "src/Platform.Api/packages.lock.json", "db/claim.sql", "certificates/aws-rds-eu-west-2.pem", "Dockerfile",
-                     "Directory.Build.props", "Directory.Packages.props", "global.json", ".github/scripts/image.sh"):
+                     "Directory.Build.props", "global.json", ".github/scripts/image.sh"):
             with self.subTest(name=name):
                 self.assertEqual(self.look([(100, [name])]), self.alarm(100))
 
     def test_tests_texts_and_workflows_are_no_reason(self):
         for name in ("tests/Platform.Tests/OnceTests.cs", "crash/wrong/claim.waits.sql", "docs/container.md", "README.md", ".github/workflows/image.yml",
-                     ".github/scripts/tests.sh", ".github/scripts/image_test.py", "licenses/npgsql.txt", "src/notes.md", "webhook-platform.slnx"):
+                     ".github/scripts/tests.sh", ".github/scripts/image_test.py", "Directory.Packages.props",
+                     "src/Platform.Healer/Healer.cs", "src/Platform.HealerAws/packages.lock.json", "licenses/npgsql.txt", "src/notes.md", "webhook-platform.slnx"):
             with self.subTest(name=name):
                 self.assertEqual(self.look([(500, [name])]), [])
 
@@ -1289,7 +1352,38 @@ class Behind(unittest.TestCase):
         self.assertEqual(self.look(), [])
 
     def test_a_change_that_was_taken_back_is_none(self):
-        self.assertEqual(self.look([(200, ["src/A.cs"]), (100, ["src/A.cs"])], net=["README.md"]), [])
+        self.assertEqual(self.look([(200, ["src/A.cs"]), (100, ["-src/A.cs"])]), [])
+
+    def test_what_was_taken_back_does_not_date_a_later_change(self):
+        self.assertEqual(self.look([(200, ["src/A.cs"]), (150, ["-src/A.cs"]), (10, ["src/B.cs"])]), [])
+        self.assertEqual(self.look([(200, ["src/A.cs"]), (150, ["-src/A.cs"]), (10, ["src/A.cs"])]), [])
+        self.assertEqual(self.look([(200, ["src/A.cs"]), (150, ["-src/A.cs"]), (100, ["src/A.cs"]), (1, ["src/A.cs"])]), self.alarm(100))
+        self.assertEqual(self.look([(200, ["src/A.cs"]), (150, ["src/B.cs"]), (10, ["-src/A.cs"])]), self.alarm(150))
+
+    def test_a_file_renamed_out_of_the_image_is_a_change(self):
+        self.assertEqual(self.look([(100, [("docs/A.md", "src/A.cs")])]), self.alarm(100))
+
+    def test_the_oldest_of_all_pins_says_since_when(self):
+        pins = ("a" * 40, "b" * 40, "c" * 40)
+        for old, new in (("a", "b"), ("b", "a")):
+            histories = {old * 40: [(200, ["global.json"])], new * 40: [(100, ["global.json"])], "c" * 40: []}
+            self.assertEqual(self.look(pins=pins, histories=histories), self.alarm(200))
+        histories = {"a" * 40: [(10, ["global.json"])], "b" * 40: [(100, ["global.json"])], "c" * 40: []}
+        self.assertEqual(self.look(pins=pins, histories=histories), self.alarm(100))
+
+    def test_each_receiver_counts_what_it_runs(self):
+        stacks = tuple(watch.PINS["webhook-platform"])
+        for name, runs in (("src/Platform.Api/Api.cs", "live"), ("src/Platform.Data/Sql.cs", "live"), ("db/claim.sql", "live"), ("certificates/a.pem", "live"),
+                           ("src/Platform.Lambda/Entry.cs", "aws"), ("src/Platform.Google/Server.cs", "gcp"), ("src/Platform.Receiving/Receiver.cs", "aws gcp"),
+                           ("src/Platform.Core/Run.cs", "live aws gcp"), ("src/Platform.New/New.cs", "live aws gcp"), ("Dockerfile", "live aws gcp"),
+                           ("src/Platform.Healer/Healer.cs", "")):
+            for short, only in zip(("live", "aws", "gcp"), stacks):
+                with self.subTest(name=name, stack=short):
+                    found = self.look([(100, [name])], down=tuple(one for one in stacks if one != only))
+                    self.assertEqual(found, self.alarm(100) if short in runs.split() else [])
+
+    def test_more_than_a_page_of_commits_is_read(self):
+        self.assertEqual(self.look([(300, ["src/A.cs"])] + [(200, ["README.md"])] * 120 + [(90, ["-src/A.cs"]), (80, ["src/A.cs"])]), self.alarm(80))
 
     def test_a_stack_that_is_coming_down_is_left_alone(self):
         pins, down = ("a" * 40, "a" * 40, "b" * 40), ("live-gcp/live-gcp.json",)
@@ -1300,7 +1394,7 @@ class Behind(unittest.TestCase):
         with self.assertRaises(watch.Stop):
             self.look([(100, ["src/A.cs"])], status="diverged")
         with self.assertRaises(watch.Stop):
-            self.look([(100, ["README.md"])], net=[f"docs/{n}.md" for n in range(300)])
+            self.look([(100, [f"docs/{n}.md" for n in range(300)])])
         with self.assertRaises(watch.Stop):
             self.look(pins=("main", "a" * 40, "a" * 40))
 
@@ -1308,7 +1402,7 @@ class Behind(unittest.TestCase):
         issues = Issues()
         told([watch.problem("behind-main", "watch", "images of webhook-platform", ago(80))], issues)
         (issue,) = issues.issues.values()
-        self.assertEqual(issue["title"], "The receivers run an older webhook-platform than its main")
+        self.assertEqual(issue["title"], "The receivers run an older image than main")
         told([], issues)
         self.assertEqual(issue["state"], "open")
         told([], issues, looked=["behind-main"])
@@ -1354,6 +1448,48 @@ class Reminders(unittest.TestCase):
         issues = Issues()
         told([waits := watch.problem("waits-for-owner", "", since=ago(30), pull=1)], issues)
         self.assertEqual(self.days([waits], 8, issues), list(range(1, 8)))
+
+    def failing(self, method, ending):
+        """Two issues that are due, of which the first cannot be reminded, and a third that waits for the repair."""
+        issues = Issues()
+        told([self.RED, self.RED | {"workflow": "live"}], issues)
+        issues.issues[2]["labels"] = [{"name": watch.WAITS}]
+
+        def call(how, path, content, wanted):
+            if how == method and path == ending:
+                raise watch.Stop("GitHub answered 500.")
+            return issues(how, path, content, wanted)
+
+        issues.now = ago(-24 * 3)
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(watch.Stop, "1 reminder"):
+            watch.tell({"problems": [self.RED, self.RED | {"workflow": "live"}], "green": [], "looked": []}, call, APP, NOW + datetime.timedelta(days=3))
+        return issues
+
+    def test_one_that_fails_does_not_stop_the_rest(self):
+        for method, path in (("POST", "/issues/1/comments"), ("PATCH", "/issues/1")):
+            with self.subTest(method=method):
+                issues = self.failing(method, path)
+                done = issues.did()
+                self.assertIn(("POST", "/issues/2/comments"), done)
+                self.assertIn(("DELETE", f"/issues/2/labels/{watch.WAITS}"), done)
+                self.assertNotIn(("POST", "/issues/1/comments"), done)
+                # Not remembered as said, so it rings at the next look, once.
+                self.assertEqual(watch.MARK.match(issues.issues[1]["body"])[3], "2027-01-20")
+                self.assertEqual(self.days([self.RED], 5, issues), [3])
+
+    def test_a_mark_that_cannot_be_written_means_no_comment(self):
+        issues = Issues()
+        told([self.RED], issues)
+
+        def call(how, path, content, wanted):
+            if how == "PATCH":
+                raise watch.Stop("GitHub answered 500.")
+            return issues(how, path, content, wanted)
+
+        for _ in range(3):
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(watch.Stop):
+                watch.tell({"problems": [self.RED], "green": [], "looked": []}, call, APP, NOW + datetime.timedelta(days=3))
+        self.assertEqual([path for _, path in issues.did() if "comments" in path], [])
 
     def test_the_comment_and_the_mark(self):
         issues = Issues()
