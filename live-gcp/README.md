@@ -13,6 +13,9 @@ It lives in the project showcase-live, where no tier of the night has any role, 
   `live-stop-not-started` when the stop's message waits in Pub/Sub for more than ten minutes (Eventarc could not start the
   workflow), and `live-stop-failed` when an execution of the workflow ends other than succeeded. It makes no account and grants
   nothing: the bootstrap does (`bootstrap/gcp/showcase.tf`).
+- Two mails about calls turned away below the stop, which stop nothing and say nothing when they close (`infra/stop.tf`).
+  `live-refused-all` (urgent): more than 2 answers of 401 in six hours and not one of 202 in twelve, as with a wrong secret;
+  once in 12 hours at most. `live-refused-many` (not urgent): more than 500 answers of 4xx in an hour; once in 23 hours at most.
 - `deploy/deploy.py`: look, apply, stop, start. Checks GitHub's signature of the image before it signs in to Google. Cloud Run
   takes no federated token directly, so each step becomes a service account of showcase-live: the look `live-look`, the rest
   `live-deploy`. After an apply that leaves the receiver on, it asks the receiver as a stranger: one delivery with a
