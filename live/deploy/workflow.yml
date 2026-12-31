@@ -73,6 +73,8 @@ jobs:
       AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       GITHUB_TOKEN: ${{ github.token }}
+      # The job proof follows this look: the morning's look leaves to it a loss that it passes on (bootstrap/scripts/proof.py).
+      PROOF: follows
       RESEND: ${{ vars.RESEND }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,6 +119,33 @@ jobs:
       - run: python3 bootstrap/scripts/resend.py azure
         env:
           HOOKS_TOKEN: ${{ steps.token.outputs.token }}
+
+  # After the request for a resend: whether what was lost has arrived (bootstrap/scripts/proof.py), as the identity that can only
+  # look. The morning's look is not red for a loss that it passes on (PROOF), so this job is: without its green word no loss is
+  # healed. It runs also where resend failed or was skipped, and on a morning without a loss, so that what was said of it can end.
+  proof:
+    needs: [look, resend]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.look.result == 'success' || needs.look.outputs.missing != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: plan
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_STATE_ACCOUNT: ${{ secrets.AZURE_STATE_ACCOUNT }}
+      AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      GITHUB_TOKEN: ${{ github.token }}
+      MISSING: ${{ needs.look.outputs.missing }}
+      RESENT: ${{ needs.resend.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 live/deploy/deploy.py proof
 
   # The environment live holds the identity of the live feed. Only main gets into it, and nobody approves its jobs.
   deploy:

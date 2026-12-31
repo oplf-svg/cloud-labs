@@ -139,6 +139,28 @@ def resend(file):
     }
 
 
+# The job that says whether what was lost has arrived (bootstrap/scripts/proof.py), word for word. It signs in as the look does, with
+# the identity that can only look. It runs whatever became of resend, and also on a morning without a loss, but not where the look
+# failed and passed nothing on: a green word then would end what is not over.
+LOOKS_AT = {"live.yml": "AZURE_CLIENT_ID AZURE_STATE_ACCOUNT AZURE_SUBSCRIPTION_ID AZURE_TENANT_ID",
+            "live-aws.yml": "AWS_ACCOUNT_ID AWS_ROLE_ARN AWS_STATE_BUCKET",
+            "live-gcp.yml": "GCP_LIVE_PROJECT_ID GCP_STATE_BUCKET GCP_WORKLOAD_IDENTITY_PROVIDER"}
+
+
+def proof(file):
+    secrets = "".join(f"{name}: ${{{{ secrets.{name} }}}}\n" for name in LOOKS_AT[file].split())
+    return {
+        "needs": "[look, resend]",
+        "if": "${{ !cancelled() && github.event_name == 'schedule' && (needs.look.result == 'success' || needs.look.outputs.missing != '') }}",
+        "runs-on": "ubuntu-24.04",
+        "timeout-minutes": "20",
+        "environment": "plan",
+        "permissions": "actions: read\ncontents: read\nid-token: write",
+        "env": secrets + "GITHUB_TOKEN: ${{ github.token }}\nMISSING: ${{ needs.look.outputs.missing }}\nRESENT: ${{ needs.resend.result }}",
+        "steps": CHECKOUT + f"- run: python3 {OWN[file]}/deploy/deploy.py proof",
+    }
+
+
 # After the automatic stop for its cost (bootstrap/scripts/after_stop.py): the workflow of each cloud that brings its receiver
 # back, and the deploy workflow that it must leave alone.
 RESTARTS = {"live-aws-restart.yml": "live-aws.yml", "live-restart.yml": "live.yml"}
@@ -329,7 +351,8 @@ class Workflows(unittest.TestCase):
                     self.assertTrue(jobs[name]["steps"].startswith(CHECKOUT + "- run: python3 .github/scripts/superseded.py check\n"), name)
                     self.assertIn("actions: read", jobs[name]["permissions"])
                     self.assertIn("GITHUB_TOKEN: ${{ github.token }}", jobs[name]["env"])
-                looking = {name for name, job in jobs.items() if environment(job) == "plan"}
+                # The job proof only reads, and no deploy waits for it.
+                looking = {name for name, job in jobs.items() if environment(job) == "plan"} - ({"proof"} if file in OWN else set())
                 self.assertEqual(looking, set(LOOKS[file]))
                 for name, deploy in LOOKS[file].items():
                     # The token on the job, or on this step alone, so that the look's own program never holds it.
@@ -417,6 +440,16 @@ class Workflows(unittest.TestCase):
             # Its key is for that job alone, and no other workflow knows the switch.
             self.assertEqual((text.count("secrets.RESEND_APP_PRIVATE_KEY"), "vars.RESEND" in text, "resend.py" in text), (int(file in OWN), file in OWN, file in OWN), file)
 
+    def test_a_loss_that_the_look_passes_on_is_judged_by_the_job_proof(self):
+        for file in OWN:
+            jobs = {name: block(text) for name, text in block(self.workflows[file]["jobs"]).items()}
+            with self.subTest(file=file):
+                self.assertEqual(jobs["proof"], proof(file))
+                # The look leaves a loss to it only where this stands, and it stands only where the job does (proof.py).
+                self.assertIn("PROOF: follows", jobs["look"]["env"].split("\n"))
+        for file, text in self.texts.items():
+            self.assertEqual(("PROOF: follows" in text, "deploy.py proof" in text), (file in OWN,) * 2, file)
+
     def test_a_receiver_comes_back_only_by_the_clock_and_while_the_owner_has_it_on(self):
         for file, deploys in RESTARTS.items():
             folder = OWN[deploys]
@@ -451,7 +484,8 @@ class Workflows(unittest.TestCase):
         # Google's look signs in nowhere.
         site = {"look-aws", "look-azure", "deploy-aws", "deploy-azure", "deploy-gcp", "release-gcp"}
         live = {"look", "deploy", "switch"}
-        self.assertEqual(found, {"arena.yml": live | {"rounds"}, "ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": live | {"undo"}, "live-aws.yml": live | {"undo"}, "live-aws-restart.yml": {"restart"}, "live-gcp.yml": live, "live-restart.yml": {"restart"}, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
+        judged = live | {"proof"}
+        self.assertEqual(found, {"arena.yml": live | {"rounds"}, "ci.yml": set(), "import.yml": set(), "probe.yml": set(), "watch.yml": set(), "cost.yml": clouds, "live.yml": judged | {"undo"}, "live-aws.yml": judged | {"undo"}, "live-aws-restart.yml": {"restart"}, "live-gcp.yml": judged, "live-restart.yml": {"restart"}, "repair.yml": {"think", "think-again"}, "dns.yml": {"look", "deploy"}, "nightly-destroy.yml": clouds, "sign-in.yml": clouds, "site.yml": site})
         for file, text in self.texts.items():
             self.assertEqual(text.count("id-token"), len(found[file]), file)
 
