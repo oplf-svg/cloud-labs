@@ -149,7 +149,8 @@ KINDS = {
                      "suspend the Apps in GitHub's settings, look at the change, and undo it. This cannot tell who used the owner's account."),
     "silent-elsewhere": ("The clock of webhook-platform's daily check is silent",
                          "GitHub has not started it for more than 3 days, or it is switched off, so what it looks at is not looked at. Open "
-                         "https://github.com/oplf-svg/webhook-platform/actions/workflows/watch.yml, switch it on if it is off, and start it by hand."),
+                         "https://github.com/oplf-svg/webhook-platform/actions/workflows/watch.yml, switch it on if it is off. A start by hand runs the check, "
+                         "but only a run that the clock started closes this issue."),
     "did-not-run": ("{workflow}: the check by the clock did not run",
                     "GitHub has not started it in time, or it is switched off. What it looks at is not looked at now. Start it by hand under Actions."),
     "unknown": ("{workflow}: {job} is red, and no known sentence says why",
