@@ -1052,8 +1052,9 @@ class Merges(unittest.TestCase):
         job = "merges of webhook-platform"
         for answer, wanted, green in ((watch.Stop("secret"), watch.problem("unknown", "watch", job, ago(0)), []), (KeyError("secret"), watch.problem("unknown", "watch", job, ago(0)), []),
                                       ([there], there, [["watch", job]])):
-            with self.subTest(answer=answer), unittest.mock.patch.object(watch, "merges", side_effect=[answer]), contextlib.redirect_stdout(io.StringIO()) as said:
-                self.assertEqual(watch.elsewhere(None, NOW), ([wanted], green))
+            with self.subTest(answer=answer), unittest.mock.patch.object(watch, "merges", side_effect=[answer]), unittest.mock.patch.object(watch, "silent", return_value=[]), \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(watch.elsewhere(None, NOW), ([wanted] if wanted else [], [*green, ["watch", "clock of webhook-platform"]]))
                 self.assertNotIn("secret", said.getvalue())
         issues = Issues()
         told([wanted := watch.problem("unknown", "watch", job, ago(0))], issues)
@@ -1076,9 +1077,9 @@ class Merges(unittest.TestCase):
         def fetch(path):
             asked.append(path)
             return [{"sha": "a" * 40, "parents": [{}]}] if "/commits?" in path else []
-        with contextlib.redirect_stdout(io.StringIO()):
+        with unittest.mock.patch.object(watch, "silent", return_value=[]), contextlib.redirect_stdout(io.StringIO()):
             (found,), green = watch.elsewhere(fetch, NOW, lambda _: None)
-        self.assertEqual((found["kind"], found["workflow"], green), ("not-approved", "webhook-platform", [["watch", "merges of webhook-platform"]]))
+        self.assertEqual((found["kind"], found["workflow"], green[0]), ("not-approved", "webhook-platform", ["watch", "merges of webhook-platform"]))
         self.assertEqual({path.split("/commits")[0] for path in asked}, {"/repos/oplf-svg/webhook-platform"})
 
     def test_the_look_puts_them_before_all_others_and_the_other_repository_last(self):
@@ -1090,6 +1091,71 @@ class Merges(unittest.TestCase):
             watch.look({"GH_TOKEN": "x", "RUNNER_TEMP": folder})
             put = json.loads(pathlib.Path(folder, "watch", watch.FILE).read_text())
             self.assertEqual((put["problems"], put["green"]), ([alarm, other, there], [["watch", "x"]]))
+
+
+class ClockElsewhere(unittest.TestCase):
+    """webhook-platform's daily watch.yml: GitHub turns a schedule off, or drops it, without making anything red there."""
+
+    JOB = "clock of webhook-platform"
+
+    def look(self, hours=3, state="active", made=500, broken=()):
+        """hours: since the newest run that the clock started, None for none."""
+        def fetch(path):
+            self.assertTrue(path.startswith("/repos/oplf-svg/webhook-platform/actions/workflows/watch.yml"), path)
+            if broken:
+                raise broken[0]
+            if "/runs?" in path:
+                self.assertIn("branch=main&event=schedule&per_page=1", path)
+                return {"workflow_runs": [] if hours is None else [{"created_at": ago(hours)}]}
+            return {"state": state, "created_at": ago(made).replace("Z", ".000Z")}
+
+        with unittest.mock.patch.object(watch, "merges", return_value=[]), contextlib.redirect_stdout(io.StringIO()) as said:
+            found, green = watch.elsewhere(fetch, NOW)
+        self.assertNotIn("secret", said.getvalue())
+        watch.checked({"problems": found, "green": green, "looked": []})
+        self.assertIn(["watch", "merges of webhook-platform"], green)
+        return [(one["kind"], one["job"]) for one in found], ["watch", self.JOB] in green
+
+    FINE = ([], True)
+    SILENT = ([("silent-elsewhere", JOB)], False)
+
+    def test_three_days_without_a_run_of_the_clock(self):
+        self.assertEqual(self.look(3), self.FINE)
+        self.assertEqual(self.look(71), self.FINE)
+        self.assertEqual(self.look(73), self.SILENT)
+
+    def test_switched_off_is_said_at_once(self):
+        for state in ("disabled_inactivity", "disabled_manually"):
+            self.assertEqual(self.look(1, state=state), self.SILENT)
+
+    def test_one_that_never_ran_counts_from_the_day_it_was_added(self):
+        self.assertEqual(self.look(None, made=71), self.FINE)
+        self.assertEqual(self.look(None, made=73), self.SILENT)
+
+    def test_no_answer_closes_nothing(self):
+        for broken in (watch.Stop("secret"), KeyError("secret")):
+            self.assertEqual(self.look(broken=(broken,)), ([("unknown", self.JOB)], False))
+        issues = Issues()
+        told([watch.problem("silent-elsewhere", "watch", self.JOB, ago(80))], issues)
+        told([watch.problem("unknown", "watch", self.JOB, ago(0))], issues, looked=sorted(watch.ASKED), green=[["watch", "merges of webhook-platform"]])
+        self.assertEqual(issues.issues[1]["state"], "open")
+        told([], issues, green=[["watch", self.JOB]])
+        self.assertEqual(issues.issues[1]["state"], "closed")
+
+    def test_merges_that_cannot_be_read_do_not_hide_it(self):
+        def fetch(path):
+            return {"workflow_runs": []} if "/runs?" in path else {"state": "disabled_inactivity", "created_at": ago(500)}
+        with unittest.mock.patch.object(watch, "merges", side_effect=KeyError), contextlib.redirect_stdout(io.StringIO()):
+            found, green = watch.elsewhere(fetch, NOW)
+        self.assertEqual([(one["kind"], one["job"]) for one in found], [("unknown", "merges of webhook-platform"), ("silent-elsewhere", self.JOB)])
+        self.assertEqual(green, [])
+
+    def test_the_issue_says_where_to_look(self):
+        issues = Issues()
+        told([watch.problem("silent-elsewhere", "watch", self.JOB, ago(80))], issues)
+        (issue,) = issues.issues.values()
+        self.assertEqual(issue["title"], "The clock of webhook-platform's daily check is silent")
+        self.assertIn("https://github.com/oplf-svg/webhook-platform/actions/workflows/watch.yml", issue["body"])
 
 
 class Between(unittest.TestCase):
