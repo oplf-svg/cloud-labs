@@ -29,6 +29,7 @@ import datetime
 import time
 
 import lost
+import proof
 
 JOB = "job-live-once"
 LOST_JOB = "job-live-lost"
@@ -120,10 +121,14 @@ def looked_for_lost(azure, group, version, now=None):
 def covered(azure, group, version, stored, repo, fetch, now=None, sleep=time.sleep):
     """Whether a Failed of LOST_JOB is over. The job's last success has seen every run that had ended before it, by the job's own
     rules. So it is over only if every run that ended since, an hour earlier to be sure, is in the receiver's list. A run that the
-    list would not show, and no success to start from, is not over. stored: as for lost.check."""
+    list would not show, and no success to start from, is not over. Nor one of a job that did not succeed more than proof.MOST times
+    within proof.DAYS days: that comes too often to be settled alone. It takes as given that what the table held at that success is
+    still there. stored: as for lost.check."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    ran = [when for when, status in ended(azure, group, version, LOST_JOB, "lost", lost.Lost) if status == "Succeeded" and when]
-    if not ran:
+    jobs = ended(azure, group, version, LOST_JOB, "lost", lost.Lost)
+    ran = [when for when, status in jobs if status == "Succeeded" and when]
+    failures = [when for when, status in jobs if status != "Succeeded" and when and when >= now - datetime.timedelta(days=proof.DAYS)]
+    if not ran or len(failures) > proof.MOST:
         return False
     since, allowed = lost.accepted("azure")
     runs = lost.finished(repo, since, now, lost.patient(fetch, sleep))

@@ -191,6 +191,12 @@ class OldFailure(unittest.TestCase):
     def test_one_that_the_list_would_not_show_is_not_proven(self):
         self.assertFalse(self.covered({43: "2026-12-19T06:00:00Z"}, [], could=lambda run: False))
 
+    def test_a_job_that_fails_again_and_again_is_not_settled_alone(self):
+        runs = {43: "2026-12-19T06:00:00Z"}
+        twice = [self.LAST, ("Failed", "2026-12-18T07:13:00Z"), self.FAILED]
+        self.assertTrue(self.covered(runs, [43], lost=[("Failed", "2026-12-10T07:12:00Z"), *twice]))
+        self.assertFalse(self.covered(runs, [43], lost=[("Failed", "2026-12-14T07:12:00Z"), *twice]))
+
     def test_without_an_earlier_success_nothing_is_over(self):
         for lost in ([self.FAILED], [("Stopped", "2026-12-18T07:12:00Z"), self.FAILED], [("Succeeded", None), self.FAILED]):
             self.assertFalse(self.covered({43: "2026-12-19T06:00:00Z"}, [43], lost=lost))

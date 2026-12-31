@@ -193,8 +193,8 @@ on the third morning with a loss within seven days, also when all arrived: the s
 asked, because `RESEND` is off, the look is red as before.
 
 A `Failed` of `job-live-lost` is from before that request. It is over only where every run that ended since the job last succeeded
-(an hour earlier, to be sure) is in the receiver's list: then nothing is left that it could have missed. Else it stays red until the
-job's next morning. After a busy day the list, with its 50 runs, cannot show that.
+(an hour earlier, to be sure) is in the receiver's list: then nothing is left that it could have missed. A job that did not succeed
+on more than two days of the last seven is never settled so. Else it stays red until the job's next morning. After a busy day the list, with its 50 runs, cannot show that.
 
 After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look whether what GitHub really sends still gets in
 ([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to
