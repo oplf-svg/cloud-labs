@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Looks at what is wrong in cloud-labs, and keeps one GitHub issue open for each problem. watch.yml runs it, twice a day. It also
-looks at what went to main in webhook-platform, from here, so that whoever can write there cannot switch that off.
+looks at what went to main in webhook-platform, from here, so that whoever can write there cannot switch that off, and whether
+the clock still starts its daily check.
 
   watch.py look   reads GitHub's own answers, and puts the problems aside for the next job
   watch.py tell   opens, renews and closes the issues, as the App oplf-svg-repair
@@ -61,6 +62,10 @@ WAITS = "repair-waits"
 # Beside this repository, the ones whose main is looked at too, and from which commit on: what is older was
 # merged in other ways, and would be an alarm for ever. No date, since whoever writes a commit can write any.
 OTHERS = {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"}
+# Their daily check by the clock. GitHub turns a schedule off in a repository without activity, or drops it, and nothing there is
+# red then. The days are more than for ours: its clock is the only thing that is looked at, not what it found.
+SCHEDULED = {"webhook-platform": "watch.yml"}
+SILENT = datetime.timedelta(days=3)
 
 # Why the job resend asks nothing while nothing of its own is broken (bootstrap/scripts/resend.py). Any other reason, and one that is
 # added there later, is a broken resend.
@@ -142,6 +147,10 @@ KINDS = {
     "not-approved": ("{what} went to main without your yes ({job})",
                      "The owner did not approve exactly what was merged, or it came without a pull request at all. If that was not you, somebody holds a key that can write to `main`: "
                      "suspend the Apps in GitHub's settings, look at the change, and undo it. This cannot tell who used the owner's account."),
+    "silent-elsewhere": ("The clock of webhook-platform's daily check is silent",
+                         "GitHub has not started it for more than 3 days, or it is switched off, so what it looks at is not looked at. Open "
+                         "https://github.com/oplf-svg/webhook-platform/actions/workflows/watch.yml, switch it on if it is off. A start by hand runs the check, "
+                         "but only a run that the clock started closes this issue."),
     "did-not-run": ("{workflow}: the check by the clock did not run",
                     "GitHub has not started it in time, or it is switched off. What it looks at is not looked at now. Start it by hand under Actions."),
     "unknown": ("{workflow}: {job} is red, and no known sentence says why",
@@ -405,18 +414,36 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
 
 
 def elsewhere(fetch, now, sleep=time.sleep):
-    """(problems, green checks) of main in the others. One of them that cannot be read hides nothing of the rest."""
+    """(problems, green checks) of the others: what went to their main, and the clock of their daily check. One of these that
+    cannot be read hides nothing of the rest, and closes nothing."""
     found, green = [], []
-    for other in OTHERS:
-        job = f"merges of {other}"
+    checks = [(f"merges of {other}", other, lambda other=other: merges(fetch, now, other, sleep)) for other in OTHERS]
+    checks += [(f"clock of {other}", other, lambda other=other: silent(fetch, now, other)) for other in SCHEDULED]
+    for job, other, check in checks:
         try:
-            found += merges(fetch, now, other, sleep)
-            green.append(["watch", job])
+            problems_ = check()
         except Exception as reason:
             # Its kind only: the reason itself could quote an answer.
-            print(f"{other} could not be read: {type(reason).__name__}.")
+            print(f"{job} could not be read: {type(reason).__name__}.")
             found.append(problem("unknown", "watch", job, written(now)))
+            continue
+        found += problems_
+        # An alarm about a merge is its own issue, so the look itself was fine. A silent clock is what its check is about.
+        if job.startswith("merges") or not problems_:
+            green.append(["watch", job])
     return found, green
+
+
+def silent(fetch, now, other):
+    """A problem if the clock has not started the other repository's daily check for too long, or it is switched off."""
+    base = f"/repos/{place(other)}/actions/workflows/{SCHEDULED[other]}"
+    workflow = fetch(base)
+    runs = fetch(f"{base}/runs?branch=main&event=schedule&per_page=1")["workflow_runs"]
+    # One that the clock never started counts from the day it was added.
+    last = moment(runs[0]["created_at"] if runs else workflow["created_at"])
+    if workflow["state"] == "active" and now - last <= SILENT:
+        return []
+    return [problem("silent-elsewhere", "watch", f"clock of {other}", written(last))]
 
 
 def merges(fetch, now, other="", sleep=time.sleep, judged=packages_judge.judged):
