@@ -302,6 +302,25 @@ class Run(unittest.TestCase):
         self.assertIn("billed by the month", self.out)
         self.assertIn("Run the same command again", self.out)
 
+    def test_a_firewall_that_a_run_left_behind_is_found_and_offered_for_removal(self):
+        # Made, and the run ended before the plan: attached to the distribution or not yet.
+        for attached in ("", self.ACL):
+            with self.subTest(attached=attached):
+                self.assertEqual(self.door(answer="no", firewall=True, attached=attached), 0, self.out)
+                self.assertIn("An earlier run left the firewall", self.out)
+                self.assertFalse((self.box / "firewall").exists())
+        # Also where the next question of the address would not come: before the deploy, and with no distribution any more.
+        for door, deployed in ((None, False), ("", True)):
+            with self.subTest(door=door):
+                for answer, stays in (("yes", False), ("no", True)):
+                    self.setUp()
+                    (self.box / "remote").write_text(str(EXPECTED["aws"]))
+                    (self.box / "firewall").write_text("[]")
+                    door = f"E1\tFalse\t{self.ARN}\t" if door is None else door
+                    self.assertEqual(self.go("aws", answer=answer, bucket="tfstate-0a1b2c3d", door=door, deployed=deployed), 0, self.out)
+                    self.assertIn("Remove it?", self.out)
+                    self.assertEqual((self.box / "firewall").exists(), stays, self.out)
+
     def test_an_address_that_is_on_needs_its_plan_and_its_limit(self):
         plan = [{"status": "ACTIVE", "resourceArns": [self.ARN, self.ACL]}]
         limit = {"Limit": 90, "AggregateKeyType": "IP", "EvaluationWindowSec": 300}

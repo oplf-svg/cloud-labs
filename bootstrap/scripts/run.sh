@@ -213,7 +213,8 @@ arena_set() {
 # Takes the firewall off the distribution and deletes it. CloudFront needs minutes to let go of it.
 arena_remove_firewall() {
   local token tries=0
-  if arena_set "$1" "" false; then
+  # $1 is empty where there is no distribution to take it off.
+  if [ -z "$1" ] || arena_set "$1" "" false; then
     while [ "$tries" -le 60 ]; do
       token=$(aws wafv2 get-web-acl --scope CLOUDFRONT --region us-east-1 --name "$ARENA_FIREWALL" --id "${2##*/}" --query LockToken --output text) &&
         aws wafv2 delete-web-acl --scope CLOUDFRONT --region us-east-1 --name "$ARENA_FIREWALL" --id "${2##*/}" --lock-token "$token" > /dev/null 2>&1 &&
@@ -225,21 +226,37 @@ arena_remove_firewall() {
   stop "The firewall $ARENA_FIREWALL is still there without a plan, and is billed by the month (about 6 USD). Run the same command again: without a yes it removes it."
 }
 
+# $1 the distribution's id or nothing, $2 the firewall that no plan covers.
+arena_offer_removal() {
+  if confirm "The firewall $ARENA_FIREWALL is there without a plan, and is billed by the month (about 6 USD). Remove it?"; then
+    arena_remove_firewall "$1" "$2"
+    note "the arena's firewall without a plan is removed"
+  else
+    note "the arena's firewall without a plan stays, and is billed"
+  fi
+}
+
 arena_address() {
   local found id enabled arn attached acl plans rules auth asked=no waited=0
   found=$(aws cloudfront list-distributions --query "DistributionList.Items[?Comment=='cloud-labs arena door'].[Id,Enabled,ARN,WebACLId]" --output text) ||
     stop "The distributions could not be read. Run the same command again."
   read -r id enabled arn attached <<< "$found" || true
-  [ -n "${id:-}" ] && [ "$id" != None ] || return 0
-  plans=$(arena_plans)
+  # Looked for by its name before anything else: a run that stopped half way may have left it, and nothing else would say so.
   acl=$(arena_firewall)
   [ "$acl" != None ] || acl=""
+  if [ -z "${id:-}" ] || [ "$id" = None ]; then
+    [ -z "$acl" ] || arena_offer_removal "" "$acl"
+    return 0
+  fi
+  plans=$(arena_plans)
   if ! arena_planned "$arn" "$plans"; then
+    [ -z "$acl" ] || echo "An earlier run left the firewall $ARENA_FIREWALL without a plan, and it is billed by the month (about 6 USD). A yes to the next question puts it on the plan; anything else removes it."
     [ "$enabled" != True ] ||
       stop "The arena's public address is on without a flat-rate plan: CloudFront would bill every request. Switch its distribution off in the console, and run this again."
     auth=$(aws lambda get-function-url-config --region eu-west-2 --function-name arena-door --query AuthType --output text) ||
       stop "The address of arena-door could not be read. Run the same command again."
     if [ "$auth" != AWS_IAM ]; then
+      [ -z "$acl" ] || arena_offer_removal "$id" "$acl"
       echo "The arena's public address waits for the arena's deploy. Run the same command again after it."
       note "the arena's address waits for the deploy"
       return 0
