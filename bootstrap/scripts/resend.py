@@ -21,8 +21,8 @@ asks, it is sent twice. A receiver knows a delivery by the SHA-256 of its body, 
 
 A question that GitHub answers badly for a moment is asked again (patient.py). The request for a resend never is.
 
-It reads, and asks for a resend. It writes to no store and uses no cloud. A run stays red until a later look finds it stored. The job
-is green only when GitHub took a request.
+It reads, and asks for a resend. It writes to no store and uses no cloud. Whether a run arrived, the job proof says (proof.py). The
+job is green only when GitHub took a request.
 
 Where a failed delivery was answered 503 with our receiver's own `not stored`, that is said too, for the run or for the newest
 delivery: the repair (.github/scripts/repair.py) takes it as a sign that the receiver was up and could not keep what it was sent.

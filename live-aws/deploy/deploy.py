@@ -15,6 +15,7 @@ public, so it prints its own words, the names of resources, and short error code
 
 import argparse
 import contextlib
+import datetime
 import hashlib
 import hmac
 import http.client
@@ -39,6 +40,7 @@ from github_checks import check_environments, get
 
 import lost
 import once
+import proof
 import resend
 
 REPO = "cloud-labs"
@@ -904,6 +906,14 @@ def sign_in_with_github(step, env, send):
     return token
 
 
+def prove(env, run, send, fetch, work, sleep, now):
+    """The job proof: after the request for a resend, whether what the morning's look passed on has arrived (proof.py)."""
+    _, aws = sign_in_to_aws(sign_in_with_github("look", env, send), env, run, work)
+    moment = datetime.datetime.fromtimestamp(now(), datetime.timezone.utc)
+    return lost.every((lambda: proof.judge("live-aws", env, lambda: (once.runs(aws, f"{OWNER}/{REPO}") or {}, None), fetch, moment, sleep,
+                                           safe=(Refused,)),), (Stop, Unusable))
+
+
 def morning(env, run, send, fetch, work, settings):
     """The look by the clock: every check, also after one that stopped, and a line for each reason. Nobody deploys what the clock
     started. Lost events first, before what can stop by itself: the image's signature and the plan."""
@@ -915,7 +925,7 @@ def morning(env, run, send, fetch, work, settings):
             print("lost: there is no receiver yet, so nothing to check.")
             return
         lost.check("aws", lambda: (once.runs(aws, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
-                   tell=resend.teller(env) if settings["on"] else None)
+                   tell=proof.teller(env, resend.teller(env)) if settings["on"] else None)
 
     def as_main_says():
         check_image(settings["image"], env, run, work)
@@ -941,7 +951,7 @@ NO_UNDO = ("What is live is not what main says: nothing was deployed, because th
 
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time, deliver=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=SUBJECT)
+    parser.add_argument("step", choices=[*SUBJECT, "proof"])
     args = parser.parse_args(argv)
     try:
         # Before the word that this attempt began, so that no job undo follows. GitHub's == does not tell On from on; this does.
@@ -952,6 +962,15 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write(f"began={env['GITHUB_RUN_ATTEMPT']}\n")
         settings = read_settings()
+        if args.step == "proof":
+            stopped = []
+            if env.get("MISSING"):
+                with workplace(env) as work:
+                    stopped = prove(env, run, send, fetch, work, sleep, now)
+            else:
+                print("proof: the morning's look left no loss to this job.")
+            print("\n".join(stopped), end="\n" if stopped else "", flush=True)
+            return 1 if stopped else 0
         if args.step != "look":
             # The rules on GitHub are what keeps this identity to main, and no cloud can see them. A rule that is gone, or one too many,
             # is noticed here, before there is a token.

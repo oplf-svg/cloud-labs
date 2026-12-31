@@ -1389,7 +1389,8 @@ class Mails(unittest.TestCase):
 
 
 class Morning(unittest.TestCase):
-    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None, resend=None, on=True, **options):
+    def look(self, the_plan, once=None, subscriptions=(CONFIRMED,), event="schedule", fetch=None, stored=((41, 1, "completed"),), prepare=None, resend=None, on=True,
+             step="look", extra=None, **options):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"], **options)
         once = once or (lambda aws, expected=False: print(deploy.once.line(1, 1, 0)))
         items = None if stored is None else {"Items": [
@@ -1407,8 +1408,8 @@ class Morning(unittest.TestCase):
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(deploy.once, "check", once), \
                 mock.patch.object(deploy, "read_settings", lambda read=deploy.read_settings: read() | {"on": on}):
-            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name} | ({} if resend is None else {"RESEND": resend}),
-                               run=world.run, send=world.send, fetch=fetch or github((41, 1)))
+            code = deploy.main([step], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name} | ({} if resend is None else {"RESEND": resend}) | (extra or {}),
+                               run=world.run, send=world.send, fetch=fetch or github((41, 1)), sleep=lambda _: None)
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
 
@@ -1450,6 +1451,41 @@ class Morning(unittest.TestCase):
         self.assertEqual(self.look(plan(), stored=(), resend="on"), (*today[:2], "missing=41:1\n"))
         self.assertEqual(self.look(plan(), stored=(), resend="On"), today)
         self.assertEqual(self.look(plan(), stored=(), resend="on", on=False)[2], "")
+
+    def test_a_loss_is_left_to_the_job_proof_only_where_the_workflow_says_it_follows(self):
+        code, out, written = self.look(plan(), stored=(), resend="on", extra={"PROOF": "follows"})
+        self.assertEqual((code, written), (0, "missing=41:1\n"), out)
+        self.assertIn("lost: 1 not in the store, passed on to be asked for again: 41. The job proof says whether they arrived.\n", out)
+        # Nobody asks again: red as before.
+        for resend, on in ((None, True), ("On", True), ("on", False)):
+            self.assertEqual(self.look(plan(), stored=(), resend=resend, on=on, extra={"PROOF": "follows"})[0], 1, (resend, on))
+
+    def test_a_loss_left_to_proof_hides_no_other_reason(self):
+        code, out, written = self.look(plan(), stored=(), resend="on", extra={"PROOF": "follows"}, subscriptions=[])
+        self.assertEqual((code, written), (1, "missing=41:1\n"), out)
+        self.assertNotIn("Events were lost", out)
+
+    def proof(self, **more):
+        def fetch(path):
+            return {"total_count": 0, "workflow_runs": []} if "/actions/workflows/live-aws.yml/runs?" in path else None
+
+        extra = {"MISSING": "41:1", "RESENT": "success", "GITHUB_RUN_ID": "7"} | more.pop("extra", {})
+        return self.look(plan(), step="proof", fetch=fetch, extra=extra, **more)
+
+    def test_the_job_proof_is_green_only_when_the_lost_runs_are_in_the_table(self):
+        code, out, written = self.proof()
+        self.assertEqual((code, written), (0, ""), out)
+        self.assertIn("healed: 1 lost event is in the store now: 41.\n", out)
+        for stored in ((), None, ((41, 1, "in_progress"),)):
+            code, out, _ = self.proof(stored=stored)
+            self.assertEqual(code, 1)
+            self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
+        self.assertEqual(self.proof(extra={"MISSING": "x"})[0], 1)
+
+    def test_with_nothing_passed_on_the_job_proof_signs_in_nowhere(self):
+        code, out, _ = self.proof(extra={"MISSING": ""}, stored=None)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out, "proof: the morning's look left no loss to this job.\n")
 
     def test_github_that_does_not_answer_is_red(self):
         self.assertIn("Stopped. Whether events were lost could not be checked", self.look(plan(), fetch=lambda path: None)[1])

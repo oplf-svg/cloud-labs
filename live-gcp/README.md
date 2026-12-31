@@ -46,8 +46,13 @@ delivery again for a run that the morning look proves missing, at most 200 a mor
 while the receiver takes what GitHub sends now. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
 later attempt of a run, and one such job of this cloud runs at a time. That is not "once" for certain: a resend that GitHub does
 not list yet can be asked for again. That does no harm: the receiver knows a delivery by the SHA-256 of its body, not by its ID,
-and answers a repeat with "already here" (GitHub promises the same ID, not an identical body). The look stays red until a later
-one finds the run stored.
+and answers a repeat with "already here" (GitHub promises the same ID, not an identical body).
+
+**Whether it arrived.** For a loss that it passes on, the look is not red. The job `proof` of the same run
+([proof.py](../bootstrap/scripts/proof.py)), with the identity that can only look, reads the database until each of those runs is there,
+for five minutes at most, and says how many were healed and which. It is red when one did not arrive, when that cannot be told, and
+on the third morning with a loss within seven days, also when all arrived: the software does not settle that alone. Where nothing is
+asked, because `RESEND` is off, the look is red as before.
 
 After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look whether what GitHub really sends still gets in
 ([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to
