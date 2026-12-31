@@ -37,6 +37,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,19 +49,23 @@ HOME = "oplf-svg/cloud-labs"
 # Where each cloud's receiver takes deliveries: the only webhook that its job looks at.
 HOSTS = {"azure": ".azurecontainerapps.io", "aws": ".on.aws", "gcp": ".run.app"}
 HOOK = "/hooks/github-cloud-labs"
-# How many one job asks for at most.
-MOST_ASKED = 3
+# How many one job asks for at most, and the seconds between two requests. A stop of up to a day has to fit: GitHub had up to
+# 171 runs of this repository in one day (30 December 2026), and the look that asks comes once a day. GitHub asks for a second at
+# least between two requests that change something, and limits how many come in a minute
+# (https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). The job has 10 minutes.
+MOST_ASKED = 200
+APART_ASKED = 1
 # GitHub's 3 days, and how close to their end nothing is asked any more.
 WINDOW = datetime.timedelta(days=3)
 MARGIN = datetime.timedelta(hours=1)
 # How far the reading goes before it says that it cannot tell: pages of 100 deliveries, and failed deliveries opened.
 PAGES = 100
-MOST_READ = 100
+MOST_READ = 400
 # A time in GitHub's list that lies further ahead than this runner's clock is not believed.
 AHEAD = datetime.timedelta(minutes=5)
 # How far from a failed delivery another one of the same end is looked for, and how many of those are opened.
 TWINS = datetime.timedelta(hours=1)
-MOST_TWINS = 300
+MOST_TWINS = 400
 MISSING = re.compile(r"[1-9]\d{0,18}:[1-9]\d{0,3}(?: [1-9]\d{0,18}:[1-9]\d{0,3})*")
 
 
@@ -237,7 +242,7 @@ def say_newest(webhooks, hook, found):
         pass
 
 
-def ask(cloud, missing, webhooks, now):
+def ask(cloud, missing, webhooks, now, sleep):
     """missing: [(run, attempt)]. Asks for at most MOST_ASKED of them, and says what it does."""
     since = now - WINDOW + MARGIN
     hook = hook_of(cloud, webhooks.hooks())
@@ -283,14 +288,17 @@ def ask(cloud, missing, webhooks, now):
     if not chosen:
         # Not green: green says that GitHub took a request, and the watcher closes what it said about resend on it.
         raise Unclear("no missing run has a delivery that can be asked for.")
-    for one, run, attempt in chosen:
+    for place, (one, run, attempt) in enumerate(chosen):
+        if place:
+            sleep(APART_ASKED)
         # Said first: a request whose answer is lost may have been taken. It is never made twice.
         print(f"resend: asking GitHub to send the delivery of run {run}, attempt {attempt}, again.", flush=True)
         webhooks.again(hook, one["id"])
-    print(f"resend: GitHub took {len(chosen)} request{'' if len(chosen) == 1 else 's'}." + (f" {left} more are not asked for now." if left else ""))
+    print(f"resend: GitHub took {len(chosen)} request{'' if len(chosen) == 1 else 's'}." + (
+        f" {left} more are not asked for now. Some may run out of GitHub's 3 days before they are asked for: a person has to look." if left else ""))
 
 
-def main(argv=None, env=os.environ, send=answered, now=None, patience=None):
+def main(argv=None, env=os.environ, send=answered, now=None, patience=None, sleep=time.sleep):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("cloud", choices=HOSTS)
     cloud = parser.parse_args(argv).cloud
@@ -306,7 +314,7 @@ def main(argv=None, env=os.environ, send=answered, now=None, patience=None):
             raise Unclear("the list of missing runs is not as it should be.")
         if not env.get("HOOKS_TOKEN"):
             raise Unclear("there is no token.")
-        ask(cloud, missing, Webhooks(env["HOOKS_TOKEN"], send, patience or patient.Patience()), now or datetime.datetime.now(datetime.timezone.utc))
+        ask(cloud, missing, Webhooks(env["HOOKS_TOKEN"], send, patience or patient.Patience()), now or datetime.datetime.now(datetime.timezone.utc), sleep)
     except Unclear as problem:
         print(f"resend: nothing more is asked: {problem}")
         return 1

@@ -42,7 +42,7 @@ Until one of the three, each morning is red, for 30 days after the run ended. A 
 
 **Asking GitHub again by itself.** While the variable `RESEND` is exactly `on`, the job `resend` of this workflow runs
 [resend.py](../bootstrap/scripts/resend.py) with the token of an App that may do webhooks only. It asks GitHub to send a failed
-delivery again for a run that the morning look proves missing, at most 3 a morning, and only
+delivery again for a run that the morning look proves missing, at most 200 a morning, the oldest first and a second apart, and only
 while the receiver takes what GitHub sends now. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
 later attempt of a run, and one such job of this cloud runs at a time. That is not "once" for certain: a resend that GitHub does
 not list yet can be asked for again. That does no harm: the receiver knows a delivery by the SHA-256 of its body, not by its ID,

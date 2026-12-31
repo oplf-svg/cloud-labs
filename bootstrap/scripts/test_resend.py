@@ -82,10 +82,10 @@ class GitHub:
         return [int(path.split("/")[-2]) for method, path in self.calls if method == "POST"]
 
 
-def go(github, missing="41:1", cloud="aws", **env):
+def go(github, missing="41:1", cloud="aws", sleep=lambda wait: None, **env):
     out = io.StringIO()
     with redirect_stdout(out):
-        code = resend.main([cloud], env={"RESEND": "on", "HOOKS_TOKEN": "tok-en", "MISSING": missing} | env, send=github, now=NOW, patience=patient.Patience(sleep=lambda wait: None))
+        code = resend.main([cloud], env={"RESEND": "on", "HOOKS_TOKEN": "tok-en", "MISSING": missing} | env, send=github, now=NOW, patience=patient.Patience(sleep=lambda wait: None), sleep=sleep)
     return code, out.getvalue()
 
 
@@ -230,11 +230,58 @@ class Asking(unittest.TestCase):
         code, out = go(github)
         self.assertEqual((code, github.asked()), (1, []), out)
 
-    def test_a_cap_and_the_oldest_first(self):
-        github = GitHub(*(sent(n, run=n, at=ago(hours=60 - n)) for n in range(1, 6)), WELL)
-        code, out = go(github, missing="5:1 4:1 3:1 2:1 1:1")
-        self.assertEqual(github.asked(), [1, 2, 3])
-        self.assertIn("2 more are not asked for now.", out)
+    def lost_in_a_stop(self, count):
+        """count runs whose end did not get in, one after the other: the first is the oldest."""
+        github = GitHub(*(sent(n, run=n, at=ago(minutes=2000 - n)) for n in range(1, count + 1)), WELL)
+        return github, " ".join(f"{n}:1" for n in range(count, 0, -1))
+
+    def test_all_that_a_day_long_stop_can_lose_is_asked_for_oldest_first(self):
+        # GitHub had up to 171 runs of the repo in one day (30 December 2026).
+        github, missing = self.lost_in_a_stop(180)
+        code, out = go(github, missing=missing)
+        self.assertEqual((code, github.asked()), (0, list(range(1, 181))), out[-500:])
+        self.assertIn("resend: GitHub took 180 requests.\n", out)
+        self.assertNotIn("not asked for now", out)
+
+    def test_a_cap_and_the_oldest_first_and_what_is_left_is_said(self):
+        github, missing = self.lost_in_a_stop(resend.MOST_ASKED + 2)
+        code, out = go(github, missing=missing)
+        self.assertEqual((code, github.asked()), (0, list(range(1, resend.MOST_ASKED + 1))))
+        self.assertIn(f"resend: GitHub took {resend.MOST_ASKED} requests. 2 more are not asked for now. "
+                      "Some may run out of GitHub's 3 days before they are asked for: a person has to look.\n", out)
+
+    def test_a_pause_stands_between_two_requests(self):
+        github, missing = self.lost_in_a_stop(3)
+        happened = []
+
+        def send(method, url, headers):
+            if method == "POST":
+                happened.append("request")
+            return github(method, url, headers)
+
+        go(send, missing=missing, sleep=lambda wait: happened.append(wait))
+        self.assertEqual(happened, ["request", resend.APART_ASKED, "request", resend.APART_ASKED, "request"])
+        # GitHub asks for at least a second between two requests that change something.
+        self.assertGreaterEqual(resend.APART_ASKED, 1)
+
+    def test_one_request_that_fails_stops_the_rest(self):
+        github, missing = self.lost_in_a_stop(4)
+        tried = []
+
+        def send(method, url, headers):
+            if method == "POST":
+                tried.append(url)
+                if len(tried) == 2:
+                    return 403, {}, b""
+            return github(method, url, headers)
+
+        code, out = go(send, missing=missing)
+        self.assertEqual((code, len(tried)), (1, 2), out)
+        self.assertIn("resend: nothing more is asked: GitHub answered 403.\n", out)
+
+    def test_the_cap_fits_into_the_jobs_ten_minutes(self):
+        # Each question and request measured at about 0.3 seconds (31 December 2026).
+        self.assertLess((resend.MOST_READ + resend.MOST_TWINS + resend.MOST_ASKED) * 0.3 + resend.MOST_ASKED * resend.APART_ASKED, 9 * 60)
 
     def test_every_page_is_read_before_anything_is_asked(self):
         github = GitHub(sent(7), sent(9, run=50, code=202, at=ago(hours=1)), WELL, page=1)
