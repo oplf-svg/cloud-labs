@@ -52,7 +52,7 @@ const OFF = json("arena/off");
 const NAME = "20261228-120004-e41jrq";
 
 /** A round that runs: the door's answer to /state, and then what it says next. */
-const running = (over: object = {}) => ({ ...json("arena/door-running"), ...over });
+const running = (over: object = {}) => ({ ...json("door/running"), ...over });
 
 /** The page's clock starts shortly after what the fixtures that stand still were written, and then runs. */
 const THEN = 1798459005_000;
