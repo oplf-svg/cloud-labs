@@ -184,7 +184,7 @@ aws_subjects() {
 # The firewall is made here, after a yes, and removed again if AWS does not give the plan: without one it is billed by the month.
 # The most requests from one address in five minutes: two tabs that follow a round ask about 76 times.
 ARENA_MOST=90
-ARENA_FIREWALL=cloud-labs-arena-door
+ARENA_FIREWALL="cloud-labs-arena-door"
 
 arena_plans() {
   aws pricing-plan-manager list-subscriptions --region us-east-1 --output json ||
@@ -242,10 +242,10 @@ arena_offer_removal() {
 }
 
 arena_address() {
-  local found id enabled arn attached acl plans rules auth asked=no waited=0
+  local found id enabled arn acl plans rules auth asked=no waited=0
   found=$(aws cloudfront list-distributions --query "DistributionList.Items[?Comment=='cloud-labs arena door'].[Id,Enabled,ARN,WebACLId]" --output text) ||
     stop "The distributions could not be read. Run the same command again."
-  read -r id enabled arn attached <<< "$found" || true
+  read -r id enabled arn _ <<< "$found" || true
   # Looked for by its name before anything else: a run that stopped half way may have left it, and nothing else would say so.
   acl=$(arena_firewall)
   [ "$acl" != None ] || acl=""
