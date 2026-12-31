@@ -365,7 +365,7 @@ export const fr: SiteWords = {
         "Rien ici n'écrit de correctif tout seul quand quelque chose casse.",
         "Chaque mise à jour de paquets attend une approbation, pour le site comme pour les récepteurs, images de base comprises.",
         "Quand le propriétaire est absent, le veilleur ne peut que rappeler. Ce qu'il a trouvé attend, sauf un événement perdu que le logiciel peut redemander.",
-        "Les événements perdus ne sont pas trouvés tout de suite, mais quand tourne le contrôle suivant. Depuis le 29 décembre 2026, le logiciel, quand il le peut, demande alors tout seul à GitHub de les renvoyer, au plus trois par cloud à chaque contrôle. Ce jour-là, il ne l'avait encore fait pour aucune perte réelle. Ce qui manque encore ensuite demande une personne.",
+        "Les événements perdus ne sont pas trouvés tout de suite, mais quand tourne le contrôle suivant. Depuis le 29 décembre 2026, le logiciel, quand il le peut, demande alors tout seul à GitHub de les renvoyer, au plus 200 par cloud à chaque contrôle. Ce jour-là, il ne l'avait encore fait pour aucune perte réelle. Ce qui manque encore ensuite demande une personne.",
         "Le but, que toute erreur soit corrigée et déployée sans personne, n'est pas atteint.",
       ],
     },

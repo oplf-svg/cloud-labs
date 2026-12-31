@@ -52,6 +52,11 @@ WRONG = {
     # How many.
     "green with nothing asked": ("    if not chosen:\n", "    if False:\n"),
     "no cap": ("if len(chosen) == MOST_ASKED:", "if False:"),
+    "a cap too small for a day": ("MOST_ASKED = 200", "MOST_ASKED = 30"),
+    "too few failed ones can be read": ("MOST_READ = 400", "MOST_READ = 100"),
+    "no pause between requests": ("            sleep(APART_ASKED)\n", "            pass\n"),
+    "a pause too short for GitHub": ("APART_ASKED = 1", "APART_ASKED = 0.1"),
+    "what may run out of time is not said": (" Some may run out of GitHub's 3 days before they are asked for: a person has to look.", ""),
     "the newest first": ('matched.sort(key=lambda entry: entry[0]["at"])', 'matched.sort(key=lambda entry: entry[0]["at"], reverse=True)'),
     "any number of failed ones is read": ("if len(failed) > MOST_READ:", "if False:"),
     "any number of twins is read": ("if len(others) == MOST_TWINS:", "if False:"),
