@@ -377,7 +377,7 @@ class Reads(Outputs):
                     again = lambda _, hook, number: None
                 printed = io.StringIO()
                 with contextlib.redirect_stdout(printed), contextlib.suppress(asks.Unclear):
-                    asks.ask("aws", [(52371707001, 1)], Hooks(), datetime.datetime(2027, 1, 19, 8, 5, tzinfo=datetime.timezone.utc))
+                    asks.ask("aws", [(52371707001, 1)], Hooks(), datetime.datetime(2027, 1, 19, 8, 5, tzinfo=datetime.timezone.utc), lambda seconds: None)
                 said = self.reads(opened(), resend=printed.getvalue())
                 self.assertIn("asked", said, printed.getvalue())
                 (self.folder / "out").unlink()
