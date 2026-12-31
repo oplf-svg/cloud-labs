@@ -190,8 +190,10 @@ The arena (`arena/` in cloud-labs) is a small copy of the platform that visitors
 ([aws/arena.tf](aws/arena.tf)): one that `arena`, the environment of cloud-labs, deploys with after a person's approval
 ([arena.json](arena.json)), and eight that act for it, under a boundary of their own that holds nothing but the arena. The
 bucket of its results is made here too: the deploy has no right on it, only the judge and the reset may add a round, and nobody
-may write over one or delete one. Every
-other pipeline, the night's too, may only look at it, and no role that a pipeline makes may do anything to it. By hand, and
+may write over one or delete one. A
+CloudFront distribution stands in front of the door's address and signs what it sends; here too are the two rights by which it,
+and only it, may call the door. Every other pipeline, the night's too, may only look at it, and no role that a pipeline makes
+may do anything to it. By hand, and
 not here: the SecureString `/arena/signing`, the confirmed subscription to the topic `arena-mail`, and the cost allocation
 tag `stack`. A budget of 8 USD a month mails through that topic.
 

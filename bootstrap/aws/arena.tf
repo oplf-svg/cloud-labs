@@ -63,9 +63,16 @@ locals {
   arena_mail      = "arn:aws:sns:${local.live_aws}:arena-mail"
   arena_logs      = "arn:aws:logs:${local.live_aws}:log-group:/aws/lambda/arena-*:*"
   arena_keys      = "arn:aws:kms:${local.live_aws}:key/*"
+  # The alarm of a day of calls of the door, which the daily opening reads.
+  arena_door_alarm = "arn:aws:cloudwatch:${local.live_aws}:alarm:arena-requests-door-a-day"
   arena_runbook = [
     "arn:aws:ssm:${local.live_aws}:automation-definition/arena-stop:*",
     "arn:aws:ssm:${local.live_aws}:document/arena-stop",
+    # Too many calls of the door alone close only the door, and the same way opens it again (arena/infra/stop.tf).
+    "arn:aws:ssm:${local.live_aws}:automation-definition/arena-close-door:*",
+    "arn:aws:ssm:${local.live_aws}:document/arena-close-door",
+    "arn:aws:ssm:${local.live_aws}:automation-definition/arena-open-door:*",
+    "arn:aws:ssm:${local.live_aws}:document/arena-open-door",
     "arn:aws:ssm:${local.live_aws}:automation-execution/*",
   ]
 
@@ -140,8 +147,12 @@ locals {
       ])
     },
     {
-      # What the runbook acts as: the copies of the five that could run the arena or bring it back, and nothing else.
+      # What the runbooks act as: the copies of the five that could run the arena or bring it back, and nothing else it can change.
+      # It looks at the reset's, so that the door is not opened while the arena is off, and at the door's and its day's alarm, so
+      # that the door opens only when the last day allows it.
       stop = [
+        { Sid = "LookAtTheCopies", Effect = "Allow", Action = ["lambda:GetFunctionConcurrency"], Resource = [local.arena_functions.reset, local.arena_functions.door] },
+        { Sid = "LookAtTheDoorsAlarm", Effect = "Allow", Action = ["cloudwatch:DescribeAlarms"], Resource = local.arena_door_alarm },
         { Sid = "OnlyTheCopies", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = [for key in ["target", "door", "round", "healer", "reset"] : local.arena_functions[key]] },
       ]
       # What EventBridge acts as (live.tf says why the start needs all three).
@@ -170,12 +181,12 @@ resource "aws_iam_policy" "arena_boundary" {
         Sid    = "TheArena"
         Effect = "Allow"
         Action = [
-          "dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:UpdateItem",
+          "cloudwatch:DescribeAlarms", "dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:UpdateItem",
           "lambda:GetAlias", "lambda:GetFunctionConcurrency", "lambda:InvokeFunction", "lambda:PutFunctionConcurrency", "lambda:UpdateAlias",
           "logs:CreateLogStream", "logs:PutLogEvents", "s3:GetObject", "s3:PutObject", "ssm:GetParameter", "ssm:StartAutomationExecution",
         ]
         Resource = concat(
-          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs],
+          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs, local.arena_door_alarm],
           local.arena_runbook,
         )
       },
@@ -187,7 +198,7 @@ resource "aws_iam_policy" "arena_boundary" {
         Effect = "Deny"
         Action = "*"
         NotResource = concat(
-          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs, local.arena_keys, local.arena_roles.stop],
+          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs, local.arena_keys, local.arena_roles.stop, local.arena_door_alarm],
           local.arena_runbook,
         )
       },
@@ -287,12 +298,12 @@ resource "aws_iam_role_policy" "arena" {
         Resource = local.arena_arns.function
       },
       {
-        # A public address needs two permissions. This is the first: to call the address. A request without the kind of sign-in,
-        # which is every other permission, does not match.
+        # A public address needs two permissions, and only the receiver's address is public. This is the first: to call it. A
+        # request without the kind of sign-in, which is every other permission, does not match.
         Sid       = "OnlyThePublicAddresses"
         Effect    = "Allow"
         Action    = ["lambda:AddPermission"]
-        Resource  = [local.arena_functions.door, local.arena_functions.target, "${local.arena_functions.target}:*"]
+        Resource  = [local.arena_functions.target, "${local.arena_functions.target}:*"]
         Condition = { StringEquals = { "lambda:Principal" = "*", "lambda:FunctionUrlAuthType" = "NONE" } }
       },
       {
@@ -304,7 +315,7 @@ resource "aws_iam_role_policy" "arena" {
         Sid      = "OnlyThroughThePublicAddresses"
         Effect   = "Allow"
         Action   = ["lambda:AddPermission"]
-        Resource = [local.arena_functions.door, local.arena_functions.target, "${local.arena_functions.target}:*"]
+        Resource = [local.arena_functions.target, "${local.arena_functions.target}:*"]
         Condition = {
           StringEquals                = { "lambda:Principal" = "*" }
           BoolIfExists                = { "lambda:InvokedViaFunctionUrl" = "true" }
@@ -480,6 +491,29 @@ resource "aws_iam_role_policy" "arena_look" {
         Resource = local.arena_mail
       },
       {
+        # The evidence on the site is taken from here, where no result can be written over (NoWritingOver below), and never from the
+        # door. This bucket and its rounds only, by their exact name.
+        Sid      = "ReadTheResults"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${local.arena_results_arn}/rounds/*"
+      },
+      {
+        # And may list them, so that a copy that lacks one is noticed. Their names are all that this adds.
+        Sid       = "ListTheResults"
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = local.arena_results_arn
+        Condition = { StringLike = { "s3:prefix" = "rounds/*" } }
+      },
+      {
+        # The daily look: the public address has its plan and its limit by address.
+        Sid      = "SeeWhatStandsInFront"
+        Effect   = "Allow"
+        Action   = ["cloudfront:ListDistributions", "pricingplanmanager:ListSubscriptions", "wafv2:GetWebACL"]
+        Resource = "*"
+      },
+      {
         Sid      = "SeeTheAccountsRoom"
         Effect   = "Allow"
         Action   = ["lambda:GetAccountSettings"]
@@ -503,6 +537,15 @@ locals {
 # Every role of the pipelines, the night's too, may only look at the arena: not change it, delete it, call it, read its secret, its
 # items or its results, or hand on its roles. The receiver's denies that reach by no name of its own (live.tf, NoReachAround and
 # NoAccountWideLogs) hold for the arena too: these roles carry both.
+# By name: site-apart, which names every distribution, leaves cloud-labs' apply out (site.tf).
+locals {
+  arena_front = [
+    aws_cloudfront_distribution.arena.arn,
+    "arn:aws:cloudfront::${var.account_id}:origin-access-control/${aws_cloudfront_origin_access_control.arena.id}",
+    aws_cloudfront_function.arena.arn,
+  ]
+}
+
 resource "aws_iam_policy" "arena_apart" {
   name        = "arena-apart"
   path        = local.ci_path
@@ -514,8 +557,15 @@ resource "aws_iam_policy" "arena_apart" {
       {
         Sid       = "OnlyLookAtTheArena"
         Effect    = "Deny"
-        NotAction = concat(local.arena_reads, ["dynamodb:GetItem", "sns:ListSubscriptionsByTopic"])
+        NotAction = concat(local.arena_reads, ["dynamodb:GetItem", "s3:GetObject", "sns:ListSubscriptionsByTopic"])
         Resource  = local.arena_all
+      },
+      {
+        Sid       = "OnlyThePlanReadsAResult"
+        Effect    = "Deny"
+        Action    = "s3:GetObject"
+        Resource  = local.arena_bucket_and_all
+        Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] } }
       },
       {
         Sid       = "OnlyThePlanReadsAnItem"
@@ -530,6 +580,27 @@ resource "aws_iam_policy" "arena_apart" {
         Action    = "sns:ListSubscriptionsByTopic"
         Resource  = local.arena_arns.topics
         Condition = { ArnNotEquals = { "aws:PrincipalArn" = local.role_arns["cloud-labs/plan"] } }
+      },
+      {
+        # The distributions, what signs for them and their edge functions (below): the owner's alone.
+        Sid       = "OnlyLookAtTheArenasFront"
+        Effect    = "Deny"
+        NotAction = ["cloudfront:Describe*", "cloudfront:Get*", "cloudfront:List*"]
+        Resource  = local.arena_front
+      },
+      {
+        # The flat-rate plans of the distributions: the owner's alone to make, change and end.
+        Sid      = "OnlyLookAtThePlans"
+        Effect   = "Deny"
+        Action   = ["pricingplanmanager:Approve*", "pricingplanmanager:Associate*", "pricingplanmanager:Cancel*", "pricingplanmanager:Create*", "pricingplanmanager:Disassociate*", "pricingplanmanager:Update*"]
+        Resource = "*"
+      },
+      {
+        # The web firewalls in front of CloudFront: the owner's alone to make and change.
+        Sid       = "OnlyLookAtTheWebFirewalls"
+        Effect    = "Deny"
+        NotAction = ["wafv2:Get*", "wafv2:List*", "wafv2:Describe*"]
+        Resource  = "arn:aws:wafv2:us-east-1:${var.account_id}:global/webacl/*"
       },
       {
         Sid       = "NoOpeningTheArenasSecret"
@@ -653,6 +724,110 @@ resource "aws_s3_bucket_policy" "arena_results" {
   })
 
   depends_on = [aws_s3_bucket_public_access_block.arena_results]
+}
+
+# The arena's one public address: a CloudFront distribution in front of the door. It signs what it sends, and the door's address
+# answers signed calls only (arena/infra). Made switched off and without a firewall: run.sh gives it both a firewall with a limit by
+# address and CloudFront's free plan, after a yes, and only then switches it on. So nothing that costs by the hour is made before
+# the plan is certain. The data source reads the door's address, so that it is written down nowhere.
+data "aws_lambda_function_url" "arena_door" {
+  function_name = "arena-door"
+}
+
+resource "aws_cloudfront_origin_access_control" "arena" {
+  name                              = "cloud-labs-arena-door"
+  description                       = "Only the arena's distribution may call the door"
+  origin_access_control_origin_type = "lambda"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
+resource "aws_cloudfront_function" "arena" {
+  name    = "cloud-labs-site-arena-door"
+  comment = "The arena's door: a start from the site's pages, or one round by its ticket."
+  runtime = "cloudfront-js-2.0"
+  code    = file("${path.module}/arena-door.js")
+  publish = true
+}
+
+resource "aws_cloudfront_distribution" "arena" {
+  enabled         = false
+  comment         = "cloud-labs arena door"
+  http_version    = "http2and3"
+  is_ipv6_enabled = false # A limit by address is to count one address a visitor: a single IPv6 line has countless ones.
+  tags            = { stack = "arena" }
+
+  origin {
+    origin_id                = "door"
+    domain_name              = replace(replace(data.aws_lambda_function_url.arena_door.function_url, "https://", ""), "/", "")
+    origin_access_control_id = aws_cloudfront_origin_access_control.arena.id
+
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+    }
+  }
+
+  # The free plan allows only the policies that AWS provides.
+  default_cache_behavior {
+    target_origin_id           = "door"
+    viewer_protocol_policy     = "https-only"
+    allowed_methods            = ["GET", "HEAD"]
+    cached_methods             = ["GET", "HEAD"]
+    cache_policy_id            = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" # CachingDisabled
+    origin_request_policy_id   = "b689b0a8-53d0-40ab-baf2-68738e2966ac" # AllViewerExceptHostHeader: everything of the visitor's but the host
+    response_headers_policy_id = "e61eb60c-9c35-4d20-a928-2b84e02af89c" # CORS-and-SecurityHeadersPolicy: also on AWS's own refusals, so that the page can read them
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.arena.arn
+    }
+  }
+
+  # Nothing is kept longer than a second: a refusal by the firewall or by AWS, and the answer to a name that no round has.
+  dynamic "custom_error_response" {
+    for_each = [403, 404, 429, 500, 502, 503, 504]
+    content {
+      error_code            = custom_error_response.value
+      error_caching_min_ttl = 1
+    }
+  }
+
+  restrictions {
+    geo_restriction {
+      restriction_type = "none"
+    }
+  }
+
+  viewer_certificate {
+    cloudfront_default_certificate = true
+  }
+
+  lifecycle {
+    # run.sh switches it on and gives it its firewall.
+    ignore_changes = [enabled, web_acl_id]
+  }
+}
+
+# The two rights that CloudFront needs to call a function's signed address, for this one distribution. Given here, by the owner,
+# so that no pipeline has to be able to give them.
+resource "aws_lambda_permission" "arena_door" {
+  statement_id           = "arena-door-address"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = "arena-door"
+  principal              = "cloudfront.amazonaws.com"
+  source_arn             = aws_cloudfront_distribution.arena.arn
+  function_url_auth_type = "AWS_IAM"
+}
+
+resource "aws_lambda_permission" "arena_door_through" {
+  statement_id  = "arena-door-through-address"
+  action        = "lambda:InvokeFunction"
+  function_name = "arena-door"
+  principal     = "cloudfront.amazonaws.com"
+  source_arn    = aws_cloudfront_distribution.arena.arn
 }
 
 # The stop's mails, as live.tf: the owner subscribes by hand, so that no address is in this repo or its state.

@@ -72,10 +72,51 @@ class ArenaApart(unittest.TestCase):
         self.assertRegex(self.statement("PipelinesCannotChangeTheBucket"), r'Effect = "Deny" .*NotAction = .*concat\(\[local\.ci_roles\], local\.arena_arns\.roles\)')
         self.assertRegex(self.statement("NotThroughAnAccessPoint"), r'Effect = "Deny" .*Null = \{ "s3:DataAccessPointArn" = "false" \}')
 
+    def test_the_address_is_off_until_run_sh_switches_it_on(self):
+        made = re.search(r'resource "aws_cloudfront_distribution" "arena" \{(.*?)\n\}', self.rights, re.S).group(1)
+        self.assertRegex(made, r"\n  enabled += false\n")
+        self.assertRegex(made, r"ignore_changes = \[enabled, web_acl_id\]")
+        self.assertIn("for_each = [403, 404, 429, 500, 502, 503, 504]", made)
+        self.assertIn("error_caching_min_ttl = 1", made)
+
+    def test_no_pipeline_can_change_the_arenas_front(self):
+        # site-apart leaves cloud-labs' apply out, which holds PowerUserAccess: so arena-apart, which every pipeline carries, denies
+        # everything but looking on exactly the arena's distributions, access controls and edge functions.
+        policy = re.search(r'resource "aws_iam_policy" "arena_apart" \{(.*?)\n\}', self.rights, re.S).group(1)
+        deny = re.search(r'Sid\s*=\s*"OnlyLookAtTheArenasFront"(.*?)\}', policy, re.S)
+        self.assertIsNotNone(deny)
+        self.assertRegex(deny.group(1), r'Effect\s*=\s*"Deny"\s*NotAction\s*=\s*\["cloudfront:Describe\*", "cloudfront:Get\*", "cloudfront:List\*"\]\s*Resource\s*=\s*local\.arena_front')
+        front = re.search(r"arena_front = \[(.*?)\n  \]", self.rights, re.S).group(1)
+        for name in ("arena",):
+            self.assertIn(f"aws_cloudfront_distribution.{name}.arn", front)
+            self.assertIn(f"origin-access-control/${{aws_cloudfront_origin_access_control.{name}.id}}", front)
+        for name in ("arena",):
+            self.assertIn(f"aws_cloudfront_function.{name}.arn", front)
+        attached = re.search(r'resource "aws_iam_role_policy_attachment" "arena_apart" \{(.*?)\n\}', self.rights, re.S).group(1)
+        self.assertRegex(attached, r"for_each = local\.identities\n")
+
+    def test_no_pipeline_can_make_change_or_end_a_plan(self):
+        said = self.statement("OnlyLookAtThePlans")
+        for verb in ("Approve", "Associate", "Cancel", "Create", "Disassociate", "Update"):
+            self.assertIn(f'"pricingplanmanager:{verb}*"', said)
+        self.assertIn('Effect = "Deny" Action =', said)
+
+    def test_the_daily_look_can_see_what_stands_in_front(self):
+        self.assertIn('Action = ["cloudfront:ListDistributions", "pricingplanmanager:ListSubscriptions", "wafv2:GetWebACL"]', self.statement("SeeWhatStandsInFront"))
+
+    def test_no_pipeline_can_change_a_web_firewall(self):
+        # The firewall in front of a distribution is the owner's. site-apart leaves cloud-labs' apply out, so it is said here.
+        said = self.statement("OnlyLookAtTheWebFirewalls")
+        self.assertIn('Effect = "Deny" NotAction = ["wafv2:Get*", "wafv2:List*", "wafv2:Describe*"] '
+                      'Resource = "arn:aws:wafv2:us-east-1:${var.account_id}:global/webacl/*" }', said)
+
     def test_a_permission_is_only_for_an_address_or_the_clock(self):
         self.assertEqual(self.rights.count('"lambda:AddPermission"'), 3)
         self.assertIn('Condition = { StringEquals = { "lambda:Principal" = "*", "lambda:FunctionUrlAuthType" = "NONE" } }', self.statement("OnlyThePublicAddresses"))
         self.assertIn('StringEquals = { "lambda:Principal" = "*" } BoolIfExists = { "lambda:InvokedViaFunctionUrl" = "true" } "ForAllValues:StringEquals" = { "lambda:FunctionUrlAuthType" = ["NONE"] }', self.statement("OnlyThroughThePublicAddresses"))
+        # The door's address takes signed calls only: no deploy can make it public again.
+        for sid in ("OnlyThePublicAddresses", "OnlyThroughThePublicAddresses"):
+            self.assertNotIn("local.arena_functions.door", self.statement(sid))
         self.assertIn('"lambda:Principal" = "events.amazonaws.com"', self.statement("OnlyTheClockStartsTheReset"))
 
     def test_no_pipeline_and_no_role_of_one_stops_the_stop(self):

@@ -14,7 +14,7 @@ import time
 import unittest
 
 BOOTSTRAP = pathlib.Path(__file__).resolve().parent.parent
-EXPECTED = {"aws": 209, "azure": 123, "gcp": 105}
+EXPECTED = {"aws": 214, "azure": 123, "gcp": 105}
 SUBJECTS = [s for file in ("subjects.json", "cost.json") for some in json.loads((BOOTSTRAP / file).read_text()).values() for s in some.values()]
 # Each cloud also trusts its own identity of the live feed, from a file of its own; Google Cloud has none.
 # The live feed's identity of each cloud, on AWS also the domain's (dns.json), which keeps its state there, on AWS and Azure the undo's, and on AWS the repair's and the arena's. And on all three the site's.
@@ -65,6 +65,7 @@ box, tool, args = pathlib.Path(os.environ["BOX"]), pathlib.Path(sys.argv[0]).nam
 conf = json.loads((box / "conf.json").read_text()); line = " ".join(args)
 print(tool, *args, file=open(box / "log", "a"))
 bucket, has_state = conf.get("bucket", ""), (box / "remote").exists()
+ACL = "arn:aws:wafv2:us-east-1:111122223333:global/webacl/cloud-labs-arena-door/the-id"
 trusted = (conf["subjects"] if (box / "applied").exists() else conf.get("subjects_before", conf["subjects"])) + conf.get("extra_subjects", [])
 def say(text=""): print(text)
 if tool == "aws":
@@ -74,6 +75,27 @@ if tool == "aws":
     elif "describe-availability-zones --region eu-west-2" in line: sys.exit("UnauthorizedOperation" if conf.get("no_london") else 0)
     elif "list-open-id" in line: say("OPENIDCONNECTPROVIDERLIST\tarn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com" if conf.get("in_the_way") else "")
     elif "head-object" in line: sys.exit(0 if has_state else 1)
+    elif "cloudfront list-distributions" in line and "cloud-labs arena door" in line: say(conf.get("door", ""))
+    elif "wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1" in line: say(ACL if (box / "firewall").exists() else "None")
+    elif "wafv2 create-web-acl --scope CLOUDFRONT --region us-east-1 --name cloud-labs-arena-door" in line:
+        (box / "firewall").write_text(args[args.index("--rules") + 1]); say(ACL)
+    elif "wafv2 get-web-acl --scope CLOUDFRONT --region us-east-1 --name cloud-labs-arena-door --id the-id" in line:
+        say("the-token" if "LockToken" in line else json.dumps({"WebACL": {"Rules": conf.get("rules") if "rules" in conf else json.loads((box / "firewall").read_text())}}))
+    elif "wafv2 delete-web-acl --scope CLOUDFRONT" in line:
+        if conf.get("stuck"): sys.exit("WAFAssociatedItemException")
+        (box / "firewall").unlink()
+    elif "pricing-plan-manager list-subscriptions --region us-east-1" in line:
+        if conf.get("plans_unread"): sys.exit("AccessDenied")
+        made = [{"status": "ACTIVE", "resourceArns": (box / "planned").read_text().split()}] if (box / "planned").exists() else []
+        say(json.dumps({"subscriptionSummaries": conf.get("plans", []) + made}))
+    elif "pricing-plan-manager create-subscription --region us-east-1 --plan-family CloudFront --plan-tier FREE --resource-arns" in line:
+        if conf.get("refused"): sys.exit("ValidationException")
+        (box / "planned").write_text(" ".join(args[args.index("--resource-arns") + 1:][:2]))
+    elif "lambda get-function-url-config --region eu-west-2 --function-name arena-door" in line: say("AWS_IAM" if conf.get("deployed", True) else "NONE")
+    elif "cloudfront get-distribution-config" in line: say((box / "distribution").read_text() if (box / "distribution").exists() else json.dumps({"ETag": "tag", "DistributionConfig": {"Enabled": False, "WebACLId": ""}}))
+    elif "cloudfront update-distribution" in line:
+        now = json.loads(pathlib.Path(args[args.index("--distribution-config") + 1].removeprefix("file://")).read_text())
+        (box / "distribution").write_text(json.dumps({"ETag": "tag", "DistributionConfig": now}))
     elif "list-roles" in line: say(json.dumps({"Roles": [{"AssumeRolePolicyDocument": {"Statement": [{"Principal": {"Federated": "x/token.actions.githubusercontent.com"}, "Condition": {"StringEquals": {"token.actions.githubusercontent.com:sub": s}}}]}} for s in trusted]}))
     else: sys.exit("aws? " + line)
 elif tool == "az":
@@ -234,6 +256,107 @@ class Run(unittest.TestCase):
             for line in self.log().splitlines():
                 if line.startswith("terraform init"):
                     self.assertIn("-lockfile=readonly", line)
+
+    ARN = "arn:aws:cloudfront::111122223333:distribution/DOOR"
+    ACL = "arn:aws:wafv2:us-east-1:111122223333:global/webacl/cloud-labs-arena-door/the-id"
+
+    def door(self, answer="yes", on=False, attached="", firewall=False, **conf):
+        """A run with nothing left for Terraform to do, so that the only question is the arena's."""
+        self.setUp()
+        (self.box / "remote").write_text(str(EXPECTED["aws"]))
+        if firewall:
+            (self.box / "firewall").write_text("[]")
+        return self.go("aws", answer=answer, bucket="tfstate-0a1b2c3d", door=f"E1\t{on}\t{self.ARN}\t{attached}", **conf)
+
+    def distribution(self):
+        return json.loads((self.box / "distribution").read_text())["DistributionConfig"]
+
+    def test_the_arenas_address_gets_a_firewall_and_a_plan_and_is_then_switched_on(self):
+        self.assertEqual(self.door(), 0, self.out)
+        log = self.log()
+        self.assertIn(f"--plan-tier FREE --resource-arns {self.ARN} {self.ACL}", log)
+        self.assertEqual(self.distribution(), {"Enabled": True, "WebACLId": self.ACL})
+        self.assertLess(log.index("create-web-acl"), log.index("create-subscription"))
+        rule, = json.loads((self.box / "firewall").read_text())
+        self.assertEqual((rule["Action"], rule["Statement"]), ({"Block": {}}, {"RateBasedStatement": {"Limit": 90, "AggregateKeyType": "IP", "EvaluationWindowSec": 300}}))
+
+    def test_without_the_yes_or_before_the_deploy_nothing_that_costs_is_made(self):
+        for conf, said in (({"answer": "no"}, "stays off"), ({"deployed": False}, "waits for the arena's deploy")):
+            with self.subTest(conf):
+                self.assertEqual(self.door(**conf), 0, self.out)
+                self.assertIn(said, self.out)
+                self.assertNotIn("create-web-acl", self.log())
+                self.assertNotIn("create-subscription", self.log())
+                self.assertNotIn("update-distribution", self.log())
+
+    def test_a_refused_plan_removes_the_firewall_again(self):
+        self.assertEqual(self.door(refused=True), 0, self.out)
+        self.assertFalse((self.box / "firewall").exists())
+        self.assertEqual(self.distribution(), {"Enabled": False, "WebACLId": ""})
+        self.assertIn("removed again", self.out)
+
+    def test_a_firewall_without_a_plan_is_removed_on_no_and_one_that_stays_is_told_with_its_price(self):
+        self.assertEqual(self.door(answer="no", firewall=True, attached=self.ACL), 0, self.out)
+        self.assertFalse((self.box / "firewall").exists())
+        self.assertEqual(self.door(refused=True, stuck=True), 1, self.out)
+        self.assertIn("billed by the month", self.out)
+        self.assertIn("Run the same command again", self.out)
+
+    def test_a_firewall_that_a_run_left_behind_is_found_and_offered_for_removal(self):
+        # Made, and the run ended before the plan: attached to the distribution or not yet.
+        for attached in ("", self.ACL):
+            with self.subTest(attached=attached):
+                self.assertEqual(self.door(answer="no", firewall=True, attached=attached), 0, self.out)
+                self.assertIn("An earlier run left the firewall", self.out)
+                self.assertFalse((self.box / "firewall").exists())
+        # Also where the next question of the address would not come: before the deploy, and with no distribution any more.
+        for door, deployed in ((None, False), ("", True)):
+            with self.subTest(door=door):
+                for answer, stays in (("yes", False), ("no", True)):
+                    self.setUp()
+                    (self.box / "remote").write_text(str(EXPECTED["aws"]))
+                    (self.box / "firewall").write_text("[]")
+                    door = f"E1\tFalse\t{self.ARN}\t" if door is None else door
+                    self.assertEqual(self.go("aws", answer=answer, bucket="tfstate-0a1b2c3d", door=door, deployed=deployed), 0, self.out)
+                    self.assertIn("Remove it?", self.out)
+                    self.assertEqual((self.box / "firewall").exists(), stays, self.out)
+
+    def test_only_a_plan_that_is_active_counts(self):
+        rule = {"Action": {"Block": {}}, "Statement": {"RateBasedStatement": {"Limit": 90, "AggregateKeyType": "IP", "EvaluationWindowSec": 300}}}
+        for status in ("PENDING_APPROVAL", "SYNC_IN_PROGRESS", "FAILED", "CANCELLED", "SOMETHING_NEW"):
+            plan = [{"status": status, "resourceArns": [self.ARN, self.ACL]}]
+            waits = status in ("PENDING_APPROVAL", "SYNC_IN_PROGRESS")
+            with self.subTest(status=status, on=True):
+                self.assertEqual(self.door(on=True, attached=self.ACL, firewall=True, plans=plan, rules=[rule]), 1, self.out)
+                self.assertNotIn("a plan, and a limit", self.out)
+                self.assertIn("Switch its distribution off", self.out)
+                self.assertNotIn("create-subscription", self.log())
+            with self.subTest(status=status, on=False):
+                code = self.door(answer="no", attached=self.ACL, firewall=True, plans=plan, rules=[rule])
+                self.assertNotIn('"Enabled": true', (self.box / "distribution").read_text() if (self.box / "distribution").exists() else "")
+                if waits:
+                    # Waited for, and neither offered for removal nor taken for capped.
+                    self.assertEqual((code, (self.box / "firewall").exists()), (1, True), self.out)
+                    self.assertIn("not active yet", self.out)
+                else:
+                    self.assertEqual((code, (self.box / "firewall").exists()), (0, False), self.out)
+                    self.assertIn("An earlier run left the firewall", self.out)
+
+    def test_an_address_that_is_on_needs_its_plan_and_its_limit(self):
+        plan = [{"status": "ACTIVE", "resourceArns": [self.ARN, self.ACL]}]
+        limit = {"Limit": 90, "AggregateKeyType": "IP", "EvaluationWindowSec": 300}
+        rule = lambda action="Block", **other: {"Name": "r", "Action": {action: {}}, "Statement": {"RateBasedStatement": limit | other}}
+        good = {"on": True, "attached": self.ACL, "firewall": True, "plans": plan, "rules": [rule()]}
+        cases = [({}, None), ({"rules": []}, "at most 90 requests"), ({"rules": [rule(Limit=91)]}, "at most 90 requests"), ({"rules": [rule("Count")]}, "at most 90 requests"),
+                 ({"rules": [rule(AggregateKeyType="CONSTANT")]}, "at most 90 requests"), ({"rules": [rule(EvaluationWindowSec=60)]}, "at most 90 requests"),
+                 ({"rules": [rule(ScopeDownStatement={"ByteMatchStatement": {}})]}, "at most 90 requests"), ({"plans": []}, "without a flat-rate plan"),
+                 ({"plans_unread": True}, "could not be read")]
+        for change, said in cases:
+            with self.subTest(change):
+                self.assertEqual(self.door(**(good | change)) == 0, said is None, self.out)
+                if said:
+                    self.assertIn(said, self.out)
+                self.assertNotIn("create-", self.log())
 
     def test_no_means_nothing_is_created(self):
         for cloud in self.each_cloud():
