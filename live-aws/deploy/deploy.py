@@ -236,7 +236,7 @@ def pack(folder, target):
 # AWS
 
 # Reading the whole table is slowed down by AWS above its ten units a second (infra/main.tf), more often the larger it grows. The
-# CLI asks three times in all and then fails; so often, it waits up to 20 seconds between two tries. It only reads, so it may.
+# CLI gives up after a few tries within seconds; with this many, it waits up to 20 seconds between two tries. It only reads, so it may.
 PATIENT = {"AWS_MAX_ATTEMPTS": "12"}
 
 

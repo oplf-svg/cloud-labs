@@ -1295,7 +1295,7 @@ CONFIRMED = subscription(f"{TOPIC}:0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0")
 
 
 class Patience(unittest.TestCase):
-    """AWS slows reading the whole table down. The CLI asks three times by itself; only that reading may ask more often."""
+    """AWS slows reading the whole table down. The CLI gives up after a few tries by itself; only that reading may ask more often."""
 
     def test_only_reading_the_whole_table_asks_more_often(self):
         world, tries = World(None), {}
