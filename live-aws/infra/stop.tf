@@ -49,6 +49,92 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
   alarm_actions       = [local.mail]
 }
 
+# Not a stop, mails: calls turned away (4xx) below the stop's limits. They only mail: the rule that starts the stop listens to
+# aws_cloudwatch_metric_alarm.requests alone, and neither alarm mails when it is over. Two cases.
+#
+# The urgent one is what a wrong secret looks like: a call turned away in twelve hours in which not one write was made to the
+# table, which only a delivery with a right signature makes, so no stranger can set it off or hide it while events arrive. The
+# scheduled workflows run every four hours, so a real event is certain in twelve. A receiver that is off, stopped or too busy
+# answers 429, which counts as 4xx: the function's throttles are taken off. SUM takes a missing number for 0.
+# One period and any call at all, on purpose: it turns to ALARM only when a call arrives, or the last write leaves, and a call
+# keeps it there for twelve hours. So without events an attacker gets at most one mail in twelve hours, 14 a week, whatever the
+# timing. Several shorter periods, or more than one call, let timed calls turn it over and over (175 mails in a week were found).
+# The price: a flood that the cost stop then ends can be told as urgent once, when the last real event is twelve hours old.
+resource "aws_cloudwatch_metric_alarm" "refused_all" {
+  for_each = local.function
+
+  alarm_name          = "live-refused-all"
+  alarm_description   = "URGENT if the calls are GitHub's: in twelve hours calls were turned away and none was stored. Look at the webhook's recent deliveries in GitHub: refused there means a wrong secret. After a cost stop it may only be the flood before it. Calls answered 429 (off or too busy) are not counted. This alarm stops nothing."
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [local.mail]
+
+  metric_query {
+    id          = "urgent"
+    expression  = "IF(SUM([refused, throttled * -1]) > 0 AND SUM([stored, refused * 0]) < 1, 1, 0)"
+    label       = "turned away and nothing stored"
+    return_data = true
+  }
+
+  metric_query {
+    id = "refused"
+
+    metric {
+      namespace   = "AWS/Lambda"
+      metric_name = "Url4xxCount"
+      dimensions  = { FunctionName = "live-receiver" }
+      stat        = "Sum"
+      period      = 43200
+    }
+  }
+
+  metric_query {
+    id = "throttled"
+
+    metric {
+      namespace   = "AWS/Lambda"
+      metric_name = "Throttles"
+      dimensions  = { FunctionName = "live-receiver" }
+      stat        = "Sum"
+      period      = 43200
+    }
+  }
+
+  metric_query {
+    id = "stored"
+
+    metric {
+      namespace   = "AWS/DynamoDB"
+      metric_name = "ConsumedWriteCapacityUnits"
+      dimensions  = { TableName = "live" }
+      stat        = "Sum"
+      period      = 43200
+    }
+  }
+}
+
+# Strangers knock. A minute with many, held for a day: it can turn to ALARM, and so mail, once a day at most, whatever is sent.
+resource "aws_cloudwatch_metric_alarm" "refused_many" {
+  for_each = local.function
+
+  alarm_name          = "live-refused-many"
+  alarm_description   = "Not urgent: many calls of the receiver were turned away in one minute (also while it is off). At most one mail a day. This alarm stops nothing."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Url4xxCount"
+  dimensions          = { FunctionName = "live-receiver" }
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = 1440
+  datapoints_to_alarm = 1
+  threshold           = 10
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [local.mail]
+}
+
 # The runbook: one call, PutFunctionConcurrency to 0, and nothing else.
 resource "aws_ssm_document" "stop" {
   for_each = local.function
