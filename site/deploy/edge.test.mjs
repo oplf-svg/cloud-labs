@@ -7,8 +7,8 @@ const SOURCE = readFileSync(new URL("../infra/aws/edge.js", import.meta.url), "u
 const ADDRESSES = ["/", "/proof/", "/es/", "/es/proof/", "/favicon.svg", "/_astro/Page.gPBELLEX.css"];
 const code = SOURCE.replace("[/* addresses */]", `[${ADDRESSES.map((address) => JSON.stringify(address)).join(", ")}]`);
 
-function ask(uri) {
-  const world = vm.createContext({ event: { version: "1.0", request: { method: "GET", uri, querystring: {}, headers: {}, cookies: {} } } });
+function ask(uri, querystring = {}) {
+  const world = vm.createContext({ event: { version: "1.0", request: { method: "GET", uri, querystring, headers: {}, cookies: {} } } });
   return JSON.parse(vm.runInContext(`${code}\nJSON.stringify(handler(event))`, world));
 }
 
@@ -28,6 +28,17 @@ describe("the function in front of the storage", () => {
     for (const [asked, to] of [["/proof", "/proof/"], ["/es", "/es/"], ["/index.html", "/"], ["/es/proof/index.html", "/es/proof/"]]) {
       expect(ask(asked)).toEqual({ statusCode: 301, statusDescription: "Moved Permanently", headers: { location: { value: to } } });
     }
+  });
+
+  it("keeps what the arena's page reads from an address, and drops everything else", () => {
+    const round = "20261230-120004-e41jrq";
+    const to = (asked, querystring) => ask(asked, querystring).headers.location.value;
+    expect(to("/es/proof", { show: { value: "" } })).toBe("/es/proof/?show");
+    expect(to("/proof/index.html", { round: { value: round } })).toBe(`/proof/?round=${round}`);
+    expect(to("/proof", { round: { value: round }, show: { value: "" }, utm: { value: "x" } })).toBe(`/proof/?round=${round}&show`);
+    for (const value of ["", "x", `${round}x`, `${round}\n`, `${round}%0d%0aset-cookie:a`, "//evil.example", round.toUpperCase()]) expect(to("/proof", { round: { value } }), value).toBe("/proof/");
+    expect(to("/proof", { show: { value: "//evil.example" } })).toBe("/proof/?show");
+    expect(to("/proof", { x: { value: round } })).toBe("/proof/");
   });
 
   it("turns whatever does not exist into the same address", () => {
