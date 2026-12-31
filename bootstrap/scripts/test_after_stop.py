@@ -2,8 +2,10 @@
 
 import datetime
 import unittest
+from unittest import mock
 
 import after_stop
+import patient
 
 NOW = 1_800_000_000
 WHEN = lambda seconds: datetime.datetime.fromtimestamp(NOW + seconds, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -95,6 +97,13 @@ class Cloud:
         return self.wrong
 
 
+def setUpModule():
+    # A new one for each question, so that no test uses up another's minute.
+    quiet = mock.patch.object(after_stop, "PATIENCE", lambda *asked: patient.Patience(lambda seconds: None)(*asked))
+    quiet.start()
+    unittest.addModuleCleanup(quiet.stop)
+
+
 def look(cloud, github):
     return after_stop.look(cloud, ENV, github.fetch, NOW)
 
@@ -179,6 +188,35 @@ class Look(unittest.TestCase):
             with self.subTest(part=part), self.assertRaises(after_stop.Cannot):
                 look(Cloud(), github)
 
+    def test_an_answer_that_was_not_whole_for_a_moment_is_asked_for_again(self):
+        for part, where in ({"total_count": 2, "workflow_runs": []}, "x-restart.yml"), ({"total_count": 1, "workflow_runs": []}, "workflow_dispatch"), \
+                ({"total_count": 1, "workflow_runs": []}, "status=queued"), ({"total_count": 1, "jobs": []}, "/jobs"), ({"total_count": 0, "jobs": []}, "/jobs"):
+            github, first = GitHub(restarts={40: [restarted(-86500)]}), [part]
+            whole = github.fetch
+            github.fetch = lambda path: first.pop() if first and where in path else whole(path)
+            with self.subTest(where=where, part=part):
+                self.assertTrue(look(Cloud(), github)[0])
+                self.assertEqual(first, [])
+
+    def test_what_the_second_answer_shows_counts(self):
+        github, first = GitHub(dispatched=[run(1)]), [{"total_count": 1, "workflow_runs": []}]
+        whole = github.fetch
+        github.fetch = lambda path: first.pop() if first and "workflow_dispatch" in path else whole(path)
+        go, words = look(Cloud(), github)
+        self.assertFalse(go)
+        self.assertIn("stopped by hand", words)
+
+    def test_all_the_asking_again_takes_a_minute_at_most(self):
+        waited = []
+        github = GitHub()
+        github.fetch = lambda path: {"total_count": 2, "workflow_runs": []}
+        with mock.patch.object(after_stop, "PATIENCE", patient.Patience(waited.append)):
+            for _ in range(3):
+                with self.assertRaisesRegex(after_stop.Cannot, "did not say all"):
+                    look(Cloud(), github)
+        self.assertTrue(waited)
+        self.assertLessEqual(sum(waited), 60)
+
     def test_jobs_that_are_not_all_there_are_cannot_tell(self):
         for answer in ({}, {"total_count": 0, "jobs": []}, {"total_count": 3, "jobs": [restarted(-86500)]}):
             github = GitHub(restarts={40: []})
@@ -200,9 +238,23 @@ class Look(unittest.TestCase):
 
     def test_more_runs_than_can_be_read_is_cannot_tell(self):
         github = GitHub()
-        github.fetch = lambda path: {"workflow_runs": [run(n, title="x-deploy step start") for n in range(100)]}
-        with self.assertRaises(after_stop.Cannot):
+        github.fetch = lambda path: {"total_count": 5000, "workflow_runs": [run(n, title="x-deploy step start", updated=-90000) for n in range(100)]}
+        with self.assertRaisesRegex(after_stop.Cannot, "too many"):
             look(Cloud(), github)
+
+    def test_the_second_page_counts_and_has_to_be_whole(self):
+        def paged(total):
+            github = GitHub()
+            whole, first = github.fetch, [run(n, title="x-deploy step start") for n in range(100)]
+            def fetch(path):
+                if "workflow_dispatch" not in path:
+                    return whole(path)
+                return {"total_count": total, "workflow_runs": first if path.endswith("&page=1") else [run(200)]}
+            github.fetch = fetch
+            return github
+        self.assertIn("stopped by hand", look(Cloud(), paged(101))[1])
+        with self.assertRaisesRegex(after_stop.Cannot, "did not say all"):
+            look(Cloud(), paged(102))
 
 
 class OnAfterARunThatFailed(unittest.TestCase):
@@ -296,6 +348,22 @@ class ComeBack(unittest.TestCase):
                 switch(cloud, github)
             self.assertEqual((cloud.done[-1], cloud.state), ("off", "off"))
             self.assertNotRegex(str(said.exception), "(?i)alarm|armed|automatic")
+
+    def test_an_answer_that_is_not_whole_after_the_switch(self):
+        part = {"total_count": 1, "workflow_runs": []}
+        # For a moment: asked again, and it stays on. For good: off again, and red.
+        for times, ends in ((1, "on"), (1000, "off")):
+            github, cloud = GitHub(), Cloud()
+            whole, left = github.fetch, [part] * times
+            github.fetch = lambda path: left.pop() if left and cloud.done.count("on") and "workflow_dispatch" in path else whole(path)
+            with self.subTest(times=times):
+                if ends == "on":
+                    self.assertIn("on again", switch(cloud, github))
+                    self.assertEqual(left, [])
+                else:
+                    with self.assertRaisesRegex(after_stop.Cannot, "did not say all"):
+                        switch(cloud, github)
+                self.assertEqual(cloud.state, ends)
 
     def test_says_when_it_could_not_be_switched_off(self):
         cloud = Cloud(sticks=True, taken_off=True)

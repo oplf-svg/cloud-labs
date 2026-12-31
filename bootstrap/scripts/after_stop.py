@@ -22,6 +22,8 @@ one from before there were such titles counts too.
 import datetime
 import time
 
+import patient
+
 OWNER, REPO = "oplf-svg", "cloud-labs"
 BASE = f"/repos/{OWNER}/{REPO}"
 DAY = 86400
@@ -31,6 +33,10 @@ JOB = "restart"
 # A run can be started again for 30 days, so an old one can have stopped the receiver today.
 RUN_AGAIN = 31 * DAY
 PAGES = 10
+# GitHub's lists can lag behind its own count of them for a moment. Such an answer is asked for again. One for
+# the whole process, so all of that waits about a minute at most, also with the receiver just switched on. What the question itself
+# waits when GitHub does not answer (github_checks.py) comes on top.
+PATIENCE = patient.Patience()
 WORKING = ("in_progress", "queued", "waiting", "pending", "requested")
 # How long the receiver has to stay on before this says that it does: as the step start of the deploy workflow waits.
 STAYS = 90
@@ -55,9 +61,10 @@ def day(seconds):
     return time.strftime("%Y-%m-%d", time.gmtime(seconds))
 
 
-def told(fetch, path):
+def told(fetch, path, whole):
+    """GitHub's answer. One that is not whole is asked for again, and what stays so is for the caller to refuse."""
     try:
-        answer = fetch(path)
+        answer = PATIENCE(lambda: fetch(path), lambda one: None if one is None or whole(one) else 503)
     except Exception:
         answer = None
     if answer is None:
@@ -65,19 +72,23 @@ def told(fetch, path):
     return answer
 
 
-def every(answer, name, found):
-    """The list in GitHub's answer and how many it says there are, or Cannot. found: how many there were before."""
-    some, total = answer.get(name), answer.get("total_count")
-    if some is None or not isinstance(total, int) or len(some) < 100 and found + len(some) < total:
+def every(fetch, path, name, whole):
+    """The list in GitHub's answer, or Cannot where it is not whole(the list, how many GitHub says there are)."""
+    def right(answer):
+        some, total = answer.get(name), answer.get("total_count")
+        return some is not None and isinstance(total, int) and whole(some, total)
+    answer = told(fetch, path, right)
+    if not right(answer):
         raise Cannot("GitHub did not say all that the earlier runs did.")
-    return some
+    return answer[name]
 
 
 def listed(fetch, path):
     """Every run that GitHub lists for this question, or Cannot."""
     found = []
     for page in range(1, PAGES + 1):
-        some = every(told(fetch, f"{path}&per_page=100&page={page}"), "workflow_runs", len(found))
+        some = every(fetch, f"{path}&per_page=100&page={page}", "workflow_runs",
+                     lambda some, total: len(some) >= 100 or len(found) + len(some) >= total)
         found += some
         if len(some) < 100:
             return found
@@ -86,11 +97,9 @@ def listed(fetch, path):
 
 def jobs_of(fetch, run):
     """The jobs of every attempt of a run. Only one that was skipped or is not over may have none."""
-    answer = told(fetch, f"{BASE}/actions/runs/{run['id']}/jobs?filter=all&per_page=100")
-    jobs = every(answer, "jobs", 0)
-    if len(jobs) < answer["total_count"] or not jobs and run.get("status") == "completed" and run.get("conclusion") != "skipped":
-        raise Cannot("GitHub did not say all that the earlier runs did.")
-    return jobs
+    may_have_none = run.get("status") != "completed" or run.get("conclusion") == "skipped"
+    return every(fetch, f"{BASE}/actions/runs/{run['id']}/jobs?filter=all&per_page=100", "jobs",
+                 lambda jobs, total: len(jobs) >= total and (jobs or may_have_none))
 
 
 def runs_of(workflow):
