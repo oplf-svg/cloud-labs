@@ -62,12 +62,15 @@ jobs:
     outputs:
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       missing: ${{ steps.look.outputs.missing }}
+      passed: ${{ steps.look.outputs.passed }}
       newer: ${{ steps.newer.outputs.newer }}
     env:
       GCP_LIVE_PROJECT_ID: ${{ secrets.GCP_LIVE_PROJECT_ID }}
       GCP_STATE_BUCKET: ${{ secrets.GCP_STATE_BUCKET }}
       GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       GITHUB_TOKEN: ${{ github.token }}
+      # The job proof follows this look: the morning's look leaves to it a loss that it passes on (bootstrap/scripts/proof.py).
+      PROOF: follows
       RESEND: ${{ vars.RESEND }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +96,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: resend
+    # For the job proof: what the receiver answered not stored.
+    outputs:
+      unkept: ${{ steps.ask.outputs.unkept }}
     permissions:
       contents: read
     env:
@@ -109,9 +115,38 @@ jobs:
           private-key: ${{ secrets.RESEND_APP_PRIVATE_KEY }}
           repositories: cloud-labs
           permission-repository-hooks: write
-      - run: python3 bootstrap/scripts/resend.py gcp
+      - id: ask
+        run: python3 bootstrap/scripts/resend.py gcp
         env:
           HOOKS_TOKEN: ${{ steps.token.outputs.token }}
+
+  # After the request for a resend: whether what was lost has arrived (bootstrap/scripts/proof.py), as the identity that can only
+  # look. The morning's look is not red for a loss that it passes on (PROOF), so this job is: without its green word no loss is
+  # healed. It runs also where resend failed or was skipped, and on a morning without a loss, so that what was said of it can end.
+  proof:
+    needs: [look, resend]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.look.result == 'success' || needs.look.outputs.missing != '' || (needs.look.outputs.passed != '' && needs.look.outputs.passed != '0')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: plan
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      GCP_LIVE_PROJECT_ID: ${{ secrets.GCP_LIVE_PROJECT_ID }}
+      GCP_STATE_BUCKET: ${{ secrets.GCP_STATE_BUCKET }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GITHUB_TOKEN: ${{ github.token }}
+      MISSING: ${{ needs.look.outputs.missing }}
+      PASSED: ${{ needs.look.outputs.passed }}
+      RESENT: ${{ needs.resend.result }}
+      UNKEPT: ${{ needs.resend.outputs.unkept }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 live-gcp/deploy/deploy.py proof
 
   # The environment live-gcp holds the identity of the receiver on Google Cloud, and a person approves every job in it.
   deploy:
