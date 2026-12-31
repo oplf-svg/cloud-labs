@@ -53,6 +53,9 @@ def arrived(missing, stored, reads, sleep, safe=()):
         try:
             there, _ = stored()
             unread = None
+        except lost.Lost:
+            # It has said already why nothing could be told: the receiver is off.
+            raise
         except safe as problem:
             unread = str(problem)
         except Exception as problem:

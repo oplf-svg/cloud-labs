@@ -1084,7 +1084,7 @@ def shown_runs(azure, send, sleep):
     """The runs that the receiver shows to everyone, for lost.py and proof.py."""
     address = azure.address()
     if address is None:
-        raise Stop("the receiver is off the internet.")
+        raise lost.Lost("Whether events were lost could not be checked: the receiver is off the internet.")
     return shown.runs(address, direct if send is answer else send, f"{OWNER}/{REPO}", sleep)
 
 

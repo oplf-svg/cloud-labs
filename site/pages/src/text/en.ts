@@ -365,7 +365,7 @@ export const en: SiteWords = {
         "Nothing here writes a fix by itself when something breaks.",
         "Every package update waits for an approval, of the site and of the receivers, base images included.",
         "When the owner is away, the watcher can only remind. What it found waits, except a lost event that the software can ask for again.",
-        "Lost events are not found at once, but when the next check runs. Since 29 December 2026 the software then asks GitHub by itself, where it can, to send them again, at most 150 for each cloud per check. On that day it had not yet done so for a real loss. What is still missing after that needs a person.",
+        "Lost events are not found at once, but when the next check runs. Since 29 December 2026 the software then asks GitHub by itself, where it can, to send them again. At first it asked for at most three for each cloud per check, and on 31 December it did so for a real loss for the first time. Now it asks for at most 150. What is still missing after that needs a person.",
         "The goal, any error fixed and deployed with no person, is not reached.",
       ],
     },

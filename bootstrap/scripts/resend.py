@@ -271,7 +271,7 @@ def looked(webhooks, hook, guids, last, sleep, in_time):
     return None
 
 
-def ask(cloud, missing, webhooks, now, sleep, in_time):
+def ask(cloud, missing, webhooks, now, sleep, in_time=lambda: True):
     """missing: [(run, attempt)]. Asks for at most MOST_ASKED of them, and says what it does."""
     since = now - WINDOW + MARGIN
     hook = hook_of(cloud, webhooks.hooks())
