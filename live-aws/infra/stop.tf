@@ -54,7 +54,7 @@ resource "aws_cloudwatch_metric_alarm" "errors" {
 #
 # The first one is what a wrong secret looks like: a call turned away in twelve hours in which not one write was made to the
 # table, which only a delivery with a right signature makes, so no stranger can set it off or hide it while events arrive. The
-# scheduled workflows run every four hours, so a real event is certain in twelve. A receiver that is off, stopped or too busy
+# scheduled workflows are due every four hours and often late, so a real event is likely in twelve, not certain. A receiver that is off, stopped or too busy
 # answers 429, which counts as 4xx: the function's throttles are taken off. SUM takes a missing number for 0.
 # One period and any call at all, on purpose: it turns to ALARM only when a call arrives, or the last write leaves, and a call
 # keeps it there for twelve hours. So without events an attacker gets at most one mail in twelve hours, 14 a week, whatever the
