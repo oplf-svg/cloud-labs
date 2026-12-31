@@ -908,5 +908,30 @@ class TheSteps(unittest.TestCase):
         self.assertEqual(pretend.log[-1], "copies arena-door 5")
 
 
+class ThroughCloudFront(unittest.TestCase):
+    """The two statements that the bootstrap puts on the door for its distribution of starts, as AWS says them."""
+
+    OURS = "arn:aws:cloudfront::111122223333:distribution/E2ABCDEF012345"
+
+    def statement(self, sid="arena-door-address", action="lambda:InvokeFunctionUrl", source=OURS, principal="cloudfront.amazonaws.com", **more):
+        condition = {"ArnLike": {"AWS:SourceArn": source}} | more
+        return {"Sid": sid, "Effect": "Allow", "Principal": {"Service": principal}, "Action": action, "Condition": condition}
+
+    def test_they_are_right_on_the_door_and_only_there(self):
+        address = self.statement(StringEquals={"lambda:FunctionUrlAuthType": "AWS_IAM"})
+        through = self.statement("arena-door-through-address", "lambda:InvokeFunction")
+        for statement in (address, through):
+            self.assertTrue(deploy.statement_right("arena-door", statement))
+            for function in ("arena-target", "arena-round", "arena-reset"):
+                self.assertFalse(deploy.statement_right(function, statement))
+
+    def test_no_wider_one_is_right(self):
+        for wrong in (self.statement(source="arn:aws:cloudfront::111122223333:distribution/*"), self.statement(source=""),
+                      self.statement(principal="s3.amazonaws.com"), self.statement(action="lambda:InvokeFunction"),
+                      self.statement(action="lambda:*"), self.statement(StringEquals={"lambda:FunctionUrlAuthType": "NONE"}),
+                      self.statement(Bool={"lambda:InvokedViaFunctionUrl": "true"}), self.statement() | {"Principal": "*"}):
+            self.assertFalse(deploy.statement_right("arena-door", wrong), wrong)
+
+
 if __name__ == "__main__":
     unittest.main()

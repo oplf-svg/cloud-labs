@@ -48,6 +48,9 @@ export const NODE_RULES: { stack: RegExp; type: RegExp; name?: RegExp; service?:
   // The arena's results, whose bucket the bootstrap makes so that no deploy can change its rules.
   { stack: /^bootstrap\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, name: /^arena_results$/, node: "results", place: "data", glyph: "bucket", product: "Amazon S3", icon: "aws-s3" },
   { stack: /^bootstrap\/aws$/, type: /^aws_s3_bucket(?:_[a-z_]+)?$/, node: "state", place: "state", glyph: "database", product: "Amazon S3", icon: "aws-s3" },
+  // The arena's public address, which the bootstrap makes so that no deploy can change it, and who may call the door.
+  { stack: /^bootstrap\/aws$/, type: /^aws_cloudfront_(?:distribution|origin_access_control|function)$/, name: /^arena$/, node: "arena-front", place: "delivery", glyph: "cdn", product: "Amazon CloudFront", icon: "aws-cloudfront" },
+  { stack: /^bootstrap\/aws$/, type: /^aws_lambda_permission$/, name: /^arena_door(?:_through)?$/, node: "arena", place: "compute", glyph: "function", product: "AWS Lambda", icon: "aws-lambda" },
   { stack: /^bootstrap\/aws$/, type: /^aws_iam_/, node: "identity", place: "identity", glyph: "key", product: "AWS IAM", icon: "aws-iam" },
   { stack: /^bootstrap\/azure$/, type: /^azurerm_storage_/, node: "state", place: "state", glyph: "database", product: "Azure Storage account", icon: "azure-storage-account" },
   { stack: /^bootstrap\/azure$/, type: /^azurerm_(?:role_definition|role_assignment|user_assigned_identity|federated_identity_credential)$/, node: "identity", place: "identity", glyph: "key", product: "Entra ID" },

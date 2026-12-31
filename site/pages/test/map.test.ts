@@ -18,7 +18,7 @@ describe("A3, what lives on each cloud", () => {
     // Counted another way: every line that opens a resource block, in every .tf file.
     const counted = Object.entries(STACK_FILES).flatMap(([path, text]) => [...text.matchAll(/^resource "([^"]+)" "([^"]+)"/gm)].map((hit) => `${path.slice(0, path.lastIndexOf("/"))}/${hit[1]}.${hit[2]}`));
     expect(RESOURCES.map(key).toSorted()).toEqual(counted.toSorted());
-    expect(RESOURCES.length).toBe(284);
+    expect(RESOURCES.length).toBe(289);
     // What no cloud's blueprint draws: the domain's zone on Cloudflare, all of it, and nothing else.
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).map(key).toSorted()).toEqual(RESOURCES.filter((one) => one.stack === "dns/infra").map(key).toSorted());
     expect(RESOURCES.filter((one) => ELSEWHERE.test(one.type)).length).toBe(21);

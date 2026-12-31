@@ -532,11 +532,22 @@ def play_rounds(aws, work, attacks, sleep, clock):
 # The public addresses and who may call
 
 
+THROUGH_CLOUDFRONT = {"arena-door-address": "lambda:InvokeFunctionUrl", "arena-door-through-address": "lambda:InvokeFunction"}
+DISTRIBUTION = re.compile(r"arn:aws:cloudfront::[0-9]{12}:distribution/[A-Z0-9]+")
+
+
 def statement_right(function, statement):
     if function == "arena-reset" and statement.get("Sid") == "clock":
         source = (statement.get("Condition") or {}).get("ArnLike", {}).get("AWS:SourceArn", "")
         return (statement.get("Effect") == "Allow" and statement.get("Principal") == {"Service": "events.amazonaws.com"}
                 and statement.get("Action") == "lambda:InvokeFunction" and set(statement["Condition"]) == {"ArnLike"} and source.endswith(":rule/arena-clock"))
+    if function == DOOR and statement.get("Sid") in THROUGH_CLOUDFRONT:
+        # The bootstrap's, for its distribution in front of the door: one distribution of this account, and no wildcard.
+        source = (statement.get("Condition") or {}).get("ArnLike", {}).get("AWS:SourceArn", "")
+        return (statement.get("Effect") == "Allow" and statement.get("Principal") == {"Service": "cloudfront.amazonaws.com"}
+                and statement.get("Action") == THROUGH_CLOUDFRONT[statement["Sid"]] and bool(DISTRIBUTION.fullmatch(source))
+                and set(statement["Condition"]) <= {"ArnLike", "StringEquals"}
+                and statement["Condition"].get("StringEquals", {"lambda:FunctionUrlAuthType": "AWS_IAM"}) == {"lambda:FunctionUrlAuthType": "AWS_IAM"})
     if function not in PUBLIC:
         return False
     action, held_by = {**live.POLICY, **live.PROVIDER}.get(statement.get("Sid"), (None, ("", "", "")))

@@ -20,7 +20,7 @@ cloud=${1:-}
 # expected: what a first run creates. live: the file that names this cloud's identity of the live feed, if it has one. extra: the
 # files of other identities of cloud-labs on this cloud, if there are any (on AWS the domain's, for its state, on AWS and Azure the undo's, and on AWS the repair's and the arena's).
 case "$cloud" in
-  aws) expected=209 live=live-aws.json extra="dns.json undo.json repair.json arena.json site.json" ;;
+  aws) expected=214 live=live-aws.json extra="dns.json undo.json repair.json arena.json site.json" ;;
   azure) expected=123 live=live.json extra="undo.json site.json" ;;
   gcp) expected=105 live=live-gcp.json extra="site.json" ;;
   *)
@@ -180,7 +180,119 @@ aws_subjects() {
     | .Condition.StringEquals["token.actions.githubusercontent.com:sub"] // "a role without one exact subject"'
 }
 
-aws_last() { :; }
+# The arena's public address (aws/arena.tf): a firewall with a limit by address, CloudFront's Free plan, and only then switched on.
+# The firewall is made here, after a yes, and removed again if AWS does not give the plan: without one it is billed by the month.
+# The most requests from one address in five minutes: two tabs that follow a round ask about 76 times.
+ARENA_MOST=90
+ARENA_FIREWALL=cloud-labs-arena-door
+
+arena_plans() {
+  aws pricing-plan-manager list-subscriptions --region us-east-1 --output json ||
+    stop "The plans of the distributions could not be read. Update the AWS CLI and run the same command again."
+}
+
+# $1 the distribution, $2 the plans, $3 the state that a plan has to be in, or nothing for any.
+arena_planned() {
+  jq -e --arg arn "$1" --arg state "${3:-}" 'any(.subscriptionSummaries[]?; ($state == "" or .status == $state) and any(.resourceArns[]?; . == $arn))' <<< "$2" > /dev/null
+}
+
+arena_firewall() {
+  aws wafv2 list-web-acls --scope CLOUDFRONT --region us-east-1 --query "WebACLs[?Name=='$ARENA_FIREWALL'].ARN" --output text ||
+    stop "The firewalls could not be read. Run the same command again."
+}
+
+# $1 the distribution's id, $2 its firewall or nothing, $3 true to switch it on. It is never switched off here.
+arena_set() {
+  local settings
+  settings=$(aws cloudfront get-distribution-config --id "$1" --output json) || return 1
+  jq --arg acl "$2" --argjson on "$3" '.DistributionConfig | .WebACLId = $acl | .Enabled = (.Enabled or $on)' <<< "$settings" > "$work/distribution.json" || return 1
+  aws cloudfront update-distribution --id "$1" --if-match "$(jq -r .ETag <<< "$settings")" --distribution-config "file://$work/distribution.json" > /dev/null || return 1
+  rm -f "$work/distribution.json"
+}
+
+# Takes the firewall off the distribution and deletes it. CloudFront needs minutes to let go of it.
+arena_remove_firewall() {
+  local token tries=0
+  if arena_set "$1" "" false; then
+    while [ "$tries" -le 60 ]; do
+      token=$(aws wafv2 get-web-acl --scope CLOUDFRONT --region us-east-1 --name "$ARENA_FIREWALL" --id "${2##*/}" --query LockToken --output text) &&
+        aws wafv2 delete-web-acl --scope CLOUDFRONT --region us-east-1 --name "$ARENA_FIREWALL" --id "${2##*/}" --lock-token "$token" > /dev/null 2>&1 &&
+        return 0
+      tries=$((tries + 1))
+      sleep "${RUN_WAIT:-10}"
+    done
+  fi
+  stop "The firewall $ARENA_FIREWALL is still there without a plan, and is billed by the month (about 6 USD). Run the same command again: without a yes it removes it."
+}
+
+arena_address() {
+  local found id enabled arn attached acl plans rules auth asked=no waited=0
+  found=$(aws cloudfront list-distributions --query "DistributionList.Items[?Comment=='cloud-labs arena door'].[Id,Enabled,ARN,WebACLId]" --output text) ||
+    stop "The distributions could not be read. Run the same command again."
+  read -r id enabled arn attached <<< "$found" || true
+  [ -n "${id:-}" ] && [ "$id" != None ] || return 0
+  plans=$(arena_plans)
+  acl=$(arena_firewall)
+  [ "$acl" != None ] || acl=""
+  if ! arena_planned "$arn" "$plans"; then
+    [ "$enabled" != True ] ||
+      stop "The arena's public address is on without a flat-rate plan: CloudFront would bill every request. Switch its distribution off in the console, and run this again."
+    auth=$(aws lambda get-function-url-config --region eu-west-2 --function-name arena-door --query AuthType --output text) ||
+      stop "The address of arena-door could not be read. Run the same command again."
+    if [ "$auth" != AWS_IAM ]; then
+      echo "The arena's public address waits for the arena's deploy. Run the same command again after it."
+      note "the arena's address waits for the deploy"
+      return 0
+    fi
+    asked=yes
+    if ! confirm "Switch the arena's public address on? It gets a firewall with a limit by address and CloudFront's Free plan (0 USD a month), and that accepts AWS's terms for the plan."; then
+      [ -z "$acl" ] || arena_remove_firewall "$id" "$acl"
+      echo "The arena's public address stays off, and nothing of it costs anything. Run the same command again to switch it on."
+      note "the arena's address stays off"
+      return 0
+    fi
+    if [ -z "$acl" ]; then
+      rules='[{"Name":"one-address","Priority":0,"Action":{"Block":{}},"Statement":{"RateBasedStatement":{"Limit":'$ARENA_MOST',"AggregateKeyType":"IP","EvaluationWindowSec":300}},"VisibilityConfig":{"SampledRequestsEnabled":false,"CloudWatchMetricsEnabled":true,"MetricName":"one-address"}}]'
+      acl=$(aws wafv2 create-web-acl --scope CLOUDFRONT --region us-east-1 --name "$ARENA_FIREWALL" --default-action 'Allow={}' --rules "$rules" \
+        --visibility-config "SampledRequestsEnabled=false,CloudWatchMetricsEnabled=true,MetricName=$ARENA_FIREWALL" --query Summary.ARN --output text) ||
+        stop "The firewall could not be made. Run the same command again."
+    fi
+    if ! { arena_set "$id" "$acl" false && aws pricing-plan-manager create-subscription --region us-east-1 --plan-family CloudFront --plan-tier FREE --resource-arns "$arn" "$acl" > /dev/null; }; then
+      # It may have been made although the answer was lost.
+      plans=$(arena_plans)
+      if ! arena_planned "$arn" "$plans"; then
+        arena_remove_firewall "$id" "$acl"
+        echo "AWS did not put the arena's address on the Free plan (an account on the AWS Free Tier cannot, and an account may hold three). The firewall is removed again and the distribution stays off: it costs nothing, and the arena takes no starts from the site."
+        note "AWS refused the plan of the arena's address"
+        return 0
+      fi
+    fi
+  fi
+  until plans=$(arena_plans) && arena_planned "$arn" "$plans" ACTIVE; do
+    waited=$((waited + 1))
+    [ "$waited" -le 30 ] || stop "The plan of the arena's address is not active yet. Run the same command again in a few minutes."
+    sleep "${RUN_WAIT:-10}"
+  done
+  if [ "$enabled" != True ]; then
+    if [ "$asked" = no ] && ! confirm "Switch the arena's public address on?"; then
+      note "the arena's address stays off"
+      return 0
+    fi
+    arena_set "$id" "$acl" true || stop "The arena's public address could not be switched on. Run the same command again."
+  fi
+  rules='{}'
+  if [ -n "$acl" ]; then
+    rules=$(aws wafv2 get-web-acl --scope CLOUDFRONT --region us-east-1 --name "$ARENA_FIREWALL" --id "${acl##*/}" --output json) ||
+      stop "The firewall of the arena's address could not be read. Run the same command again."
+  fi
+  jq -e --argjson most "$ARENA_MOST" 'any(.WebACL.Rules[]?; (.Action | has("Block")?) and (.Statement.RateBasedStatement |
+    . != null and .AggregateKeyType == "IP" and .Limit <= $most and (.EvaluationWindowSec // 300) == 300 and (has("ScopeDownStatement") | not)))' <<< "$rules" > /dev/null ||
+    stop "The arena's public address is on and its firewall does not hold one address to at most $ARENA_MOST requests in five minutes. See \"The arena's public address\" in the runbook."
+  echo "ok   the arena's public address: a plan, and a limit for each address"
+  note "the arena's address has a plan and a limit by address"
+}
+
+aws_last() { arena_address; }
 
 azure_setup() {
   local name user
