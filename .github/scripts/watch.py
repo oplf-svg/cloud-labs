@@ -798,11 +798,11 @@ def due(issue, said, now):
     return (now.date() - datetime.date.fromisoformat(said)).days >= (FIRST if first else AGAIN)
 
 
-def remind(call, number, title, text, said, today):
+def remind(call, number, words, text, said, today):
     """The day is written first: a comment whose day could not be written would be made again at each look."""
     call("PATCH", f"/issues/{number}", {"body": text.replace(f" said {said} -->", f" said {today} -->", 1)}, 200)
     try:
-        call("POST", f"/issues/{number}/comments", {"body": f"Still open on {today}: {title}."}, 201)
+        call("POST", f"/issues/{number}/comments", {"body": words}, 201)
     except Exception:
         call("PATCH", f"/issues/{number}", {"body": text}, 200)
         raise
@@ -822,7 +822,16 @@ def tell(found, call, app, now):
                 state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else issue)
     # What is said in the issue about a wait gets no second one, but one that is open already stays until its check is green.
     folded = {(kind, one["workflow"]) for one in found["problems"] if not one["young"] for kind in one["also"]}
-    opened, waiting, still = 0, [], {}
+    opened, waiting, still, failed = 0, [], {}, 0
+
+    def ring(number, words, text, said):
+        """One that cannot be made stops nothing else."""
+        nonlocal failed
+        try:
+            remind(call, number, words, text, said, today)
+        except Exception as reason:
+            failed += 1
+            print(f"Issue {number} could not be reminded: {type(reason).__name__}.")
     for name, issues in mine.items():
         issue, _, said = issues[0]
         still[issue["number"]] = (name.split("|")[0], issue, said, issue["body"].replace("\r\n", "\n"))
@@ -835,10 +844,10 @@ def tell(found, call, app, now):
             if any(label["name"] == WAITS for label in issue.get("labels", ())):
                 waiting.append((one["kind"] != "undone", issue["number"]))
             again = one["kind"] == "waits-for-owner" and said != today and not one["young"]
-            text = body(one, since, today if again else said)
+            text = body(one, since, said)
             if again:
-                call("POST", f"/issues/{issue['number']}/comments", {"body": f"Still so on {today}: {title(one)}."}, 201)
-            if text != issue["body"].replace("\r\n", "\n"):
+                ring(issue["number"], f"Still so on {today}: {title(one)}.", text, said)
+            elif text != issue["body"].replace("\r\n", "\n"):
                 call("PATCH", f"/issues/{issue['number']}", {"body": text}, 200)
             still[issue["number"]] = (one["kind"], issue, said, text)
         elif one["young"] or (one["kind"], one["workflow"]) in folded or told_already(one, closed, today, call):
@@ -857,15 +866,9 @@ def tell(found, call, app, now):
             print(f"Closed issue {issue['number']}.")
             still.pop(issue["number"], None)
     # One that stays open rings again. What waits for the owner has a comment of its own each day.
-    failed = 0
     for number, (kind, issue, said, text) in still.items():
-        if kind == "waits-for-owner" or not due(issue, said, now):
-            continue
-        try:
-            remind(call, number, issue["title"], text, said, today)
-        except Exception as reason:
-            failed += 1
-            print(f"Issue {number} could not be reminded: {type(reason).__name__}.")
+        if kind != "waits-for-owner" and due(issue, said, now):
+            ring(number, f"Still open on {today}: {issue['title']}.", text, said)
     # Last, when each issue says what is so now. One in a run: each repair asks GitHub much, and its token may only so often in an
     # hour. A release that was undone goes first, as it has tries that lost events do not get, then the oldest.
     for _, number in sorted(waiting)[:1]:

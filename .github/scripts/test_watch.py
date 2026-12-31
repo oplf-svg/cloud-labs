@@ -779,7 +779,7 @@ class Tell(unittest.TestCase):
         self.assertEqual(issues.did(), [])
         for _ in range(2):
             told([self.WAITS], issues, days=1)
-        self.assertEqual(issues.did(), [("POST", "/issues/1/comments"), ("PATCH", "/issues/1")])
+        self.assertEqual(issues.did(), [("PATCH", "/issues/1"), ("POST", "/issues/1/comments")])
         told([], issues, days=2)
         self.assertEqual(issues.issues[1]["state"], "closed")
 
@@ -1490,6 +1490,31 @@ class Reminders(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(watch.Stop):
                 watch.tell({"problems": [self.RED], "green": [], "looked": []}, call, APP, NOW + datetime.timedelta(days=3))
         self.assertEqual([path for _, path in issues.did() if "comments" in path], [])
+
+    def test_the_owners_daily_comment_that_fails_stops_nothing_either(self):
+        waits = watch.problem("waits-for-owner", "", since=ago(30), pull=1)
+        found = [waits, self.RED, self.RED | {"workflow": "live"}]
+        for method, ending in (("POST", "/issues/1/comments"), ("PATCH", "/issues/1")):
+            with self.subTest(method=method):
+                issues = Issues()
+                told(found, issues)
+                issues.issues[3]["labels"] = [{"name": watch.WAITS}]
+
+                def call(how, path, content, wanted):
+                    if how == method and path == ending:
+                        raise watch.Stop("GitHub answered 500.")
+                    return issues(how, path, content, wanted)
+
+                issues.did()
+                issues.now = ago(-24 * 3)
+                with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(watch.Stop, "1 reminder"):
+                    watch.tell({"problems": found, "green": [], "looked": []}, call, APP, NOW + datetime.timedelta(days=3))
+                done = issues.did()
+                self.assertNotIn(("POST", "/issues/1/comments"), done)
+                for wanted in (("POST", "/issues/2/comments"), ("POST", "/issues/3/comments"), ("DELETE", f"/issues/3/labels/{watch.WAITS}")):
+                    self.assertIn(wanted, done)
+                self.assertEqual(watch.MARK.match(issues.issues[1]["body"])[3], "2027-01-20")
+                self.assertEqual(self.days([waits], 4, issues), [1, 2, 3])
 
     def test_the_comment_and_the_mark(self):
         issues = Issues()
