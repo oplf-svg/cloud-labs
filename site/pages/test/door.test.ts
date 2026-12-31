@@ -43,10 +43,15 @@ describe("what the door says", () => {
     expect(readState(fixture("closed"))).toMatchObject({ on: false, state: "free", left: 20, round: null });
     expect(readState(fixture("open"))).toMatchObject({ on: true, left: 19 });
     for (const on of ["true", 1, undefined, null]) expect(readState({ ...fixture("open"), on })?.on, String(on)).toBe(false);
-    expect(readState({ on: false, state: "stuck" })).toMatchObject({ on: false, state: "stuck" });
+  });
+  it("takes the moment of writing from written, and from nothing else, in every state", () => {
+    const { written, ...rest } = fixture("open");
+    expect(readState(fixture("open"))).toMatchObject({ written: 1798459000, lease: 1798459600 });
+    expect(readState({ ...rest, time: written })).toBeNull();
+    expect(readState({ on: false, state: "stuck" })).toBeNull();
   });
   it("is nothing if it cannot be read", () => {
-    for (const answer of [null, "{}", [], {}, { on: true }, { ...fixture("open"), state: "<b>" }, { ...fixture("open"), left: -1 }, { ...fixture("open"), time: "now" }, { error: "trouble" }]) expect(readState(answer), JSON.stringify(answer)).toBeNull();
+    for (const answer of [null, "{}", [], {}, { on: true }, { ...fixture("open"), state: "<b>" }, { ...fixture("open"), left: -1 }, { ...fixture("open"), written: "now" }, { ...fixture("open"), lease: undefined }, { error: "trouble" }]) expect(readState(answer), JSON.stringify(answer)).toBeNull();
   });
   it("names a round only in the form of a name", () => {
     expect(readState({ ...fixture("open"), round: "20261228-120004-e41jrq" })!.round).toBe("20261228-120004-e41jrq");

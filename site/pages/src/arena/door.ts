@@ -26,8 +26,8 @@ export interface State {
   on: boolean;
   state: (typeof STATES)[number];
   round: string | null;
-  /** By the door's clock, in seconds: when the next round may start, when the current one began, and now. */
-  next: number; started: number; time: number;
+  /** In seconds since 1970: when the next round may start, when the current one began, until when it may run, and when this was written. */
+  next: number; started: number; lease: number; written: number;
   /** How many of today's rounds of all visitors are left. */
   left: number;
 }
@@ -40,12 +40,10 @@ export function readState(answer: unknown): State | null {
   const told = answer as Record<string, unknown>;
   const state = STATES.find((one) => one === told["state"]);
   if (!state) return null;
-  // Of an arena that is stuck before its first reset, nothing else is said.
-  if (state === "stuck" && told["on"] === false && told["time"] === undefined) return { on: false, state, round: null, next: 0, started: 0, time: 0, left: 0 };
-  const [next, started, time, left] = [whole(told["next"]), whole(told["started"]), whole(told["time"]), whole(told["left"])];
-  if (next === null || started === null || time === null || left === null) return null;
+  const [next, started, lease, written, left] = [whole(told["next"]), whole(told["started"]), whole(told["lease"]), whole(told["written"]), whole(told["left"])];
+  if (next === null || started === null || lease === null || written === null || left === null) return null;
   const round = typeof told["round"] === "string" && NAME.test(told["round"]) ? told["round"] : null;
-  return { on: told["on"] === true, state, round, next, started, time, left };
+  return { on: told["on"] === true, state, round, next, started, lease, written, left };
 }
 
 export type Refused = "yours" | "day" | "busy" | "off" | "trouble";
