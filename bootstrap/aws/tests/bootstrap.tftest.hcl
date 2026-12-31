@@ -1268,6 +1268,19 @@ run "arena" {
     error_message = "A round's result could be changed, taken away or written by someone else."
   }
 
+  # What the runbooks act as: it changes copies, and looks at two copies and at one alarm.
+  assert {
+    condition = (
+      jsonencode(jsondecode(aws_iam_role_policy.arena_part["stop"].policy).Statement) == jsonencode([
+        { Sid = "LookAtTheCopies", Effect = "Allow", Action = ["lambda:GetFunctionConcurrency"], Resource = ["arn:aws:lambda:eu-west-2:111122223333:function:arena-reset", "arn:aws:lambda:eu-west-2:111122223333:function:arena-door"] },
+        { Sid = "LookAtTheDoorsAlarm", Effect = "Allow", Action = ["cloudwatch:DescribeAlarms"], Resource = "arn:aws:cloudwatch:eu-west-2:111122223333:alarm:arena-requests-door-a-day" },
+        { Sid = "OnlyTheCopies", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = [for name in ["target", "door", "round", "healer", "reset"] : "arn:aws:lambda:eu-west-2:111122223333:function:arena-${name}"] },
+      ])
+      && alltrue([for s in jsondecode(aws_iam_policy.arena_boundary.policy).Statement : contains(flatten([try(s.Resource, s.NotResource)]), "arn:aws:cloudwatch:eu-west-2:111122223333:alarm:arena-requests-door-a-day") if contains(["TheArena", "NothingElse"], s.Sid)])
+    )
+    error_message = "The role of the runbooks may more, or less, than copies and one alarm."
+  }
+
   # What a role allows, its boundary allows too: else the arena would fail at run time.
   assert {
     condition = alltrue(flatten([

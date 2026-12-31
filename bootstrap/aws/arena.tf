@@ -63,6 +63,8 @@ locals {
   arena_mail      = "arn:aws:sns:${local.live_aws}:arena-mail"
   arena_logs      = "arn:aws:logs:${local.live_aws}:log-group:/aws/lambda/arena-*:*"
   arena_keys      = "arn:aws:kms:${local.live_aws}:key/*"
+  # The alarm of a day of calls of the door, which the daily opening reads.
+  arena_door_alarm = "arn:aws:cloudwatch:${local.live_aws}:alarm:arena-requests-door-a-day"
   arena_runbook = [
     "arn:aws:ssm:${local.live_aws}:automation-definition/arena-stop:*",
     "arn:aws:ssm:${local.live_aws}:document/arena-stop",
@@ -145,10 +147,12 @@ locals {
       ])
     },
     {
-      # What the runbooks act as: the copies of the five that could run the arena or bring it back, and nothing else. It looks at
-      # the reset's, so that the door is not opened while the arena is off.
+      # What the runbooks act as: the copies of the five that could run the arena or bring it back, and nothing else it can change.
+      # It looks at the reset's, so that the door is not opened while the arena is off, and at the door's and its day's alarm, so
+      # that the door opens only when the last day allows it.
       stop = [
-        { Sid = "LookAtTheResets", Effect = "Allow", Action = ["lambda:GetFunctionConcurrency"], Resource = local.arena_functions.reset },
+        { Sid = "LookAtTheCopies", Effect = "Allow", Action = ["lambda:GetFunctionConcurrency"], Resource = [local.arena_functions.reset, local.arena_functions.door] },
+        { Sid = "LookAtTheDoorsAlarm", Effect = "Allow", Action = ["cloudwatch:DescribeAlarms"], Resource = local.arena_door_alarm },
         { Sid = "OnlyTheCopies", Effect = "Allow", Action = ["lambda:PutFunctionConcurrency"], Resource = [for key in ["target", "door", "round", "healer", "reset"] : local.arena_functions[key]] },
       ]
       # What EventBridge acts as (live.tf says why the start needs all three).
@@ -177,12 +181,12 @@ resource "aws_iam_policy" "arena_boundary" {
         Sid    = "TheArena"
         Effect = "Allow"
         Action = [
-          "dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:UpdateItem",
+          "cloudwatch:DescribeAlarms", "dynamodb:ConditionCheckItem", "dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:UpdateItem",
           "lambda:GetAlias", "lambda:GetFunctionConcurrency", "lambda:InvokeFunction", "lambda:PutFunctionConcurrency", "lambda:UpdateAlias",
           "logs:CreateLogStream", "logs:PutLogEvents", "s3:GetObject", "s3:PutObject", "ssm:GetParameter", "ssm:StartAutomationExecution",
         ]
         Resource = concat(
-          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs],
+          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs, local.arena_door_alarm],
           local.arena_runbook,
         )
       },
@@ -194,7 +198,7 @@ resource "aws_iam_policy" "arena_boundary" {
         Effect = "Deny"
         Action = "*"
         NotResource = concat(
-          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs, local.arena_keys, local.arena_roles.stop],
+          [local.arena_arns.function[0], local.arena_arns.table[0], local.arena_results, local.arena_parameter, local.arena_logs, local.arena_keys, local.arena_roles.stop, local.arena_door_alarm],
           local.arena_runbook,
         )
       },
