@@ -5,7 +5,7 @@ import { day } from "../text/paths.ts";
 import type { Lang } from "../text/types.ts";
 import { NAME, readState, startAnswer, whereAt, type State } from "./door.ts";
 import { lengthOf } from "./frame.ts";
-import { atEnd, follow as draw, go, heard, pick, put, still } from "./player.ts";
+import { atEnd, follow as draw, go, heard, pick, put, release, still } from "./player.ts";
 import { ATTACKS, roundOf, unplayed, type Round } from "./record.ts";
 
 const lang = (document.documentElement.lang in ARENA ? document.documentElement.lang : "en") as Lang;
@@ -16,7 +16,7 @@ const stage = document.querySelector<HTMLElement>("#arena")!;
 const log = document.querySelector<HTMLElement>("#arena-log")!.closest<HTMLElement>(".part")!;
 const address = new URLSearchParams(location.search);
 const showing = address.has("show");
-const { door, aws } = $("live").dataset;
+const { start: startAt, read: readAt, aws } = $("live").dataset;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, fields: Partial<HTMLElementTagNameMap[K]>, ...inside: (Node | string)[]): HTMLElementTagNameMap[K] {
   const element = Object.assign(document.createElement(tag), fields);
@@ -30,15 +30,22 @@ const start = make("fieldset", { id: "arena-start" }, make("legend", {}, live.le
 const link = make("a", { id: "arena-address" }, live.address);
 const linked = make("p", { className: "shared" }, link);
 
-/** While a round runs, the door is asked this often, and only while the tab is seen: calls of the door switch the arena off if they are too many. */
+/** While a round runs, the arena is asked this often, and only while the tab is seen: calls of the door switch the arena off if they are too many. */
 const EVERY = 2000;
 /** So many answers that do not come, and the page stops asking. */
 const PATIENCE = 5;
+/** So long after a start, an answer that does not know the round says nothing about it. Milliseconds. */
+const UNHEARD = 30 * 1000;
 /** A round's parts have their leases for less than this (arena/parts/common.py). So after it, no verdict will come. Seconds. */
 const LONGEST = 600;
 
-/** Whether this page may ask the door at all: it has an address, and is the copy on AWS. */
-let asks = false;
+/** This page reads only on the copy on AWS and with an address to read from, and offers a start only if it can read and has one
+    to start at. */
+let reads = false;
+let starts = false;
+/** How often the page has asked again by itself how the arena stands, while no round could be started. */
+let reasked = 0;
+const MOST_REASKED = 30;
 /** This visitor has had their share of the day. */
 let spent = false;
 let following = 0;
@@ -50,44 +57,47 @@ const set = (id: string, text: string) => {
 const note = (text: string) => set("note", text);
 
 interface Answer { status: number; body: unknown }
-/** One call of the door, or null if nothing came that a browser lets the page read. A start sends a plain string and no header of
+/** One call of one of the arena's addresses, or null if nothing came that a browser lets the page read. A start sends a plain string and no header of
     its own, so that the browser asks no question before it (the door would not answer one). */
-async function ask(path: string, send?: string): Promise<Answer | null> {
+async function ask(address: string, send?: string): Promise<Answer | null> {
   try {
-    const answer = await fetch(`${door}${path}`, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(8000), ...(send === undefined ? {} : { method: "POST", body: send }) });
+    const answer = await fetch(address, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(8000), ...(send === undefined ? {} : { method: "POST", body: send }) });
     return { status: answer.status, body: await answer.json().catch(() => null) };
   } catch {
     return null;
   }
 }
 async function askState(): Promise<{ state: State; body: Record<string, unknown> } | null> {
-  const answer = await ask("/state");
+  const answer = await ask(`${readAt}/state`);
   const state = answer?.status === 200 ? readState(answer.body) : null;
   return state && { state, body: answer!.body as Record<string, unknown> };
 }
 
-/** What the door's answer means for the buttons. Without an answer, or with one that does not say open, there are none. */
-function doorSays(state: State | null): void {
+/** What an answer to /state means for the buttons. Without one, or with one that does not say open, or where nothing can be
+    started at, there are none. over: a round that has just come to its end, though the arena may still put things back. */
+function doorSays(state: State | null, over?: string): void {
   clearTimeout(again);
-  if (!state?.on) start.remove();
+  const open = !!state?.on && starts;
+  if (!open) start.remove();
   else if (!start.isConnected) $("live").append(start);
   if (!state) return set("door", live.unreachable);
-  if (!state.on) return set("door", live.closed);
-  const running = state.state !== "free" && state.state !== "stuck";
+  if (!open) return set("door", live.closed);
   const wait = state.next - state.time;
+  const busy = state.state !== "free" && state.state !== "stuck" && !(state.round === over && wait > 0);
   const free = state.state === "free" && state.left > 0 && wait <= 0 && !spent;
   for (const button of buttons) button.disabled = !free;
-  set("door", spent ? live.yours : state.state === "stuck" ? live.stuck : running ? live.running : state.left === 0 ? live.used : wait > 0 ? live.soon(wait) : live.open(state.left));
-  // Asked once more when the pause is over, not all along.
-  if (!spent && state.state === "free" && state.left > 0 && wait > 0 && !following) again = setTimeout(() => void look(false), (wait + 1) * 1000);
+  set("door", spent ? live.yours : state.state === "stuck" ? live.stuck : busy ? live.running : state.left === 0 ? live.used : wait > 0 ? live.soon(wait) : live.open(state.left));
+  if (free) reasked = 0;
+  // Asked again when the pause is over, not all along, and not for ever.
+  else if (!spent && state.state !== "stuck" && state.left > 0 && !following && reasked++ < MOST_REASKED) again = setTimeout(() => void look(false), (wait > 0 ? wait + 1 : 10) * 1000);
 }
 
-/** Asks once how the arena stands, and watches the round that runs, if there is one. */
-async function look(watch: boolean): Promise<void> {
+/** Asks once how the arena stands, and watches the round that runs, if there is one. why: what goes on standing above it. */
+async function look(watch: boolean, why = ""): Promise<void> {
   const told = await askState();
   doorSays(told?.state ?? null);
   const { state } = told ?? {};
-  if (watch && state?.on && state.round && state.state !== "free" && state.state !== "stuck") void followRound(state.round, null);
+  if (watch && state?.on && state.round && state.state !== "free" && state.state !== "stuck") void followRound(state.round, null, why);
 }
 
 function shareable(name: string, keep = true): void {
@@ -95,7 +105,8 @@ function shareable(name: string, keep = true): void {
   const query = `?round=${name}`;
   link.href = `${location.pathname}${query}`;
   stage.after(linked);
-  if (keep) history.replaceState(null, "", `${query}${showing ? "&show" : ""}`);
+  // A show keeps its own address, so that it starts again when it is loaded again.
+  if (keep && !showing) history.replaceState(null, "", query);
 }
 
 const recordingOf = (name: string) => words.recording(day(lang, `${name.slice(0, 4)}-${name.slice(4, 6)}-${name.slice(6, 8)}T12:00:00Z`));
@@ -104,66 +115,91 @@ const onStage = (there: boolean) => {
   log.hidden = !there;
 };
 
+/** Stops watching, because the reader has chosen something else. */
 function leave(): void {
   following = 0;
+  release();
   onStage(true);
   note("");
 }
 
-/** Watches one round until it has a verdict or is lost. attack: what was asked for, as long as the record does not name it. */
-async function followRound(name: string, attack: string | null): Promise<void> {
+/** Watches one round until it has a verdict or is lost. attack: what was asked for, as long as the record does not name it. why:
+    what goes on standing above it. fresh: this page has just started it. */
+async function followRound(name: string, attack: string | null, why = "", fresh = false): Promise<void> {
   const mine = Date.now();
+  const since = performance.now();
+  // What was on the stage, to be put back if nothing of this round can ever be drawn.
+  const before = $("when").textContent!;
+  let drawn = false;
   following = mine;
   clearTimeout(again);
-  note("");
-  set("when", live.now);
+  note(why);
+  set("when", "");
   onStage(false);
   shareable(name);
+  const restore = () => {
+    onStage(true);
+    set("when", before);
+  };
   let failed = 0;
   const step = async (): Promise<void> => {
     if (following !== mine) return;
     if (document.hidden) return void setTimeout(step, EVERY);
     const told = await askState();
     let answer: Record<string, unknown> | null = null;
-    let state = told?.state ?? null;
-    const current = !!state && state.round === name && state.state !== "free" && state.state !== "stuck" && state.time - state.started < LONGEST;
+    const state = told?.state ?? null;
     if (state?.round === name) answer = told!.body;
     else if (state) {
       // The arena has moved on: the round is asked for by its name.
-      const found = await ask(`/rounds/${name}`);
+      const found = await ask(`${readAt}/rounds/${name}`);
       answer = found?.status === 200 ? (found.body as Record<string, unknown>) : found?.status === 404 ? {} : null;
     }
     if (following !== mine) return;
-    if (!answer) {
-      failed++;
-      note(failed < PATIENCE ? live.news : live.gaveUp);
-      if (failed < PATIENCE) setTimeout(step, EVERY);
-      else doorSays(null);
-      return;
+    if (!state || !answer) {
+      if (++failed < PATIENCE) {
+        note(live.news);
+        return void setTimeout(step, EVERY);
+      }
+      following = 0;
+      start.remove();
+      set("door", "");
+      if (drawn) set("when", "");
+      else restore();
+      return note(live.gaveUp);
     }
     failed = 0;
-    doorSays(state);
     attack = typeof answer["attack"] === "string" && answer["attack"] !== "none" ? answer["attack"] : attack;
     const whole = { ...answer, attack };
     const round = roundOf(whole);
     const judged = !!answer["verdict"];
-    const file = `${door}/rounds/${name}`;
-    onStage(!!round);
-    if (judged || !current) {
+    const current = state.round === name && state.state !== "free" && state.state !== "stuck" && state.time - state.started < LONGEST;
+    // A round that was just started may not be known yet: the reader's copies each keep what they read for a moment.
+    const unheard = fresh && !judged && state.round !== name && performance.now() - since < UNHEARD;
+    const file = `${readAt}/rounds/${name}`;
+    if (judged || (!current && !unheard)) {
       following = 0;
-      doorSays(state);
+      doorSays(state, name);
       if (round) {
+        onStage(true);
         put(round, file, live.over);
         atEnd();
-        note(judged ? "" : live.lost);
+        note(judged ? why : live.lost);
       } else {
-        set("when", live.over);
+        restore();
         note(unplayed(whole) || steps(whole).some((one) => one.kind === "unready") ? live.unready : live.empty);
       }
       return;
     }
-    if (round) draw(round, atNow(whole, round, state!), file, live.now);
-    note(round ? "" : steps(whole).some((one) => one.kind === "unready") ? live.unready : live.starting);
+    if (!unheard) doorSays(state);
+    if (round) {
+      drawn = true;
+      onStage(true);
+      draw(round, atNow(whole, round, state), file, live.now);
+      note(why);
+    } else {
+      if (current) set("when", live.now);
+      note(steps(whole).some((one) => one.kind === "unready") ? live.unready : live.starting);
+    }
     setTimeout(step, EVERY);
   };
   await step();
@@ -181,17 +217,19 @@ async function press(attack: string): Promise<void> {
   for (const button of buttons) button.disabled = true;
   stopShow();
   note("");
-  const answer = await ask("/start", JSON.stringify({ attack }));
+  const answer = await ask(`${startAt}/start`, JSON.stringify({ attack }));
   // Sent once. If nothing came back, the arena is asked how it stands, and nothing is sent again.
   const told = answer && startAnswer(answer.status, answer.body);
   if (told && "round" in told) {
     $("note").focus();
-    return followRound(told.round, attack);
+    return followRound(told.round, attack, "", true);
   }
   if (told?.refused === "yours") spent = true;
-  note(!told ? live.noAnswer : { yours: "", day: "", busy: live.busy, off: live.off, trouble: live.trouble }[told.refused]);
+  const why = !told ? live.noAnswer : { yours: "", day: "", busy: live.busy, off: live.off, trouble: live.trouble }[told.refused];
+  note(why);
   $("note").focus();
-  await look(told?.refused === "busy");
+  // Whose round runs after no answer, nobody here knows; it is shown all the same.
+  await look(!told || told.refused === "busy", why);
 }
 /** The round that the address asks for: from the site's own recordings, or from the door. Of anything else it is said that it is not there. */
 async function shared(name: string): Promise<void> {
@@ -203,12 +241,12 @@ async function shared(name: string): Promise<void> {
   let file = `/arena/${name}.json`;
   let answer: unknown = await fetch(file).then((found) => (found.ok ? found.json() : null)).catch(() => null);
   if (!answer) {
-    if (!asks) return otherwise(live.unknown);
-    const found = await ask(`/rounds/${name}`);
+    if (!reads) return otherwise(live.unknown);
+    const found = await ask(`${readAt}/rounds/${name}`);
     if (found?.status === 404) return otherwise(live.unknown);
     if (found?.status !== 200) return otherwise(live.unfetched);
     answer = found.body;
-    file = `${door}/rounds/${name}`;
+    file = `${readAt}/rounds/${name}`;
     // One without a verdict may still run.
     if (!(answer as { verdict?: unknown }).verdict) return followRound(name, null);
   }
@@ -254,8 +292,13 @@ heard.chosen = (name) => {
   onStage(true);
   shareable(name);
 };
-// Who chooses by hand has ended the show.
-document.querySelector("#arena-choose")?.addEventListener("change", stopShow);
+// Who chooses by hand has ended the show, and stops watching at once: the chosen round may be slow to come.
+document.querySelector("#arena-choose")?.addEventListener("change", () => {
+  stopShow();
+  if (!following) return;
+  leave();
+  void look(false);
+});
 
 void (async () => {
   let where = whereAt(location.hostname);
@@ -266,15 +309,18 @@ void (async () => {
   // Another copy says where a live round can be started, with the address that was asked for.
   const asked = address.get("round");
   if (where !== "aws" && aws) {
+    // Whether the arena is open, this copy cannot know.
+    $("door").remove();
     const there = `${aws}${asked && NAME.test(asked) ? `?round=${asked}` : ""}`;
     $("live").append(make("p", { id: "arena-elsewhere", className: "elsewhere" }, `${live.elsewhere} `, make("a", { href: there }, live.there)));
   }
-  asks = !!door && where === "aws";
+  reads = !!readAt && where === "aws";
+  starts = reads && !!startAt;
   if (asked === null && showing) present();
   if (asked !== null) await shared(asked);
   else {
     const first = document.querySelector<HTMLInputElement>("input[name=arena-round]:checked");
     if (first) shareable(first.value, false);
   }
-  if (asks) await look(asked === null && !showing);
+  if (reads) await look(asked === null && !showing);
 })();

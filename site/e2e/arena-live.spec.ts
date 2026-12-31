@@ -7,7 +7,7 @@ import { ARENA } from "../pages/src/text/arena.ts";
 import { isEasyToUse } from "../scripts/ease.ts";
 
 // A live round, a shared address and ?show, in the trial build. The pages are asked for under the names of the real copies, and
-// every request is answered here: the site from this computer, the door (door.invalid) by the test. Nothing reaches the internet.
+// every request is answered here: the site from this computer, the arena's two addresses (start.invalid, read.invalid) by the test. Nothing reaches the internet.
 const EN = ARENA.en;
 const LIVE = EN.live;
 const AWS = `https://${DOMAIN.copies.aws}.${DOMAIN.domain}`;
@@ -15,14 +15,18 @@ const json = (path: string) => JSON.parse(readFileSync(new URL(`../pages/fixture
 
 type Reply = { status?: number; body?: unknown } | "gone";
 type Door = (path: string, request: Request) => Reply;
+/** An address that the page is built without, as if arena.json had none. */
+type Without = "start" | "read" | null;
 
 /** Gives back the door's calls, in their order. */
-async function serve(page: Page, door: Door, copy = "aws", from = 4331): Promise<Request[]> {
+async function serve(page: Page, door: Door, copy = "aws", from = 4331, without: Without = null): Promise<Request[]> {
   const calls: Request[] = [];
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.hostname === "door.invalid") {
+    if (url.hostname === "start.invalid" || url.hostname === "read.invalid") {
+      // Each address answers only its own paths.
+      expect(url.hostname === "start.invalid").toBe(url.pathname === "/start");
       calls.push(request);
       const reply = door(url.pathname, request);
       if (reply === "gone") return route.abort();
@@ -32,7 +36,9 @@ async function serve(page: Page, door: Door, copy = "aws", from = 4331): Promise
     const own: string[] = [PLACES.aws, PLACES.azure, PLACES.gcp, DOMAIN.domain, `${DOMAIN.copies.aws}.${DOMAIN.domain}`];
     if (!own.includes(url.hostname)) return route.abort();
     const answer = await route.fetch({ url: `http://localhost:${from}${url.pathname}${url.search}` });
-    return route.fulfill({ response: answer, headers: { ...answer.headers(), "x-copy": copy } });
+    const headers = { ...answer.headers(), "x-copy": copy };
+    if (!without || !answer.headers()["content-type"]?.includes("html")) return route.fulfill({ response: answer, headers });
+    return route.fulfill({ response: answer, headers, body: (await answer.text()).replace(`data-${without}="https://${without}.invalid"`, `data-${without}=""`) });
   });
   return calls;
 }
@@ -51,11 +57,12 @@ test.beforeEach(async ({ page }) => {
 
 test("is closed on the published site while no door is on file, and asks nobody", async ({ page }) => {
   const outside: string[] = [];
-  page.on("request", (request) => new URL(request.url()).hostname !== "localhost" && outside.push(request.url()));
-  await page.goto("http://localhost:4330/arena/");
+  page.on("request", (request) => !["localhost", `${DOMAIN.copies.aws}.${DOMAIN.domain}`].includes(new URL(request.url()).hostname) && outside.push(request.url()));
+  await serve(page, closedDoor, "aws", 4330);
+  await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
   await expect(page.locator("#arena-start")).toBeHidden();
-  expect(await page.content()).not.toContain("door.invalid");
+  expect(await page.content()).not.toContain(".invalid");
   expect(outside).toEqual([]);
 });
 
@@ -78,6 +85,33 @@ test("is closed while the door cannot be reached or read", async ({ page }) => {
     await expect(page.locator("#arena-door"), JSON.stringify(reply)).toHaveText(LIVE.unreachable);
     await expect(page.locator("#arena-start")).toBeHidden();
   }
+});
+
+test("reads without a way to start: it watches the round that runs and offers none", async ({ page }) => {
+  const calls = await serve(page, () => ({ body: running() }), "aws", 4331, "start");
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
+  await expect(page.locator("#arena-start")).toHaveCount(0);
+  expect(calls.every((call) => call.method() === "GET")).toBe(true);
+});
+
+test("has a way to start but none to read: closed, and it asks nobody", async ({ page }) => {
+  const calls = await serve(page, () => ({ body: state("open") }), "aws", 4331, "read");
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.closed);
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#arena-start")).toHaveCount(0);
+  expect(calls).toEqual([]);
+});
+
+test("offers no start while reading does not work, though starting would", async ({ page }) => {
+  const calls = await serve(page, (path) => (path === "/start" ? { status: 202, body: { round: NAME } } : "gone"));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.unreachable);
+  await expect(page.locator("#arena-start")).toHaveCount(0);
+  expect(calls.filter((call) => call.method() === "POST")).toEqual([]);
 });
 
 test("starts a round with the keyboard, shows only what is written down, and ends with the judge", async ({ page }) => {
@@ -113,6 +147,8 @@ test("starts a round with the keyboard, shows only what is written down, and end
   await expect(page.locator("#arena-when")).toHaveText(LIVE.over);
   await expect(page.locator("#arena-controls")).toBeVisible();
   await expect(page.locator("#arena-address")).toHaveAttribute("href", `/arena/?round=${NAME}`);
+  // The round is over, though the arena still puts things back: the page says when the next can be started.
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.soon(1798459504 - 1798459231));
   const post = calls.filter((call) => call.method() === "POST");
   expect(post).toHaveLength(1);
   // A plain string: with a header of its own the browser would ask first, and the door answers no such question.
@@ -121,6 +157,92 @@ test("starts a round with the keyboard, shows only what is written down, and end
   const after = calls.length;
   await page.waitForTimeout(2500);
   expect(calls.length).toBe(after);
+});
+
+test("does not take a round for over because the reader has not heard of it yet", async ({ page }) => {
+  let looks = 0;
+  let started = false;
+  await serve(page, (path) => {
+    if (path === "/start") {
+      started = true;
+      return { status: 202, body: { round: NAME } };
+    }
+    if (path !== "/state") return json("door/unknown");
+    // Another copy of the reader still answers what it read a moment ago.
+    return { body: !started || ++looks < 3 ? state("open") : running() };
+  });
+  await page.goto(`${AWS}/arena/`);
+  await startButtons(page).first().click();
+  await expect(page.locator("#arena-note")).toHaveText(LIVE.starting);
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
+});
+
+for (const [reply, says] of [[{ status: 409, body: { error: "busy" } }, LIVE.busy], ["gone", LIVE.noAnswer]] as [Reply, string][]) {
+  test(`goes on saying "${says}" while it shows the round that runs`, async ({ page }) => {
+    let pressed = false;
+    await serve(page, (path) => {
+      if (path !== "/start") return { body: pressed ? running() : state("open") };
+      pressed = true;
+      return reply;
+    });
+    await page.goto(`${AWS}/arena/`);
+    await startButtons(page).first().click();
+    await expect(page.locator("#arena-when")).toHaveText(LIVE.now);
+    await page.waitForTimeout(2500);
+    await expect(page.locator("#arena-note")).toHaveText(says);
+  });
+}
+
+test("says so when somebody else has used up the day just now", async ({ page }) => {
+  let pressed = false;
+  await serve(page, (path) => {
+    if (path !== "/start") return { body: state("open", { left: pressed ? 0 : 1 }) };
+    pressed = true;
+    return { status: 409, body: { error: "day" } };
+  });
+  await page.goto(`${AWS}/arena/`);
+  await startButtons(page).first().click();
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.used);
+});
+
+test("keeps the reader's choice while a round runs, however slowly it comes", async ({ page }) => {
+  await serve(page, () => ({ body: running() }));
+  await page.route("**/arena/record.json", async (route) => {
+    await new Promise((done) => setTimeout(done, 3000));
+    return route.fulfill({ json: json("arena/record") });
+  });
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await page.locator('#arena-choose input[value="record"]').check();
+  await expect(page.locator("#arena-when")).toHaveText(EN.trial, { timeout: 10_000 });
+  await expect(page.locator('#arena-choose input[value="record"]')).toBeChecked();
+  await expect(page.locator("#arena-controls")).toBeVisible();
+  await page.waitForTimeout(2500);
+  await expect(page.locator("#arena-when")).toHaveText(EN.trial);
+});
+
+test("does not say a word twice to a screen reader while a round runs", async ({ page }) => {
+  await serve(page, () => ({ body: running() }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await page.evaluate(() => {
+    const changes: string[] = [];
+    (window as unknown as { changes: string[] }).changes = changes;
+    for (const one of document.querySelectorAll('[role="status"]')) new MutationObserver(() => changes.push(one.textContent!)).observe(one, { childList: true, subtree: true, characterData: true });
+  });
+  await page.waitForTimeout(4500);
+  expect(await page.evaluate(() => (window as unknown as { changes: string[] }).changes)).toEqual([]);
+});
+
+test("starts the show again on a reload", async ({ page }) => {
+  await serve(page, closedDoor, "aws", 4330);
+  await page.goto(`${AWS}/arena/?show`);
+  await page.getByRole("button", { name: LIVE.next }).press("Enter");
+  await expect(page.locator("input[name=arena-round]:checked")).toHaveAttribute("data-attack", "broken");
+  await expect(page).toHaveURL(`${AWS}/arena/?show`);
+  await page.reload();
+  await expect(page.locator("#arena-showing")).toBeVisible();
 });
 
 test("says why a start was refused, and never sends it again", async ({ page }) => {
@@ -180,7 +302,9 @@ test("says that a round never began if the arena was not ready", async ({ page }
   await serve(page, () => ({ body: state("open", { state: "resetting", round: NAME, attack: "off", steps: [{ kind: "unready", at: 1798459204000 }], healer: [], verdict }) }));
   await page.goto(`${AWS}/arena/`);
   await expect(page.locator("#arena-note")).toHaveText(LIVE.unready);
-  await expect(page.locator("#arena")).toBeHidden();
+  // The stage is not left empty: the recording is back, as what it is.
+  await expect(page.locator("#arena")).toBeVisible();
+  await expect(page.locator("#arena-when")).toHaveText(EN.trial);
 });
 
 test("keeps the last picture when the news stops, says so, and in the end stops asking", async ({ page }) => {
@@ -192,6 +316,9 @@ test("keeps the last picture when the news stops, says so, and in the end stops 
   await expect(page.locator("#arena-note")).toHaveText(LIVE.gaveUp, { timeout: 20_000 });
   expect(await page.locator(".floor").innerText()).toBe(picture);
   await expect(page.locator("#arena-start")).toBeHidden();
+  // Nothing says any more that the round runs, or that this is a recording.
+  await expect(page.locator("#arena-when")).toHaveText("");
+  await expect(page.locator("#arena-door")).toHaveText("");
   const after = calls.length;
   await page.waitForTimeout(2500);
   expect(calls.length).toBe(after);
@@ -222,7 +349,7 @@ test("shows a round of the door by its address, also while the arena is closed",
   await serve(page, (path) => (path === "/state" ? { body: state("closed") } : { body: { ...OFF, round: NAME } }));
   await page.goto(`${AWS}/arena/?round=${NAME}`);
   await expect(page.locator("#arena-when")).toHaveText(EN.recording("December 28, 2026"));
-  await expect(page.locator("#arena-file")).toHaveAttribute("href", `https://door.invalid/rounds/${NAME}`);
+  await expect(page.locator("#arena-file")).toHaveAttribute("href", `https://read.invalid/rounds/${NAME}`);
   await expect(page.locator("#arena-start")).toBeHidden();
 });
 
@@ -235,6 +362,7 @@ test("shows a recorded round by its address on every copy, without asking the do
     await expect(page.locator("#arena-address")).toHaveAttribute("href", `/arena/?round=${REAL}`);
     await expect(page.locator("#arena-file")).toHaveAttribute("href", `/arena/${REAL}.json`);
     await expect(page.locator("#arena-when")).not.toHaveText(EN.trial);
+    await expect(page.locator("#arena-door")).toHaveCount(0);
     await expect(page.locator("#arena-elsewhere a")).toHaveAttribute("href", `https://${PLACES.aws}/arena/?round=${REAL}`);
     expect(calls).toEqual([]);
   }

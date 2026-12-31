@@ -1,7 +1,7 @@
 ---
 import DOOR from "../../../packages/core/data/arena.json";
 import PLACES from "../../../packages/core/data/places.json";
-import { NAME, checkDoor } from "./door.ts";
+import { NAME, checkDoors } from "./door.ts";
 import { ATTACKS } from "./record.ts";
 import { RECORDINGS, STAGE, TRIAL, groups, mostDown, tally, whyNot, type Recording } from "./recordings.ts";
 import { say, view } from "./view.ts";
@@ -27,9 +27,9 @@ const sum = (key: "played" | "survived" | "won" | "unjudged") => rows.reduce((al
 const { events } = view(first.round, Infinity, words).frame;
 const CODE = "https://github.com/oplf-svg/cloud-labs/blob/main/arena";
 const data = first.file;
-checkDoor(DOOR.door);
-// The tests' own build asks a door that no name can have, and they answer for it (e2e/arena-live.spec.ts).
-const door = TRIAL ? "https://door.invalid" : DOOR.door;
+checkDoors(DOOR);
+// The tests' own build asks two addresses that no name can have, and they answer for them (e2e/arena-live.spec.ts).
+const doors = TRIAL ? { start: "https://start.invalid", read: "https://read.invalid" } : DOOR;
 const aws = PLACES.aws === "off" ? null : `https://${PLACES.aws}${to(lang, "/arena/")}`;
 ---
 
@@ -49,7 +49,7 @@ const aws = PLACES.aws === "off" ? null : `https://${PLACES.aws}${to(lang, "/are
     <p class="note" id="arena-note" role="status" tabindex="-1"></p>
     <Arena recording={first} words={words} />
     {/* What can be pressed here is made by the script (live.ts): nothing stands in the page that a person cannot see. */}
-    <div id="arena-live" data-door={door ?? ""} data-aws={aws ?? ""}>
+    <div id="arena-live" data-start={doors.start ?? ""} data-read={doors.read ?? ""} data-aws={aws ?? ""}>
       <p id="arena-door" role="status">{words.live.closed}</p>
     </div>
     <noscript><p>{words.noScript}</p></noscript>

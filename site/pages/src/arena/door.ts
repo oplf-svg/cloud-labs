@@ -1,14 +1,15 @@
-// What the page takes from the arena's door (arena/parts/door.py): who may ask it, and what its answers say. It comes over the
-// internet, so only known words and numbers in their range get through, and whatever cannot be read counts as closed.
+// What the page takes from the arena's two addresses (arena/parts/door.py starts, reader.py tells): who may ask them, and what
+// their answers say. It comes over the internet, so only known words and numbers in their range get through, and whatever cannot be read counts as closed.
 import DOMAIN from "../../../packages/core/data/domain.json";
 import PLACES from "../../../packages/core/data/places.json";
 
 /** A round's name (arena/parts/common.py). Only a name in this form goes into an address. */
 export const NAME = /^[0-9]{8}-[0-9]{6}-[a-z0-9]{6}$/;
 const FORM = /^https:\/\/[a-z0-9]{10,64}\.lambda-url\.eu-west-2\.on\.aws$/;
-/** Stops at a door that is neither none nor an address of AWS's form. */
-export function checkDoor(door: string | null): void {
-  if (door !== null && !FORM.test(door)) throw new Error("arena.json: the door is not an address of the form https://name.lambda-url.eu-west-2.on.aws");
+/** Stops at an address that is neither none nor of AWS's form, and at one address for both. */
+export function checkDoors({ start, read }: { start: string | null; read: string | null }): void {
+  for (const one of [start, read]) if (one !== null && !FORM.test(one)) throw new Error("arena.json: not an address of the form https://name.lambda-url.eu-west-2.on.aws");
+  if (start !== null && start === read) throw new Error("arena.json: start and read have one address");
 }
 
 /** Which copy a page is served from. The domain itself may be answered by any, so there the page has to ask (x-copy). */

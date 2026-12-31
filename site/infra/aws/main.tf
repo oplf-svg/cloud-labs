@@ -106,9 +106,10 @@ locals {
 
   # The receiver on AWS, from the same file that the page reads. With the quote after it, for the same reason.
   receiver = jsondecode(file("${path.module}/../../packages/core/data/receivers.json")).aws
-  # The arena's door, from the file that the page is built with. While it is null, nothing is added.
-  door    = jsondecode(file("${path.module}/../../packages/core/data/arena.json")).door
-  headers = replace(file("${path.module}/headers.js"), "/* receiver *//* door */\"", "${local.receiver}${local.door == null ? "" : " ${local.door}"}\"")
+  # The arena's two addresses, from the file that the page is built with. One that is null adds nothing.
+  arena   = jsondecode(file("${path.module}/../../packages/core/data/arena.json"))
+  doors   = [for one in [local.arena.start, local.arena.read] : one if one != null]
+  headers = replace(file("${path.module}/headers.js"), "/* receiver *//* door */\"", "${join(" ", concat([local.receiver], local.doors))}\"")
 }
 
 # L1: the one header that no policy that AWS provides can set. Only this copy's own receiver may be called from its pages.
@@ -125,8 +126,8 @@ resource "aws_cloudfront_function" "headers" {
       error_message = "receivers.json: the receiver on AWS is not an address of the form https://name."
     }
     precondition {
-      condition     = local.door == null || can(regex("^https://[a-z0-9]{10,64}\\.lambda-url\\.eu-west-2\\.on\\.aws$", local.door))
-      error_message = "arena.json: the door is not an address of the form https://name.lambda-url.eu-west-2.on.aws."
+      condition     = alltrue([for one in local.doors : can(regex("^https://[a-z0-9]{10,64}\\.lambda-url\\.eu-west-2\\.on\\.aws$", one))])
+      error_message = "arena.json: an address of the arena is not of the form https://name.lambda-url.eu-west-2.on.aws."
     }
   }
 }

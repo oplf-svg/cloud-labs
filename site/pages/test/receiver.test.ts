@@ -66,7 +66,7 @@ describe("L1, each copy reads its own cloud's receiver", () => {
 
   it("lets each copy call only its own receiver: the page names all, each copy's header only its own", () => {
     const config = read("../astro.config.mjs");
-    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}${DOOR_TOO}`");
+    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}${DOORS}`");
     const azure = JSON.parse(read("../../deploy/staticwebapp.config.json")).globalHeaders["content-security-policy"];
     expect(azure).toBe(policy(RECEIVERS.azure));
     expect(azure).not.toContain(RECEIVERS.aws);
@@ -86,6 +86,14 @@ describe("L1, each copy reads its own cloud's receiver", () => {
     expect(answer.headers["content-security-policy"]).toEqual({ value: policy(RECEIVERS.aws) });
     expect(answer.headers["content-type"]).toEqual({ value: "text/html" });
     expect(answer.headers["x-copy"]).toEqual({ value: "aws" });
+  });
+
+  it("adds the arena's two addresses to the policy of the copy on AWS, once there are any", () => {
+    const doors = "https://abcdefghij0123456789.lambda-url.eu-west-2.on.aws https://klmnopqrst0123456789.lambda-url.eu-west-2.on.aws";
+    const code = read("../../infra/aws/headers.js").replace('/* receiver *//* door */"', `${RECEIVERS.aws} ${doors}"`);
+    const handler = new Function(`${code}; return handler;`)() as (event: { response: { headers: object } }) => { headers: Record<string, { value: string }> };
+    expect(handler({ response: { headers: {} } }).headers["content-security-policy"]!.value).toBe(`${policy(RECEIVERS.aws)} ${doors}`);
+    expect(read("../../infra/aws/tests/site.tftest.hcl")).toContain("core/data/arena.json");
   });
 
   it("has every copy say which copy it is, with a header of the site's own, on every answer", () => {

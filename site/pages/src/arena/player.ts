@@ -154,6 +154,7 @@ function words_(): void {
 }
 
 function open(next: Round): void {
+  running = false;
   round = next;
   end = lengthOf(round);
   now = start();
@@ -179,13 +180,9 @@ place.addEventListener("input", () => {
 });
 /** Puts a round on the stage that is not the one that was chosen: the radios then hold none. */
 export function put(next: Round, file: string, label: string): void {
-  // A choice that is still on its way must not come down on this.
-  asked++;
+  unchoose();
   stop();
-  controls(true);
-  const checked = chosen();
-  if (checked) checked.checked = false;
-  onStage = "";
+  release();
   $<HTMLAnchorElement>("file").href = file;
   when.textContent = label;
   open(next);
@@ -202,9 +199,20 @@ export function atEnd(): void {
 
 /** A round that runs: what is written down so far, and at most up to `at`. Nothing is played, so nothing is drawn that is not written. */
 export function follow(next: Round, at: number, file: string, label: string): void {
-  const before = onStage === "" && !playing && round.attack === next.attack ? round.seconds.length : next.seconds.length;
-  put(next, file, label);
-  controls(false);
+  const before = running ? round.seconds.length : next.seconds.length;
+  if (!running) {
+    unchoose();
+    stop();
+    controls(false);
+    running = true;
+  }
+  // Nothing is put back to its start between two answers, so what a screen reader is told changes only when the record does.
+  round = next;
+  end = lengthOf(round);
+  place.max = String(Math.ceil(end / 1000));
+  $<HTMLAnchorElement>("file").href = file;
+  if (when.textContent !== label) when.textContent = label;
+  words_();
   now = at;
   shown = "";
   show();
@@ -213,6 +221,21 @@ export function follow(next: Round, at: number, file: string, label: string): vo
     taken.slice(0, FLOCK).forEach((_, i) => fly(true, i * 60));
     if (refused && waiting > 0) fly(false, 0);
   }
+}
+
+/** No radio holds what is on the stage, and a choice that is still on its way must not come down on it. */
+function unchoose(): void {
+  asked++;
+  const checked = chosen();
+  if (checked) checked.checked = false;
+  onStage = "";
+}
+
+/** Whether the stage follows a round that runs. */
+let running = false;
+export function release(): void {
+  running = false;
+  controls(true);
 }
 
 /** The buttons and the slider belong to a recording. */

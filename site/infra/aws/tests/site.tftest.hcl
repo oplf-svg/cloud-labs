@@ -165,7 +165,7 @@ run "lets_the_pages_call_only_this_copys_receiver" {
   }
 
   assert {
-    condition     = strcontains(aws_cloudfront_function.headers.code, "const policy = \"connect-src 'self' https://api.github.com ${jsondecode(file("../../packages/core/data/receivers.json")).aws}\";")
+    condition     = strcontains(aws_cloudfront_function.headers.code, "const policy = \"${join(" ", concat(["connect-src 'self' https://api.github.com", jsondecode(file("../../packages/core/data/receivers.json")).aws], [for one in [jsondecode(file("../../packages/core/data/arena.json")).start, jsondecode(file("../../packages/core/data/arena.json")).read] : one if one != null]))}\";")
     error_message = "The pages may call this site, GitHub and the receiver on AWS, and nothing else."
   }
 

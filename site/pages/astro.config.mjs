@@ -21,10 +21,10 @@ const arena = {
   },
 };
 
-// The arena's door (packages/core/data/arena.json), which only the pages of the copy on AWS may call: AWS's header lets it in, the
-// others' do not. The tests' own build has one that no name can have.
-const DOOR = TRIAL ? "https://door.invalid" : JSON.parse(readFileSync(new URL("../packages/core/data/arena.json", import.meta.url), "utf8")).door;
-const DOOR_TOO = DOOR ? ` ${DOOR}` : "";
+// The arena's two addresses (packages/core/data/arena.json), which only the pages of the copy on AWS may call: AWS's header lets them
+// in, the others' do not. The tests' own build has two that no name can have.
+const ARENA = TRIAL ? { start: "https://start.invalid", read: "https://read.invalid" } : JSON.parse(readFileSync(new URL("../packages/core/data/arena.json", import.meta.url), "utf8"));
+const DOORS = [ARENA.start, ARENA.read].map((one) => (one ? ` ${one}` : "")).join("");
 
 export default defineConfig({
   integrations: [arena],
@@ -32,6 +32,6 @@ export default defineConfig({
   trailingSlash: "always",
   devToolbar: { enabled: false },
   // Only the site's own scripts and styles may run, even if someone manages to put other ones into a page.
-  security: { csp: { directives: ["default-src 'none'", "img-src 'self' data:", "font-src 'self'", `connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}${DOOR_TOO}`, "base-uri 'none'", "form-action 'none'"] } },
+  security: { csp: { directives: ["default-src 'none'", "img-src 'self' data:", "font-src 'self'", `connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}${DOORS}`, "base-uri 'none'", "form-action 'none'"] } },
   vite: { server: { fs: { allow: [".."] } } },
 });

@@ -3,17 +3,22 @@ import { describe, expect, it } from "vitest";
 import DOOR from "../../packages/core/data/arena.json";
 import DOMAIN from "../../packages/core/data/domain.json";
 import PLACES from "../../packages/core/data/places.json";
-import { NAME, checkDoor, readState, startAnswer, whereAt } from "../src/arena/door.ts";
+import { NAME, checkDoors, readState, startAnswer, whereAt } from "../src/arena/door.ts";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/door/${name}.json`, import.meta.url), "utf8"));
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 describe("the arena's door", () => {
-  it("has its address in one file, in AWS's form, or none", () => {
-    expect(() => checkDoor(DOOR.door)).not.toThrow();
-    expect(() => checkDoor(null)).not.toThrow();
-    expect(() => checkDoor("https://abcdefghij0123456789.lambda-url.eu-west-2.on.aws")).not.toThrow();
-    for (const wrong of ["", "https://example.com", "http://abcdefghij0123456789.lambda-url.eu-west-2.on.aws", "https://abcdefghij0123456789.lambda-url.eu-west-2.on.aws/", "x https://abcdefghij.lambda-url.eu-west-2.on.aws"]) expect(() => checkDoor(wrong), wrong).toThrow();
+  it("has its two addresses in one file, each in AWS's form, or none", () => {
+    const address = "https://abcdefghij0123456789.lambda-url.eu-west-2.on.aws";
+    const other = "https://klmnopqrst0123456789.lambda-url.eu-west-2.on.aws";
+    expect(() => checkDoors(DOOR)).not.toThrow();
+    for (const [start, read] of [[null, null], [address, null], [null, address], [address, other]] as const) expect(() => checkDoors({ start, read })).not.toThrow();
+    expect(() => checkDoors({ start: address, read: address })).toThrow(/one address/);
+    for (const wrong of ["", "https://example.com", `${address}/`, address.replace("https", "http"), `x ${address}`]) {
+      expect(() => checkDoors({ start: wrong, read: null }), wrong).toThrow();
+      expect(() => checkDoors({ start: null, read: wrong }), wrong).toThrow();
+    }
   });
   it("is asked only from the copy on AWS, and on the domain once it is known which copy answered", () => {
     expect(whereAt(PLACES.aws)).toBe("aws");
