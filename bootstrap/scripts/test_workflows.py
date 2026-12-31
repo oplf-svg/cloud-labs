@@ -132,10 +132,12 @@ def resend(file):
         "environment": "resend",
         "permissions": "contents: read",
         "env": "MISSING: ${{ needs.look.outputs.missing }}\nRESEND: ${{ vars.RESEND }}",
+        # For the job proof: what the receiver answered not stored.
+        "outputs": "unkept: ${{ steps.ask.outputs.unkept }}",
         "steps": CHECKOUT + "- id: token\n  uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0\n  with:\n"
                  "    client-id: ${{ vars.RESEND_APP_CLIENT_ID }}\n    private-key: ${{ secrets.RESEND_APP_PRIVATE_KEY }}\n"
                  "    repositories: cloud-labs\n    permission-repository-hooks: write\n"
-                 f"- run: python3 bootstrap/scripts/resend.py {CLOUD[file]}\n  env:\n    HOOKS_TOKEN: ${{{{ steps.token.outputs.token }}}}",
+                 f"- id: ask\n  run: python3 bootstrap/scripts/resend.py {CLOUD[file]}\n  env:\n    HOOKS_TOKEN: ${{{{ steps.token.outputs.token }}}}",
     }
 
 
@@ -151,12 +153,12 @@ def proof(file):
     secrets = "".join(f"{name}: ${{{{ secrets.{name} }}}}\n" for name in LOOKS_AT[file].split())
     return {
         "needs": "[look, resend]",
-        "if": "${{ !cancelled() && github.event_name == 'schedule' && (needs.look.result == 'success' || needs.look.outputs.missing != '') }}",
+        "if": "${{ !cancelled() && github.event_name == 'schedule' && (needs.look.result == 'success' || needs.look.outputs.missing != '' || (needs.look.outputs.passed != '' && needs.look.outputs.passed != '0')) }}",
         "runs-on": "ubuntu-24.04",
         "timeout-minutes": "20",
         "environment": "plan",
         "permissions": "actions: read\ncontents: read\nid-token: write",
-        "env": secrets + "GITHUB_TOKEN: ${{ github.token }}\nMISSING: ${{ needs.look.outputs.missing }}\nRESENT: ${{ needs.resend.result }}",
+        "env": secrets + "GITHUB_TOKEN: ${{ github.token }}\nMISSING: ${{ needs.look.outputs.missing }}\nPASSED: ${{ needs.look.outputs.passed }}\nRESENT: ${{ needs.resend.result }}\nUNKEPT: ${{ needs.resend.outputs.unkept }}",
         "steps": CHECKOUT + f"- run: python3 {OWN[file]}/deploy/deploy.py proof",
     }
 
@@ -447,6 +449,7 @@ class Workflows(unittest.TestCase):
                 self.assertEqual(jobs["proof"], proof(file))
                 # The look leaves a loss to it only where this stands, and it stands only where the job does (proof.py).
                 self.assertIn("PROOF: follows", jobs["look"]["env"].split("\n"))
+                self.assertIn("passed: ${{ steps.look.outputs.passed }}", jobs["look"]["outputs"].split("\n"))
         for file, text in self.texts.items():
             self.assertEqual(("PROOF: follows" in text, "deploy.py proof" in text), (file in OWN,) * 2, file)
 

@@ -923,9 +923,11 @@ def morning(env, run, send, fetch, work, settings):
         # Every finished run that GitHub has is in the table: `once` cannot see a delivery that never got there.
         if settings["image"] is None:
             print("lost: there is no receiver yet, so nothing to check.")
+            proof.say(env, 0)
             return
-        lost.check("aws", lambda: (once.runs(aws, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
-                   tell=proof.teller(env, resend.teller(env)) if settings["on"] else None)
+        if lost.check("aws", lambda: (once.runs(aws, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
+                      tell=proof.teller(env, resend.teller(env)) if settings["on"] else None) is not True:
+            proof.say(env, 0)
 
     def as_main_says():
         check_image(settings["image"], env, run, work)
@@ -964,11 +966,11 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
         settings = read_settings()
         if args.step == "proof":
             stopped = []
-            if env.get("MISSING"):
+            if proof.nothing(env):
+                print("proof: the morning's look left no loss to this job.")
+            else:
                 with workplace(env) as work:
                     stopped = prove(env, run, send, fetch, work, sleep, now)
-            else:
-                print("proof: the morning's look left no loss to this job.")
             print("\n".join(stopped), end="\n" if stopped else "", flush=True)
             return 1 if stopped else 0
         if args.step != "look":

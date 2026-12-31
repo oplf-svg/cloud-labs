@@ -190,7 +190,8 @@ and answers a repeat with "already here" (GitHub promises the same ID, not an id
 ([proof.py](../bootstrap/scripts/proof.py)), with the identity that can only look, reads the receiver's list until each of those runs is there,
 for five minutes at most, and says how many were healed and which. It is red when one did not arrive, when that cannot be told, and
 on the third morning with a loss within seven days, also when all arrived: the software does not settle that alone. Where nothing is
-asked, because `RESEND` is off, the look is red as before.
+asked, because `RESEND` is off, the look is red as before. It is red too, and the run named, where the receiver had answered
+`not stored`: it was up and could not keep what it was sent, so the event being there now does not settle it.
 
 A `Failed` of `job-live-lost` is from before that request. It is over only where every run that ended since the job last succeeded
 (an hour earlier, to be sure) is in the receiver's list: then nothing is left that it could have missed. A job that did not succeed

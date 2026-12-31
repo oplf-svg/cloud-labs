@@ -11,6 +11,7 @@ It only reads: the store, as the look does, and GitHub's runs. Printed are fixed
 """
 
 import datetime
+import re
 
 import lost
 import resend
@@ -30,17 +31,40 @@ def teller(env, tell):
 
     def passed_on(missing):
         tell(missing)
+        say(env, len(missing))
         return True
 
     return passed_on
 
 
-def passed(env):
-    """[(run, attempt)] that the look passed on. Raises lost.Lost if the text is not such a list."""
-    text = env.get("MISSING", "")
-    missing = [tuple(map(int, one.split(":"))) for one in text.split(" ")] if resend.MISSING.fullmatch(text) else []
-    if not missing or len({run for run, _ in missing}) != len(missing):
+def say(env, count):
+    """How many the morning's look passed on, also none: where the job proof follows it."""
+    if env.get("PROOF") == FOLLOWS and env.get("GITHUB_EVENT_NAME") == "schedule" and env.get("GITHUB_OUTPUT"):
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"passed={int(count)}\n")
+
+
+def nothing(env):
+    """Whether the look said that it passed nothing on."""
+    return env.get("PASSED") == "0" and not env.get("MISSING")
+
+
+def listed(text):
+    """[(run, attempt)] of such a text, or a lost.Lost."""
+    found = [tuple(map(int, one.split(":"))) for one in text.split(" ")] if resend.MISSING.fullmatch(text) else []
+    if not found or len({run for run, _ in found}) != len(found):
         raise lost.Lost(f"{UNKNOWN}: the list of missing runs is not as it should be.")
+    return found
+
+
+def passed(env):
+    """[(run, attempt)] that the look passed on: as many as it said. Raises lost.Lost else."""
+    count = env.get("PASSED", "")
+    if not re.fullmatch(r"[1-9]\d{0,5}", count):
+        raise lost.Lost(f"{UNKNOWN}: the look did not say how many it passed on.")
+    missing = listed(env.get("MISSING", ""))
+    if len(missing) != int(count):
+        raise lost.Lost(f"{UNKNOWN}: the list of missing runs is not as long as the look said.")
     return missing
 
 
@@ -89,19 +113,37 @@ def mornings(workflow, env, fetch, now):
     return found
 
 
+def settled(runs):
+    """Names the runs of a red proof that is not about their being missing: the repair reads them from it (repair.py, named)."""
+    return f"Runs whose loss is not settled: {', '.join(map(str, runs))}."
+
+
 def judge(workflow, env, stored, fetch, now, sleep, safe=(), also=None):
-    """The whole proof. also(): what else has to hold before the loss is called healed. Raises lost.Lost."""
+    """The whole proof. also(): what else has to hold before the loss is called healed. Raises lost.Lost.
+
+    A run that the job resend says was answered `not stored` stays red also when it is here now: the receiver was up and could not
+    keep it, which is a fault of ours and not of a stop. The repair looks at it then."""
     missing = passed(env)
-    arrived(missing, stored, READS if env.get("RESENT") == "success" else 1, sleep, safe)
-    if also:
-        also()
+    could_not = listed(env["UNKEPT"]) if env.get("UNKEPT") else []
+    unkept = [run for run, attempt in missing if (run, attempt) in could_not]
+    try:
+        arrived(missing, stored, READS if env.get("RESENT") == "success" else 1, sleep, safe)
+        if also:
+            also()
+    except lost.Lost as problem:
+        if not unkept:
+            raise
+        raise lost.Lost(f"{problem} The receiver had answered not stored. {settled(unkept)}") from problem
     stands = f"Events were lost. All {len(missing)} are in the store now, but"
+    if unkept:
+        raise lost.Lost(f"{stands} the receiver had answered not stored: the fault may be ours. {settled(unkept)}")
+    every = settled([run for run, _ in missing])
     try:
         times = mornings(workflow, env, lost.patient(fetch, sleep), now) + 1
     except Exception as problem:
-        raise lost.Lost(f"{stands} how often this happens could not be counted.") from problem
+        raise lost.Lost(f"{stands} how often this happens could not be counted. {every}") from problem
     if times > MOST:
-        raise lost.Lost(f"{stands} this is morning {times} with a loss in the last {DAYS} days: more than {MOST} are too often for the software to settle alone.")
+        raise lost.Lost(f"{stands} this is morning {times} with a loss in the last {DAYS} days: more than {MOST} are too often for the software to settle alone. {every}")
     print(f"healed: {len(missing)} lost event{'' if len(missing) == 1 else 's'} {'is' if len(missing) == 1 else 'are'} in the store now: "
           f"{', '.join(str(run) for run, _ in missing)}.")
     print(f"healed: mornings with a loss in the last {DAYS} days, this one included: {times}.", flush=True)

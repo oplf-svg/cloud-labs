@@ -86,18 +86,19 @@ class Unclear(Exception):
     """Nothing more is asked. The message holds fixed words only."""
 
 
+def handed_on(env, name, runs):
+    """Writes [(run, attempt)] for a later job, as the step's output `name`."""
+    # Numbers only, made before the file is opened: nothing else can add a line to it.
+    line = f"{name}=" + " ".join(f"{int(run)}:{int(attempt)}" for run, attempt in runs) + "\n"
+    with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(line)
+
+
 def teller(env):
     """For lost.check's `tell`: writes the missing runs for the job that asks. None unless RESEND is on: then nothing changes."""
     if env.get("RESEND") != "on" or not env.get("GITHUB_OUTPUT"):
         return None
-
-    def tell(missing):
-        # Numbers only, made before the file is opened: nothing else can add a line to it.
-        line = "missing=" + " ".join(f"{int(run)}:{int(attempt)}" for run, attempt in missing) + "\n"
-        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            output.write(line)
-
-    return tell
+    return lambda missing: handed_on(env, "missing", missing)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -271,7 +272,7 @@ def looked(webhooks, hook, guids, last, sleep, in_time):
     return None
 
 
-def ask(cloud, missing, webhooks, now, sleep, in_time=lambda: True):
+def ask(cloud, missing, webhooks, now, sleep, in_time=lambda: True, hand_on=lambda unkept: None):
     """missing: [(run, attempt)]. Asks for at most MOST_ASKED of them, and says what it does."""
     since = now - WINDOW + MARGIN
     hook = hook_of(cloud, webhooks.hooks())
@@ -288,6 +289,11 @@ def ask(cloud, missing, webhooks, now, sleep, in_time=lambda: True):
         if not in_time():
             raise Unclear(NO_TIME)
         told.append((carried(webhooks, hook, one, unkept), one))
+
+    # For the job proof, before anything can stop this: the receiver was up and could not keep these.
+    could_not = [(run, attempt) for run, attempt in missing if any(one["id"] in unkept for what, one in told if what == (run, attempt))]
+    if could_not:
+        hand_on(could_not)
 
     def not_asked(run, attempt):
         print(f"resend: run {run}, attempt {attempt}: not asked. GitHub shows not exactly one failed delivery of its end that was "
@@ -373,7 +379,7 @@ def main(argv=None, env=os.environ, send=answered, now=None, patience=None, slee
             raise Unclear("there is no token.")
         started = clock()
         ask(cloud, missing, Webhooks(env["HOOKS_TOKEN"], send, patience or patient.Patience()), now or datetime.datetime.now(datetime.timezone.utc), sleep,
-            lambda: clock() - started <= ASK_UNTIL)
+            lambda: clock() - started <= ASK_UNTIL, lambda unkept: env.get("GITHUB_OUTPUT") and handed_on(env, "unkept", unkept))
     except Unclear as problem:
         print(f"resend: nothing more is asked: {problem}")
         return 1

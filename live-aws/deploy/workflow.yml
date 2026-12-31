@@ -66,6 +66,7 @@ jobs:
     outputs:
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       missing: ${{ steps.look.outputs.missing }}
+      passed: ${{ steps.look.outputs.passed }}
       newer: ${{ steps.newer.outputs.newer }}
     env:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -99,6 +100,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: resend
+    # For the job proof: what the receiver answered not stored.
+    outputs:
+      unkept: ${{ steps.ask.outputs.unkept }}
     permissions:
       contents: read
     env:
@@ -115,7 +119,8 @@ jobs:
           private-key: ${{ secrets.RESEND_APP_PRIVATE_KEY }}
           repositories: cloud-labs
           permission-repository-hooks: write
-      - run: python3 bootstrap/scripts/resend.py aws
+      - id: ask
+        run: python3 bootstrap/scripts/resend.py aws
         env:
           HOOKS_TOKEN: ${{ steps.token.outputs.token }}
 
@@ -124,7 +129,7 @@ jobs:
   # healed. It runs also where resend failed or was skipped, and on a morning without a loss, so that what was said of it can end.
   proof:
     needs: [look, resend]
-    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.look.result == 'success' || needs.look.outputs.missing != '') }}
+    if: ${{ !cancelled() && github.event_name == 'schedule' && (needs.look.result == 'success' || needs.look.outputs.missing != '' || (needs.look.outputs.passed != '' && needs.look.outputs.passed != '0')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: plan
@@ -138,7 +143,9 @@ jobs:
       AWS_STATE_BUCKET: ${{ secrets.AWS_STATE_BUCKET }}
       GITHUB_TOKEN: ${{ github.token }}
       MISSING: ${{ needs.look.outputs.missing }}
+      PASSED: ${{ needs.look.outputs.passed }}
       RESENT: ${{ needs.resend.result }}
+      UNKEPT: ${{ needs.resend.outputs.unkept }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

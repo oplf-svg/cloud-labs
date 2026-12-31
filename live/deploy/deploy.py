@@ -1108,7 +1108,7 @@ def look_at_the_lost_job(azure, stored, fetch, sleep, waits=False):
 
 def prove(env, send, fetch, sleep, now):
     """The job proof: after the request for a resend, whether what the morning's look passed on has arrived (proof.py)."""
-    if not env.get("MISSING"):
+    if proof.nothing(env):
         print("proof: the morning's look left no loss to this job.")
         return []
     azure = Azure(sign_in_with_github("look", env, send), env, send)
@@ -1132,10 +1132,13 @@ def morning(env, run, send, fetch, work, settings, sleep, now):
         # Every finished run that GitHub has is in the receiver's list: `once` cannot see a delivery that never got there.
         if settings["image"] is None:
             print("lost: there is no receiver yet, so nothing to check.")
+            proof.say(env, 0)
             return
         if lost.check("azure", stored, REPO, fetch, safe=(Stop, shown.Unread),
                       tell=proof.teller(env, resend.teller(env)) if settings["on"] else None):
             passed_on.append(True)
+        else:
+            proof.say(env, 0)
 
     def compared():
         if settings["image"] is not None:

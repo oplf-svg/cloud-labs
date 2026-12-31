@@ -502,6 +502,22 @@ class DuringABatch(unittest.TestCase):
         self.assertEqual([path for _, path in github.calls if path.split("/")[-2] == "deliveries"], [])
 
 
+class Unkept(unittest.TestCase):
+    """What the receiver answered not stored is handed to the job proof, as well as said."""
+
+    def written(self, *deliveries, missing="41:1"):
+        with tempfile.NamedTemporaryFile("r") as output:
+            go(GitHub(*deliveries, WELL), missing=missing, GITHUB_OUTPUT=output.name)
+            return pathlib.Path(output.name).read_text()
+
+    def test_the_runs_that_were_not_stored(self):
+        self.assertEqual(self.written(refused(7), sent(8, run=42, at=ago(hours=19)), refused(9, run=43, at=ago(hours=18)), missing="41:1 42:1 43:1"),
+                         "unkept=41:1 43:1\n")
+
+    def test_nothing_where_the_receiver_did_not_say_it(self):
+        self.assertEqual(self.written(sent(7)), "")
+
+
 class Wire(unittest.TestCase):
     """The requests as they really leave, against a server on this machine."""
 

@@ -576,7 +576,7 @@ def sign_in_with_github(step, env, send):
 
 def prove(env, send, fetch, sleep, now):
     """The job proof: after the request for a resend, whether what the morning's look passed on has arrived (proof.py)."""
-    if not env.get("MISSING"):
+    if proof.nothing(env):
         print("proof: the morning's look left no loss to this job.")
         return []
     _, google = sign_in_to_google("look", sign_in_with_github("look", env, send), env, send)
@@ -595,9 +595,11 @@ def morning(env, run, send, fetch, work, settings):
         # Every finished run that GitHub has is in the database: `once` cannot see a delivery that never got there.
         if settings["image"] is None or settings["tearing_down"]:
             print("lost: there is no receiver, so nothing to check.")
+            proof.say(env, 0)
             return
-        lost.check("gcp", lambda: (once.runs(google, project, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
-                   tell=proof.teller(env, resend.teller(env)) if settings["on"] else None)
+        if lost.check("gcp", lambda: (once.runs(google, project, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
+                      tell=proof.teller(env, resend.teller(env)) if settings["on"] else None) is not True:
+            proof.say(env, 0)
 
     def as_main_says():
         check_image(settings["image"], env, run, work)

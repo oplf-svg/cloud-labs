@@ -682,13 +682,15 @@ class Morning(unittest.TestCase):
 
     def test_a_loss_is_left_to_the_job_proof_only_where_the_workflow_says_it_follows(self):
         code, out, written = self.morning("look", World(LOOK), RESEND="on", PROOF="follows")
-        self.assertEqual(written, "missing=41:1\n", out)
+        self.assertEqual(written, "missing=41:1\npassed=1\n", out)
         self.assertIn("passed on to be asked for again: 41.", out)
         self.assertNotIn("Events were lost", out)
         self.assertIn("Events were lost", self.morning("look", World(LOOK), RESEND="on")[1])
 
     def test_the_job_proof_is_green_only_when_the_lost_runs_are_in_the_database(self):
-        extra = {"MISSING": "41:1", "RESENT": "success", "GITHUB_RUN_ID": "7"}
+        extra = {"MISSING": "41:1", "PASSED": "1", "RESENT": "success", "GITHUB_RUN_ID": "7"}
+        stored = World(LOOK, store={"runs": [RUN_41], "deliveries": [ABOUT_41]})
+        self.assertEqual(self.morning("look", stored, PROOF="follows")[2], "passed=0\n")
         code, out, _ = self.morning("proof", World(LOOK, store={"runs": [RUN_41], "deliveries": [ABOUT_41]}), **extra)
         self.assertEqual(code, 0, out)
         self.assertIn("healed: 1 lost event is in the store now: 41.\n", out)

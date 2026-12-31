@@ -1454,7 +1454,7 @@ class Morning(unittest.TestCase):
 
     def test_a_loss_is_left_to_the_job_proof_only_where_the_workflow_says_it_follows(self):
         code, out, written = self.look(plan(), stored=(), resend="on", extra={"PROOF": "follows"})
-        self.assertEqual((code, written), (0, "missing=41:1\n"), out)
+        self.assertEqual((code, written), (0, "missing=41:1\npassed=1\n"), out)
         self.assertIn("lost: 1 not in the store, passed on to be asked for again: 41. The job proof says whether they arrived.\n", out)
         # Nobody asks again: red as before.
         for resend, on in ((None, True), ("On", True), ("on", False)):
@@ -1462,14 +1462,14 @@ class Morning(unittest.TestCase):
 
     def test_a_loss_left_to_proof_hides_no_other_reason(self):
         code, out, written = self.look(plan(), stored=(), resend="on", extra={"PROOF": "follows"}, subscriptions=[])
-        self.assertEqual((code, written), (1, "missing=41:1\n"), out)
+        self.assertEqual((code, written), (1, "missing=41:1\npassed=1\n"), out)
         self.assertNotIn("Events were lost", out)
 
     def proof(self, **more):
         def fetch(path):
             return {"total_count": 0, "workflow_runs": []} if "/actions/workflows/live-aws.yml/runs?" in path else None
 
-        extra = {"MISSING": "41:1", "RESENT": "success", "GITHUB_RUN_ID": "7"} | more.pop("extra", {})
+        extra = {"MISSING": "41:1", "PASSED": "1", "RESENT": "success", "GITHUB_RUN_ID": "7"} | more.pop("extra", {})
         return self.look(plan(), step="proof", fetch=fetch, extra=extra, **more)
 
     def test_the_job_proof_is_green_only_when_the_lost_runs_are_in_the_table(self):
@@ -1482,8 +1482,12 @@ class Morning(unittest.TestCase):
             self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
         self.assertEqual(self.proof(extra={"MISSING": "x"})[0], 1)
 
+    def test_a_clean_morning_says_that_nothing_was_passed_on(self):
+        self.assertEqual(self.look(plan(), extra={"PROOF": "follows"})[2], "passed=0\n")
+        self.assertEqual(self.proof(extra={"MISSING": "", "PASSED": "2"})[0], 1)
+
     def test_with_nothing_passed_on_the_job_proof_signs_in_nowhere(self):
-        code, out, _ = self.proof(extra={"MISSING": ""}, stored=None)
+        code, out, _ = self.proof(extra={"MISSING": "", "PASSED": "0"}, stored=None)
         self.assertEqual(code, 0, out)
         self.assertEqual(out, "proof: the morning's look left no loss to this job.\n")
 

@@ -49,7 +49,7 @@ def judged(*readings, missing="41:1 42:1", resent="success", fetch=None, **more)
             raise now
         return now, None
 
-    env = {"MISSING": missing, "RESENT": resent, "GITHUB_RUN_ID": "7"} | more
+    env = {"MISSING": missing, "PASSED": str(len(missing.split())), "RESENT": resent, "GITHUB_RUN_ID": "7"} | more
     out, red = io.StringIO(), None
     with redirect_stdout(out):
         try:
@@ -106,7 +106,7 @@ class Arrived(unittest.TestCase):
     def test_a_list_that_is_not_one_is_red(self):
         for text in ("", "41", "41:0", "41:1,42:1", "41:1\n", "41:1 41:2"):
             with self.subTest(text=text):
-                red, _, read, _ = judged({41: DONE}, missing=text)
+                red, _, read, _ = judged({41: DONE}, missing=text, PASSED="1")
                 self.assertEqual((red, read), ("Whether events were lost could not be checked: the list of missing runs is not as it should be.", 0))
 
     def test_a_second_thing_to_prove_comes_before_the_word_healed(self):
@@ -115,8 +115,58 @@ class Arrived(unittest.TestCase):
 
         out = io.StringIO()
         with redirect_stdout(out), self.assertRaises(lost.Lost):
-            proof.judge("live-aws", {"MISSING": "41:1", "RESENT": "success", "GITHUB_RUN_ID": "7"}, lambda: ({41: DONE}, None), history(), NOW, lambda _: None, also=also)
+            proof.judge("live-aws", {"MISSING": "41:1", "PASSED": "1", "RESENT": "success", "GITHUB_RUN_ID": "7"}, lambda: ({41: DONE}, None), history(), NOW, lambda _: None, also=also)
         self.assertNotIn("healed:", out.getvalue())
+
+
+class Count(unittest.TestCase):
+    """The look says how many it passed on, so that a list that got lost or was cut cannot be taken for all of them."""
+
+    ALL = {41: DONE, 42: DONE}
+    NOBODY = "Whether events were lost could not be checked: "
+
+    def test_the_list_has_to_be_as_long_as_the_look_said(self):
+        for count, missing in (("2", "41:1"), ("1", "41:1 42:1"), ("3", "41:1 42:1")):
+            red, _, read, _ = judged(self.ALL, missing=missing, PASSED=count)
+            self.assertEqual((red, read), (self.NOBODY + "the list of missing runs is not as long as the look said.", 0), (count, missing))
+        self.assertEqual(judged(self.ALL, missing="", PASSED="2")[0], self.NOBODY + "the list of missing runs is not as it should be.")
+
+    def test_without_the_count_it_is_red(self):
+        for count in ("", "0", "02", "two", "2\n"):
+            self.assertEqual(judged(self.ALL, PASSED=count)[0], self.NOBODY + "the look did not say how many it passed on.", count)
+
+    def test_nothing_to_prove_only_where_both_say_so(self):
+        self.assertTrue(proof.nothing({"PASSED": "0", "MISSING": ""}))
+        for env in ({}, {"MISSING": ""}, {"PASSED": "", "MISSING": ""}, {"PASSED": "1", "MISSING": ""}, {"PASSED": "0", "MISSING": "41:1"}):
+            self.assertFalse(proof.nothing(env), env)
+
+    def test_the_look_says_it_only_where_the_job_follows(self):
+        for env, written in (({"PROOF": "follows", "GITHUB_EVENT_NAME": "schedule"}, "passed=0\n"), ({"GITHUB_EVENT_NAME": "schedule"}, ""), ({"PROOF": "follows"}, "")):
+            with tempfile.NamedTemporaryFile("r") as output:
+                proof.say(env | {"GITHUB_OUTPUT": output.name}, 0)
+                self.assertEqual(pathlib.Path(output.name).read_text(), written)
+
+
+class NotStored(unittest.TestCase):
+    """The receiver was up, answered not stored and so could not keep it: a fault of ours. It stays red, also when it is healed."""
+
+    ALL = {41: DONE, 42: DONE}
+
+    def test_healed_it_stays_red_and_names_the_run(self):
+        red, out, _, _ = judged(self.ALL, UNKEPT="42:1")
+        self.assertEqual(red, "Events were lost. All 2 are in the store now, but the receiver had answered not stored: the fault may be ours. "
+                              "Runs whose loss is not settled: 42.")
+        self.assertNotIn("healed:", out)
+
+    def test_it_is_said_beside_every_other_reason(self):
+        self.assertEqual(judged({42: DONE}, UNKEPT="42:1")[0], LOST + "41. The receiver had answered not stored. Runs whose loss is not settled: 42.")
+
+    def test_a_run_that_was_not_passed_on_says_nothing(self):
+        for text in ("43:1", "41:2"):
+            self.assertIsNone(judged(self.ALL, UNKEPT=text)[0], text)
+
+    def test_a_list_that_is_not_one_is_red(self):
+        self.assertIn("could not be checked", judged(self.ALL, UNKEPT="x")[0])
 
 
 class TooOften(unittest.TestCase):
@@ -126,7 +176,7 @@ class TooOften(unittest.TestCase):
         self.assertIsNone(judged(self.ALL, fetch=history((1, 1, "success"), (2, 2, "skipped")))[0])
         red, out, _, _ = judged(self.ALL, fetch=history((1, 1, "success"), (2, 2, "failure")))
         self.assertEqual(red, "Events were lost. All 2 are in the store now, but this is morning 3 with a loss in the last 7 days: "
-                              "more than 2 are too often for the software to settle alone.")
+                              "more than 2 are too often for the software to settle alone. Runs whose loss is not settled: 41, 42.")
         self.assertNotIn("healed:", out)
 
     def test_this_run_and_what_is_older_than_a_week_do_not_count(self):
@@ -138,7 +188,7 @@ class TooOften(unittest.TestCase):
 
         for fetch in (broken, lambda path: None, history((1, 1, "success"), total=2)):
             red = judged(self.ALL, fetch=fetch)[0]
-            self.assertEqual(red, "Events were lost. All 2 are in the store now, but how often this happens could not be counted.")
+            self.assertEqual(red, "Events were lost. All 2 are in the store now, but how often this happens could not be counted. Runs whose loss is not settled: 41, 42.")
 
 
 class Passing(unittest.TestCase):

@@ -764,12 +764,17 @@ class Morning(unittest.TestCase):
 
     def test_a_loss_is_left_to_the_job_proof_only_where_the_workflow_says_it_follows(self):
         code, out, written = self.look(plan(), "fits", stored=(42,), RESEND="on", PROOF="follows")
-        self.assertEqual((code, written), (0, "missing=41:1\n"), out)
+        self.assertEqual((code, written), (0, "missing=41:1\npassed=1\n"), out)
         self.assertIn("passed on to be asked for again: 41.", out)
         # What the job beside the database found is judged after the request too.
         code, out, _ = self.look(plan(), "fits", stored=(42,), RESEND="on", PROOF="follows", job=self.FAILED, since_success=False)
         self.assertEqual(code, 0, out)
         self.assertNotIn("Stopped", out)
+
+    def test_a_clean_morning_says_that_nothing_was_passed_on(self):
+        self.assertEqual(self.look(plan(), "fits", PROOF="follows")[2], "passed=0\n")
+        self.assertEqual(self.proof(MISSING="", PASSED="2")[0], 1)
+        self.assertEqual(self.proof(MISSING="", PASSED="0")[:2], (0, "proof: the morning's look left no loss to this job.\n"))
 
     def test_a_failed_job_is_over_only_when_all_since_its_last_success_is_shown(self):
         code, out, _ = self.look(plan(), "fits", job=self.FAILED)
@@ -783,7 +788,7 @@ class Morning(unittest.TestCase):
         def fetch(path):
             return {"total_count": 0, "workflow_runs": []} if "/actions/workflows/live.yml/runs?" in path else None
 
-        more = {"MISSING": "41:1", "RESENT": "success", "GITHUB_RUN_ID": "7"} | more
+        more = {"MISSING": "41:1", "PASSED": "1", "RESENT": "success", "GITHUB_RUN_ID": "7"} | more
         return self.look(plan(), "fits", step="proof", fetch=fetch, **more)
 
     def test_the_job_proof_is_green_only_when_the_lost_runs_are_in_the_list(self):

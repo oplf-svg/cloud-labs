@@ -62,6 +62,7 @@ WRONG = {
     "one that was not taken is passed over": ("        if any(not taken(one) for one in again):\n            return False\n", ""),
     "it does not wait for the list": ("    for number in range(LOOKS):", "    for number in range(1):"),
     "asking has no end": ("            why = \"the job's time is short.\"\n            break\n", "            pass\n"),
+    "what was not stored is not handed on": ("        hand_on(could_not)\n", "        pass\n"),
     "reading has no end": ("        if not in_time():\n            raise Unclear(NO_TIME)\n        told.append", "        told.append"),
     "what may run out of time is not said": (" Some may run out of GitHub's 3 days before they are asked for: a person has to look.", ""),
     "the newest first": ('matched.sort(key=lambda entry: entry[0]["at"])', 'matched.sort(key=lambda entry: entry[0]["at"], reverse=True)'),
