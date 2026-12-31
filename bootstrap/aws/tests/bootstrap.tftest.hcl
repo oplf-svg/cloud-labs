@@ -73,6 +73,16 @@ override_resource {
   values = { arn = "arn:aws:iam::111122223333:role/github-actions/gha-cloud-labs-arena", name = "gha-cloud-labs-arena" }
 }
 
+override_resource {
+  target = aws_cloudfront_function.arena
+  values = { arn = "arn:aws:cloudfront::111122223333:function/cloud-labs-site-arena-door" }
+}
+
+override_resource {
+  target = aws_cloudfront_distribution.arena
+  values = { arn = "arn:aws:cloudfront::111122223333:distribution/EXAMPLEDOOR" }
+}
+
 mock_provider "random" {
   mock_resource "random_id" {
     defaults = { hex = "0a1b2c3d" }
@@ -1275,11 +1285,17 @@ run "arena" {
       toset([for a in aws_iam_role_policy_attachment.arena_apart : a.role]) == toset([for r in aws_iam_role.ci : r.name])
       && length(aws_iam_role_policy_attachment.arena_apart) == 15
       && alltrue([for s in jsondecode(aws_iam_policy.arena_apart.policy).Statement : s.Effect == "Deny"])
-      && alltrue([for a in ["lambda:InvokeFunction", "lambda:UpdateFunctionCode", "lambda:UpdateAlias", "lambda:PutFunctionConcurrency", "dynamodb:DeleteTable", "dynamodb:Scan", "dynamodb:Query", "s3:GetObject", "s3:PutObject", "s3:PutBucketPolicy", "ssm:GetParameter", "ssm:StartAutomationExecution", "iam:PassRole", "iam:UpdateAssumeRolePolicy", "iam:PutRolePermissionsBoundary", "logs:GetLogEvents", "cloudwatch:SetAlarmState", "events:RemoveTargets", "sns:Publish"] :
+      && alltrue([for a in ["lambda:InvokeFunction", "lambda:UpdateFunctionCode", "lambda:UpdateAlias", "lambda:PutFunctionConcurrency", "dynamodb:DeleteTable", "dynamodb:Scan", "dynamodb:Query", "s3:PutObject", "s3:PutBucketPolicy", "ssm:GetParameter", "ssm:StartAutomationExecution", "iam:PassRole", "iam:UpdateAssumeRolePolicy", "iam:PutRolePermissionsBoundary", "logs:GetLogEvents", "cloudwatch:SetAlarmState", "events:RemoveTargets", "sns:Publish"] :
         !anytrue([for d in one([for s in jsondecode(aws_iam_policy.arena_apart.policy).Statement : s.NotAction if s.Sid == "OnlyLookAtTheArena"]) : can(regex("^${replace(d, "*", ".*")}$", a))])
       ])
     )
     error_message = "Every role of the pipelines may only look at the arena."
+  }
+
+  # Of the arena's objects the plan alone may read any.
+  assert {
+    condition     = one([for s in jsondecode(aws_iam_policy.arena_apart.policy).Statement : s if s.Sid == "OnlyThePlanReadsAResult"]).Condition.ArnNotEquals["aws:PrincipalArn"] == local.role_arns["cloud-labs/plan"]
+    error_message = "Only the plan reads a result."
   }
 
   assert {
@@ -1304,5 +1320,21 @@ run "arena" {
       && one(aws_budgets_budget.arena.cost_filter).values == tolist(["user:stack$arena"])
     )
     error_message = "The arena's state is its own, and its budget counts its tag."
+  }
+}
+
+run "only_the_arenas_distribution_may_call_the_door" {
+  command = apply
+
+  assert {
+    condition = (
+      !aws_cloudfront_distribution.arena.enabled && !aws_cloudfront_distribution.arena.is_ipv6_enabled
+      && aws_cloudfront_origin_access_control.arena.origin_access_control_origin_type == "lambda"
+      && aws_cloudfront_origin_access_control.arena.signing_behavior == "always"
+      && alltrue([for p in [aws_lambda_permission.arena_door, aws_lambda_permission.arena_door_through] :
+        p.function_name == "arena-door" && p.principal == "cloudfront.amazonaws.com" && p.source_arn == aws_cloudfront_distribution.arena.arn
+      ])
+    )
+    error_message = "The door's address is called by one distribution, switched off until it is on the free plan."
   }
 }

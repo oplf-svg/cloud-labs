@@ -129,6 +129,18 @@ pbpaste | python3 bootstrap/scripts/load_secrets.py
 
 It checks every value, lists the names it will set, never shows a value, and asks before it writes.
 
+## The arena's public address
+
+One CloudFront distribution, `cloud-labs arena door`, stands in front of the door's address. It reads that address, so
+`arena-door` has to exist: in an account that has no arena yet, leave `aws_cloudfront_distribution.arena` and what names it out
+until the arena's first deploy.
+
+It is made switched off, and costs nothing like that. The order is: `run.sh aws` (the rights), the arena's deploy, `run.sh aws`
+again. The second run asks, and on a yes makes a web firewall with a limit of 90 requests in five minutes from one address, puts
+both on CloudFront's **Free** plan ($0 a month, which accepts AWS's terms) and switches the address on. If AWS does not give the
+plan (an account on the Free Tier cannot have one, and an account may hold three), the run removes the firewall again. A
+firewall without a plan is billed by the month, so a run that could not remove it says so: run it again and answer no.
+
 ## Costs
 
 The identity that reads costs needs Cost Explorer. Open it once in the console, in the account that pays: in an
