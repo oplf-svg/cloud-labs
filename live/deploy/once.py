@@ -20,12 +20,16 @@ nothing can have been counted yet, with no job or no run of it that ended (NotYe
 A second job, LOST_JOB, is read the same way, by the look that the clock starts and by no other: webhook-platform's program
 `lost` (`Platform.Worker.dll lost`), which compares GitHub's finished runs with the database. It ends with 1 when a run is
 missing and also when it could not tell, and the look cannot see which. It is a job of its own, so that a lost event never turns
-`once` red: the look before a deploy reads `once`, and a lost event must not block the deploy that may repair it.
+`once` red: the look before a deploy reads `once`, and a lost event must not block the deploy that may repair it. Its Failed stays
+until its next morning, also when what it missed has arrived since. It is over sooner only where the receiver's list itself shows that
+nothing is left that it could have missed (covered).
 """
 
 import datetime
+import time
 
 import lost
+import proof
 
 JOB = "job-live-once"
 LOST_JOB = "job-live-lost"
@@ -36,6 +40,10 @@ ENDED = {"Succeeded", "Failed", "Stopped", "Degraded", "Unknown"}
 
 class Broken(Exception):
     """`once` does not hold, or nobody counted it lately. The message holds no value of Azure's."""
+
+
+class Failed(lost.Lost):
+    """The newest ended run of LOST_JOB did not succeed. It may be over: covered says."""
 
 
 class NotYet(Broken):
@@ -56,7 +64,12 @@ def said(when):
 
 
 def newest(azure, group, version, name, what, broken, none=None):
-    """(when, status) of the job's newest run that has ended. Raises broken(why) if there is none that can be believed, and
+    """(when, status) of the job's newest run that has ended. Raises as ended does."""
+    return ended(azure, group, version, name, what, broken, none)[-1]
+
+
+def ended(azure, group, version, name, what, broken, none=None):
+    """(when, status) of the job's runs that have ended, the newest last. Raises broken(why) if there is none that can be believed, and
     none(why), where given, if there is no job or no run of it that ended."""
     none = none or broken
     path = f"{group}/providers/Microsoft.App/jobs/{name}"
@@ -69,16 +82,15 @@ def newest(azure, group, version, name, what, broken, none=None):
     if not isinstance(listed, list) or (not listed and answered.get("nextLink")) or not all(
             isinstance(run, dict) and isinstance(run.get("properties"), dict) and isinstance(run["properties"].get("status"), str) for run in listed):
         raise broken("Azure did not give a readable list of the job's runs.")
-    ended = sorted(
+    over = sorted(
         ((moment(run["properties"].get("startTime")), run["properties"]["status"]) for run in listed if run["properties"]["status"] in ENDED),
         key=lambda pair: pair[0] or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc),
     )
-    if not ended:
+    if not over:
         raise none("the job has no run that ended.")
-    when, status = ended[-1]
-    if when is None:
+    if over[-1][0] is None:
         raise broken("Azure gave the newest run of the job no time.")
-    return when, status
+    return over
 
 
 def check(azure, group, version, now=None):
@@ -103,4 +115,23 @@ def looked_for_lost(azure, group, version, now=None):
     if when <= now - datetime.timedelta(hours=HOURS):
         raise lost.Lost(f"{nobody}: the newest run of the job {LOST_JOB} is older than {HOURS} hours.")
     if status != "Succeeded":
-        raise lost.Lost(f"{nobody}, or some were: the newest run of the job {LOST_JOB} says {status}. Its log in Azure says which.")
+        raise Failed(f"{nobody}, or some were: the newest run of the job {LOST_JOB} says {status}. Its log in Azure says which.")
+
+
+def covered(azure, group, version, stored, repo, fetch, now=None, sleep=time.sleep):
+    """Whether a Failed of LOST_JOB is over. The job's last success has seen every run that had ended before it, by the job's own
+    rules. So it is over only if every run that ended since, an hour earlier to be sure, is in the receiver's list. A run that the
+    list would not show, and no success to start from, is not over. Nor one of a job that did not succeed more than proof.MOST times
+    within proof.DAYS days: that comes too often to be settled alone. It takes as given that what the table held at that success is
+    still there. stored: as for lost.check."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    jobs = ended(azure, group, version, LOST_JOB, "lost", lost.Lost)
+    ran = [when for when, status in jobs if status == "Succeeded" and when]
+    failures = [when for when, status in jobs if status != "Succeeded" and when and when >= now - datetime.timedelta(days=proof.DAYS)]
+    if not ran or len(failures) > proof.MOST:
+        return False
+    since, allowed = lost.accepted("azure")
+    runs = lost.finished(repo, since, now, lost.patient(fetch, sleep))
+    there, _ = stored()
+    after = max(ran) - lost.FRESH
+    return all(lost.is_stored(run, there) or run["attempt"] <= allowed.get(run["run"], 0) for run in runs if run["updated"] >= after)

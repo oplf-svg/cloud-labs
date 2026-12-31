@@ -48,7 +48,9 @@ WELL = sent(900, run=999, code=202, at=ago(minutes=5))
 
 
 class GitHub:
-    def __init__(self, *deliveries, hooks=None, page=100, answer=202, broken=None):
+    def __init__(self, *deliveries, hooks=None, page=100, answer=202, broken=None, then=lambda number: 202):
+        # then(number): what the receiver answers to the number-th delivery that is sent again. None: GitHub does not list it.
+        self.then, self.again = then, 0
         self.deliveries = sorted(deliveries, key=lambda one: one["delivered_at"], reverse=True)
         self.hooks = hooks if hooks is not None else [{"id": HOOKS[cloud], "active": True, "config": {"url": url + "/hooks/github-cloud-labs"}} for cloud, url in URLS.items()]
         self.page, self.answer, self.broken, self.calls = page, answer, broken, []
@@ -76,16 +78,20 @@ class GitHub:
             said_of = {key: value for key, value in found.items() if key not in ("payload", "detail_guid")}
             return said(said_of | {"guid": found.get("detail_guid", found["guid"]), "request": {"headers": {}, "payload": found["payload"]}})
         assert (method, rest[3:]) == ("POST", ["attempts"]), (method, url)
+        self.again += 1
+        status = self.then(self.again)
+        if self.answer == 202 and status is not None:
+            self.deliveries.insert(0, found | {"id": 100000 + self.again, "redelivery": True, "status_code": status, "delivered_at": ago(seconds=-self.again)})
         return said({}, status=self.answer)
 
     def asked(self):
         return [int(path.split("/")[-2]) for method, path in self.calls if method == "POST"]
 
 
-def go(github, missing="41:1", cloud="aws", sleep=lambda wait: None, **env):
+def go(github, missing="41:1", cloud="aws", sleep=lambda wait: None, clock=lambda: 0, **env):
     out = io.StringIO()
     with redirect_stdout(out):
-        code = resend.main([cloud], env={"RESEND": "on", "HOOKS_TOKEN": "tok-en", "MISSING": missing} | env, send=github, now=NOW, patience=patient.Patience(sleep=lambda wait: None), sleep=sleep)
+        code = resend.main([cloud], env={"RESEND": "on", "HOOKS_TOKEN": "tok-en", "MISSING": missing} | env, send=github, now=NOW, patience=patient.Patience(sleep=lambda wait: None), sleep=sleep, clock=clock)
     return code, out.getvalue()
 
 
@@ -235,13 +241,15 @@ class Asking(unittest.TestCase):
         github = GitHub(*(sent(n, run=n, at=ago(minutes=2000 - n)) for n in range(1, count + 1)), WELL)
         return github, " ".join(f"{n}:1" for n in range(count, 0, -1))
 
-    def test_all_that_a_day_long_stop_can_lose_is_asked_for_oldest_first(self):
-        # GitHub had up to 171 runs of the repo in one day (30 December 2026).
-        github, missing = self.lost_in_a_stop(180)
+    def test_two_mornings_take_all_that_a_busy_day_long_stop_can_lose(self):
+        # GitHub had up to 171 runs of the repo in one day (30 December 2026), and allows 3 days.
+        github, missing = self.lost_in_a_stop(171)
         code, out = go(github, missing=missing)
-        self.assertEqual((code, github.asked()), (0, list(range(1, 181))), out[-500:])
-        self.assertIn("resend: GitHub took 180 requests.\n", out)
-        self.assertNotIn("not asked for now", out)
+        self.assertEqual((code, github.asked()), (0, list(range(1, resend.MOST_ASKED + 1))), out[-500:])
+        self.assertLessEqual(171, 2 * resend.MOST_ASKED)
+        github.calls.clear()
+        code, out = go(github, missing=" ".join(f"{n}:1" for n in range(resend.MOST_ASKED + 1, 172)))
+        self.assertEqual((code, github.asked()), (0, list(range(resend.MOST_ASKED + 1, 172))), out[-500:])
 
     def test_a_cap_and_the_oldest_first_and_what_is_left_is_said(self):
         github, missing = self.lost_in_a_stop(resend.MOST_ASKED + 2)
@@ -279,9 +287,10 @@ class Asking(unittest.TestCase):
         self.assertEqual((code, len(tried)), (1, 2), out)
         self.assertIn("resend: nothing more is asked: GitHub answered 403.\n", out)
 
-    def test_the_cap_fits_into_the_jobs_ten_minutes(self):
-        # Each question and request measured at about 0.3 seconds (31 December 2026).
-        self.assertLess((resend.MOST_READ + resend.MOST_TWINS + resend.MOST_ASKED) * 0.3 + resend.MOST_ASKED * resend.APART_ASKED, 9 * 60)
+    def test_three_clouds_at_once_stay_under_what_github_allows(self):
+        # GitHub: 80 requests that make something in a minute, 500 in an hour. Azure's look can name at most the 50 runs of its list.
+        self.assertLessEqual(2 * resend.MOST_ASKED + 50, 500)
+        self.assertLessEqual(3 * 60 / (resend.APART_ASKED + 0.25), 80)
 
     def test_every_page_is_read_before_anything_is_asked(self):
         github = GitHub(sent(7), sent(9, run=50, code=202, at=ago(hours=1)), WELL, page=1)
@@ -427,6 +436,86 @@ class Doubt(unittest.TestCase):
 
             code, out = go(send)
             self.assertEqual((code, github.asked()), (1, []), out)
+
+
+class DuringABatch(unittest.TestCase):
+    """A delivery that was sent again is never asked for by itself again. So a receiver that fails in the middle stops the rest."""
+
+    DOWN = "resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down.\n"
+
+    def lost_in_a_stop(self, count, **more):
+        github = GitHub(*(sent(n, run=n, at=ago(minutes=2000 - n)) for n in range(1, count + 1)), WELL, **more)
+        return github, " ".join(f"{n}:1" for n in range(1, count + 1))
+
+    def test_the_first_has_to_be_taken_before_the_second_is_asked_for(self):
+        github, missing = self.lost_in_a_stop(5, then=lambda number: 502)
+        code, out = go(github, missing=missing)
+        self.assertEqual((code, github.asked()), (1, [1]), out)
+        self.assertIn("resend: GitHub took 1 request. 4 more are not asked for now.", out)
+        self.assertTrue(out.endswith(self.DOWN), out)
+
+    def test_a_receiver_that_fails_later_stops_the_rest_soon(self):
+        github, missing = self.lost_in_a_stop(100, then=lambda number: 202 if number < 30 else 503)
+        code, out = go(github, missing=missing)
+        self.assertEqual(code, 1, out[-500:])
+        self.assertLessEqual(len(github.asked()), 30 + resend.LOOK_EVERY)
+        self.assertTrue(out.endswith(self.DOWN), out[-500:])
+
+    def test_it_waits_until_github_lists_the_first(self):
+        github, missing = self.lost_in_a_stop(3, then=lambda number: None if number == 1 else 202)
+        waited = []
+
+        def sleep(wait):
+            waited.append(wait)
+            if waited.count(resend.APART_LOOK) == 2:
+                github.deliveries.insert(0, sent(1, run=1) | {"id": 100001, "redelivery": True, "status_code": 202, "delivered_at": ago(seconds=-9)})
+
+        code, out = go(github, missing=missing, sleep=sleep)
+        self.assertEqual((code, github.asked()), (0, [1, 2, 3]), out)
+
+    def test_what_github_never_lists_ends_the_batch_without_calling_the_resend_broken(self):
+        github, missing = self.lost_in_a_stop(3, then=lambda number: None)
+        waited = []
+        code, out = go(github, missing=missing, sleep=waited.append)
+        self.assertEqual((code, github.asked()), (0, [1]), out)
+        self.assertEqual(waited, [resend.APART_LOOK] * (resend.LOOKS - 1))
+        self.assertIn("resend: GitHub does not show yet whether the receiver took what was sent again.\n", out)
+        self.assertIn("2 more are not asked for now. Some may run out", out)
+
+    def test_it_stops_asking_in_good_time_and_says_how_many_are_left(self):
+        github, missing = self.lost_in_a_stop(10)
+        now = [0]
+        code, out = go(github, missing=missing, sleep=lambda wait: now.__setitem__(0, now[0] + 100), clock=lambda: now[0])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(github.asked(), [1, 2, 3, 4, 5])
+        self.assertIn("resend: the job's time is short.\n", out)
+        self.assertIn("5 more are not asked for now.", out)
+        self.assertLess(resend.ASK_UNTIL, 10 * 60 - 60)
+
+    def test_with_no_time_left_after_the_reading_nothing_is_asked(self):
+        github, missing = self.lost_in_a_stop(2)
+        times = iter([0] + [resend.ASK_UNTIL + 1] * 100)
+        code, out = go(github, missing=missing, clock=lambda: next(times))
+        self.assertEqual((code, github.asked()), (1, []), out)
+        self.assertIn("resend: nothing more is asked: there was no time left to ask.\n", out)
+        # The reading stops too: not one delivery was opened.
+        self.assertEqual([path for _, path in github.calls if path.split("/")[-2] == "deliveries"], [])
+
+
+class Unkept(unittest.TestCase):
+    """What the receiver answered not stored is handed to the job proof, as well as said."""
+
+    def written(self, *deliveries, missing="41:1"):
+        with tempfile.NamedTemporaryFile("r") as output:
+            go(GitHub(*deliveries, WELL), missing=missing, GITHUB_OUTPUT=output.name)
+            return pathlib.Path(output.name).read_text()
+
+    def test_the_runs_that_were_not_stored(self):
+        self.assertEqual(self.written(refused(7), sent(8, run=42, at=ago(hours=19)), refused(9, run=43, at=ago(hours=18)), missing="41:1 42:1 43:1"),
+                         "unkept=41:1 43:1\n")
+
+    def test_nothing_where_the_receiver_did_not_say_it(self):
+        self.assertEqual(self.written(sent(7)), "")
 
 
 class Wire(unittest.TestCase):

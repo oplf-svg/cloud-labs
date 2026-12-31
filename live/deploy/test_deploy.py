@@ -711,7 +711,7 @@ class Morning(unittest.TestCase):
 
     HOST = "https://ca-live.example.uksouth.azurecontainerapps.io"
 
-    def look(self, the_plan, fits, stored=(41,), address=HOST, fetch=None, event="schedule", prepare=None, on=True, **env):
+    def look(self, the_plan, fits, stored=(41,), address=HOST, fetch=None, event="schedule", prepare=None, on=True, step="look", job=None, since_success=True, **env):
         world = World(deploy.SUBJECTS["cloud-labs"]["plan"])
 
         def send(method, url, headers=None, body=None):
@@ -721,16 +721,22 @@ class Morning(unittest.TestCase):
             return 200, {}, json.dumps({"repository": "oplf-svg/cloud-labs", "runs": [
                 {"run": number, "attempt": 1, "status": "completed", "created_at": "2026-12-20T00:00:00Z"} for number in stored]}).encode()
 
+        def looked(azure):
+            print("lost: the job looked.")
+            if job:
+                raise deploy.once.Failed(job)
+
         out = io.StringIO()
         with tempfile.NamedTemporaryFile("r") as output, redirect_stdout(out), \
+                mock.patch.object(deploy.once, "covered", lambda *a, **k: since_success), \
                 mock.patch.object(deploy, "prepare", prepare or (lambda *a, **k: (None, None, the_plan, "f" * 64))), \
                 mock.patch.object(deploy.Azure, "address", lambda self: address), \
                 mock.patch.object(deploy, "firewall_state", lambda azure: fits), \
                 mock.patch.object(deploy, "check_image", lambda *a: None), \
                 mock.patch.object(deploy, "read_settings", lambda: {"on": on, "image": {"digest": DIGEST, "commit": COMMIT}} | LIMITS), \
                 mock.patch.object(deploy, "look_at_once", lambda *a: print("once: the job counted.")), \
-                mock.patch.object(deploy, "look_at_lost", lambda *a: print("lost: the job looked.")):
-            code = deploy.main(["look"], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name} | env, send=send,
+                mock.patch.object(deploy, "look_at_lost", looked):
+            code = deploy.main([step], env=ENV | {"GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": output.name} | env, send=send,
                                fetch=fetch or github((41, 1)), sleep=lambda _: None)
             written = pathlib.Path(output.name).read_text()
         return code, out.getvalue(), written
@@ -753,6 +759,55 @@ class Morning(unittest.TestCase):
         self.assertEqual(self.look(plan(), "fits", stored=(42,), RESEND="on"), (*today[:2], "missing=41:1\n"))
         self.assertEqual(self.look(plan(), "fits", stored=(42,), RESEND="true"), today)
         self.assertEqual(self.look(plan(), "fits", stored=(42,), RESEND="on", on=False)[2], "")
+
+    FAILED = "Whether events were lost could not be checked, or some were: the newest run of the job job-live-lost says Failed."
+
+    def test_a_loss_is_left_to_the_job_proof_only_where_the_workflow_says_it_follows(self):
+        code, out, written = self.look(plan(), "fits", stored=(42,), RESEND="on", PROOF="follows")
+        self.assertEqual((code, written), (0, "missing=41:1\npassed=1\n"), out)
+        self.assertIn("passed on to be asked for again: 41.", out)
+        # What the job beside the database found is judged after the request too.
+        code, out, _ = self.look(plan(), "fits", stored=(42,), RESEND="on", PROOF="follows", job=self.FAILED, since_success=False)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("Stopped", out)
+
+    def test_a_clean_morning_says_that_nothing_was_passed_on(self):
+        self.assertEqual(self.look(plan(), "fits", PROOF="follows")[2], "passed=0\n")
+        self.assertEqual(self.proof(MISSING="", PASSED="2")[0], 1)
+        self.assertEqual(self.proof(MISSING="", PASSED="0")[:2], (0, "proof: the morning's look left no loss to this job.\n"))
+
+    def test_a_failed_job_is_over_only_when_all_since_its_last_success_is_shown(self):
+        code, out, _ = self.look(plan(), "fits", job=self.FAILED)
+        self.assertEqual(code, 0, out)
+        self.assertIn("lost: that Failed is over", out)
+        code, out, _ = self.look(plan(), "fits", job=self.FAILED, since_success=False)
+        self.assertEqual(code, 1)
+        self.assertIn(f"Stopped. {self.FAILED}\n", out)
+
+    def proof(self, **more):
+        def fetch(path):
+            return {"total_count": 0, "workflow_runs": []} if "/actions/workflows/live.yml/runs?" in path else None
+
+        more = {"MISSING": "41:1", "PASSED": "1", "RESENT": "success", "GITHUB_RUN_ID": "7"} | more
+        return self.look(plan(), "fits", step="proof", fetch=fetch, **more)
+
+    def test_the_job_proof_is_green_only_when_the_lost_runs_are_in_the_list(self):
+        code, out, _ = self.proof()
+        self.assertEqual(code, 0, out)
+        self.assertIn("healed: 1 lost event is in the store now: 41.\n", out)
+        code, out, _ = self.proof(stored=(42,))
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. Events were lost. Finished runs of GitHub's that are not in the store: 41.\n", out)
+        code, out, _ = self.proof(address=None)
+        self.assertEqual(code, 1)
+        self.assertIn("Stopped. Whether events were lost could not be checked: the receiver is off the internet.\n", out)
+
+    def test_the_job_proof_judges_a_failed_job_too(self):
+        self.assertEqual(self.proof(job=self.FAILED)[0], 0)
+        code, out, _ = self.proof(job=self.FAILED, since_success=False)
+        self.assertEqual(code, 1)
+        self.assertIn(f"Stopped. {self.FAILED}\n", out)
+        self.assertNotIn("healed:", out)
 
     def test_a_receiver_that_is_off_is_red(self):
         self.assertIn("Stopped. Whether events were lost could not be checked: the receiver is off the internet.\n", self.look(plan(), "fits", address=None)[1])

@@ -16,6 +16,7 @@ reaches another cloud. Job logs are public, so it prints its own words, the name
 
 import argparse
 import contextlib
+import datetime
 import hashlib
 import hmac
 import http.client
@@ -38,6 +39,7 @@ from github_checks import check_environments, get
 
 import lost
 import once
+import proof
 import resend
 
 REPO = "cloud-labs"
@@ -572,6 +574,17 @@ def sign_in_with_github(step, env, send):
     return token
 
 
+def prove(env, send, fetch, sleep, now):
+    """The job proof: after the request for a resend, whether what the morning's look passed on has arrived (proof.py)."""
+    if proof.nothing(env):
+        print("proof: the morning's look left no loss to this job.")
+        return []
+    _, google = sign_in_to_google("look", sign_in_with_github("look", env, send), env, send)
+    moment = datetime.datetime.fromtimestamp(now(), datetime.timezone.utc)
+    return lost.every((lambda: proof.judge("live-gcp", env, lambda: (once.runs(google, env["GCP_LIVE_PROJECT_ID"], f"{OWNER}/{REPO}") or {}, None),
+                                           fetch, moment, sleep, safe=(Refused,)),), (Stop, Unusable))
+
+
 def morning(env, run, send, fetch, work, settings):
     """The look by the clock: every check, also after one that stopped, and a line for each reason. Nobody deploys what the clock
     started. Lost events first, before what can stop by itself: the image's signature and the plan."""
@@ -582,9 +595,11 @@ def morning(env, run, send, fetch, work, settings):
         # Every finished run that GitHub has is in the database: `once` cannot see a delivery that never got there.
         if settings["image"] is None or settings["tearing_down"]:
             print("lost: there is no receiver, so nothing to check.")
+            proof.say(env, 0)
             return
-        lost.check("gcp", lambda: (once.runs(google, project, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
-                   tell=resend.teller(env) if settings["on"] else None)
+        if lost.check("gcp", lambda: (once.runs(google, project, f"{OWNER}/{REPO}") or {}, None), REPO, fetch, safe=(Refused,),
+                      tell=proof.teller(env, resend.teller(env)) if settings["on"] else None) is not True:
+            proof.say(env, 0)
 
     def as_main_says():
         check_image(settings["image"], env, run, work)
@@ -603,10 +618,14 @@ def morning(env, run, send, fetch, work, settings):
 
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=SUBJECT)
+    parser.add_argument("step", choices=[*SUBJECT, "proof"])
     args = parser.parse_args(argv)
     try:
         settings = read_settings()
+        if args.step == "proof":
+            stopped = prove(env, send, fetch, sleep, now)
+            print("\n".join(stopped), end="\n" if stopped else "", flush=True)
+            return 1 if stopped else 0
         if args.step != "look":
             # Whether a person has approved this, no cloud can see. A rule that is gone is noticed here, before there is a token.
             problems = check_environments(REPO, fetch)

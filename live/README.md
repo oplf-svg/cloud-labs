@@ -179,12 +179,23 @@ A run that only `job-live-lost` misses keeps the look red for 30 days after it e
 
 **Asking GitHub again by itself.** While the variable `RESEND` is exactly `on`, the job `resend` of this workflow runs
 [resend.py](../bootstrap/scripts/resend.py) with the token of an App that may do webhooks only. It asks GitHub to send a failed
-delivery again for a run that the morning look proves missing (here only one that the receiver's list would show), at most 200 a morning, the oldest first and a second apart, and only
-while the receiver takes what GitHub sends now. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
+delivery again for a run that the morning look proves missing (here only one that the receiver's list would show), at most 150 a morning, the oldest first and two seconds apart, and only
+while the receiver takes what GitHub sends now: the first it asks for, and every 20th, has to be shown as taken before it goes on. It
+stops asking after 8 minutes, and says how many are left. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
 later attempt of a run, and one such job of this cloud runs at a time. That is not "once" for certain: a resend that GitHub does
 not list yet can be asked for again. That does no harm: the receiver knows a delivery by the SHA-256 of its body, not by its ID,
-and answers a repeat with "already here" (GitHub promises the same ID, not an identical body). The look stays red until a later
-one finds the run stored.
+and answers a repeat with "already here" (GitHub promises the same ID, not an identical body).
+
+**Whether it arrived.** For a loss that it passes on, the look is not red. The job `proof` of the same run
+([proof.py](../bootstrap/scripts/proof.py)), with the identity that can only look, reads the receiver's list until each of those runs is there,
+for five minutes at most, and says how many were healed and which. It is red when one did not arrive, when that cannot be told, and
+on the third morning with a loss within seven days, also when all arrived: the software does not settle that alone. Where nothing is
+asked, because `RESEND` is off, the look is red as before. It is red too, and the run named, where the receiver had answered
+`not stored`: it was up and could not keep what it was sent, so the event being there now does not settle it.
+
+A `Failed` of `job-live-lost` is from before that request. It is over only where every run that ended since the job last succeeded
+(an hour earlier, to be sure) is in the receiver's list: then nothing is left that it could have missed. A job that did not succeed
+on more than two days of the last seven is never settled so. Else it stays red until the job's next morning. After a busy day the list, with its 50 runs, cannot show that.
 
 After a deploy that leaves the receiver on, the jobs `probe` and `arrived` look whether what GitHub really sends still gets in
 ([arrived.py](../bootstrap/scripts/arrived.py)): the first starts `probe.yml`, a workflow that does nothing, and the second waits up to

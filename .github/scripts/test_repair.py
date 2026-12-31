@@ -248,7 +248,7 @@ class Reads(Outputs):
     NOT_ASKED = "resend: run 52371707001, attempt 1: not asked. GitHub shows not exactly one failed delivery of its end.\n"
     ASKING = "resend: asking GitHub to send the delivery of run 52371707001, attempt 1, again.\n"
 
-    def reads(self, event, found=None, log=LOG, runs=(), jobs=(), switch="on", resend=NOT_ASKED, asked_at="2027-01-19T08:05:00Z"):
+    def reads(self, event, found=None, log=LOG, runs=(), jobs=(), switch="on", resend=NOT_ASKED, asked_at="2027-01-19T08:05:00Z", proof=False):
         (self.folder / "event").write_text(json.dumps(event))
 
         here = {"id": 77, "display_title": "repair", "conclusion": None, "run_attempt": 1, "event": "workflow_dispatch", "actor": {"login": "somebody", "id": repair.OWNER}}
@@ -267,6 +267,10 @@ class Reads(Outputs):
                 return {"jobs": list(jobs)}
             number = int(path.split("/runs/")[1].split("/")[0])
             again = [] if resend is None else [{"id": 3 if number == RUN else number, "name": "resend", "conclusion": "failure", "run_attempt": 1, "started_at": asked_at}]
+            if proof:
+                # A red job proof: the look and the job resend of the same run are green.
+                return {"jobs": [{"id": 2, "name": "look", "conclusion": "success", "run_attempt": 1}, {"id": 1, "name": "proof", "conclusion": "failure", "run_attempt": 1},
+                                 *[job | {"conclusion": "success"} for job in again]]}
             return {"jobs": [{"id": 1, "name": "look", "conclusion": "failure", "run_attempt": 1}, {"id": 2, "name": "other", "conclusion": "success", "run_attempt": 1}, *again]}
         logs = {1: log, 2: "no", 3: "" if resend is None else resend, **getattr(self, "older", {})}
         with mock.patch.object(watch, "reader", lambda token: (fetch, lambda number: logs[number])):
@@ -299,7 +303,7 @@ class Reads(Outputs):
     def test_no_paid_try_where_nothing_shows_a_fault_of_the_code(self):
         for resend, why in ((None, "cannot be told"), ("resend: off.\n", "cannot be told"), ("echo " + self.NOT_ASKED, "cannot be told"),
                             (self.NOT_ASKED.replace("attempt 1", "attempt 2"), "cannot be told"), (self.NOT_ASKED.replace("52371707001", "5"), "cannot be told"),
-                            (self.ASKING, "of a missing run failed"),
+                            (self.ASKING, "of a lost run failed"),
                             ("resend: nothing more is asked: the receiver did not take the newest delivery, so it may be down.\n", "did not take the newest delivery")):
             with self.subTest(resend=resend):
                 self.spared(self.reads(opened(), resend=resend), why)
@@ -331,6 +335,43 @@ class Reads(Outputs):
         (self.folder / "out").unlink()
         # About a run that is not missing any more it says nothing.
         self.spared(self.reads(opened(), resend=self.NOT_STORED.replace("52371707001", "5")), "cannot be told")
+
+    def judged(self, attempt="41", mornings=0, **env):
+        """What the job proof prints when it is red, as its own code says it: for one run that is in the store again."""
+        import proof
+
+        def fetch(path):
+            if "/workflows/" in path:
+                runs = [{"id": number, "created_at": "2027-01-18T08:00:00Z"} for number in range(1, mornings + 1)]
+                return {"total_count": mornings, "workflow_runs": runs}
+            return {"total_count": 1, "jobs": [{"name": "resend", "conclusion": "success"}]}
+
+        env = {"MISSING": "52371707001:1", "PASSED": "1", "RESENT": "success", "GITHUB_RUN_ID": "7"} | env
+        with self.assertRaises(repair.watch.sys.modules["lost"].Lost) as red:
+            proof.judge("live-aws", env, lambda: ({52371707001: (1, "completed")}, None), fetch,
+                        datetime.datetime(2027, 1, 19, 8, 0, tzinfo=datetime.timezone.utc), lambda seconds: None)
+        return f"2027-01-19T08:00:02Z Stopped. {red.exception}\n"
+
+    def test_what_the_receiver_could_not_keep_is_paid_for_also_once_it_is_there(self):
+        log = self.judged(UNKEPT="52371707001:1")
+        self.assertEqual(repair.watch.reasons(log), ["lost-events"])
+        self.assertEqual(repair.named(log), [52371707001])
+        self.assertNotIn("not in the store", log)
+        said = self.reads(opened(issue=issue(job="proof")), log=log, resend=self.NOT_STORED + self.ASKING, proof=True)
+        facts = json.loads(said["asked"])["facts"]
+        self.assertEqual(facts["answered_not_stored_for"], [52371707001])
+        self.assertTrue(facts["they_are_in_the_store_now"])
+
+    def test_the_third_morning_names_its_runs_and_is_spared_without_calling_them_missing(self):
+        # The loss shows no fault of the code: no model is asked, as for any stop. A person reads why the job is red.
+        log = self.judged(mornings=2)
+        self.assertEqual(repair.watch.reasons(log), ["lost-events"])
+        self.assertEqual(repair.named(log), [52371707001])
+        self.assertNotIn("not in the store", log)
+        said = self.reads(opened(issue=issue(job="proof")), log=log, resend=self.ASKING, proof=True)
+        self.assertEqual((said["end"], "asked" in said), ("spared", False))
+        self.assertIn("delivery of a lost run failed", said["why"])
+        self.assertNotIn("missing", said["why"])
 
     def test_an_issue_that_waited_is_not_asked_for_proof_again(self):
         said = self.reads(opened(action="unlabeled", label={"name": watch.WAITS}), resend=None)
@@ -387,7 +428,7 @@ class Reads(Outputs):
         older = issue()
         older["body"] = older["body"].replace(f"/runs/{RUN}\n", f"/runs/{RUN}\n- https://github.com/oplf-svg/cloud-labs/actions/runs/400\n")
         self.older = {400: self.ASKING}
-        self.spared(self.reads(opened(), older), "of a missing run failed")
+        self.spared(self.reads(opened(), older), "of a lost run failed")
 
     def test_the_files_say_whether_a_receiver_is_on(self):
         for workflow in repair.CLOUDS:

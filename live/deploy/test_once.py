@@ -162,6 +162,46 @@ class LostEvents(unittest.TestCase):
         self.assertEqual(azure.asked, [("GET", LOST, "2024-03-01", True), ("GET", f"{LOST}/executions", "2024-03-01", True)])
 
 
+class OldFailure(unittest.TestCase):
+    """A Failed of job-live-lost is over only when everything since it last succeeded is shown to be stored: then nothing that it
+    could have missed is left."""
+
+    LAST = ("Succeeded", "2026-12-18T07:12:00Z")
+    FAILED = ("Failed", "2026-12-19T07:12:00Z")
+    NOW = datetime.datetime(2026, 12, 19, 15, 0, tzinfo=datetime.timezone.utc)
+
+    def covered(self, updated, stored, lost=None, could=lambda run: True):
+        """updated: {run: when it ended}."""
+        def fetch(path):
+            first, last = path.split("created=")[1].split("&")[0].split("..")
+            runs = [{"id": number, "run_attempt": 1, "status": "completed", "conclusion": "success", "created_at": when, "updated_at": when,
+                     "head_repository": {"full_name": "oplf-svg/cloud-labs"}} for number, when in updated.items() if first <= when[:10] <= last]
+            return {"total_count": len(runs), "workflow_runs": runs}
+
+        azure = Pretended(lost=[self.LAST, self.FAILED] if lost is None else lost)
+        return once.covered(azure, deploy.GROUP, deploy.APPS, lambda: ({run: (1, "completed") for run in stored}, could), "cloud-labs", fetch, now=self.NOW)
+
+    def test_all_that_ended_since_the_last_success_is_stored(self):
+        # 41 ended before the job last succeeded, so that success has seen it.
+        self.assertTrue(self.covered({41: "2026-12-18T05:00:00Z", 42: "2026-12-18T06:30:00Z", 43: "2026-12-19T06:00:00Z"}, [42, 43]))
+
+    def test_one_of_them_that_is_not_there_is_not_over(self):
+        self.assertFalse(self.covered({42: "2026-12-18T06:30:00Z", 43: "2026-12-19T06:00:00Z"}, [43]))
+
+    def test_one_that_the_list_would_not_show_is_not_proven(self):
+        self.assertFalse(self.covered({43: "2026-12-19T06:00:00Z"}, [], could=lambda run: False))
+
+    def test_a_job_that_fails_again_and_again_is_not_settled_alone(self):
+        runs = {43: "2026-12-19T06:00:00Z"}
+        twice = [self.LAST, ("Failed", "2026-12-18T07:13:00Z"), self.FAILED]
+        self.assertTrue(self.covered(runs, [43], lost=[("Failed", "2026-12-10T07:12:00Z"), *twice]))
+        self.assertFalse(self.covered(runs, [43], lost=[("Failed", "2026-12-14T07:12:00Z"), *twice]))
+
+    def test_without_an_earlier_success_nothing_is_over(self):
+        for lost in ([self.FAILED], [("Stopped", "2026-12-18T07:12:00Z"), self.FAILED], [("Succeeded", None), self.FAILED]):
+            self.assertFalse(self.covered({43: "2026-12-19T06:00:00Z"}, [43], lost=lost))
+
+
 class Morning(unittest.TestCase):
     """The look that the clock starts says what the job counted, and is red when it did not hold."""
 

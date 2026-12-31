@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deploys the live feed to Azure, and switches it off and on.
 
+  deploy.py proof    after the morning's request for a resend: whether what was lost has arrived
   deploy.py look     says what would change, and changes nothing
   deploy.py apply    does that if it is still the same
   deploy.py stop     takes the API off the internet and lets both programs scale to 0, as the automatic stop does
@@ -43,6 +44,7 @@ from github_checks import check_environments, get
 
 import lost
 import once
+import proof
 import resend
 import shown
 
@@ -1078,29 +1080,69 @@ def sign_in_with_github(step, env, send):
     return token
 
 
+def shown_runs(azure, send, sleep):
+    """The runs that the receiver shows to everyone, for lost.py and proof.py."""
+    address = azure.address()
+    if address is None:
+        raise lost.Lost("Whether events were lost could not be checked: the receiver is off the internet.")
+    return shown.runs(address, direct if send is answer else send, f"{OWNER}/{REPO}", sleep)
+
+
+def look_at_the_lost_job(azure, stored, fetch, sleep, waits=False):
+    """What the job beside the database says. A Failed of it is over only where once.covered shows that. waits: what was lost has
+    been passed on to the job proof, which comes after the request for a resend and judges this then."""
+    try:
+        look_at_lost(azure)
+    except once.Failed as failed:
+        if waits:
+            print(f"lost: the job {once.LOST_JOB} says Failed, from before GitHub is asked again. The job proof judges that too.", flush=True)
+            return
+        try:
+            over = once.covered(azure, GROUP, APPS, stored, REPO, fetch, sleep=sleep)
+        except Exception:
+            raise failed from None
+        if not over:
+            raise
+        print("lost: that Failed is over: every run that ended since the job last succeeded is in the receiver's list.", flush=True)
+
+
+def prove(env, send, fetch, sleep, now):
+    """The job proof: after the request for a resend, whether what the morning's look passed on has arrived (proof.py)."""
+    if proof.nothing(env):
+        print("proof: the morning's look left no loss to this job.")
+        return []
+    azure = Azure(sign_in_with_github("look", env, send), env, send)
+    stored = lambda: shown_runs(azure, send, sleep)
+    moment = datetime.datetime.fromtimestamp(now(), datetime.timezone.utc)
+    return lost.every((lambda: proof.judge("live", env, stored, fetch, moment, sleep, safe=(Stop, shown.Unread),
+                                           also=lambda: look_at_the_lost_job(azure, stored, fetch, sleep)),),
+                      (Stop, Unusable, once.Broken))
+
+
 def morning(env, run, send, fetch, work, settings, sleep, now):
     """The look by the clock: every check, also after one that stopped, and a line for each reason. Nobody deploys what the clock
     started. Lost events first, before what can stop by itself: the image's signature and the plan."""
     azure = Azure(sign_in_with_github("look", env, send), env, send)
     say_quiet(azure, settings, now())
 
-    def stored():
-        address = azure.address()
-        if address is None:
-            raise lost.Lost("Whether events were lost could not be checked: the receiver is off the internet.")
-        return shown.runs(address, direct if send is answer else send, f"{OWNER}/{REPO}", sleep)
+    stored = lambda: shown_runs(azure, send, sleep)
+    passed_on = []
 
     def events():
         # Every finished run that GitHub has is in the receiver's list: `once` cannot see a delivery that never got there.
         if settings["image"] is None:
             print("lost: there is no receiver yet, so nothing to check.")
+            proof.say(env, 0)
             return
-        lost.check("azure", stored, REPO, fetch, safe=(Stop, shown.Unread),
-                   tell=resend.teller(env) if settings["on"] else None)
+        if lost.check("azure", stored, REPO, fetch, safe=(Stop, shown.Unread),
+                      tell=proof.teller(env, resend.teller(env)) if settings["on"] else None):
+            passed_on.append(True)
+        else:
+            proof.say(env, 0)
 
     def compared():
         if settings["image"] is not None:
-            look_at_lost(azure)
+            look_at_the_lost_job(azure, stored, fetch, sleep, waits=bool(passed_on))
 
     def as_main_says():
         check_image(settings["image"], env, run, work)
@@ -1127,7 +1169,7 @@ NO_UNDO = ("What is live is not what main says: nothing was deployed, because th
 
 def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, sleep=time.sleep, now=time.time):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("step", choices=SUBJECT)
+    parser.add_argument("step", choices=[*SUBJECT, "proof"])
     args = parser.parse_args(argv)
     try:
         # Before the word that this attempt began, so that no job undo follows. GitHub's == does not tell On from on; this does.
@@ -1138,6 +1180,10 @@ def main(argv=None, env=os.environ, run=subprocess.run, send=answer, fetch=get, 
             with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write(f"began={env['GITHUB_RUN_ATTEMPT']}\n")
         settings = read_settings()
+        if args.step == "proof":
+            stopped = prove(env, send, fetch, sleep, now)
+            print("\n".join(stopped), end="\n" if stopped else "", flush=True)
+            return 1 if stopped else 0
         if args.step != "look":
             # The rules on GitHub are what keeps this identity to main, and no cloud can see them. A rule that is gone, or one too many,
             # is noticed here, before there is a token.

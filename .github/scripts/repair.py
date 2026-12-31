@@ -210,9 +210,9 @@ def left(done, what, now):
 
 
 def named(log):
-    """The numbers of every missing run that the look printed."""
-    found = re.search(r"Finished runs of GitHub's that are not in the store: (\d{1,15}(?:, \d{1,15}){0,999})\.", log)
-    return [int(number) for number in found[1].split(", ")] if found else []
+    """The numbers of every run that the look or the job proof named: missing, or a loss that is not settled (proof.py)."""
+    found = re.findall(r"(?:Finished runs of GitHub's that are not in the store|Runs whose loss is not settled): (\d{1,15}(?:, \d{1,15}){0,999})\.", log)
+    return list(dict.fromkeys(int(number) for one in found for number in one.split(", ")))
 
 
 def lost(log, fetch):
@@ -225,6 +225,8 @@ def lost(log, fetch):
         found |= {name: int(count) for name, count in zip(("runs_at_github", "stored", "missing", "not_seen_from_outside"), counts.groups()) if count}
     if re.search(r"Whether events were lost could not be checked, or some were: ", log):
         found["the_job_inside_azure"] = "failed: events are missing, or it could not tell"
+    if re.search(r"Events were lost\. All \d{1,6} are in the store now, but ", log):
+        found["they_are_in_the_store_now"] = True
     runs = []
     for number in missing[:5]:
         run = fetch(f"/repos/{REPO}/actions/runs/{number}")
@@ -279,7 +281,7 @@ def why_not(workflow, lines, words, down):
     if down:
         return "The receiver did not take the newest delivery, so it may be off, stopped or flooded."
     if any(word == "asked" for word, _ in words.values()):
-        return "GitHub's delivery of a missing run failed: the receiver was off, stopped, flooded or failing, and which of these cannot be told."
+        return "GitHub's delivery of a lost run failed: the receiver was off, stopped, flooded or failing, and which of these cannot be told."
     return "It cannot be told whether the receiver was off, stopped or flooded: the job resend of the look said nothing that shows it."
 
 
