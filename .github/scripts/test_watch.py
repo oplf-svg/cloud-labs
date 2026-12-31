@@ -718,7 +718,7 @@ class Issues:
             return [copy.deepcopy(one) for one in reversed(self.issues.values()) if one["state"] == state]
         if path == "/issues":
             number = max(self.issues, default=0) + 1
-            self.issues[number] = {"number": number, "state": "open", "user": {"login": APP}} | content
+            self.issues[number] = {"number": number, "state": "open", "user": {"login": APP}, "created_at": self.now} | content
             return self.issues[number]
         number = int(path.split("/")[2])
         if method == "PATCH":
@@ -733,6 +733,7 @@ class Issues:
 
 
 def told(found, issues, days=0, green=(), looked=("did-not-run", "waits-for-owner", "package-notice")):
+    issues.now = ago(-24 * days)
     with contextlib.redirect_stdout(io.StringIO()):
         watch.tell({"problems": list(found), "green": [list(one) for one in green], "looked": list(looked)}, issues, APP, NOW + datetime.timedelta(days=days))
 
@@ -1052,9 +1053,9 @@ class Merges(unittest.TestCase):
         job = "merges of webhook-platform"
         for answer, wanted, green in ((watch.Stop("secret"), watch.problem("unknown", "watch", job, ago(0)), []), (KeyError("secret"), watch.problem("unknown", "watch", job, ago(0)), []),
                                       ([there], there, [["watch", job]])):
-            with self.subTest(answer=answer), unittest.mock.patch.object(watch, "merges", side_effect=[answer]), unittest.mock.patch.object(watch, "silent", return_value=[]), \
+            with self.subTest(answer=answer), unittest.mock.patch.object(watch, "merges", side_effect=[answer]), unittest.mock.patch.object(watch, "silent", return_value=[]), quiet_elsewhere(), \
                     contextlib.redirect_stdout(io.StringIO()) as said:
-                self.assertEqual(watch.elsewhere(None, NOW), ([wanted] if wanted else [], [*green, ["watch", "clock of webhook-platform"]]))
+                self.assertEqual(watch.elsewhere(None, NOW), ([wanted] if wanted else [], [*green, ["watch", "clock of webhook-platform"]], []))
                 self.assertNotIn("secret", said.getvalue())
         issues = Issues()
         told([wanted := watch.problem("unknown", "watch", job, ago(0))], issues)
@@ -1077,15 +1078,15 @@ class Merges(unittest.TestCase):
         def fetch(path):
             asked.append(path)
             return [{"sha": "a" * 40, "parents": [{}]}] if "/commits?" in path else []
-        with unittest.mock.patch.object(watch, "silent", return_value=[]), contextlib.redirect_stdout(io.StringIO()):
-            (found,), green = watch.elsewhere(fetch, NOW, lambda _: None)
+        with unittest.mock.patch.object(watch, "silent", return_value=[]), quiet_elsewhere(), contextlib.redirect_stdout(io.StringIO()):
+            (found,), green, _ = watch.elsewhere(fetch, NOW, lambda _: None)
         self.assertEqual((found["kind"], found["workflow"], green[0]), ("not-approved", "webhook-platform", ["watch", "merges of webhook-platform"]))
         self.assertEqual({path.split("/commits")[0] for path in asked}, {"/repos/oplf-svg/webhook-platform"})
 
     def test_the_look_puts_them_before_all_others_and_the_other_repository_last(self):
         there = watch.problem("not-approved", "webhook-platform", "b" * 12, ago(5))
         alarm, other = watch.problem("not-approved", "", "a" * 12, ago(5)), watch.problem("did-not-run", "site", since=ago(5))
-        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(watch, "elsewhere", return_value=([there], [["watch", "x"]])), \
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(watch, "elsewhere", return_value=([there], [["watch", "x"]], [])), \
                 unittest.mock.patch.object(watch, "merges", return_value=[alarm]), contextlib.redirect_stdout(io.StringIO()), \
                 unittest.mock.patch.object(watch, "problems", return_value={"problems": [other], "green": [], "looked": []}):
             watch.look({"GH_TOKEN": "x", "RUNNER_TEMP": folder})
@@ -1109,8 +1110,8 @@ class ClockElsewhere(unittest.TestCase):
                 return {"workflow_runs": [] if hours is None else [{"created_at": ago(hours)}]}
             return {"state": state, "created_at": ago(made).replace("Z", ".000Z")}
 
-        with unittest.mock.patch.object(watch, "merges", return_value=[]), contextlib.redirect_stdout(io.StringIO()) as said:
-            found, green = watch.elsewhere(fetch, NOW)
+        with unittest.mock.patch.object(watch, "merges", return_value=[]), quiet_elsewhere(), contextlib.redirect_stdout(io.StringIO()) as said:
+            found, green, _ = watch.elsewhere(fetch, NOW)
         self.assertNotIn("secret", said.getvalue())
         watch.checked({"problems": found, "green": green, "looked": []})
         self.assertIn(["watch", "merges of webhook-platform"], green)
@@ -1145,8 +1146,8 @@ class ClockElsewhere(unittest.TestCase):
     def test_merges_that_cannot_be_read_do_not_hide_it(self):
         def fetch(path):
             return {"workflow_runs": []} if "/runs?" in path else {"state": "disabled_inactivity", "created_at": ago(500)}
-        with unittest.mock.patch.object(watch, "merges", side_effect=KeyError), contextlib.redirect_stdout(io.StringIO()):
-            found, green = watch.elsewhere(fetch, NOW)
+        with unittest.mock.patch.object(watch, "merges", side_effect=KeyError), quiet_elsewhere(), contextlib.redirect_stdout(io.StringIO()):
+            found, green, _ = watch.elsewhere(fetch, NOW)
         self.assertEqual([(one["kind"], one["job"]) for one in found], [("unknown", "merges of webhook-platform"), ("silent-elsewhere", self.JOB)])
         self.assertEqual(green, [])
 
@@ -1156,6 +1157,213 @@ class ClockElsewhere(unittest.TestCase):
         (issue,) = issues.issues.values()
         self.assertEqual(issue["title"], "The clock of webhook-platform's daily check is silent")
         self.assertIn("https://github.com/oplf-svg/webhook-platform/actions/workflows/watch.yml", issue["body"])
+
+
+@contextlib.contextmanager
+def quiet_elsewhere():
+    """Nothing red over there, and no receiver behind: for the tests of the other checks."""
+    with unittest.mock.patch.object(watch, "red", return_value=None), unittest.mock.patch.object(watch, "behind", return_value=None):
+        yield
+
+
+class RedElsewhere(unittest.TestCase):
+    """A red run on webhook-platform's main opens an issue here, one for each workflow."""
+
+    IMAGE, DAILY = "image.yml of webhook-platform", "watch.yml of webhook-platform"
+
+    def red(self, job, *runs):
+        """runs, newest first: (conclusion, event, hours ago). One that is "timed out" is cancelled after its job had begun."""
+        def fetch(path):
+            name = job.split(" ")[0]
+            if "/jobs?" in path:
+                number = int(re.fullmatch(r"/repos/oplf-svg/webhook-platform/actions/runs/(\d+)/jobs\?per_page=100", path)[1])
+                began = runs[100 - number][0] == "timed out"
+                return {"jobs": [{"conclusion": "success", "steps": [{}]}, {"conclusion": "cancelled", "steps": [{}] if began else []}]}
+            self.assertEqual(path, f"/repos/oplf-svg/webhook-platform/actions/workflows/{name}/runs?branch=main&status=completed&per_page={watch.RUNS * 3}")
+            return {"workflow_runs": [{"id": 100 - n, "conclusion": "cancelled" if end == "timed out" else end, "event": event, "created_at": ago(hours)} for n, (end, event, hours) in enumerate(runs)]}
+        found = watch.red(fetch, NOW, "webhook-platform", job.split(" ")[0])
+        if found is not None:
+            watch.checked({"problems": found, "green": [], "looked": []})
+        return found
+
+    def test_the_newest_run_says_how_it_stands(self):
+        for job, event in ((self.IMAGE, "push"), (self.DAILY, "schedule"), (self.DAILY, "workflow_dispatch")):
+            for end in ("failure", "timed_out", "startup_failure"):
+                with self.subTest(job=job, end=end):
+                    (one,) = self.red(job, (end, event, 2), ("failure", event, 26), ("success", event, 50))
+                    self.assertEqual((one["kind"], one["workflow"], one["job"], one["runs"], one["since"]), ("red-elsewhere", "watch", job, [100, 99], ago(26)))
+            self.assertEqual(self.red(job, ("success", event, 2), ("failure", event, 26)), [])
+
+    def test_a_run_that_says_nothing_leaves_an_older_red(self):
+        (one,) = self.red(self.IMAGE, ("cancelled", "push", 1), ("skipped", "push", 2), ("failure", "push", 3))
+        self.assertEqual(one["runs"], [98])
+
+    def test_a_job_that_ran_out_of_its_time_is_red(self):
+        # GitHub calls that cancelled. One that never began only waited.
+        (one,) = self.red(self.IMAGE, ("timed out", "push", 1), ("success", "push", 2))
+        self.assertEqual(one["runs"], [100])
+        self.assertEqual(self.red(self.IMAGE, ("cancelled", "push", 1), ("success", "push", 2)), [])
+
+    def test_no_run_that_says_something_closes_nothing(self):
+        for runs in ((), (("cancelled", "push", 1),), (("success", "pull_request", 1), ("failure", "workflow_dispatch", 2))):
+            self.assertIsNone(self.red(self.IMAGE, *runs), runs)
+
+    def look(self, image, daily, silent=()):
+        answers = {"image.yml": image, "watch.yml": daily}
+        with unittest.mock.patch.object(watch, "merges", return_value=[]), unittest.mock.patch.object(watch, "behind", return_value=None), \
+                unittest.mock.patch.object(watch, "silent", return_value=list(silent)), unittest.mock.patch.object(watch, "red", side_effect=lambda fetch, now, other, name: answers[name]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            found, green, _ = watch.elsewhere(None, NOW)
+        return [(one["kind"], one["job"]) for one in found], [job for _, job in green if ".yml" in job]
+
+    def test_one_issue_for_each_workflow_and_none_beside_a_silent_clock(self):
+        image, daily = (watch.problem("red-elsewhere", "watch", job, ago(2), [1]) for job in (self.IMAGE, self.DAILY))
+        self.assertEqual(self.look([image], [daily]), ([("red-elsewhere", self.IMAGE), ("red-elsewhere", self.DAILY)], []))
+        self.assertEqual(self.look([], []), ([], [self.IMAGE, self.DAILY]))
+        self.assertEqual(self.look(None, None), ([], []))
+        silent = watch.problem("silent-elsewhere", "watch", "clock of webhook-platform", ago(80))
+        self.assertEqual(self.look([], [daily], [silent]), ([("silent-elsewhere", "clock of webhook-platform")], [self.IMAGE]))
+
+    def test_the_issue_links_the_run_over_there_and_closes_after_a_green_one(self):
+        issues = Issues()
+        told([watch.problem("red-elsewhere", "watch", self.IMAGE, ago(5), [88])], issues)
+        (issue,) = issues.issues.values()
+        self.assertEqual(issue["title"], "image.yml of webhook-platform is red on main")
+        self.assertIn("\n- https://github.com/oplf-svg/webhook-platform/actions/runs/88\n", issue["body"])
+        told([], issues, green=[["watch", self.IMAGE]])
+        self.assertEqual(issue["state"], "closed")
+
+
+class Behind(unittest.TestCase):
+    """The receivers name an image of webhook-platform. A change of what is in it that they do not follow is said after 3 days."""
+
+    PINS = ("a" * 40, "a" * 40, "a" * 40)
+
+    def look(self, commits=(), net=None, status="ahead", pins=PINS, down=()):
+        """commits, oldest first: (hours ago, [files]). net: the files that differ, all of them if none."""
+        files = [name for _, names in commits for name in names] if net is None else net
+        shas = [f"{n:040x}" for n in range(len(commits))]
+
+        def fetch(path):
+            self.assertTrue(path.startswith("/repos/oplf-svg/webhook-platform/"), path)
+            if "/compare/" in path:
+                pin = re.search(r"/compare/([0-9a-f]{40})\.\.\.main\?per_page=100\Z", path)[1]
+                self.assertIn(pin, pins)
+                return {"status": status if commits else "identical", "files": [{"filename": name} for name in files], "commits": [{"sha": sha} for sha in shas]}
+            hours, names = commits[shas.index(path.rpartition("/")[2])]
+            return {"commit": {"committer": {"date": ago(hours)}}, "files": [{"filename": name} for name in names]}
+
+        with tempfile.TemporaryDirectory() as folder:
+            for name, pin in zip(watch.PINS["webhook-platform"], pins):
+                path = pathlib.Path(folder, name)
+                path.parent.mkdir()
+                path.write_text(json.dumps({"image": {"commit": pin}, "tearing_down": name in down}))
+            found = watch.behind(fetch, NOW, "webhook-platform", pathlib.Path(folder))
+        watch.checked({"problems": found, "green": [], "looked": ["behind-main"]})
+        return [(one["kind"], one["workflow"], one["job"], one["since"]) for one in found]
+
+    def alarm(self, hours):
+        return [("behind-main", "watch", "images of webhook-platform", ago(hours))]
+
+    def test_the_three_receivers_are_watched_and_not_the_arena(self):
+        self.assertEqual(watch.PINS, {"webhook-platform": ("live/live.json", "live-aws/live-aws.json", "live-gcp/live-gcp.json")})
+        for name in watch.PINS["webhook-platform"]:
+            self.assertRegex(json.loads((ROOT / name).read_text())["image"]["commit"], r"\A[0-9a-f]{40}\Z")
+
+    def test_what_is_in_the_image(self):
+        for name in ("src/Platform.Lambda/Entry.cs", "src/Platform.Api/packages.lock.json", "db/claim.sql", "certificates/aws-rds-eu-west-2.pem", "Dockerfile",
+                     "Directory.Build.props", "Directory.Packages.props", "global.json", ".github/scripts/image.sh"):
+            with self.subTest(name=name):
+                self.assertEqual(self.look([(100, [name])]), self.alarm(100))
+
+    def test_tests_texts_and_workflows_are_no_reason(self):
+        for name in ("tests/Platform.Tests/OnceTests.cs", "crash/wrong/claim.waits.sql", "docs/container.md", "README.md", ".github/workflows/image.yml",
+                     ".github/scripts/tests.sh", ".github/scripts/image_test.py", "licenses/npgsql.txt", "src/notes.md", "webhook-platform.slnx"):
+            with self.subTest(name=name):
+                self.assertEqual(self.look([(500, [name])]), [])
+
+    def test_it_counts_from_the_first_change_that_was_not_followed(self):
+        self.assertEqual(self.look([(200, ["README.md"]), (100, ["db/claim.sql"]), (1, ["src/A.cs"])]), self.alarm(100))
+        self.assertEqual(self.look([(200, ["README.md"]), (71, ["src/A.cs"])]), [])
+        self.assertEqual(self.look([(73, ["src/A.cs"])]), self.alarm(73))
+        self.assertEqual(self.look(), [])
+
+    def test_a_change_that_was_taken_back_is_none(self):
+        self.assertEqual(self.look([(200, ["src/A.cs"]), (100, ["src/A.cs"])], net=["README.md"]), [])
+
+    def test_a_stack_that_is_coming_down_is_left_alone(self):
+        pins, down = ("a" * 40, "a" * 40, "b" * 40), ("live-gcp/live-gcp.json",)
+        self.assertEqual(self.look([(100, ["src/A.cs"])], pins=pins, down=down), self.alarm(100))
+        self.assertEqual(self.look([(100, ["src/A.cs"])], down=watch.PINS["webhook-platform"]), [])
+
+    def test_what_cannot_be_told_is_not_fine(self):
+        with self.assertRaises(watch.Stop):
+            self.look([(100, ["src/A.cs"])], status="diverged")
+        with self.assertRaises(watch.Stop):
+            self.look([(100, ["README.md"])], net=[f"docs/{n}.md" for n in range(300)])
+        with self.assertRaises(watch.Stop):
+            self.look(pins=("main", "a" * 40, "a" * 40))
+
+    def test_it_closes_only_after_a_look_that_worked(self):
+        issues = Issues()
+        told([watch.problem("behind-main", "watch", "images of webhook-platform", ago(80))], issues)
+        (issue,) = issues.issues.values()
+        self.assertEqual(issue["title"], "The receivers run an older webhook-platform than its main")
+        told([], issues)
+        self.assertEqual(issue["state"], "open")
+        told([], issues, looked=["behind-main"])
+        self.assertEqual(issue["state"], "closed")
+
+    def test_the_look_says_that_it_looked_only_when_it_did(self):
+        for answer, looked in (([], ["behind-main"]), (KeyError("secret"), [])):
+            with unittest.mock.patch.object(watch, "merges", return_value=[]), unittest.mock.patch.object(watch, "silent", return_value=[]), \
+                    unittest.mock.patch.object(watch, "red", return_value=None), unittest.mock.patch.object(watch, "behind", side_effect=[answer]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(watch.elsewhere(None, NOW)[2], looked)
+
+
+class Reminders(unittest.TestCase):
+    """An issue that stays open rings again: after 3 days, then every week."""
+
+    RED = watch.problem("lost-events", "live-aws", "look", ago(3), [8, 7])
+
+    def days(self, found, days, issues=None, **more):
+        """The days, counted from the opening, on which a comment was made, with two looks a day."""
+        issues, rang = issues or Issues(), []
+        for day in range(days):
+            for _ in range(2):
+                told(found, issues, days=day, **more)
+                rang += [day for method, path in issues.did() if path.endswith("/comments")]
+        return rang
+
+    def test_after_three_days_and_then_weekly(self):
+        self.assertEqual(self.days([self.RED], 25), [3, 10, 17, 24])
+
+    def test_one_that_is_not_found_again_but_not_over_rings_too(self):
+        issues = Issues()
+        told([one := watch.problem("not-approved", "", "a" * 12, ago(5))], issues)
+        self.assertEqual(self.days([], 11, issues), [3, 10])
+
+    def test_one_that_is_over_does_not_ring(self):
+        issues = Issues()
+        told([self.RED], issues)
+        told([], issues, days=4, green=[["live-aws", "look"]])
+        self.assertEqual([path for _, path in issues.did() if "comments" in path], [])
+
+    def test_what_waits_for_the_owner_has_its_own_comment_and_no_other(self):
+        issues = Issues()
+        told([waits := watch.problem("waits-for-owner", "", since=ago(30), pull=1)], issues)
+        self.assertEqual(self.days([waits], 8, issues), list(range(1, 8)))
+
+    def test_the_comment_and_the_mark(self):
+        issues = Issues()
+        told([self.RED], issues)
+        told([self.RED], issues, days=3)
+        (comment,) = [content["body"] for method, path, content in issues.calls if path.endswith("/comments")]
+        self.assertEqual(comment, "Still open on 2027-01-23: live-aws: events of GitHub's are not in the store.")
+        body = issues.issues[1]["body"]
+        self.assertEqual(watch.MARK.match(body)[3], "2027-01-23")
+        self.assertEqual(watch.reasons(comment), [])
 
 
 class Between(unittest.TestCase):
