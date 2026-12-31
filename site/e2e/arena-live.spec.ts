@@ -36,13 +36,16 @@ async function serve(page: Page, door: Door, copy = "aws", from = 4331, without:
     const own: string[] = [PLACES.aws, PLACES.azure, PLACES.gcp, DOMAIN.domain, `${DOMAIN.copies.aws}.${DOMAIN.domain}`];
     if (!own.includes(url.hostname)) return route.abort();
     const answer = await route.fetch({ url: `http://localhost:${from}${url.pathname}${url.search}` });
-    const headers = { ...answer.headers(), "x-copy": copy };
+    const off = SITE_CLOCK.get(page);
+    const headers = { ...answer.headers(), "x-copy": copy, date: off === undefined ? "" : new Date(THEN + off * 1000).toUTCString() };
     if (!without || !answer.headers()["content-type"]?.includes("html")) return route.fulfill({ response: answer, headers });
     return route.fulfill({ response: answer, headers, body: (await answer.text()).replace(`data-${without}="https://${without}.invalid"`, `data-${without}=""`) });
   });
   return calls;
 }
 const state = (name: string, over: object = {}) => ({ ...json(`door/${name}`), ...over });
+/** How far the site's own clock is from the page's, in seconds, for a test that says it. Without one, the site says no time. */
+const SITE_CLOCK = new WeakMap<Page, number>();
 const closedDoor: Door = () => ({ body: state("closed") });
 const startButtons = (page: Page) => page.locator("#arena-start button");
 const OFF = json("arena/off");
@@ -451,6 +454,71 @@ test("asks nothing at all from a tab that is opened hidden", async ({ page }) =>
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect.poll(() => calls.length).toBe(1);
+});
+
+test("goes by the site's clock, not by one of a reader that runs ahead", async ({ page }) => {
+  SITE_CLOCK.set(page, -300);
+  await serve(page, () => ({ body: state("open", { time: THEN / 1000 - 300 }) }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.open(19));
+});
+
+test("asks again after old news that came with a verdict", async ({ page }) => {
+  let looks = 0;
+  const old = running({ ...OFF, round: NAME, state: "resetting", time: THEN / 1000 - 200 });
+  await serve(page, () => ({ body: ++looks < 3 ? running() : looks < 4 ? old : state("open", { time: THEN / 1000 + 30 }) }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await page.clock.runFor(13_000);
+  await expect(page.locator("#arena-door")).toHaveText(LIVE.stale);
+  await eventually(page, () => expect(page.locator("#arena-door")).toHaveText(LIVE.open(19), now));
+});
+
+test("keeps a picture that was drawn when the round's file is not there yet", async ({ page }) => {
+  let looks = 0;
+  await serve(page, (path) => (path === "/state" ? { body: ++looks < 3 ? running() : state("open", { time: 1798459500 }) } : "gone"));
+  await page.route("https://read.invalid/rounds/**", (route) => route.fulfill({ status: 403, contentType: "text/html", headers: { "access-control-allow-origin": AWS }, body: "<p>No" }));
+  await page.goto(`${AWS}/arena/`);
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await eventually(page, () => expect(page.locator("#arena-note")).toHaveText(LIVE.news, now));
+  await expect(page.locator("#arena-server")).toHaveText(EN.server.refuses);
+  await expect(page.locator("#arena-when")).toHaveText("");
+});
+
+test("says of a young name that no file has, too, that it knows no such round", async ({ page }) => {
+  await serve(page, () => ({ body: state("open") }));
+  await page.route("https://read.invalid/rounds/**", (route) => route.fulfill({ status: 404, contentType: "text/html", headers: { "access-control-allow-origin": AWS }, body: "<p>No" }));
+  await page.goto(`${AWS}/arena/?round=20261228-115500-abcdef`);
+  await expect(page.locator("#arena-note")).toHaveText(LIVE.unknown);
+});
+
+test("spreads every new second over the wait, the refused ones too", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    const flown: { late: number; no: boolean }[] = [];
+    (window as unknown as { flown: typeof flown }).flown = flown;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      if (this.tagName === "I") flown.push({ late: (options as KeyframeAnimationOptions).delay as number, no: this.className === "no" });
+      return animate.call(this, frames, options);
+    };
+  });
+  const all = running().steps as { kind: string; second?: number; refused?: number; waiting?: number; taken?: number[] }[];
+  const fresh = all.filter((step) => step.kind === "second" && step.second! > 2);
+  let looks = 0;
+  await serve(page, () => ({ body: ++looks < 3 ? running({ steps: all.filter((step) => step.kind !== "second" || step.second! <= 2) }) : running() }));
+  await page.goto(`${AWS}/arena/`);
+  const flown = () => page.evaluate(() => (window as unknown as { flown: { late: number; no: boolean }[] }).flown);
+  await eventually(page, async () => expect((await flown()).length).toBeGreaterThan(0));
+  const dots = await flown();
+  const refused = fresh.filter((step) => step.refused && step.waiting! > 0);
+  expect(fresh.length).toBeGreaterThan(10);
+  expect(refused.length).toBeGreaterThan(0);
+  expect(dots.filter((dot) => dot.no)).toHaveLength(refused.length);
+  // Not the last few only: every message that was written down as taken flies.
+  expect(dots.filter((dot) => !dot.no)).toHaveLength(fresh.reduce((sum, step) => sum + step.taken!.length, 0));
+  expect(Math.max(...dots.map((dot) => dot.late))).toBeGreaterThan(8000);
+  expect(Math.max(...dots.map((dot) => dot.late))).toBeLessThan(11_000);
 });
 
 test("says that the news is late, and shows nothing old as running or open", async ({ page }) => {

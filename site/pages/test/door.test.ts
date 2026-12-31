@@ -32,6 +32,7 @@ describe("the arena's door", () => {
   });
   it("lets the pages of AWS alone call it: not Azure's, not Google's", () => {
     for (const path of ["../../deploy/staticwebapp.config.json", "../../deploy/hosting.json"]) expect(read(path)).not.toContain("lambda-url");
+    for (const path of ["../../deploy/staticwebapp.config.json", "../../deploy/hosting.json"]) for (const address of [DOOR.start, DOOR.read] as (string | null)[]) if (address) expect(read(path)).not.toContain(address);
     expect(read("../../infra/aws/main.tf")).toContain("core/data/arena.json");
     expect(read("../astro.config.mjs")).toContain("core/data/arena.json");
   });

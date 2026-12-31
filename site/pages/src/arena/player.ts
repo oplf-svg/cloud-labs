@@ -222,7 +222,7 @@ export function follow(next: Round, at: number, file: string, label: string, wai
   show();
   if (still.matches) return;
   // The seconds that are new since the last answer, one after the other over the time until the next. Only what is written flies.
-  const fresh = next.seconds.slice(before).slice(-wait / 1000);
+  const fresh = next.seconds.slice(before);
   fresh.forEach(({ taken, refused, waiting }, second) => {
     const late = (second / fresh.length) * wait;
     taken.slice(0, FLOCK).forEach((_, i) => fly(true, late + i * 60));

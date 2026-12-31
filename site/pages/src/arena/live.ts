@@ -54,7 +54,11 @@ const MOST_REASKED = 30;
 /** This visitor has had their share of the day. */
 let spent = false;
 let following = 0;
-/** The door's time in the last answer, and since when it has stood there: a reader's clock may be behind. */
+/** How far the site's clock is from the reader's, in seconds: a reader's may be wrong. */
+let skew = 0;
+/** Now, in seconds. */
+const today = () => Date.now() / 1000 + skew;
+/** The door's time in the last answer, and since when it has stood there. */
 let toldTime = 0;
 let toldSince = 0;
 /** How often in a row /state has not answered. */
@@ -130,7 +134,7 @@ async function askState(): Promise<{ state: Told; body: Record<string, unknown> 
   const read = answer && !answer.page && answer.status === 200 ? readState(answer.body) : null;
   if (!read) return null;
   if (read.time !== toldTime) [toldTime, toldSince] = [read.time, performance.now()];
-  const late = read.time > 0 && (Date.now() / 1000 - read.time > STALE || performance.now() - toldSince > STALE * 1000);
+  const late = read.time > 0 && (today() - read.time > STALE || performance.now() - toldSince > STALE * 1000);
   return { state: { ...read, late }, body: answer!.body as Record<string, unknown> };
 }
 
@@ -214,6 +218,8 @@ async function followRound(name: string, attack: string | null, why = ""): Promi
   };
   let failed = 0;
   let restored = false;
+  /** The address has no round of this name. */
+  let missing = false;
   const step = async (): Promise<void> => {
     if (following !== mine) return;
     const told = await askState();
@@ -223,7 +229,9 @@ async function followRound(name: string, attack: string | null, why = ""): Promi
     else if (state) {
       // The arena has moved on: the round is asked for by its name.
       const found = await ask(`${readAt}/rounds/${name}`);
-      answer = noSuch(found) ? { steps: [] } : found?.status === 200 && isRound(found.body) ? found.body : null;
+      missing = noSuch(found);
+      // What was drawn was there: a file that is not to be had now says nothing against it.
+      answer = missing ? (drawn ? null : { steps: [] }) : found?.status === 200 && isRound(found.body) ? found.body : null;
     }
     if (following !== mine) return;
     // Of something old, only a verdict is still true.
@@ -257,6 +265,8 @@ async function followRound(name: string, attack: string | null, why = ""): Promi
     if (judged || (!current && !unheard)) {
       following = 0;
       doorSays(state, name);
+      // What was said of the door may be old: it is asked again.
+      if (state.on && state.late) again = setTimeout(() => void look(false), soon(++missed));
       if (round) {
         onStage(true);
         put(round, file, live.over);
@@ -264,7 +274,7 @@ async function followRound(name: string, attack: string | null, why = ""): Promi
         note(judged ? why : live.lost);
       } else {
         restore();
-        note(unplayed(whole) || steps(whole).some((one) => one.kind === "unready") ? live.unready : live.empty);
+        note(missing ? live.unknown : unplayed(whole) || steps(whole).some((one) => one.kind === "unready") ? live.unready : live.empty);
       }
       return;
     }
@@ -327,7 +337,7 @@ async function shared(name: string): Promise<void> {
     if (!reads) return otherwise(live.unknown);
     const found = await ask(`${readAt}/rounds/${name}`);
     // A round that has just begun may have no file yet.
-    if (noSuch(found)) return Math.abs(Date.now() / 1000 - begunAt(name)) < LONGEST ? followRound(name, null) : otherwise(live.unknown);
+    if (noSuch(found)) return Math.abs(today() - begunAt(name)) < LONGEST ? followRound(name, null) : otherwise(live.unknown);
     // An answer that did not come, or is none: watching asks again.
     if (found?.status !== 200 || !isRound(found.body)) return followRound(name, null);
     answer = found.body;
@@ -392,6 +402,12 @@ void (async () => {
   if (where === "domain") {
     const copy = await fetch(location.pathname, { method: "HEAD", signal: AbortSignal.timeout(8000) }).then((answer) => answer.headers.get("x-copy")).catch(() => null);
     where = copy === "aws" ? "aws" : "other";
+  }
+  // The site's own clock, from a file of its own. Without one, the reader's counts.
+  if (readAt && where === "aws") {
+    const head = await fetch(location.pathname, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
+    const told = Date.parse(head?.headers.get("date") ?? "") / 1000 + Number(head?.headers.get("age") ?? 0);
+    if (Number.isFinite(told)) skew = told - Date.now() / 1000;
   }
   // Another copy says where a live round can be started, with the address that was asked for.
   const asked = address.get("round");
