@@ -73,10 +73,10 @@ resource "google_monitoring_alert_policy" "errors" {
   }
 }
 
-# Not a stop, mails: calls turned away below the stop's limits, through the mail channel only, never the stop's. The urgent one
+# Not a stop, mails: calls turned away below the stop's limits, through the mail channel only, never the stop's. The first one
 # is what a wrong secret looks like: calls refused as wrongly signed in six hours and not one delivery stored (202) in twelve,
-# which takes the right secret, so no stranger can set it off or hide it while events arrive. The scheduled workflows run every
-# four hours. The longer look for a 202 is for a flood that the cost stop then ends: its refusals are gone from the six hours
+# which takes the right secret, so no stranger can set it off or hide it while events arrive. Scheduled workflows are due every
+# four hours, and often late. The longer look for a 202 is for a flood that the cost stop then ends: its refusals are gone from the six hours
 # before the last real event is gone from the twelve. Held for 12 hours (a day of looking back in all), so that it opens twice a
 # day at most. Google charges nothing for alerting before 1 September 2027; this stack ends before that.
 resource "google_monitoring_alert_policy" "refused_all" {
@@ -103,7 +103,7 @@ resource "google_monitoring_alert_policy" "refused_all" {
   }
 
   documentation {
-    subject = "live-refused-all: URGENT, calls refused and none stored, the secret may be wrong"
+    subject = "live-refused-all: please look today, calls refused and none stored, the secret may be wrong"
     content = "Calls were refused as wrongly signed and no delivery was stored in twelve hours. Look at the webhook's recent deliveries in GitHub: refused there means a wrong secret. This stops nothing."
   }
 }
@@ -133,7 +133,7 @@ resource "google_monitoring_alert_policy" "refused_many" {
   }
 
   documentation {
-    subject = "live-refused-many: not urgent, many calls were turned away"
+    subject = "live-refused-many: no hurry, many calls were turned away"
     content = "Many calls of the receiver were turned away within an hour. If live-refused-all came too, that one counts. This stops nothing."
   }
 }
