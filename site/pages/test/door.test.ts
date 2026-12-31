@@ -1,0 +1,54 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import DOOR from "../../packages/core/data/arena.json";
+import DOMAIN from "../../packages/core/data/domain.json";
+import PLACES from "../../packages/core/data/places.json";
+import { NAME, checkDoor, readState, startAnswer, whereAt } from "../src/arena/door.ts";
+
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/door/${name}.json`, import.meta.url), "utf8"));
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+describe("the arena's door", () => {
+  it("has its address in one file, in AWS's form, or none", () => {
+    expect(() => checkDoor(DOOR.door)).not.toThrow();
+    expect(() => checkDoor(null)).not.toThrow();
+    expect(() => checkDoor("https://abcdefghij0123456789.lambda-url.eu-west-2.on.aws")).not.toThrow();
+    for (const wrong of ["", "https://example.com", "http://abcdefghij0123456789.lambda-url.eu-west-2.on.aws", "https://abcdefghij0123456789.lambda-url.eu-west-2.on.aws/", "x https://abcdefghij.lambda-url.eu-west-2.on.aws"]) expect(() => checkDoor(wrong), wrong).toThrow();
+  });
+  it("is asked only from the copy on AWS, and on the domain once it is known which copy answered", () => {
+    expect(whereAt(PLACES.aws)).toBe("aws");
+    expect(whereAt(`${DOMAIN.copies.aws}.${DOMAIN.domain}`)).toBe("aws");
+    expect(whereAt(DOMAIN.domain)).toBe("domain");
+    for (const host of [PLACES.azure, PLACES.gcp, `azure.${DOMAIN.domain}`, "localhost", `x.${PLACES.aws}`]) expect(whereAt(host), host).toBe("other");
+  });
+  it("lets the pages of AWS alone call it: not Azure's, not Google's", () => {
+    for (const path of ["../../deploy/staticwebapp.config.json", "../../deploy/hosting.json"]) expect(read(path)).not.toContain("lambda-url");
+    expect(read("../../infra/aws/main.tf")).toContain("core/data/arena.json");
+    expect(read("../astro.config.mjs")).toContain("core/data/arena.json");
+  });
+});
+
+describe("what the door says", () => {
+  it("is open only if it says so in so many words", () => {
+    expect(readState(fixture("closed"))).toMatchObject({ on: false, state: "free", left: 20, round: null });
+    expect(readState(fixture("open"))).toMatchObject({ on: true, left: 19 });
+    for (const on of ["true", 1, undefined, null]) expect(readState({ ...fixture("open"), on })?.on, String(on)).toBe(false);
+    expect(readState({ on: false, state: "stuck" })).toMatchObject({ on: false, state: "stuck" });
+  });
+  it("is nothing if it cannot be read", () => {
+    for (const answer of [null, "{}", [], {}, { on: true }, { ...fixture("open"), state: "<b>" }, { ...fixture("open"), left: -1 }, { ...fixture("open"), time: "now" }, { error: "trouble" }]) expect(readState(answer), JSON.stringify(answer)).toBeNull();
+  });
+  it("names a round only in the form of a name", () => {
+    expect(readState({ ...fixture("open"), round: "20261228-120004-e41jrq" })!.round).toBe("20261228-120004-e41jrq");
+    for (const round of ["none", "../x", "20261228-120004-E41JRQ", "20261228-120004-e41jrq/x", 3]) expect(readState({ ...fixture("open"), round })!.round).toBeNull();
+    expect(NAME.test("off")).toBe(false);
+  });
+  it("answers a start with a round or with a fixed word", () => {
+    expect(startAnswer(202, { round: "20261228-120004-e41jrq" })).toEqual({ round: "20261228-120004-e41jrq" });
+    expect(startAnswer(fixture("limit").status, fixture("limit").body)).toEqual({ refused: "yours" });
+    for (const word of ["day", "busy"]) expect(startAnswer(409, { error: word })).toEqual({ refused: word });
+    expect(startAnswer(503, { error: "off" })).toEqual({ refused: "off" });
+    for (const [status, body] of [[202, {}], [202, { round: "<x>" }], [200, { round: "20261228-120004-e41jrq" }], [403, { error: "origin" }], [500, null], [409, { error: "<b>" }]] as const) expect(startAnswer(status, body)).toEqual({ refused: "trouble" });
+  });
+
+});

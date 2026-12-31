@@ -66,21 +66,21 @@ describe("L1, each copy reads its own cloud's receiver", () => {
 
   it("lets each copy call only its own receiver: the page names all, each copy's header only its own", () => {
     const config = read("../astro.config.mjs");
-    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}`");
+    expect(config).toContain("`connect-src 'self' https://api.github.com ${RECEIVERS.azure} ${RECEIVERS.aws} ${RECEIVERS.gcp}${DOOR_TOO}`");
     const azure = JSON.parse(read("../../deploy/staticwebapp.config.json")).globalHeaders["content-security-policy"];
     expect(azure).toBe(policy(RECEIVERS.azure));
     expect(azure).not.toContain(RECEIVERS.aws);
     expect(azure).not.toContain(RECEIVERS.gcp);
     for (const rule of JSON.parse(read("../../deploy/hosting.json")).headers) expect(rule.headers["content-security-policy"]).toBe(policy(RECEIVERS.gcp));
     const aws = read("../../infra/aws/headers.js");
-    expect(aws).toContain(`const policy = "${policy("/* receiver */")}";`);
+    expect(aws).toContain(`const policy = "${policy("/* receiver *//* door */")}";`);
     expect(aws).not.toContain(RECEIVERS.azure);
     expect(aws).not.toContain(RECEIVERS.gcp);
     expect(read("../../infra/aws/main.tf")).toContain('receiver = jsondecode(file("${path.module}/../../packages/core/data/receivers.json")).aws');
   });
 
   it("sets the header that CloudFront's function adds on every answer, with the receiver filled in", async () => {
-    const code = read("../../infra/aws/headers.js").replace('/* receiver */"', `${RECEIVERS.aws}"`);
+    const code = read("../../infra/aws/headers.js").replace('/* receiver *//* door */"', `${RECEIVERS.aws}"`);
     const handler = new Function(`${code}; return handler;`)() as (event: { response: { headers: Record<string, { value: string }> } }) => { headers: Record<string, { value: string }> };
     const answer = handler({ response: { headers: { "content-type": { value: "text/html" } } } });
     expect(answer.headers["content-security-policy"]).toEqual({ value: policy(RECEIVERS.aws) });

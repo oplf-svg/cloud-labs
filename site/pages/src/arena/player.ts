@@ -12,7 +12,9 @@ const words = ARENA[lang];
 const $ = <T extends HTMLElement>(id: string) => document.querySelector<T>(`#arena-${id}`)!;
 const stage = document.querySelector<HTMLElement>("#arena")!;
 const [play, skip, place, air] = [$<HTMLButtonElement>("play"), $<HTMLButtonElement>("skip"), $<HTMLInputElement>("place"), $("air")];
-const still = matchMedia("(prefers-reduced-motion: reduce)");
+export const still = matchMedia("(prefers-reduced-motion: reduce)");
+/** What live.ts wants to hear of: that another round was put on the stage, and that a play has come to its end. */
+export const heard: { chosen: (id: string) => void; ended: () => void } = { chosen: () => {}, ended: () => {} };
 /** How long before the attack a recording begins: long enough to see that all is well. */
 const BEFORE = 5000;
 /** At most so many messages fly for one look. Sent ten times, there are more. */
@@ -115,8 +117,10 @@ function tick(time: number): void {
     }
   }
   show();
-  if (now >= end) stop();
-  else requestAnimationFrame(tick);
+  if (now >= end) {
+    stop();
+    heard.ended();
+  } else requestAnimationFrame(tick);
 }
 
 function stop(): void {
@@ -126,7 +130,7 @@ function stop(): void {
 
 const start = () => Math.max(0, (round.attacked ?? 0) - BEFORE);
 
-function go(): void {
+export function go(): void {
   if (now >= end) now = start();
   playing = true;
   last = performance.now();
@@ -173,13 +177,61 @@ place.addEventListener("input", () => {
   show();
   button();
 });
+/** Puts a round on the stage that is not the one that was chosen: the radios then hold none. */
+export function put(next: Round, file: string, label: string): void {
+  // A choice that is still on its way must not come down on this.
+  asked++;
+  stop();
+  controls(true);
+  const checked = chosen();
+  if (checked) checked.checked = false;
+  onStage = "";
+  $<HTMLAnchorElement>("file").href = file;
+  when.textContent = label;
+  open(next);
+}
+
+/** To after the last thing that was written, for a round that is over. */
+export function atEnd(): void {
+  // Also what nobody wrote down any more shows as that, and not as the last thing that was.
+  now = Infinity;
+  shown = "";
+  show();
+  button();
+}
+
+/** A round that runs: what is written down so far, and at most up to `at`. Nothing is played, so nothing is drawn that is not written. */
+export function follow(next: Round, at: number, file: string, label: string): void {
+  const before = onStage === "" && !playing && round.attack === next.attack ? round.seconds.length : next.seconds.length;
+  put(next, file, label);
+  controls(false);
+  now = at;
+  shown = "";
+  show();
+  if (still.matches) return;
+  for (const { taken, refused, waiting } of next.seconds.slice(before)) {
+    taken.slice(0, FLOCK).forEach((_, i) => fly(true, i * 60));
+    if (refused && waiting > 0) fly(false, 0);
+  }
+}
+
+/** The buttons and the slider belong to a recording. */
+function controls(there: boolean): void {
+  $("controls").hidden = !there;
+  place.hidden = !there;
+}
+
 const choose = document.querySelector<HTMLFieldSetElement>("#arena-choose");
 const chosen = () => choose?.querySelector<HTMLInputElement>("input:checked");
 const when = document.querySelector<HTMLElement>("#arena-when")!;
 let asked = 0;
 let onStage = chosen()?.value ?? "";
-choose?.addEventListener("change", async () => {
-  const [{ value: choice, dataset }, mine] = [chosen()!, ++asked];
+choose?.addEventListener("change", () => void pick(chosen()!.value));
+/** Fetches one of the rounds that the radios offer, and puts it on the stage. */
+export async function pick(choice: string): Promise<void> {
+  const radio = choose!.querySelector<HTMLInputElement>(`input[value="${choice}"]`)!;
+  radio.checked = true;
+  const [{ dataset }, mine] = [radio, ++asked];
   let next: Round | null = null;
   try {
     const answer = await fetch(`/arena/${choice}.json`);
@@ -190,30 +242,35 @@ choose?.addEventListener("change", async () => {
   // The reader may have chosen again in the meantime.
   if (mine !== asked) return;
   if (!next) {
-    choose.querySelector<HTMLInputElement>(`input[value="${onStage}"]`)!.checked = true;
+    const before = choose!.querySelector<HTMLInputElement>(`input[value="${onStage}"]`);
+    if (before) before.checked = true;
+    else radio.checked = false;
     when.textContent = words.controls.failed;
     return;
   }
   stop();
+  controls(true);
+  heard.chosen(choice);
   onStage = choice;
   $<HTMLAnchorElement>("file").href = `/arena/${choice}.json`;
   when.textContent = dataset["when"] ?? "";
   open(next);
   // On a phone the stage stands below the attacks, and nobody would see it begin. The attacks stay in sight.
-  if (stage.getBoundingClientRect().top > innerHeight / 2) choose.scrollIntoView({ behavior: still.matches ? "auto" : "smooth", block: "start" });
+  if (stage.getBoundingClientRect().top > innerHeight / 2) choose!.scrollIntoView({ behavior: still.matches ? "auto" : "smooth", block: "start" });
   if (!still.matches) go();
-});
+}
 if (choose) choose.hidden = false;
 
 open(roundOf(JSON.parse(document.querySelector("#arena-data")!.textContent!))!);
-$("controls").hidden = false;
-place.hidden = false;
-// It begins by itself once it is seen, but not for somebody who asked for less motion.
-if (!still.matches) {
+controls(true);
+// It begins by itself once it is seen, but not for somebody who asked for less motion. With a round or a show in the address,
+// live.ts says what begins.
+const address = new URLSearchParams(location.search);
+if (!still.matches && !address.has("round") && !address.has("show")) {
   const watch = new IntersectionObserver((seen) => {
     if (!seen.some(({ isIntersecting }) => isIntersecting)) return;
     watch.disconnect();
-    if (now === start()) go();
+    if (now === start() && !place.hidden) go();
   }, { threshold: 0.3 });
   watch.observe(stage);
 }

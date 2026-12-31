@@ -106,7 +106,9 @@ locals {
 
   # The receiver on AWS, from the same file that the page reads. With the quote after it, for the same reason.
   receiver = jsondecode(file("${path.module}/../../packages/core/data/receivers.json")).aws
-  headers  = replace(file("${path.module}/headers.js"), "/* receiver */\"", "${local.receiver}\"")
+  # The arena's door, from the file that the page is built with. While it is null, nothing is added.
+  door    = jsondecode(file("${path.module}/../../packages/core/data/arena.json")).door
+  headers = replace(file("${path.module}/headers.js"), "/* receiver *//* door */\"", "${local.receiver}${local.door == null ? "" : " ${local.door}"}\"")
 }
 
 # L1: the one header that no policy that AWS provides can set. Only this copy's own receiver may be called from its pages.
@@ -121,6 +123,10 @@ resource "aws_cloudfront_function" "headers" {
     precondition {
       condition     = can(regex("^https://[a-z0-9]+([.-][a-z0-9]+)*\\.[a-z]{2,}$", local.receiver))
       error_message = "receivers.json: the receiver on AWS is not an address of the form https://name."
+    }
+    precondition {
+      condition     = local.door == null || can(regex("^https://[a-z0-9]{10,64}\\.lambda-url\\.eu-west-2\\.on\\.aws$", local.door))
+      error_message = "arena.json: the door is not an address of the form https://name.lambda-url.eu-west-2.on.aws."
     }
   }
 }
