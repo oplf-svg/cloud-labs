@@ -33,8 +33,9 @@ JOB = "restart"
 # A run can be started again for 30 days, so an old one can have stopped the receiver today.
 RUN_AGAIN = 31 * DAY
 PAGES = 10
-# GitHub's lists can lag behind its own count of them for a moment. Such an answer is asked for again: one for the whole job, so all
-# of it waits about a minute at most, also with the receiver just switched on.
+# GitHub's lists can lag behind its own count of them for a moment. Such an answer is asked for again. One for
+# the whole process, so all of that waits about a minute at most, also with the receiver just switched on. What the question itself
+# waits when GitHub does not answer (github_checks.py) comes on top.
 PATIENCE = patient.Patience()
 WORKING = ("in_progress", "queued", "waiting", "pending", "requested")
 # How long the receiver has to stay on before this says that it does: as the step start of the deploy workflow waits.

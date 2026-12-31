@@ -238,9 +238,23 @@ class Look(unittest.TestCase):
 
     def test_more_runs_than_can_be_read_is_cannot_tell(self):
         github = GitHub()
-        github.fetch = lambda path: {"workflow_runs": [run(n, title="x-deploy step start") for n in range(100)]}
-        with self.assertRaises(after_stop.Cannot):
+        github.fetch = lambda path: {"total_count": 5000, "workflow_runs": [run(n, title="x-deploy step start", updated=-90000) for n in range(100)]}
+        with self.assertRaisesRegex(after_stop.Cannot, "too many"):
             look(Cloud(), github)
+
+    def test_the_second_page_counts_and_has_to_be_whole(self):
+        def paged(total):
+            github = GitHub()
+            whole, first = github.fetch, [run(n, title="x-deploy step start") for n in range(100)]
+            def fetch(path):
+                if "workflow_dispatch" not in path:
+                    return whole(path)
+                return {"total_count": total, "workflow_runs": first if path.endswith("&page=1") else [run(200)]}
+            github.fetch = fetch
+            return github
+        self.assertIn("stopped by hand", look(Cloud(), paged(101))[1])
+        with self.assertRaisesRegex(after_stop.Cannot, "did not say all"):
+            look(Cloud(), paged(102))
 
 
 class OnAfterARunThatFailed(unittest.TestCase):
@@ -334,6 +348,22 @@ class ComeBack(unittest.TestCase):
                 switch(cloud, github)
             self.assertEqual((cloud.done[-1], cloud.state), ("off", "off"))
             self.assertNotRegex(str(said.exception), "(?i)alarm|armed|automatic")
+
+    def test_an_answer_that_is_not_whole_after_the_switch(self):
+        part = {"total_count": 1, "workflow_runs": []}
+        # For a moment: asked again, and it stays on. For good: off again, and red.
+        for times, ends in ((1, "on"), (1000, "off")):
+            github, cloud = GitHub(), Cloud()
+            whole, left = github.fetch, [part] * times
+            github.fetch = lambda path: left.pop() if left and cloud.done.count("on") and "workflow_dispatch" in path else whole(path)
+            with self.subTest(times=times):
+                if ends == "on":
+                    self.assertIn("on again", switch(cloud, github))
+                    self.assertEqual(left, [])
+                else:
+                    with self.assertRaisesRegex(after_stop.Cannot, "did not say all"):
+                        switch(cloud, github)
+                self.assertEqual(cloud.state, ends)
 
     def test_says_when_it_could_not_be_switched_off(self):
         cloud = Cloud(sticks=True, taken_off=True)
