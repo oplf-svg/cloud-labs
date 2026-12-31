@@ -12,10 +12,14 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 RULES, FIND, APPLY = "package_rules.py", "packages_find.py", "packages_apply.py"
 TRY, COMPARE = "packages_try.py", "packages_compare.py"
+JUDGE, SEND, CLEARED = "packages_judge.py", "packages_send.py", "packages_cleared.py"
 TESTS = ("test_package_rules", "test_packages_find", "test_packages_apply")
 # The build and the comparison have tests of their own.
 BUILDS = ("test_packages_try",)
-NEEDED = (RULES, FIND, APPLY, TRY, COMPARE, "package_rules_real.json", *(f"{name}.py" for name in TESTS + BUILDS))
+# The steps that write: propose, compare, judge and merge.
+STEPS = ("test_packages_hands_off",)
+NEEDED = (RULES, FIND, APPLY, TRY, COMPARE, "package_rules_real.json", JUDGE, SEND, CLEARED, "import_evidence.py", "watch.py",
+          *(f"{name}.py" for name in TESTS + BUILDS + STEPS))
 WRONG = {
     # What cannot be read.
     "a version may go on after three numbers": (RULES, "match = VERSION.fullmatch(str(version))", "match = VERSION.match(str(version))"),
@@ -157,6 +161,7 @@ WRONG = {
     # The builds.
     "a no of the rules is built all the same": (TRY, "                if no:\n                    return no\n", ""),
     "the changed files are kept after a no": (TRY, "            if not differ and not twice:\n", "            if not twice:\n"),
+    "a search that failed is tried all the same": (TRY, "    if code:\n        return code\n    (folder", "    (folder"),
     "a difference ends well": (TRY, "            return differ\n", "            return 0\n"),
     "the same folder is built twice": (TRY, "for repo in (one, other)]", "for repo in (one, one)]"),
     "not being told is a yes": (TRY, "        say(f\"Could not tell: {problem}\")\n    except", "        say(f\"Could not tell: {problem}\")\n        return 0\n    except"),
@@ -177,6 +182,127 @@ WRONG = {
     "the image may change under its name": (TRY, "bookworm-slim@sha256:b506e7321f176aae77317f99d67a24b272c1f09f1d10f1761f2773447d8da26c", "bookworm-slim"),
     "what is not committed is built": (TRY, "[\"git\", \"archive\", \"HEAD\"]", "[\"tar\", \"-c\", \".\"]"),
     "a copy that failed is used": (TRY, "    if archive.wait() or unpacked.returncode:\n", "    if False:\n"),
+    # The steps without a person.
+    "any word switches it on": (JUDGE, 'return env.get("HANDS_OFF") == "on"', 'return env.get("HANDS_OFF", "").lower().strip() == "on"'),
+    "the switch is not looked at": (JUDGE, "    if not on(env):\n        say(", "    if False:\n        say("),
+    "anybody's pull request is judged": (JUDGE, ' and who(found["user"]) == PROPOSER):', "):"),
+    "a fork is judged": (JUDGE, '\n            and found["head"]["repo"]["full_name"] == REPO and', ' and'),
+    "main may have moved": (JUDGE, '    if hub.get(f"{BASE}/git/ref/heads/main")["object"]["sha"] != base:\n', "    if False:\n"),
+    "more than one commit": (JUDGE, '["parents"]] != [base]:', '["parents"]][:1] != [base]:'),
+    "a cut list of files is read": (JUDGE, '    if found.get("truncated") is not False:\n', "    if False:\n"),
+    "a file may become a program": (JUDGE, 'old[path][:2] != ("100644", "blob") or new[path][:2] != ("100644", "blob"):', "False:"),
+    "any file may be in the update": (JUDGE, "if not (path == LOCK or PACKAGE.fullmatch(path)) or", "if"),
+    "npm's answers may name other versions": (JUDGE, ' or set(long["versions"]) != set(short["versions"]):', ":"),
+    "npm's answers may disagree": (JUDGE, 'raise Broken("npm\'s two answers do not agree.")', "pass"),
+    "the short answer is not used": (JUDGE, "versions[version] = one | other", "versions[version] = one"),
+    "a withdrawn notice counts": (JUDGE, 'bool(record.get("withdrawn"))', "False"),
+    "a cut answer of OSV is read": (JUDGE, ' or any(result.get("next_page_token") for result in results):', ":"),
+    "OSV may forget the known attack": (JUDGE, 'raise Broken("OSV does not know an attack that it has to know.")', "pass"),
+    "the rules are not asked": (JUDGE, "    if broken:\n        raise Stop", "    if False:\n        raise Stop"),
+    "a cut list of checks is read": (JUDGE, '    if found["total_count"] != len(runs):\n', "    if False:\n"),
+    "a red ci is green": (JUDGE, 'raise Stop("ci is not green.")', "pass"),
+    "no ci is green": (JUDGE, "return bool(runs) and all(", "return all("),
+    "a ci that runs is green": (JUDGE, 'return bool(runs) and all(run["status"] == "completed" for run in runs)', "return bool(runs)"),
+    "a new commit during the wait": (JUDGE, "    if pull_of(hub, pull) != head:\n", "    if False:\n"),
+    "a lost approval is a yes": (JUDGE, 'if reviews_of(hub.get, pull).get(JUDGE) != ("APPROVED", head):', "if False:"),
+    "more reviews than are read": (JUDGE, '    raise Stop("There are more reviews than are read.")', "    return words"),
+    "the watcher believes the judge": (JUDGE, "return rules(before, after, registry_of(ask), notices_of(ask), merged) == []", "return True"),
+    "a head that was not approved is merged": (SEND, "    if pull_of(hub, pull) != approved:\n", "    if False:\n"),
+    "an approval of another commit merges": (SEND, '    if words.get(JUDGE) != ("APPROVED", approved):\n', '    if words.get(JUDGE, ("",))[0] != "APPROVED":\n'),
+    "a wish for changes is ignored": (SEND, "    if owner_said_no(words):\n", "    if False:\n"),
+    "a merge without ci": (SEND, "    if not ci_of(hub, approved):\n", "    if False:\n"),
+    "merged after main moved": (SEND, "    # Last, because GitHub's merge holds only the head to what is given, not main.\n    main_is(hub, base)\n", ""),
+    "merged without the sha": (SEND, '{"sha": approved, "merge_method"', '{"merge_method"'),
+    "a second proposal": (SEND, "        if parents == [base]:\n", "        if False:\n"),
+    "two that wait are one": (SEND, "    if len(waiting) > 1:\n", "    if False:\n"),
+    "a cut list of pull requests": (SEND, '    raise Stop("There are more pull requests than are read.")', "    return found"),
+    "any file is proposed": (SEND, "if not (inside == LOCK or PACKAGE.fullmatch(inside)) or", "if"),
+    # What a review of 31 December found, and what it could change without a test noticing.
+    "merged without one commit on main": (SEND, "    sits_on(hub, approved, base)\n", ""),
+    "any file is merged": (SEND, "    changes(hub.get, base, approved)\n", ""),
+    "a lost answer merges any head": (SEND, ' and found["head"]["sha"] == approved):', "):"),
+    "any blob is the file": (JUDGE, ' or hashlib.sha1(b"blob %d\\0" % len(data) + data).hexdigest() != blob:', ":"),
+    "any number of files": (JUDGE, " or len(differ) > MOST_FILES:", ":"),
+    "a file may be named twice": (JUDGE, '        raise Stop("GitHub named a file twice.")', "        pass"),
+    "any notice id is asked for": (JUDGE, 'raise Broken("OSV named a notice in an unknown form.")', "pass"),
+    "the copy of main may differ": (JUDGE, 'raise Stop("The copy of main is not main.")', "pass"),
+    "the watcher takes any branch": (JUDGE, ' and head["ref"].startswith(BRANCH)\n\n', "\n\n"),
+    "the watcher takes a fork": (JUDGE, 'bool(head["repo"]) and head["repo"]["full_name"] == REPO and ', ""),
+    "a pull request onto another repository": (JUDGE, ' and found["base"]["repo"]["full_name"] == REPO\n', "\n"),
+    "any number is a pull request": (JUDGE, 'r"[1-9][0-9]{0,19}"', 'r" ?[0-9]{1,20} ?"'),
+    "a link may be on main": (SEND, 'there[path][:2] != ("100644", "blob")', "False"),
+    "a file of any size is proposed": (SEND, " or path.stat().st_size > LARGEST_FILE:", ":"),
+    "a branch that is there is used": (SEND, "        if status == 404:\n", "        if status in (200, 404):\n"),
+    "any app's token": (JUDGE, '    if env.get("APP_SLUG") != slug:\n', "    if False:\n"),
+    # main under the merge.
+    "other files may land": (JUDGE, ' and one["tree"]["sha"] == other["tree"]["sha"]', ""),
+    "another parent may land": (JUDGE, " and parents[0] == parents[1]", ""),
+    "the merge is not looked at": (SEND, "    if not landed(hub.get, merged, approved):\n", "    if False:\n"),
+    "the watcher does not look what landed": (JUDGE, ' or not landed(get, commit["sha"], pull["head"]["sha"]):', ":"),
+    # The owner's word.
+    "a wish for changes is not a no": (JUDGE, '("CHANGES_REQUESTED", "DISMISSED")', '("DISMISSED",)'),
+    "a yes taken back is nothing": (JUDGE, '("CHANGES_REQUESTED", "DISMISSED")', '("CHANGES_REQUESTED",)'),
+    "a stranger's review is a no": (JUDGE, 'return words.get(OWNER, ("",))[0] in', 'return any(state == "CHANGES_REQUESTED" for state, _ in words.values()) or words.get(OWNER, ("",))[0] in'),
+    "the judge approves over a no": (JUDGE, "    if owner_said_no(reviews_of(hub.get, pull)):\n", "    if False:\n"),
+    "a closed pull request ends the owner's no": (SEND, "        if said_no(hub, one):\n", "        if False:\n"),
+    "a stale one with a no is closed": (SEND, "if said_no(hub, stale) or ", "if "),
+    "a stale one with two commits is closed": (SEND, 'call("GET", f"/pulls/{stale}")["commits"] != 1 or ', ""),
+    "somebody else's counts": (SEND, "for one in some if ours(one)]\n        if", "for one in some]\n        if"),
+    "a quiet day is read as files": (SEND, "    if quiet(folder):\n", "    if False:\n"),
+    "a refusal is a quiet day": (TRY, 'one["state"] in ("young", "none", "early")', 'one["state"]'),
+    # The two builds, and the cleared packages.
+    "one build is enough": (JUDGE, " and found[0][1] == found[1][1]):", "):"),
+    "the builds may be of any commit": (JUDGE, "[one[0] for one in found] == [base, head] and ", ""),
+    "two empty hashes are the same": (JUDGE, " and DIGEST.fullmatch(one[1])", ""),
+    "an update on an update": (JUDGE, "    if (waiting or packages_cleared.waiting)(hub.get, base):\n", "    if False:\n"),
+    "an attack is updated like any notice": (JUDGE, 'raise Stop("A notice says that a package here is an attack. A person looks.")', "pass"),
+    "another name of an attack is not read": (JUDGE, 'for one in [notice, *record.get("aliases", [])]', "for one in [notice]"),
+    "the hash has no names": (JUDGE, 'b"%d:%s%s\\n" % (len(name), name, content.encode())', "content.encode()"),
+    "a user is its name": (JUDGE, 'return (user.get("login"), user.get("id")) if user else (None, None)', 'return (user.get("login"), OWNER[1] if user.get("login") == OWNER[0] else 0) if user else (None, None)'),
+    "any app may be ci": (JUDGE, ' or run["app"]["id"] != ACTIONS', ""),
+    "the judge's yes clears": (CLEARED, 'reviews_of(get, pull["number"]).get(OWNER) == ("APPROVED", pull["head"]["sha"])', 'reviews_of(get, pull["number"])'),
+    "a change after one that waits is cleared": (CLEARED, "if not waiting and by_owner:", "if by_owner:"),
+    "a cleared one need not be what was approved": (CLEARED, ' and as_approved(get, pull, files_of(sha, run))):', "):"),
+    "a put back does not clear": (CLEARED, "if files == files_of(cleared, run):", "if False:"),
+    "only the lock is a package file": (CLEARED, '"--", LOCK, ":(glob)site/**/package.json")', '"--", LOCK)'),
+    "any history is trusted": (CLEARED, '    run("merge-base", "--is-ancestor", TRUSTED, head)\n', ""),
+    "the judge does not ask what waits": (CLEARED, "    return bool(uncleared(get, head, run)[1])", "    return False"),
+    "two that wait are one": (CLEARED, "    if len(changes) > 1:\n", "    if False:\n"),
+    "the owner's no may be built": (CLEARED, "    if owner_said_no(words):\n", "    if False:\n"),
+    "anybody's merge is an update": (CLEARED, "if not (ours(pull) and ", "if not ("),
+    "no approval of the judge": (CLEARED, ' and words.get(JUDGE) == ("APPROVED", pull["head"]["sha"])', ""),
+    "what landed is not looked at": (CLEARED, ' and as_approved(get, pull, files_of(sha, run))):', "):"),
+    "an attack is built beside": (CLEARED, "    no_malware(run(", "    (lambda *words: None)(run("),
+    "a new package file stays": (CLEARED, "        (root / path).unlink()\n", "        pass\n"),
+    "a merge by rebase has no pull request": (CLEARED, 'if one["merged_at"]\n', 'if one["merged_at"] and one["merge_commit_sha"] == sha\n'),
+    "what nobody held to the rules is gone with its versions": (CLEARED, " if held_to_the_rules(get, pulls, files) else set())", ")"),
+    "a revert frees nothing": (CLEARED, "        if all(some and not some & versions(sha, run) for some in new):\n", "        if False:\n"),
+    "half a revert frees all": (CLEARED, "if all(some and not some & versions(sha, run) for some in new):", "if any(not some <= versions(sha, run) or not some & versions(sha, run) for some in new):"),
+    "an update that brings no version is gone at once": (CLEARED, "all(some and not some &", "all(not some &"),
+    "anybody's merge is a decision": (CLEARED, 'return who(get(f"{BASE}/pulls/{pull[\'number\']}")["merged_by"]) == OWNER', "return True"),
+    "one of two pull requests is enough": (CLEARED, "return bool(pulls) and all(about(pull) for pull in pulls)", "return any(about(pull) for pull in pulls)"),
+    "the merge token may write pull requests": ("../workflows/packages.yml", "permission-pull-requests: read\n", "permission-pull-requests: write\n"),
+    "propose starts on the workflow's own comparison": ("../workflows/packages.yml", "needs.find.outputs.on == 'yes' }}", "vars.HANDS_OFF == 'on' }}"),
+    "a merge by itself counts as the owner's": (CLEARED, " and merged_by_hand(get, pull[\"number\"])", ""),
+    "a squash merge by itself is not seen": (CLEARED, '"auto_squash_enabled", ', ""),
+    "only the first events are read": (CLEARED, "        if len(some) < 100:\n            return True\n", "        return True\n"),
+    "HANDS_OFF in any case starts the search": ("packages_try.py", 'on = env.get("HANDS_OFF") == "on"', 'on = env.get("HANDS_OFF", "").lower() == "on"'),
+    "the owner's own merge is no decision": (CLEARED, 'return who(get(f"{BASE}/pulls/{pull[\'number\']}")["merged_by"]) == OWNER', "return False"),
+    "the owner's approval is no decision": (CLEARED, ' and landed_as_seen(get, pull, sha, run):', ' and False:'),
+    "more may land than was looked at": (CLEARED, "    return after == seen\n", "    return True\n"),
+    "only the whole file may land": (CLEARED, "        return all(only_as_seen(before.get(key), after.get(key), seen.get(key)) for key in set(before) | set(after))\n", "        return after == seen\n"),
+    "github is asked once": (CLEARED, "WAITS = (30, 60, 120)", "WAITS = ()"),
+    "moving takes any commit": (CLEARED, '        run("merge-base", "--is-ancestor", commit, "origin/main")\n', "        pass\n"),
+    "a script is not shown": (CLEARED, "                if old.get(name) != now.get(name):\n", "                if False:\n"),
+    "a script at install is not shown": (CLEARED, '            say(f"  RUNS AT INSTALL {one}")', "            pass"),
+    "the old job may be empty": (CLEARED, 'wanted = env.get("OLD" if ref != "none" else "NEW")', 'wanted = env.get("OLD") or env.get("NEW")'),
+    "a silent job means none": (CLEARED, 'ref = env.get("REF") or ""\n        # An empty', 'ref = env.get("REF") or "none"\n        # An empty'),
+    "any word is a ref": (CLEARED, 'if not (ref == "none" or HEX.fullmatch(ref)):', "if False:"),
+    "none is not said": (CLEARED, 'output(env, ref=ref or "none")', "output(env, ref=ref)"),
+    "any site goes out": (CLEARED, ' or found != wanted:', ":"),
+    "the two builds need not be the same": (CLEARED, 'holds(env.get("NEW"), wanted, ', 'holds(wanted, wanted, '),
+    "a download is not looked at": (CLEARED, 'holds(site_hash(folder), env.get("DIGEST"))', 'holds(env.get("DIGEST"), env.get("DIGEST"))'),
+    "an error lets it go": (CLEARED, '        say(f"A person is needed. It could not be told: {type(problem).__name__}.")\n        return 1', "        return 0"),
 }
 
 
@@ -191,13 +317,18 @@ def repository(folder):
 
 
 def noticed(what):
-    tests = TESTS + BUILDS if what is None else BUILDS if WRONG[what][0] in (TRY, COMPARE) else TESTS
+    tests = TESTS + BUILDS + STEPS if what is None else BUILDS + STEPS if WRONG[what][0] == TRY else BUILDS if WRONG[what][0] == COMPARE else STEPS if WRONG[what][0] in (JUDGE, SEND, CLEARED) or WRONG[what][0].startswith("../") else TESTS
     with tempfile.TemporaryDirectory() as folder:
         top = pathlib.Path(folder).resolve()
         copy = top / ".github/scripts"
         copy.mkdir(parents=True)
         for name in NEEDED:
             shutil.copy(HERE / name, copy / name)
+        (top / "bootstrap/scripts").mkdir(parents=True)
+        shutil.copy(HERE.parents[1] / "bootstrap/scripts/patient.py", top / "bootstrap/scripts")
+        # What the tests ask about the workflow as it is written.
+        (top / ".github/workflows").mkdir()
+        shutil.copy(HERE.parent / "workflows/packages.yml", top / ".github/workflows")
         if BUILDS[0] in tests:
             repository(top)
         if what:
@@ -208,7 +339,8 @@ def noticed(what):
             changed = text.replace(old, new)
             # A copy that cannot be read is red for the wrong reason.
             try:
-                compile(changed, file, "exec")
+                if file.endswith(".py"):
+                    compile(changed, file, "exec")
             except SyntaxError:
                 return f"{what}: the mistake is not Python"
             (copy / file).write_text(changed, encoding="utf-8")

@@ -4,8 +4,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # Whatever is known about a package by now is known before anything is built from it. Not for a look by the clock: it has to say
-# whether somebody changed what is live, also on a day with a new warning about a package.
-if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ]; then
+# whether somebody changed what is live, also on a day with a new warning about a package. And not where the packages that the
+# owner last cleared are built beside this commit's, to compare (.github/scripts/packages_cleared.py): they are the ones with the notice.
+if [ "${GITHUB_EVENT_NAME:-}" != "schedule" ] && [ "${CLEARED:-}" != "1" ]; then
   node scripts/ask-osv.mjs package-lock.json scripts/looked-at.json
 fi
 npm ci --no-audit --no-fund

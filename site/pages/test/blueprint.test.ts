@@ -196,10 +196,10 @@ describe("A3, the blueprint of each cloud", () => {
   });
 
   it("shows how changes arrive: the site's stages of each cloud, from site.yml", () => {
-    expect(stagesOf("aws", SITE).map((job) => job.id)).toEqual(["build", "look-aws", "deploy-aws"]);
-    expect(stagesOf("azure", SITE).map((job) => job.id)).toEqual(["build", "look-azure", "deploy-azure"]);
+    expect(stagesOf("aws", SITE).map((job) => job.id)).toEqual(["build", "cleared-build", "look-aws", "deploy-aws"]);
+    expect(stagesOf("azure", SITE).map((job) => job.id)).toEqual(["build", "cleared-build", "look-azure", "deploy-azure"]);
     // On Google, first to the preview channel, then to the live one: the run ends with the step that visitors get.
-    expect(stagesOf("gcp", SITE).map((job) => job.id)).toEqual(["build", "look-gcp", "deploy-gcp", "release-gcp"]);
+    expect(stagesOf("gcp", SITE).map((job) => job.id)).toEqual(["build", "cleared-build", "look-gcp", "deploy-gcp", "release-gcp"]);
     expect(finalDeploy("gcp", SITE)!.id).toBe("release-gcp");
     expect(["aws", "azure"].map((cloud) => finalDeploy(cloud, SITE)!.id)).toEqual(["deploy-aws", "deploy-azure"]);
     // No person approves a deploy of the site, so no stage says so.

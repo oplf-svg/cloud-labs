@@ -51,14 +51,14 @@ for (const [lang, prefix] of Object.entries(PREFIXES)) {
     const boxes = await run.locator("svg g.job").evaluateAll((all) => all.map((one) => one.getAttribute("data-job")).toSorted());
     const rows = await run.locator("table tbody th code").allTextContents();
     expect(boxes).toEqual(rows.toSorted());
-    // The night's five jobs and site.yml's twelve, supersede among them: it needs no job, so it has no line.
-    expect(boxes).toHaveLength(17);
+    // The night's five jobs and site.yml's thirteen, supersede among them: it needs no job, so it has no line.
+    expect(boxes).toHaveLength(18);
     const top = async (id: string) => (await run.locator(`svg g.job[data-job="${id}"] rect`).first().boundingBox())!;
     const [supersede, build] = [await top("supersede"), await top("build")];
     expect(supersede.y).toBe(build.y);
     expect(supersede.x + supersede.width).toBeLessThan(build.x);
     // Two more lines than the jobs that wait for one other: release-gcp for deploy-gcp, seen for release-gcp, and each gate newer-* for the deploy before it.
-    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(17);
+    await expect(run.locator("svg path.line:not(.dashed)")).toHaveCount(18);
     await expect(run.locator("svg path.line.dashed")).toHaveCount(4);
     await expect(run.locator("svg g.job.strong")).toHaveCount(0);
     // A name too long for its box at 288 is broken after its last hyphen, and every line of it is inside the box.

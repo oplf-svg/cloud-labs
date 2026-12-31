@@ -32,7 +32,7 @@ test("asks about every version once, and goes on when there is nothing new", asy
 
 test("asks in the build, before anything is installed, and not for a look by the clock", () => {
   const build = readFileSync(new URL("../deploy/build.sh", import.meta.url), "utf8");
-  assert.match(build, /\nif \[ "\$\{GITHUB_EVENT_NAME:-\}" != "schedule" \]; then\n  node scripts\/ask-osv\.mjs package-lock\.json scripts\/looked-at\.json\nfi\nnpm ci /);
+  assert.match(build, /\nif \[ "\$\{GITHUB_EVENT_NAME:-\}" != "schedule" \] && \[ "\$\{CLEARED:-\}" != "1" \]; then\n  node scripts\/ask-osv\.mjs package-lock\.json scripts\/looked-at\.json\nfi\nnpm ci /);
   assert.equal(build.split("ask-osv").length, 2);
 });
 

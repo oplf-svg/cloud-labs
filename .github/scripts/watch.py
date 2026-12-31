@@ -36,6 +36,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT / "bootstrap" / "scripts"))
 
+import packages_judge
 import patient
 
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -418,9 +419,9 @@ def elsewhere(fetch, now, sleep=time.sleep):
     return found, green
 
 
-def merges(fetch, now, other="", sleep=time.sleep):
-    """The newest commits of main, here or in one of the others, that the owner did not say yes to. There is no exception: no
-    software may merge by itself yet, and a pull request that the owner opened needs the yes of somebody else, so that is worth a
+def merges(fetch, now, other="", sleep=time.sleep, judged=packages_judge.judged):
+    """The newest commits of main, here or in one of the others, that the owner did not say yes to. There is one exception, only here
+    and only while HANDS_OFF is on: a package update that the judge App approved and that passes the fixed rules again. A pull request that the owner opened needs the yes of somebody else, so that is worth a
     look, too. What is on main here can also change this very file. So it tells of a key that was used, and is no wall: the rules of main are."""
     repo, found = place(other), []
     base = f"/repos/{repo}"
@@ -447,6 +448,8 @@ def merges(fetch, now, other="", sleep=time.sleep):
     for one in commits:
         # A squash has one parent. What else somebody put together may hold more than the pull request that it names.
         if len(one["parents"]) == 1 and any(agreed(fetch, repo, pull) for pull in pulls[one["sha"]]):
+            continue
+        if not other and any(judged(fetch, repo, pull, one) for pull in pulls[one["sha"]]):
             continue
         pull = next(iter(pulls[one["sha"]]), None)
         # Without a pull request, only the commit itself says when it was, and it can say anything.
