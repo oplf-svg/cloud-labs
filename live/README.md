@@ -179,8 +179,9 @@ A run that only `job-live-lost` misses keeps the look red for 30 days after it e
 
 **Asking GitHub again by itself.** While the variable `RESEND` is exactly `on`, the job `resend` of this workflow runs
 [resend.py](../bootstrap/scripts/resend.py) with the token of an App that may do webhooks only. It asks GitHub to send a failed
-delivery again for a run that the morning look proves missing (here only one that the receiver's list would show), at most 200 a morning, the oldest first and a second apart, and only
-while the receiver takes what GitHub sends now. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
+delivery again for a run that the morning look proves missing (here only one that the receiver's list would show), at most 150 a morning, the oldest first and two seconds apart, and only
+while the receiver takes what GitHub sends now: the first it asks for, and every 20th, has to be shown as taken before it goes on. It
+stops asking after 8 minutes, and says how many are left. It does not ask for a delivery that GitHub's list shows as sent again, nor in a
 later attempt of a run, and one such job of this cloud runs at a time. That is not "once" for certain: a resend that GitHub does
 not list yet can be asked for again. That does no harm: the receiver knows a delivery by the SHA-256 of its body, not by its ID,
 and answers a repeat with "already here" (GitHub promises the same ID, not an identical body).

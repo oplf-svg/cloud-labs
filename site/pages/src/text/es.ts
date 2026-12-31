@@ -365,7 +365,7 @@ export const es: SiteWords = {
         "Nada aquí escribe un arreglo por sí solo cuando algo se rompe.",
         "Cada actualización de paquetes espera una aprobación, del sitio y de los receptores, imágenes base incluidas.",
         "Cuando el propietario no está, el vigilante solo puede recordar. Lo que encontró espera, salvo un evento perdido que el software pueda volver a pedir.",
-        "Los eventos perdidos no se encuentran al momento, sino cuando corre la siguiente comprobación. Desde el 29 de diciembre de 2026 el software, cuando puede, pide entonces por sí solo a GitHub que los envíe otra vez, como máximo 200 por nube en cada comprobación. Ese día todavía no lo había hecho para una pérdida real. Lo que siga faltando necesita a una persona.",
+        "Los eventos perdidos no se encuentran al momento, sino cuando corre la siguiente comprobación. Desde el 29 de diciembre de 2026 el software, cuando puede, pide entonces por sí solo a GitHub que los envíe otra vez, como máximo 150 por nube en cada comprobación. Ese día todavía no lo había hecho para una pérdida real. Lo que siga faltando necesita a una persona.",
         "El objetivo, que cualquier error se arregle y se despliegue sin una persona, no se ha alcanzado.",
       ],
     },

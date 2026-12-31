@@ -8,6 +8,9 @@ that the look proved missing and no others, through the repository webhook's own
 GITHUB_TOKEN cannot have
 (https://docs.github.com/en/webhooks/using-webhooks/automatically-redelivering-failed-deliveries-for-a-repository-webhook).
 
+A delivery that was sent again is not asked for by itself again, so a receiver that fails in the middle of a long batch must not use
+up that one request for all the others: the first request, and every LOOK_EVERY-th, has to be shown as taken before more is asked.
+
 It asks only when everything is clear: exactly one webhook of this cloud, a receiver that took the newest delivery, no time in
 GitHub's list that lies ahead, and exactly one delivery of the end of that run and attempt that failed, was never sent again and
 is not near 3 days old, with no other delivery of the same end, within an hour of it, that was taken or sent again.
@@ -49,12 +52,19 @@ HOME = "oplf-svg/cloud-labs"
 # Where each cloud's receiver takes deliveries: the only webhook that its job looks at.
 HOSTS = {"azure": ".azurecontainerapps.io", "aws": ".on.aws", "gcp": ".run.app"}
 HOOK = "/hooks/github-cloud-labs"
-# How many one job asks for at most, and the seconds between two requests. A stop of up to a day has to fit: GitHub had up to
-# 171 runs of this repository in one day (30 December 2026), and the look that asks comes once a day. GitHub asks for a second at
-# least between two requests that change something, and limits how many come in a minute
-# (https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api). The job has 10 minutes.
-MOST_ASKED = 200
-APART_ASKED = 1
+# How many one job asks for at most, and the seconds between two requests. GitHub had up to 171 runs of this repository in one day
+# (30 December 2026), the look that asks comes once a day, and GitHub allows a resend for 3 days: two mornings take such a day. The
+# oldest is asked for first. GitHub allows 500 requests that make something in an hour and 80 in a minute, and does not say whether a
+# resend counts (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). So it is taken to count: the
+# three clouds together ask at most 350 times a morning (Azure's look names no more than the 50 runs of its list), and at most 80
+# times a minute also when all three run at once.
+MOST_ASKED = 150
+APART_ASKED = 2
+# After the first request, and after every LOOK_EVERY-th, GitHub's list has to show that the receiver took it before more is asked.
+# It is looked at up to LOOKS times, APART_LOOK seconds apart.
+LOOK_EVERY, LOOKS, APART_LOOK = 20, 12, 5
+# The seconds after which nothing more is asked, so that the job says what is left before the workflow cuts it off at 10 minutes.
+ASK_UNTIL = 8 * 60
 # GitHub's 3 days, and how close to their end nothing is asked any more.
 WINDOW = datetime.timedelta(days=3)
 MARGIN = datetime.timedelta(hours=1)
@@ -67,6 +77,9 @@ AHEAD = datetime.timedelta(minutes=5)
 TWINS = datetime.timedelta(hours=1)
 MOST_TWINS = 400
 MISSING = re.compile(r"[1-9]\d{0,18}:[1-9]\d{0,3}(?: [1-9]\d{0,18}:[1-9]\d{0,3})*")
+
+
+NO_TIME = "there was no time left to ask."
 
 
 class Unclear(Exception):
@@ -242,7 +255,23 @@ def say_newest(webhooks, hook, found):
         pass
 
 
-def ask(cloud, missing, webhooks, now, sleep):
+def looked(webhooks, hook, guids, last, sleep, in_time):
+    """What GitHub's list shows of what was sent again: True if the receiver took the one asked for last and every other that is
+    listed, False if it did not take one, None if the last one is not listed in time."""
+    for number in range(LOOKS):
+        if number:
+            if not in_time():
+                break
+            sleep(APART_LOOK)
+        again = [one for one in webhooks.page(hook, None)[0] if one["redelivery"] and one["guid"] in guids]
+        if any(not taken(one) for one in again):
+            return False
+        if any(one["guid"] == last for one in again):
+            return True
+    return None
+
+
+def ask(cloud, missing, webhooks, now, sleep, in_time):
     """missing: [(run, attempt)]. Asks for at most MOST_ASKED of them, and says what it does."""
     since = now - WINDOW + MARGIN
     hook = hook_of(cloud, webhooks.hooks())
@@ -254,7 +283,11 @@ def ask(cloud, missing, webhooks, now, sleep):
     if len(failed) > MOST_READ:
         raise Unclear("there are too many failed deliveries to tell which is which.")
     unkept = set()
-    told = [(carried(webhooks, hook, one, unkept), one) for one in failed]
+    told = []
+    for one in failed:
+        if not in_time():
+            raise Unclear(NO_TIME)
+        told.append((carried(webhooks, hook, one, unkept), one))
 
     def not_asked(run, attempt):
         print(f"resend: run {run}, attempt {attempt}: not asked. GitHub shows not exactly one failed delivery of its end that was "
@@ -279,6 +312,8 @@ def ask(cloud, missing, webhooks, now, sleep):
             if other["id"] not in others:
                 if len(others) == MOST_TWINS:
                     raise Unclear("there are too many deliveries to tell which is which.")
+                if not in_time():
+                    raise Unclear(NO_TIME)
                 others[other["id"]] = carried(webhooks, hook, other)
             if others[other["id"]] == (run, attempt):
                 not_asked(run, attempt)
@@ -288,17 +323,39 @@ def ask(cloud, missing, webhooks, now, sleep):
     if not chosen:
         # Not green: green says that GitHub took a request, and the watcher closes what it said about resend on it.
         raise Unclear("no missing run has a delivery that can be asked for.")
+    asked, guids, why, down = 0, set(), None, False
     for place, (one, run, attempt) in enumerate(chosen):
         if place:
             sleep(APART_ASKED)
+        if not in_time():
+            if not asked:
+                raise Unclear(NO_TIME)
+            why = "the job's time is short."
+            break
         # Said first: a request whose answer is lost may have been taken. It is never made twice.
         print(f"resend: asking GitHub to send the delivery of run {run}, attempt {attempt}, again.", flush=True)
         webhooks.again(hook, one["id"])
-    print(f"resend: GitHub took {len(chosen)} request{'' if len(chosen) == 1 else 's'}." + (
+        asked += 1
+        guids.add(one["guid"])
+        if place % LOOK_EVERY == 0 and place + 1 < len(chosen):
+            took = looked(webhooks, hook, guids, one["guid"], sleep, in_time)
+            if took is False:
+                down = True
+                break
+            if took is None:
+                why = "GitHub does not show yet whether the receiver took what was sent again."
+                break
+    left += len(chosen) - asked
+    if why:
+        print(f"resend: {why}")
+    print(f"resend: GitHub took {asked} request{'' if asked == 1 else 's'}." + (
         f" {left} more are not asked for now. Some may run out of GitHub's 3 days before they are asked for: a person has to look." if left else ""))
+    if down:
+        # In the words for a receiver that is down, which the watcher and the repair know.
+        raise Unclear("the receiver did not take the newest delivery, so it may be down.")
 
 
-def main(argv=None, env=os.environ, send=answered, now=None, patience=None, sleep=time.sleep):
+def main(argv=None, env=os.environ, send=answered, now=None, patience=None, sleep=time.sleep, clock=time.monotonic):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("cloud", choices=HOSTS)
     cloud = parser.parse_args(argv).cloud
@@ -314,7 +371,9 @@ def main(argv=None, env=os.environ, send=answered, now=None, patience=None, slee
             raise Unclear("the list of missing runs is not as it should be.")
         if not env.get("HOOKS_TOKEN"):
             raise Unclear("there is no token.")
-        ask(cloud, missing, Webhooks(env["HOOKS_TOKEN"], send, patience or patient.Patience()), now or datetime.datetime.now(datetime.timezone.utc), sleep)
+        started = clock()
+        ask(cloud, missing, Webhooks(env["HOOKS_TOKEN"], send, patience or patient.Patience()), now or datetime.datetime.now(datetime.timezone.utc), sleep,
+            lambda: clock() - started <= ASK_UNTIL)
     except Unclear as problem:
         print(f"resend: nothing more is asked: {problem}")
         return 1
