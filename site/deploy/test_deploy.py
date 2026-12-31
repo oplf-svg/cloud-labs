@@ -1109,7 +1109,16 @@ class Consistent(unittest.TestCase):
     def test_no_deploy_waits_for_an_approval_and_the_clock_starts_none(self):
         text = (deploy.SITE.parent / ".github/workflows/site.yml").read_text()
         jobs = dict(re.findall(r"^  ([a-z-]+):\n((?:(?:    .*)?\n)+)", text.partition("\njobs:\n")[2] + "\n", re.M))
-        self.assertEqual(set(jobs), {"supersede", "build", "look-azure", "look-aws", "look-gcp", "deploy-azure", "newer-aws", "deploy-aws", "newer-gcp", "deploy-gcp", "release-gcp", "seen"})
+        self.assertEqual(set(jobs), {"supersede", "build", "look-azure", "look-aws", "look-gcp", "deploy-azure", "newer-aws", "deploy-aws", "newer-gcp", "deploy-gcp", "release-gcp", "seen", "cleared-build"})
+        cleared = jobs.pop("cleared-build")
+        self.assertNotRegex(cleared, "environment:|id-token|secrets\\.")
+        self.assertIn("    needs: build\n", cleared)
+        # Each look and deploy holds its own download against the hash that both builds gave, before anything of a cloud.
+        self.assertEqual(text.count("run: python3 .github/scripts/packages_cleared.py check\n"), 7)
+        for name, job in jobs.items():
+            if "download-artifact" in job:
+                self.assertLess(job.index("download-artifact"), job.index("packages_cleared.py check"), name)
+                self.assertLess(job.index("packages_cleared.py check"), job.index("deploy.py"), name)
         build = jobs.pop("build")
         self.assertNotRegex(build, "environment:|id-token|secrets\\.")
         # The tests run on a push and by hand on what was just built, before it is handed on: red means no deploy.
@@ -1162,7 +1171,7 @@ class Consistent(unittest.TestCase):
             # An older run stops before any sign-in once a newer one exists: the first thing it runs.
             self.assertEqual(re.findall("run: (.*)$", jobs[f"deploy-{cloud}"], re.M)[0], "python3 .github/scripts/superseded.py check")
             self.assertLess(jobs[f"deploy-{cloud}"].index("superseded.py check"), jobs[f"deploy-{cloud}"].index("download-artifact"))
-            self.assertIn("    if: ${{ github.event_name != 'pull_request' }}\n    needs: build\n", jobs[f"look-{cloud}"])
+            self.assertIn("    if: ${{ github.event_name != 'pull_request' }}\n    needs: cleared-build\n", jobs[f"look-{cloud}"])
             # Its last step: whether a newer push on main exists. Then the look stays green and its deploys are skipped. The look may
             # read runs, nothing more.
             look = jobs[f"look-{cloud}"]
@@ -1179,13 +1188,13 @@ class Consistent(unittest.TestCase):
         # with the mark of the same look. It takes nothing else from any job.
         release = jobs["release-gcp"]
         self.assertIn("    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.deploy-gcp.result == 'success' }}\n    needs: deploy-gcp\n", release)
-        self.assertEqual(re.findall(r"needs\.([a-z-]+)\.", release), ["deploy-gcp", "deploy-gcp"])
+        self.assertEqual(re.findall(r"needs\.([a-z-]+)\.", release), ["deploy-gcp", "deploy-gcp", "deploy-gcp"])
         self.assertIn("      FINGERPRINT: ${{ needs.deploy-gcp.outputs.fingerprint }}\n", release)
         # deploy-gcp passes the look's mark on as it came, and nothing of its own.
-        self.assertIn("    outputs:\n      fingerprint: ${{ needs.look-gcp.outputs.fingerprint }}\n    env:\n", jobs["deploy-gcp"])
+        self.assertIn("    outputs:\n      fingerprint: ${{ needs.look-gcp.outputs.fingerprint }}\n      digest: ${{ needs.look-gcp.outputs.digest }}\n    env:\n", jobs["deploy-gcp"])
         self.assertEqual([job for job in jobs if "    outputs:" in jobs[job]], ["look-azure", "look-aws", "look-gcp", "deploy-gcp"])
         self.assertIn("    concurrency:\n      group: site-release-gcp\n      cancel-in-progress: false\n", release)
-        self.assertEqual(re.findall("run: (.*)$", release, re.M), ["python3 .github/scripts/superseded.py check", "python3 site/deploy/deploy.py apply gcp live"])
+        self.assertEqual(re.findall("run: (.*)$", release, re.M), ["python3 .github/scripts/superseded.py check", "python3 .github/scripts/packages_cleared.py check", "python3 site/deploy/deploy.py apply gcp live"])
         self.assertLess(release.index("superseded.py check"), release.index("download-artifact"))
 
     def test_the_night_run_knows_the_stack(self):

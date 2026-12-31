@@ -2,6 +2,8 @@
 """Builds the site as it is and with a package update, and says whether both are the same, byte for byte. Nothing runs this by itself yet.
 
     python3 .github/scripts/packages_try.py found.json changed/     the updates of packages_find.py; after a yes the changed files are in changed/
+                                                                    if none is ready, changed/ holds one file, quiet, and that is well
+    python3 .github/scripts/packages_try.py --job                   for packages.yml: both of the above into $RUNNER_TEMP, in one step
     python3 .github/scripts/packages_try.py --twice                 the site as it is, two times: the comparison is worth nothing if they differ
 
 Ends with 0 only if every rule holds and nothing differs. 1: no. 2: it could not tell. Each build has a container of its own, from the same
@@ -20,6 +22,7 @@ import uuid
 
 import packages_apply
 import packages_compare
+import packages_find
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Node 24.14.1 on Debian 12, by its fingerprint. test_packages_try.py holds it against .node-version.
@@ -86,11 +89,24 @@ def package_files(repo):
     return {f"site/{name}": (repo / "site" / name).read_text(encoding="utf-8") for name in ["package-lock.json", *packages_apply.ours(lock)]}
 
 
+def nothing_ready(path):
+    """Whether packages_find.py answered in full and no update is ready. Anything that is not such an answer is no."""
+    try:
+        found = packages_apply.read(f'{{"all": {pathlib.Path(path).read_text(encoding="utf-8")}}}')["all"]
+        return isinstance(found, list) and all(set(one) == packages_apply.FORM and one["state"] in ("young", "none", "early") for one in found)
+    except (OSError, ValueError, TypeError, packages_apply.Broken):
+        return False
+
+
 def main(argv, say=print, inside=contained, applied=packages_apply.main, copied=copy):
     twice = argv == ["--twice"]
     if not twice and len(argv) != 2:
         say("Which updates, and where to?")
         return 2
+    if not twice and nothing_ready(argv[0]):
+        write({"quiet": ""}, pathlib.Path(argv[1]))
+        say("Nothing is ready to be updated.")
+        return 0
     try:
         # The path has a fixed length in both, and is the same inside.
         with tempfile.TemporaryDirectory() as place:
@@ -116,5 +132,23 @@ def main(argv, say=print, inside=contained, applied=packages_apply.main, copied=
     return 2
 
 
+def job(env, say=print, find=packages_find.main, then=main):
+    """What packages_find.py finds, tried. A step of a workflow starts one script (test_red.py). Nothing unless HANDS_OFF is exactly
+    "on": it says on=yes or on=no, and the jobs after it go by that, not by the workflow's own comparison."""
+    on = env.get("HANDS_OFF") == "on"
+    with open(env["GITHUB_OUTPUT"], "a") as file:
+        file.write(f"on={'yes' if on else 'no'}\n")
+    if not on:
+        say("HANDS_OFF is not on. Nothing was looked for or tried.")
+        return 0
+    folder, said = pathlib.Path(env["RUNNER_TEMP"]), []
+    code = find([str(ROOT / "site/package-lock.json")], say=said.append)
+    say("\n".join(said))
+    if code:
+        return code
+    (folder / "found.json").write_text("\n".join(said), encoding="utf-8")
+    return then([str(folder / "found.json"), str(folder / "changed")])
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(job(os.environ) if sys.argv[1:] == ["--job"] else main(sys.argv[1:]))

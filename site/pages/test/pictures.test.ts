@@ -40,9 +40,10 @@ describe("the workflows, as the pictures read them", () => {
     expect(said("site.yml")).toEqual([
       ["supersede", "", null, "", false],
       ["build", "", null, "", false],
-      ["look-azure", "build", "plan", "azure", false],
-      ["look-aws", "build", "plan", "aws", false],
-      ["look-gcp", "build", "plan", "gcp", false],
+      ["cleared-build", "build", null, "", false],
+      ["look-azure", "cleared-build", "plan", "azure", false],
+      ["look-aws", "cleared-build", "plan", "aws", false],
+      ["look-gcp", "cleared-build", "plan", "gcp", false],
       ["deploy-azure", "look-azure+look-aws", "site", "azure", true],
       ["newer-aws", "deploy-azure", null, "", false],
       ["deploy-aws", "look-aws+newer-aws", "site", "aws", true],
