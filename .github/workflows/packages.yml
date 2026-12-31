@@ -1,0 +1,180 @@
+name: packages
+
+# A dependency with a public security notice: proposed, built twice, judged and merged, by fixed rules from main's own code
+# (.github/scripts/package_rules.py, packages_judge.py). Everything does nothing unless the variable HANDS_OFF is exactly "on".
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: packages
+  cancel-in-progress: false
+
+cache-mode: none
+
+jobs:
+  # Runs what packages bring, in a container. No key is here.
+  find:
+    if: ${{ github.ref == 'refs/heads/main' && vars.HANDS_OFF == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      on: ${{ steps.find.outputs.on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # "==" above takes "ON" too: the script takes only "on", and says so for the jobs after it.
+      - id: find
+        run: python3 .github/scripts/packages_try.py --job
+        env:
+          HANDS_OFF: ${{ vars.HANDS_OFF }}
+      - if: ${{ steps.find.outputs.on == 'yes' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: changed
+          path: ${{ runner.temp }}/changed/
+          if-no-files-found: error
+          retention-days: 1
+
+  propose:
+    needs: find
+    if: ${{ github.ref == 'refs/heads/main' && needs.find.outputs.on == 'yes' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: packages
+    permissions:
+      contents: read
+    outputs:
+      pull: ${{ steps.send.outputs.pull }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: changed
+          path: ${{ runner.temp }}/changed
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PACKAGES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PACKAGES_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - id: send
+        run: python3 .github/scripts/packages_send.py propose
+        env:
+          HANDS_OFF: ${{ vars.HANDS_OFF }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+
+  # Two builds on two machines. This one never sees a new package.
+  build-main:
+    if: ${{ needs.propose.outputs.pull != '' }}
+    needs: propose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        run: python3 .github/scripts/packages_judge.py build main
+        env:
+          HANDS_OFF: ${{ vars.HANDS_OFF }}
+
+  # And this one asks every rule first, then builds the proposed commit.
+  build-update:
+    if: ${{ needs.propose.outputs.pull != '' }}
+    needs: propose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        run: python3 .github/scripts/packages_judge.py build update
+        env:
+          HANDS_OFF: ${{ vars.HANDS_OFF }}
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ needs.propose.outputs.pull }}
+
+  judge:
+    needs: [propose, build-main, build-update]
+    if: ${{ needs.build-main.outputs.built != '' && needs.build-update.outputs.built != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: judge
+    permissions:
+      contents: read
+    outputs:
+      approved: ${{ steps.judge.outputs.approved }}
+      base: ${{ steps.judge.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The history, for which packages were last cleared.
+          fetch-depth: 0
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.JUDGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.JUDGE_APP_PRIVATE_KEY }}
+          permission-checks: read
+          permission-contents: read
+          permission-pull-requests: write
+      - id: judge
+        run: python3 .github/scripts/packages_judge.py judge
+        env:
+          HANDS_OFF: ${{ vars.HANDS_OFF }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+          PULL: ${{ needs.propose.outputs.pull }}
+          BUILT_MAIN: ${{ needs.build-main.outputs.built }}
+          BUILT_UPDATE: ${{ needs.build-update.outputs.built }}
+
+  merge:
+    needs: [propose, judge]
+    if: ${{ needs.judge.outputs.approved != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: packages
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PACKAGES_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PACKAGES_APP_PRIVATE_KEY }}
+          permission-checks: read
+          permission-contents: write
+          permission-pull-requests: read
+      - run: python3 .github/scripts/packages_send.py merge
+        env:
+          HANDS_OFF: ${{ vars.HANDS_OFF }}
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP_SLUG: ${{ steps.token.outputs.app-slug }}
+          PULL: ${{ needs.propose.outputs.pull }}
+          APPROVED: ${{ needs.judge.outputs.approved }}
+          JUDGED_BASE: ${{ needs.judge.outputs.base }}

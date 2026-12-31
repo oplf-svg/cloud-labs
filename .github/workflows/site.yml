@@ -20,6 +20,8 @@ on:
       # What, beside the files, decides how the site is deployed (site/deploy/quiet.py).
       - bootstrap/scripts/patient.py
       - bootstrap/scripts/check_sign_in.py
+      # Which packages are cleared (TRUSTED): moving it has to start a run.
+      - .github/scripts/packages_cleared.py
       - stacks.json
       - "**/*.tf"
       - "**/*.tf.json"
@@ -36,6 +38,8 @@ on:
       # What, beside the files, decides how the site is deployed (site/deploy/quiet.py).
       - bootstrap/scripts/patient.py
       - bootstrap/scripts/check_sign_in.py
+      # Which packages are cleared (TRUSTED): moving it has to start a run.
+      - .github/scripts/packages_cleared.py
       - stacks.json
       - "**/*.tf"
       - "**/*.tf.json"
@@ -50,6 +54,8 @@ on:
         default: false
 
 permissions: {}
+
+cache-mode: none
 
 # A run on main has no line of its own: one that waited held back every newer run, the job supersede too. The deploys have a
 # line each instead, below.
@@ -81,6 +87,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -94,7 +102,9 @@ jobs:
       # Red means no artifact, so no look and no deploy. This job has no environment, no token of a cloud and no secret.
       - if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
         run: bash site/deploy/built.sh
-      # Every copy gets these bytes, and no others.
+      - id: hash
+        run: python3 .github/scripts/packages_cleared.py hash
+      # Every copy gets these bytes, and only if the cleared packages give the same ones (the job cleared-build).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
@@ -103,11 +113,55 @@ jobs:
           # As long as GitHub lets a job of this run be started again.
           retention-days: 30
 
+  # The same source with the packages that were last cleared, on a machine that never sees a new one
+  # (.github/scripts/packages_cleared.py), and only if both give the same site does anything go on. On a normal day there are none
+  # to build: ref is then "none". Red: a person is needed.
+  cleared-build:
+    if: ${{ github.event_name != 'pull_request' }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      digest: ${{ steps.same.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The history, for which packages were last cleared.
+          fetch-depth: 0
+      - id: cleared
+        run: python3 .github/scripts/packages_cleared.py cleared
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - if: ${{ steps.cleared.outputs.ref != 'none' }}
+        run: python3 .github/scripts/packages_cleared.py restore
+        env:
+          REF: ${{ steps.cleared.outputs.ref }}
+      - if: ${{ steps.cleared.outputs.ref != 'none' }}
+        run: bash site/deploy/build.sh
+        env:
+          CLEARED: "1"
+      - id: hash
+        if: ${{ steps.cleared.outputs.ref != 'none' }}
+        run: python3 .github/scripts/packages_cleared.py hash
+      - id: same
+        run: python3 .github/scripts/packages_cleared.py same
+        env:
+          REF: ${{ steps.cleared.outputs.ref }}
+          OLD: ${{ steps.hash.outputs.digest }}
+          NEW: ${{ needs.build.outputs.digest }}
+
   # Both environments allow main only. A look gets the identity that can only look, and a deploy the site's own, which may
   # deploy it. Each job names its own cloud's secrets and no others: GitHub hides a value only in jobs that use it.
   look-azure:
     if: ${{ github.event_name != 'pull_request' }}
-    needs: build
+    needs: cleared-build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: plan
@@ -119,6 +173,7 @@ jobs:
       changes: ${{ steps.quiet.outputs.changes }}
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       newer: ${{ steps.newer.outputs.newer }}
+      digest: ${{ needs.cleared-build.outputs.digest }}
     env:
       AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
       AZURE_STATE_ACCOUNT: ${{ secrets.AZURE_STATE_ACCOUNT }}
@@ -132,6 +187,9 @@ jobs:
         with:
           name: site
           path: site/out
+      - run: python3 .github/scripts/packages_cleared.py check
+        env:
+          DIGEST: ${{ needs.cleared-build.outputs.digest }}
       # What this look sees must not change under it: a newer run waits here for an older one's deploy of this cloud to end.
       # The older one starts no other, because every deploy first asks whether a newer run exists.
       - run: python3 .github/scripts/superseded.py wait deploy-azure
@@ -153,7 +211,7 @@ jobs:
 
   look-aws:
     if: ${{ github.event_name != 'pull_request' }}
-    needs: build
+    needs: cleared-build
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: plan
@@ -165,6 +223,7 @@ jobs:
       changes: ${{ steps.quiet.outputs.changes }}
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       newer: ${{ steps.newer.outputs.newer }}
+      digest: ${{ needs.cleared-build.outputs.digest }}
     env:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
       AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
@@ -177,6 +236,9 @@ jobs:
         with:
           name: site
           path: site/out
+      - run: python3 .github/scripts/packages_cleared.py check
+        env:
+          DIGEST: ${{ needs.cleared-build.outputs.digest }}
       # What this look sees must not change under it: a newer run waits here for an older one's deploy of this cloud to end.
       # The older one starts no other, because every deploy first asks whether a newer run exists.
       - run: python3 .github/scripts/superseded.py wait deploy-aws
@@ -201,7 +263,7 @@ jobs:
   # everybody.
   look-gcp:
     if: ${{ github.event_name != 'pull_request' }}
-    needs: build
+    needs: cleared-build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: plan
@@ -212,6 +274,7 @@ jobs:
       changes: ${{ steps.quiet.outputs.changes }}
       fingerprint: ${{ steps.look.outputs.fingerprint }}
       newer: ${{ steps.newer.outputs.newer }}
+      digest: ${{ needs.cleared-build.outputs.digest }}
     env:
       GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
     steps:
@@ -222,6 +285,9 @@ jobs:
         with:
           name: site
           path: site/out
+      - run: python3 .github/scripts/packages_cleared.py check
+        env:
+          DIGEST: ${{ needs.cleared-build.outputs.digest }}
       - id: look
         run: python3 site/deploy/deploy.py look gcp
       # Whether the deploy would certainly change nothing. Then it is skipped.
@@ -270,6 +336,9 @@ jobs:
         with:
           name: site
           path: site/out
+      - run: python3 .github/scripts/packages_cleared.py check
+        env:
+          DIGEST: ${{ needs.look-azure.outputs.digest }}
       - run: python3 site/deploy/deploy.py apply azure
 
   # Whether a newer push on main exists by now. It reaches no cloud, and takes nothing from the deploy that it waits for.
@@ -322,6 +391,9 @@ jobs:
         with:
           name: site
           path: site/out
+      - run: python3 .github/scripts/packages_cleared.py check
+        env:
+          DIGEST: ${{ needs.look-aws.outputs.digest }}
       - run: python3 site/deploy/deploy.py apply aws
 
   # Whether a newer push on main exists by now. It reaches no cloud, and takes nothing from the deploy that it waits for.
@@ -363,6 +435,7 @@ jobs:
     # The look's mark, passed on as it came, for the step to the live channel.
     outputs:
       fingerprint: ${{ needs.look-gcp.outputs.fingerprint }}
+      digest: ${{ needs.look-gcp.outputs.digest }}
     env:
       GCP_SITE_PROJECT_ID: ${{ secrets.GCP_SITE_PROJECT_ID }}
       GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
@@ -378,6 +451,9 @@ jobs:
         with:
           name: site
           path: site/out
+      - run: python3 .github/scripts/packages_cleared.py check
+        env:
+          DIGEST: ${{ needs.look-gcp.outputs.digest }}
       - run: python3 site/deploy/deploy.py apply gcp
 
   # Then the live channel takes exactly the version that the preview channel shows, if it is this run's and the channel
@@ -411,6 +487,9 @@ jobs:
         with:
           name: site
           path: site/out
+      - run: python3 .github/scripts/packages_cleared.py check
+        env:
+          DIGEST: ${{ needs.deploy-gcp.outputs.digest }}
       - run: python3 site/deploy/deploy.py apply gcp live
 
   # A look with a browser at what visitors get now, at the three addresses that are live (site/scripts/look-live.mjs). Red if a
