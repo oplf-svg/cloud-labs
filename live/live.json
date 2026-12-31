@@ -1,7 +1,7 @@
 {
   "image": {
-    "digest": "sha256:07f002d5b3ba7bab23818b49497e09db4e3d924c6bef43382bf7ecddadb9efaa",
-    "commit": "58c0b29a53d02916f7bc1c36cc082831a8884208"
+    "digest": "sha256:47fbebd71fc2e2799f8bf0f0e9440c26cbe8d89950e9e1f70953545af63f629a",
+    "commit": "c4153f3b6965d65f1e5cd28e0f7e9a7ddfca33b9"
   },
   "on": true,
   "stop_after_requests_in_5_minutes": 50000,
