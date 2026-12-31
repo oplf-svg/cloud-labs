@@ -1329,12 +1329,13 @@ class NotWhatWasLookedAt(unittest.TestCase):
                 self.assertIn("Stopped. This is not what was looked at.", out)
 
     def test_the_mark_alone_lets_it_go_on(self):
-        class WentOn(Exception):
-            pass
-
         for paths in ("", ".", ".no json", '.{"a": 1}'):
-            with self.subTest(paths=paths), mock.patch.object(deploy, "before_the_apply_is_read", mock.Mock(side_effect=WentOn)), self.assertRaises(WentOn):
-                self.apply(lambda mark: mark(self.changed("now")).partition(".")[0] + paths, self.changed("now"))
+            # The next step after the comparison. It ends the run here.
+            with self.subTest(paths=paths), mock.patch.object(deploy, "before_the_apply_is_read", side_effect=deploy.Stop("It went on.")) as after:
+                code, out = self.apply(lambda mark: mark(self.changed("now")).partition(".")[0] + paths, self.changed("now"))
+                after.assert_called_once()
+                self.assertIn("It went on.", out)
+                self.assertNotIn("not what was looked at", out)
 
 
 class AStopDuringADeploy(unittest.TestCase):
