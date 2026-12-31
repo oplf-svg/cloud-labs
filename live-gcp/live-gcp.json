@@ -1,7 +1,7 @@
 {
   "image": {
-    "commit": "79561cad6cb66426918d0bd98a39538ccb0a5435",
-    "digest": "sha256:eb334fb3be5998febeb08435d252fa71881fa265637654570725b55c32c98178"
+    "commit": "58c0b29a53d02916f7bc1c36cc082831a8884208",
+    "digest": "sha256:07f002d5b3ba7bab23818b49497e09db4e3d924c6bef43382bf7ecddadb9efaa"
   },
   "on": true,
   "origin": "https://oplf-cloud-labs.web.app",
