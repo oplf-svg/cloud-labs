@@ -199,7 +199,8 @@ again, not `arrived` alone. The step `start` is not followed by this test: only 
 While the variable `UNDO` is `on`, the job `undo` ([undo.py](deploy/undo.py)) follows every deploy, and no person approves it. If the
 new version answers strangers wrongly three times in a row, or if GitHub's message about a run reached another receiver and not this
 one, while this run's own had still arrived here, it switches the version that answered before this deploy on again. Azure then
-switches the new one off, and the arrival test runs once more. In doubt it does nothing, and the red job is for a person. Its identity
+switches the new one off, and the arrival test runs once more. A missing message alone switches nothing where the receiver kept
+turning calls away as the arrival test began: that test says so and is red. In doubt it does nothing, and the red job is for a person. Its identity
 can switch an earlier version on and nothing else ([undo.tf](../bootstrap/azure/undo.tf)).
 
 It goes back only where that is safe. An older image knows only the tables of its own time, so the look and the deploy compare the files

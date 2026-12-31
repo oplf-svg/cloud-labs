@@ -185,7 +185,8 @@ again, not `arrived` alone. The step `start` is not followed by this test: only 
 While the variable `UNDO` is `on`, the job `undo` ([undo.py](deploy/undo.py)) follows every deploy, and no person approves it. If the
 deploy or the arrival test is red it asks the receiver again itself. If strangers get a wrong answer three times, or GitHub's news
 reached this receiver before the deploy and only another one after it, it moves the pointer `live` back to the version that answered before this deploy, and the arrival
-test runs once more. The run stays red. In doubt it does nothing. Its identity can move that pointer and nothing else
+test runs once more. The run stays red. A missing delivery alone moves nothing where the receiver kept turning calls away as the
+arrival test began: that test says so and is red. In doubt it does nothing. Its identity can move that pointer and nothing else
 ([undo.tf](../bootstrap/aws/undo.tf)).
 
 The pointer's description on AWS says which run moved it, from where, whether that was undone, and whether a deploy is at work: then the

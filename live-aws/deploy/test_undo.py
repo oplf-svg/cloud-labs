@@ -110,6 +110,22 @@ class Undo(unittest.TestCase):
         self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
         rules.assert_not_called()
 
+    def test_the_workflow_hands_the_arrival_tests_word_to_the_undo(self):
+        text = (pathlib.Path(__file__).resolve().parent / "workflow.yml").read_text()
+        for line in ("      slowed: ${{ steps.wait.outputs.slowed }}", "      - id: wait\n        run: python3 bootstrap/scripts/arrived.py wait aws", "      SLOWED: ${{ needs.arrived.outputs.slowed }}"):
+            self.assertIn(line + "\n", text)
+
+    def test_a_missing_delivery_is_no_reason_after_calls_were_turned_away(self):
+        self.left(*self.go(SLOWED="yes"), "Nothing was undone: the receiver turned calls away while it was tested, so a missing delivery does not show that this version is at fault.")
+        # Wrong answers to strangers are still taken back.
+        code, out = self.go(SLOWED="yes", answers={True: (500, b"")})
+        self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
+        # Only exactly yes, and only from an arrival test that was red. Nothing is kept for the next run.
+        for env in ({"SLOWED": ""}, {"SLOWED": "YES"}, {"SLOWED": "true"}, {"SLOWED": "yes", "ARRIVED": "cancelled"}, {}):
+            with self.subTest(env):
+                code, out = self.go(**env)
+                self.assertEqual((code, self.said, self.pointer["FunctionVersion"]), (0, "undone=yes\n", "3"), out)
+
     def test_what_answers_strangers_wrongly_is_taken_back(self):
         # Also when the deploy is red for it, and so no probe ever started.
         for wrong in ({True: (202, b'{"result":"stored"}')}, {False: (500, b"")}, {True: (502, b"")}, {True: (404, b"")}):

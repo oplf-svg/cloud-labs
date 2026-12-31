@@ -99,7 +99,7 @@ UNDOES = {
         "permissions": "contents: read\nid-token: write",
         "outputs": "undone: ${{ steps.undo.outputs.undone }}",
         "env": "ARRIVED: ${{ needs.arrived.result }}\nAWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}\nDEPLOY: ${{ needs.deploy.result }}\n"
-               "PROBE_RUN: ${{ needs.probe.outputs.number }}\nUNDO: ${{ vars.UNDO }}",
+               "PROBE_RUN: ${{ needs.probe.outputs.number }}\nSLOWED: ${{ needs.arrived.outputs.slowed }}\nUNDO: ${{ vars.UNDO }}",
         "steps": CHECKOUT + "- id: undo\n  run: python3 live-aws/deploy/undo.py",
     },
     # The arrival test again, in jobs without an identity.
@@ -111,7 +111,7 @@ UNDOING = {"live-aws.yml": UNDOES, "live.yml": UNDOES | {
     "undo": UNDOES["undo"] | {
         "env": "AFTER: ${{ needs.deploy.outputs.after }}\nARRIVED: ${{ needs.arrived.result }}\nAZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}\n"
                "AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}\nAZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}\nBACK: ${{ needs.deploy.outputs.back }}\n"
-               "BEFORE: ${{ needs.deploy.outputs.before }}\nDEPLOY: ${{ needs.deploy.result }}\nPROBE_RUN: ${{ needs.probe.outputs.number }}\nUNDO: ${{ vars.UNDO }}",
+               "BEFORE: ${{ needs.deploy.outputs.before }}\nDEPLOY: ${{ needs.deploy.result }}\nPROBE_RUN: ${{ needs.probe.outputs.number }}\nSLOWED: ${{ needs.arrived.outputs.slowed }}\nUNDO: ${{ vars.UNDO }}",
         "steps": CHECKOUT + "- id: undo\n  run: python3 live/deploy/undo.py\n"
                  "- name: A version was switched\n  if: ${{ always() && steps.undo.outputs.switched == 'yes' }}\n  run: python3 live/deploy/undo.py switched",
     },
@@ -378,7 +378,12 @@ class Workflows(unittest.TestCase):
                     self.assertNotIn("arrived.py", self.texts[file])
                     continue
                 self.assertEqual(jobs["probe"], PROBE)
-                self.assertEqual(jobs["arrived"], ARRIVED | {"steps": ARRIVED["steps"] + CLOUD[file]})
+                # Where there is an undo, the test also hands it its word that the receiver turned calls away.
+                wanted = ARRIVED | {"steps": ARRIVED["steps"] + CLOUD[file]}
+                if file in UNDOING:
+                    wanted |= {"outputs": "slowed: ${{ steps.wait.outputs.slowed }}",
+                               "steps": wanted["steps"].replace("- run: python3 bootstrap", "- id: wait\n  run: python3 bootstrap")}
+                self.assertEqual(jobs["arrived"], wanted)
                 # The word that starts it is the deploy's own, from the step that asked the receiver.
                 began = {"live-aws.yml": ("began",), "live.yml": ("after", "back", "before", "began")}.get(file, ())
                 self.assertEqual(jobs["deploy"]["outputs"], "\n".join(f"{name}: ${{{{ steps.apply.outputs.{name} }}}}" for name in (*began, "receiver")))
