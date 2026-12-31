@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Looks at what is wrong in cloud-labs, and keeps one GitHub issue open for each problem. watch.yml runs it, twice a day. It also
-looks at what went to main in webhook-platform, from here, so that whoever can write there cannot switch that off, and whether
-the clock still starts its daily check.
+looks at what went to main in webhook-platform, from here, so that whoever can write there cannot switch that off, whether
+the clock still starts its daily check, whether the newest runs on its main are red, and whether the receivers follow its main.
 
   watch.py look   reads GitHub's own answers, and puts the problems aside for the next job
   watch.py tell   opens, renews and closes the issues, as the App oplf-svg-repair
@@ -14,6 +14,9 @@ An issue closes only when the same check ran again and is green, never because t
 is lost, so the owner may have to close what is about it. One about a change that went to main without the owner's yes is never over
 by itself, and is opened again unless the owner closed it. One that a person closed is not opened again for the same run. Nothing reads comments: anybody could write one. An issue that somebody else opened is never read
 further than its author.
+
+An issue that stays open gets a comment after 3 days and then every 7 days, so that it does not ring only once. The day of the
+newest one stands in the issue's first line.
 
 repair.yml is also started by each issue of the watcher's, and a failed run of those would be seen by nobody, so they are looked at
 too. Its issue is of the kind unknown, which repair.py does not answer: a failed repair starts no other.
@@ -66,6 +69,23 @@ OTHERS = {"webhook-platform": "eb27ec56a0bb4299fafe5c46738f34299a2cc43e"}
 # red then. The days are more than for ours: its clock is the only thing that is looked at, not what it found.
 SCHEDULED = {"webhook-platform": "watch.yml"}
 SILENT = datetime.timedelta(days=3)
+# Their workflows whose red run on main nothing else would tell of, and which runs of each say how it stands.
+RED_THERE = {"webhook-platform": {"image.yml": ("push",), "watch.yml": ("schedule", "workflow_dispatch")}}
+# The files here that name the image of theirs that each of the three live receivers runs, each with what of theirs it does not
+# run: one image holds the programs of all of them. A project that is new there counts for all, until it is named here.
+PINS = {"webhook-platform": {
+    "live/live.json": r"src/Platform\.(?:Lambda|Google|Receiving|Healer|HealerAws)/.*",
+    "live-aws/live-aws.json": r"(?:src/Platform\.(?:Api|Worker|Data|Google|Healer|HealerAws)|db|certificates)/.*",
+    "live-gcp/live-gcp.json": r"(?:src/Platform\.(?:Api|Worker|Data|Lambda|Healer|HealerAws)|db|certificates)/.*",
+}}
+# What of theirs ends up in the image, or decides what it is made of: their Dockerfile and .github/scripts/image.sh say so. Tests,
+# documents, workflows and licence texts do not. Nor does their tests.sh: it holds the command that builds the programs, but
+# changes mostly for the tests. Nor Directory.Packages.props: it names the packages of every project, and each project's own
+# packages.lock.json changes with those that are its.
+IN_IMAGE = r"(?:src/(?!.*\.md\Z).+|db/[^/]+\.sql|certificates/.+|Dockerfile|Directory\.Build\.props|global\.json|\.github/scripts/image\.sh)"
+# How long a receiver may stay behind, and when an open issue rings again: first and then.
+BEHIND = datetime.timedelta(days=3)
+FIRST, AGAIN = 3, 7
 
 # Why the job resend asks nothing while nothing of its own is broken (bootstrap/scripts/resend.py). Any other reason, and one that is
 # added there later, is a broken resend.
@@ -105,7 +125,7 @@ REHEARSED, ON_PURPOSE = r"This is rehearsal \d+ of the undo: ", {"not-arrived", 
 REASON = r"Stopped(?:\. | by )"
 ELSEWHERE = {"package-notice", "waits-for-owner", "not-asked-again"}
 # These are over when the watcher looked and did not find them again; the others when the same job is green.
-ASKED = {"did-not-run", "package-notice", "waits-for-owner"}
+ASKED = {"did-not-run", "package-notice", "waits-for-owner", "behind-main"}
 
 # The night run opens an issue of its own for every job but this one.
 TOLD_BY_ITSELF = {"nightly-destroy": "tell"}
@@ -151,6 +171,13 @@ KINDS = {
                          "GitHub has not started it for more than 3 days, or it is switched off, so what it looks at is not looked at. Open "
                          "https://github.com/oplf-svg/webhook-platform/actions/workflows/watch.yml, switch it on if it is off. A start by hand runs the check, "
                          "but only a run that the clock started closes this issue."),
+    "red-elsewhere": ("{job} is red on main",
+                      "The newest finished run of this workflow on main failed. Open the run and read its log. image.yml builds and signs the "
+                      "image; watch.yml looks at the night run of cloud-labs and at the .NET that is pinned. It closes after a later run is green."),
+    "behind-main": ("The receivers run an older image than main",
+                    "A file that ends up in the image changed on webhook-platform's main more than 3 days ago, and a receiver still names an image "
+                    "from before. The commit of each stands in `live/live.json`, `live-aws/live-aws.json` and `live-gcp/live-gcp.json`; what came "
+                    "since is under https://github.com/oplf-svg/webhook-platform/commits/main. A pull request that names a newer image ends it."),
     "did-not-run": ("{workflow}: the check by the clock did not run",
                     "GitHub has not started it in time, or it is switched off. What it looks at is not looked at now. Start it by hand under Actions."),
     "unknown": ("{workflow}: {job} is red, and no known sentence says why",
@@ -194,9 +221,9 @@ def reasons(log):
     return sorted(found)
 
 
-def problem(kind, workflow, job="", since="", runs=(), also=(), pull=0, young=False):
-    """young: it waits for less than a day. That opens no issue, but keeps one that is open."""
-    return {"kind": kind, "workflow": workflow, "job": job, "since": since, "runs": list(runs), "also": list(also), "pull": pull, "young": young}
+def problem(kind, workflow, job="", since="", runs=(), also=(), pull=0, young=False, attempt=1):
+    """young: it waits for less than a day. That opens no issue, but keeps one that is open. attempt: of the newest run."""
+    return {"kind": kind, "workflow": workflow, "job": job, "since": since, "runs": list(runs), "also": list(also), "pull": pull, "young": young, "attempt": attempt}
 
 
 def results(name, clock, runs, jobs, log, queued=False):
@@ -414,24 +441,127 @@ def problems(fetch, log, packages, now, folder=WORKFLOWS):
 
 
 def elsewhere(fetch, now, sleep=time.sleep):
-    """(problems, green checks) of the others: what went to their main, and the clock of their daily check. One of these that
-    cannot be read hides nothing of the rest, and closes nothing."""
-    found, green = [], []
-    checks = [(f"merges of {other}", other, lambda other=other: merges(fetch, now, other, sleep)) for other in OTHERS]
-    checks += [(f"clock of {other}", other, lambda other=other: silent(fetch, now, other)) for other in SCHEDULED]
-    for job, other, check in checks:
+    """(problems, green checks, kinds looked for) of the others: what went to their main, the clock of their daily check, the
+    newest runs on their main, and the images of the receivers. One of these that cannot be read hides nothing of the rest, and
+    closes nothing."""
+    found, green, looked, quiet = [], [], [], set()
+
+    def asked(job, check):
+        """check()'s answer, or None with an issue that it could not be read."""
         try:
-            problems_ = check()
+            return check()
         except Exception as reason:
             # Its kind only: the reason itself could quote an answer.
             print(f"{job} could not be read: {type(reason).__name__}.")
             found.append(problem("unknown", "watch", job, written(now)))
-            continue
-        found += problems_
-        # An alarm about a merge is its own issue, so the look itself was fine. A silent clock is what its check is about.
-        if job.startswith("merges") or not problems_:
+
+    for other in OTHERS:
+        job = f"merges of {other}"
+        problems_ = asked(job, lambda: merges(fetch, now, other, sleep))
+        if problems_ is not None:
+            found.extend(problems_)
+            # An alarm about a merge is its own issue, so the look itself was fine.
             green.append(["watch", job])
-    return found, green
+    for other, clock in SCHEDULED.items():
+        job = f"clock of {other}"
+        problems_ = asked(job, lambda: silent(fetch, now, other))
+        if problems_:
+            found.extend(problems_)
+            quiet.add((other, clock))  # A silent clock says enough about that workflow.
+        elif problems_ is not None:
+            green.append(["watch", job])
+    for other, workflows in RED_THERE.items():
+        for name in workflows:
+            job = f"{name} of {other}"
+            problems_ = asked(job, lambda: red(fetch, now, other, name))
+            if problems_ == []:
+                green.append(["watch", job])
+            elif problems_ and (other, name) not in quiet:
+                found.extend(problems_)
+    for other in PINS:
+        problems_ = asked(f"images of {other}", lambda: behind(fetch, now, other))
+        if problems_ is not None:
+            found.extend(problems_)
+            looked.append("behind-main")
+            green.append(["watch", f"images of {other}"])
+    return found, green, looked
+
+
+def red(fetch, now, other, name):
+    """A problem if the newest run on main that says something is red, [] if it is green, None if no run says either, or if one is
+    not over: a run that goes on again shows no result, and what an older run says would pass for it."""
+    runs = fetch(f"/repos/{place(other)}/actions/workflows/{name}/runs?branch=main&per_page={RUNS * 3}")["workflow_runs"]
+    runs = [run for run in runs if run["event"] in RED_THERE[other][name]]
+    if any(run["status"] != "completed" for run in runs):
+        return None
+    failed = []
+    for run in runs:
+        if run["conclusion"] == "success":
+            if not failed:
+                return []
+            break
+        # GitHub calls a job cancelled that ran out of its time, too. One that never began only waited.
+        if run["conclusion"] in ("failure", "timed_out", "startup_failure") or run["conclusion"] == "cancelled" and any(
+                job["conclusion"] == "cancelled" and job.get("steps") for job in fetch(f"/repos/{place(other)}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]):
+            failed.append(run)
+    if not failed:
+        return None
+    failed = failed[:RUNS]
+    return [problem("red-elsewhere", "watch", f"{name} of {other}", written(moment(failed[-1]["created_at"])), [run["id"] for run in failed],
+                    attempt=failed[0]["run_attempt"])]
+
+
+def behind(fetch, now, other, root=ROOT):
+    """A problem if a receiver's image lacks a change of what it runs that has been on their main for more than BEHIND."""
+    base, pins = f"/repos/{place(other)}", {}
+    for name, unused in PINS[other].items():
+        stack = json.loads((root / name).read_text(encoding="utf-8"))
+        if not stack.get("tearing_down"):
+            pins.setdefault(stack["image"]["commit"], []).append(unused)
+    details, states, oldest = {}, {}, []
+
+    def paths(files):
+        if len(files) >= 300:
+            raise Stop("GitHub gave no more than 300 files of a change.")
+        return {name for one in files for name in (one["filename"], one.get("previous_filename")) if name}
+
+    def detail(sha):
+        if sha not in details:
+            answer = fetch(f"{base}/commits/{sha}")
+            details[sha] = (moment(answer["commit"]["committer"]["date"]), paths(answer["files"]))
+        return details[sha]
+
+    def differs(pin, sha):
+        """The files that are not as in the pinned commit, when main stood at this one."""
+        if (pin, sha) not in states:
+            states[pin, sha] = paths(fetch(f"{base}/compare/{pin}...{sha}?per_page=1")["files"])
+        return states[pin, sha]
+
+    for pin, stacks in sorted(pins.items()):
+        if not re.fullmatch(r"[0-9a-f]{40}", pin):
+            raise Stop("A stack names a commit that is none.")
+        shas = []
+        for page in range(1, PAGES + 1):
+            since = fetch(f"{base}/compare/{pin}...main?per_page=100&page={page}")
+            if since["status"] not in ("ahead", "identical"):
+                raise Stop("A stack names a commit that is not on main.")
+            if page == 1:
+                lacking = {name for name in paths(since["files"]) if re.fullmatch(IN_IMAGE, name) and any(not re.fullmatch(unused, name) for unused in stacks)}
+            shas += [one["sha"] for one in since["commits"]]
+            if not lacking or len(since["commits"]) < 100:
+                break
+        else:
+            raise Stop("A stack is more commits behind than were read.")
+        for name in sorted(lacking):
+            touched = [sha for sha in shas if name in detail(sha)[1]]
+            if not touched:
+                raise Stop("A file differs that no commit names.")
+            # Since the change after it was last as in the pinned commit: what was taken back does not date a later one.
+            first = next((after for before, after in reversed(list(zip(touched, touched[1:]))) if name not in differs(pin, before)), touched[0])
+            oldest.append(detail(first)[0])
+    if not oldest or now - min(oldest) <= BEHIND:
+        return []
+    return [problem("behind-main", "watch", f"images of {other}", written(min(oldest)))]
 
 
 def silent(fetch, now, other):
@@ -574,9 +704,10 @@ def look(env=os.environ):
     found = problems(fetch, log, packages, now)
     # One run may open only so many issues. So what went to main here comes first, before a flood of other problems, and the other
     # repositories come last, so that a flood there does not hold up a problem here.
-    there, green = elsewhere(fetch, now)
+    there, green, asked = elsewhere(fetch, now)
     found["problems"] = merges(fetch, now) + found["problems"] + there
     found["green"] += green
+    found["looked"] += asked
     checked(found)
     aside = pathlib.Path(env["RUNNER_TEMP"]) / "watch"
     aside.mkdir(parents=True, exist_ok=True)
@@ -595,7 +726,8 @@ def checked(found):
         right = set(found) == {"problems", "green", "looked"} and set(found["looked"]) <= ASKED and all(
             re.fullmatch(NAME, name) and re.fullmatch(JOB, job) for name, job in found["green"])
         for one in found["problems"]:
-            right = right and set(one) == {"kind", "workflow", "job", "since", "runs", "also", "pull", "young"} and type(one["young"]) is bool and one["kind"] in KINDS \
+            right = right and set(one) == {"kind", "workflow", "job", "since", "runs", "also", "pull", "young", "attempt"} \
+                and type(one["attempt"]) is int and one["attempt"] >= 1 and type(one["young"]) is bool and one["kind"] in KINDS \
                 and re.fullmatch(NAME, one["workflow"]) and re.fullmatch(JOB, one["job"]) and written(moment(one["since"])) == one["since"] \
                 and len(one["runs"]) <= RUNS and all(type(run) is int and run > 0 for run in one["runs"]) \
                 and (one["kind"] != "not-approved" or one["workflow"] in ("", *OTHERS)) and set(one["also"]) <= set(KINDS) and type(one["pull"]) is int and one["pull"] >= 0
@@ -622,6 +754,7 @@ MARK = re.compile(rf"\A<!-- watch ((?:{'|'.join(KINDS)})\|{NAME}\|{JOB}\|\d+) si
 
 def body(one, since, said):
     repo = place(one["workflow"]) if one["kind"] == "not-approved" else REPO
+    ran = place(one["job"].rpartition(" of ")[2]) if one["kind"] == "red-elsewhere" else REPO
     lines = [f"<!-- watch {key(one)} since {since} said {said} -->", KINDS[one["kind"]][1], "", f"First seen: {since}" + (" or earlier" if len(one["runs"]) == RUNS else "")]
     if one["pull"]:
         lines += ["", f"https://github.com/{repo}/pull/{one['pull']}"]
@@ -629,7 +762,9 @@ def body(one, since, said):
         lines += ["", f"https://github.com/{repo}/commit/{one['job']}"]
     if one["runs"]:
         more = f" ({RUNS} or more in a row)" if len(one["runs"]) == RUNS else ""
-        lines += ["", f"Runs, newest first{more}:", ""] + [f"- https://github.com/{REPO}/actions/runs/{run}" for run in one["runs"]]
+        lines += ["", f"Runs, newest first{more}:", ""] + [f"- https://github.com/{ran}/actions/runs/{run}" for run in one["runs"]]
+        if one["attempt"] > 1:
+            lines[-len(one["runs"])] += f"/attempts/{one['attempt']}"
     if "live-differs" in one["also"]:
         lines += ["", "Its daily check also says that live is not what `main` says. That may be this same wait, and is looked at again after it."]
     end = "It stays open until the owner closes it." if one["kind"] == "not-approved" else "It closes this issue when it finds that this is over."
@@ -647,9 +782,30 @@ def told_already(one, closed, today, call):
     if one["kind"] == "not-approved":
         # Only the owner ends it. An App whose key was stolen may be able to close an issue, but then the next run opens another.
         return any((call("GET", f"/issues/{issue['number']}", None, 200)["closed_by"] or {}).get("login") == OWNER for issue in closed.get(key(one), ()))
+    if one["kind"] == "red-elsewhere":
+        # A later attempt of the same run that failed is news. So is a red run after the watcher itself closed the issue.
+        link = f"/actions/runs/{one['runs'][0]}" + (f"/attempts/{one['attempt']}" if one["attempt"] > 1 else "") + "\n"
+        texts = (issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
+        return any(link in text and OVER not in text for text in texts)
     if one["kind"] in ASKED or not one["runs"]:
         return any(str(issue["closed_at"])[:10] == today and OVER not in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
     return any(f"/actions/runs/{one['runs'][0]}\n" in issue["body"].replace("\r\n", "\n") for issue in closed.get(key(one), ()))
+
+
+def due(issue, said, now):
+    """said: the day of its newest comment, or of its opening while it has none."""
+    first = said == str(issue.get("created_at", said))[:10]
+    return (now.date() - datetime.date.fromisoformat(said)).days >= (FIRST if first else AGAIN)
+
+
+def remind(call, number, words, text, said, today):
+    """The day is written first: a comment whose day could not be written would be made again at each look."""
+    call("PATCH", f"/issues/{number}", {"body": text.replace(f" said {said} -->", f" said {today} -->", 1)}, 200)
+    try:
+        call("POST", f"/issues/{number}/comments", {"body": words}, 201)
+    except Exception:
+        call("PATCH", f"/issues/{number}", {"body": text}, 200)
+        raise
 
 
 def tell(found, call, app, now):
@@ -666,7 +822,19 @@ def tell(found, call, app, now):
                 state.setdefault(mark[1], []).append((issue, mark[2], mark[3]) if state is mine else issue)
     # What is said in the issue about a wait gets no second one, but one that is open already stays until its check is green.
     folded = {(kind, one["workflow"]) for one in found["problems"] if not one["young"] for kind in one["also"]}
-    opened, waiting = 0, []
+    opened, waiting, still, failed = 0, [], {}, 0
+
+    def ring(number, words, text, said):
+        """One that cannot be made stops nothing else."""
+        nonlocal failed
+        try:
+            remind(call, number, words, text, said, today)
+        except Exception as reason:
+            failed += 1
+            print(f"Issue {number} could not be reminded: {type(reason).__name__}.")
+    for name, issues in mine.items():
+        issue, _, said = issues[0]
+        still[issue["number"]] = (name.split("|")[0], issue, said, issue["body"].replace("\r\n", "\n"))
     for one in found["problems"]:
         if key(one) in mine:
             issue, since, said = mine[key(one)][0]
@@ -676,11 +844,12 @@ def tell(found, call, app, now):
             if any(label["name"] == WAITS for label in issue.get("labels", ())):
                 waiting.append((one["kind"] != "undone", issue["number"]))
             again = one["kind"] == "waits-for-owner" and said != today and not one["young"]
-            text = body(one, since, today if again else said)
+            text = body(one, since, said)
             if again:
-                call("POST", f"/issues/{issue['number']}/comments", {"body": f"Still so on {today}: {title(one)}."}, 201)
-            if text != issue["body"].replace("\r\n", "\n"):
+                ring(issue["number"], f"Still so on {today}: {title(one)}.", text, said)
+            elif text != issue["body"].replace("\r\n", "\n"):
                 call("PATCH", f"/issues/{issue['number']}", {"body": text}, 200)
+            still[issue["number"]] = (one["kind"], issue, said, text)
         elif one["young"] or (one["kind"], one["workflow"]) in folded or told_already(one, closed, today, call):
             continue
         elif opened < NEW:
@@ -695,6 +864,11 @@ def tell(found, call, app, now):
         for issue, _, _ in issues if (kind in found["looked"] if kind in ASKED else (workflow, job) in green) else ():
             call("PATCH", f"/issues/{issue['number']}", {"state": "closed", "state_reason": "completed", "body": issue["body"].replace("\r\n", "\n") + OVER}, 200)
             print(f"Closed issue {issue['number']}.")
+            still.pop(issue["number"], None)
+    # One that stays open rings again. What waits for the owner has a comment of its own each day.
+    for number, (kind, issue, said, text) in still.items():
+        if kind != "waits-for-owner" and due(issue, said, now):
+            ring(number, f"Still open on {today}: {issue['title']}.", text, said)
     # Last, when each issue says what is so now. One in a run: each repair asks GitHub much, and its token may only so often in an
     # hour. A release that was undone goes first, as it has tries that lost events do not get, then the oldest.
     for _, number in sorted(waiting)[:1]:
@@ -702,6 +876,8 @@ def tell(found, call, app, now):
         print(f"Issue {number} is taken up again.")
     if opened > NEW:
         raise Stop(f"{opened - NEW} more problems than the {NEW} issues that one run may open.")
+    if failed:
+        raise Stop(f"{failed} reminder(s) could not be made.")
 
 
 def tell_github(env=os.environ, ask=github, patience=None):

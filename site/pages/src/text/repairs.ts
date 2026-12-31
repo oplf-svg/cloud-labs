@@ -4,7 +4,7 @@ import file from "../../../evidence/repairs.json";
 /** What scripts/import-repairs.mjs wrote: what was seen to go wrong, and what was put right by itself. */
 export interface Counted {
   row: "release" | "lost" | "packages" | "other" | "rehearsal";
-  kind: "release" | "lost-events" | "package-notice" | "not-arrived" | "undone" | "undo-failed" | "live-differs" | "once-broken" | "firewall-open" | "zone-wrong" | "waits-for-owner" | "not-approved" | "did-not-run" | "silent-elsewhere" | "resend-broken" | "not-restarted" | "unknown" | "rehearsal";
+  kind: "release" | "lost-events" | "package-notice" | "not-arrived" | "undone" | "undo-failed" | "live-differs" | "once-broken" | "firewall-open" | "zone-wrong" | "waits-for-owner" | "not-approved" | "did-not-run" | "silent-elsewhere" | "red-elsewhere" | "behind-main" | "resend-broken" | "not-restarted" | "unknown" | "rehearsal";
   /** The cloud of the receiver that was deployed; null for what the watcher alone saw. */
   cloud: "aws" | "azure" | null;
   opened: string;
