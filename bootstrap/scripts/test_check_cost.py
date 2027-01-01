@@ -426,9 +426,14 @@ class Export(unittest.TestCase):
 
     def test_fresh_and_stale(self):
         at = datetime.datetime(2026, 11, 28, tzinfo=datetime.timezone.utc)
-        for when, fine in ((at, True), (at - datetime.timedelta(milliseconds=1), False), (at - datetime.timedelta(days=30), False), (at + datetime.timedelta(days=9), True)):
+        for when, fine in ((at, True), (at - datetime.timedelta(milliseconds=1), False), (at - datetime.timedelta(days=30), False), (at + datetime.timedelta(days=5, milliseconds=-1), True)):
             code, line = self.line({f"/tables/{EXPORT}": self.written(when)})
             self.assertEqual((code, line), (0, "ok   see that the table of Google's export has changed lately: fresh") if fine else (1, "FAIL see that the table of Google's export has changed lately: stale, should be fresh"), when)
+
+    def test_a_time_to_come_is_not_fresh(self):
+        for days in (5, 9, 3000):
+            when = datetime.datetime(2026, 11, 28, tzinfo=datetime.timezone.utc) + datetime.timedelta(days=days)
+            self.assertEqual(self.line({f"/tables/{EXPORT}": self.written(when)}), (1, "FAIL see that the table of Google's export has changed lately: not known, should be fresh"), days)
 
     def test_missing(self):
         detailed = EXPORT.replace("_v1_", "_resource_v1_")

@@ -11,7 +11,7 @@ locals {
 # deploy into: there, apply may read every dataset and destroy may delete it.
 #
 # No access blocks here, and no iam_policy or iam_binding on it: Google's own export account becomes an owner that Terraform
-# does not know, and without it the export stops. check_cost.py notices that at its next run.
+# does not know, and without it the export stops and nobody is told.
 resource "google_bigquery_dataset" "billing_export" {
   project                    = var.bootstrap_project_id
   dataset_id                 = "billing_export"

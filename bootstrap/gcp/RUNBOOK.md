@@ -221,8 +221,9 @@ Google writes costs only where you tell it to, and fills in no past for a datase
 first stack: in the console, **Billing**, **Billing export**, **BigQuery export**, **Standard usage cost**, with the
 bootstrap project and the dataset `billing_export`. Google makes its own export account an owner of the dataset. Leave
 that there, or the export stops. The first rows take some hours. They hold the costs of every project on the billing
-account. `check_cost.py gcp` is red when the table has not changed for three days. After a move to another billing account,
-delete the table of the old one, or it stays red.
+account. `check_cost.py gcp` is red at its first run after three to four days without a change of the table. After a move to
+another billing account it stays red because of the old one's table. Google does not write old costs again, so copy that table
+to another dataset before anybody deletes it here.
 
 ## Run it again later
 

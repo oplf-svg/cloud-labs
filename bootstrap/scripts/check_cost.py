@@ -247,7 +247,7 @@ def exported(read, tables, today):
     """Whether each table of the standard export has changed on one of the last days: fresh, stale, missing, denied or not
     known. Only these words. When a table last changed is all that can be asked without reading a row, and something
     else than the export could change it too. A table of a billing account that writes elsewhere now stays stale, until a
-    person deletes it."""
+    person has moved it."""
     names, page = [], ""
     for _ in range(PAGES):
         listed, got = read(f"{tables}?maxResults=1000" + (f"&pageToken={urllib.parse.quote(page, safe='')}" if page else ""))
@@ -277,7 +277,11 @@ def exported(read, tables, today):
         # Milliseconds, and no later than the year 2286.
         if not re.fullmatch("[0-9]{1,13}", str(written)):
             return "not known"
-        if datetime.datetime.fromtimestamp(int(written) / 1000, datetime.timezone.utc).date() < today - QUIET:
+        changed = datetime.datetime.fromtimestamp(int(written) / 1000, datetime.timezone.utc).date()
+        # A day of room, for a run that begins before midnight. Later than that says nothing.
+        if changed > today + datetime.timedelta(days=1):
+            return "not known"
+        if changed < today - QUIET:
             return "stale"
     return "fresh"
 
