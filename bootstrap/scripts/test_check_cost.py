@@ -4,11 +4,14 @@ import contextlib
 import datetime
 import io
 import json
+import os
 import pathlib
 import re
 import subprocess
 import tempfile
+import time
 import unittest
+import unittest.mock
 import urllib.parse
 
 import check_cost as checks
@@ -22,9 +25,17 @@ COSTS = "example-bootstrap-1"
 COST_ENV = ENV | {"AWS_ROLE_ARN": f"{ROLES}/gha-{REPO}-cost", "GCP_COST_PROJECT_ID": COSTS}
 # What was spent is nobody's business here either.
 SUM = "12.34567890"
-HIDDEN = [value for value in PRIVATE if not value.startswith("header.")] + [TOKEN, COSTS, SUM]
+# The standard export of Google's billing is named after the billing account, whose id is private.
+EXPORT = "gcp_billing_export_v1_0A0B0C_0D0E0F_101112"
+HIDDEN = [value for value in PRIVATE if not value.startswith("header.")] + [TOKEN, COSTS, SUM, "0A0B0C", "0D0E0F", "101112", "gcp_billing_export"]
 TODAY = datetime.date(2026, 12, 1)
+YESTERDAY = str(int(datetime.datetime(2026, 11, 30, 18, tzinfo=datetime.timezone.utc).timestamp() * 1000))
 CODES = {"ec2": "UnauthorizedOperation", "ce": "AccessDeniedException", "budgets": "AccessDeniedException"}
+
+
+def table(name):
+    """A table as Google lists it."""
+    return {"kind": "bigquery#table", "id": f"{COSTS}:billing_export.{name}", "tableReference": {"projectId": COSTS, "datasetId": "billing_export", "tableId": name}, "type": "TABLE"}
 
 
 class World:
@@ -71,7 +82,9 @@ class World:
             return no_blob("AuthorizationPermissionMismatch")
         if host == "bigquery.googleapis.com":
             if method == "GET" and f"/projects/{COSTS}/datasets/billing_export/tables?" in url:
-                return 200, {}, json.dumps({"tables": [{"id": f"{COSTS}:billing_export.gcp_billing_export_v1_0A0B0C"}]}).encode()
+                return 200, {}, json.dumps({"tables": [table(EXPORT)]}).encode()
+            if method == "GET" and url.endswith(f"/projects/{COSTS}/datasets/billing_export/tables/{EXPORT}"):
+                return 200, {}, json.dumps({"tableReference": table(EXPORT)["tableReference"], "lastModifiedTime": YESTERDAY, "numRows": SUM}).encode()
             return no_google(403, "accessDenied", status="PERMISSION_DENIED")
         if host == "cloudresourcemanager.googleapis.com":
             return no_google(403, "IAM_PERMISSION_DENIED")
@@ -128,6 +141,7 @@ class Cost(unittest.TestCase):
             "gcp": [
                 "sign in as the cost of cloud-labs: allowed",
                 "list the tables of the costs: allowed",
+                "see that the table of Google's export has changed lately: fresh",
                 "run a query where the costs are: denied",
                 "run a query where the repos deploy: denied",
                 "change who may read the costs: denied",
@@ -395,5 +409,96 @@ class Workflow(unittest.TestCase):
         self.assertLessEqual(used, set(re.findall(r"uses: (\S+)", (ROOT / ".github/workflows/ci.yml").read_text())))
 
 
+
+class Export(unittest.TestCase):
+    """A dataset that the export has stopped writing into answers as well as one that it fills."""
+
+    LIST = "/tables?maxResults=1000"
+
+    def line(self, changes):
+        code, lines = Cost.go(self, "gcp", World(changes))
+        found = [line for line in lines if "export" in line]
+        self.assertEqual(len(found), 1, lines)
+        return code, found[0]
+
+    def written(self, when):
+        return 200, {}, json.dumps({"lastModifiedTime": str(int(when.timestamp() * 1000))}).encode()
+
+    def test_fresh_and_stale(self):
+        at = datetime.datetime(2026, 11, 28, tzinfo=datetime.timezone.utc)
+        for when, fine in ((at, True), (at - datetime.timedelta(milliseconds=1), False), (at - datetime.timedelta(days=30), False), (at + datetime.timedelta(days=9), True)):
+            code, line = self.line({f"/tables/{EXPORT}": self.written(when)})
+            self.assertEqual((code, line), (0, "ok   see that the table of Google's export has changed lately: fresh") if fine else (1, "FAIL see that the table of Google's export has changed lately: stale, should be fresh"), when)
+
+    def test_missing(self):
+        detailed = EXPORT.replace("_v1_", "_resource_v1_")
+        for listed in ({}, {"tables": []}, {"tables": [table(detailed)]}, {"tables": [table(EXPORT + "_x")]}, {"tables": [table(EXPORT.lower())]}, {"tables": [{"id": f"{COSTS}:billing_export.{EXPORT}"}]}):
+            self.assertEqual(self.line({self.LIST: (200, {}, json.dumps(listed).encode())}), (1, "FAIL see that the table of Google's export has changed lately: missing, should be fresh"), listed)
+        self.assertEqual(self.line({f"/tables/{EXPORT}": no_google(404, "notFound")}), (1, "FAIL see that the table of Google's export has changed lately: missing, should be fresh"))
+        # A view of the same name, and a dataset that is gone.
+        view = table(EXPORT) | {"type": "VIEW"}
+        self.assertEqual(self.line({self.LIST: (200, {}, json.dumps({"tables": [view]}).encode())}), (1, "FAIL see that the table of Google's export has changed lately: missing, should be fresh"))
+        self.assertEqual(self.line({self.LIST: no_google(404, "notFound")}), (1, "FAIL see that the table of Google's export has changed lately: missing, should be fresh"))
+        # The export of a day may come in a table of its own, beside the standard one: it does not count.
+        listed = {"tables": [table(detailed), table(EXPORT), table("cloud_pricing_export")]}
+        self.assertEqual(self.line({self.LIST: (200, {}, json.dumps(listed).encode())}), (0, "ok   see that the table of Google's export has changed lately: fresh"))
+
+    def test_every_form_of_a_billing_account(self):
+        """18 letters or digits, and Google writes the groups with a dash or an underscore."""
+        for name in ("gcp_billing_export_v1_010101_F0FFF0_10XX01", "gcp_billing_export_v1_010101-F0FFF0-10XX01", "gcp_billing_export_v1_ABCDEF_GHIJKL_MNOPQR"):
+            listed = (200, {}, json.dumps({"tables": [table(name)]}).encode())
+            self.assertEqual(self.line({self.LIST: listed, f"/tables/{name}": self.written(datetime.datetime(2026, 11, 30, tzinfo=datetime.timezone.utc))}), (0, "ok   see that the table of Google's export has changed lately: fresh"), name)
+        for name in ("gcp_billing_export_v1_010101_F0FFF0", "gcp_billing_export_v1_01010_F0FFF0_10XX01", "gcp_billing_export_v1_010101.F0FFF0.10XX01", "gcp_billing_export_v1_010101_f0fff0_10xx01"):
+            listed = (200, {}, json.dumps({"tables": [table(name)]}).encode())
+            self.assertEqual(self.line({self.LIST: listed})[1], "FAIL see that the table of Google's export has changed lately: missing, should be fresh", name)
+
+    def test_wherever_it_runs(self):
+        """Whole days in UTC, also where the job's clock is in Tokyo."""
+        self.addCleanup(time.tzset)
+        at = datetime.datetime(2026, 11, 28, tzinfo=datetime.timezone.utc)
+        for place in ("Asia/Tokyo", "America/Los_Angeles"):
+            with unittest.mock.patch.dict(os.environ, {"TZ": place}):
+                time.tzset()
+                for when, fine in ((at, True), (at - datetime.timedelta(seconds=1), False)):
+                    code, line = self.line({f"/tables/{EXPORT}": self.written(when)})
+                    self.assertEqual(code, 0 if fine else 1, (place, when, line))
+
+    def test_each_export_has_to_write(self):
+        """Two billing accounts may write into the same dataset."""
+        other = EXPORT.replace("101112", "131415")
+        listed = (200, {}, json.dumps({"tables": [table(EXPORT), table(other)]}).encode())
+        old = self.written(datetime.datetime(2026, 11, 1, tzinfo=datetime.timezone.utc))
+        self.assertEqual(self.line({self.LIST: listed, f"/tables/{other}": old}), (1, "FAIL see that the table of Google's export has changed lately: stale, should be fresh"))
+        self.assertEqual(self.line({self.LIST: listed, f"/tables/{other}": self.written(datetime.datetime(2026, 11, 30, tzinfo=datetime.timezone.utc))}), (0, "ok   see that the table of Google's export has changed lately: fresh"))
+
+    def test_more_than_one_page(self):
+        world = World({"pageToken=next/2&": (200, {}, json.dumps({"tables": [table(EXPORT)]}).encode()), self.LIST: (200, {}, json.dumps({"tables": [table("other")], "nextPageToken": "next/2&"}).encode())})
+        self.assertEqual(Cost.go(self, "gcp", world)[0], 0)
+        # The word that Google gave for the next page is handed back as one.
+        self.assertEqual([url.partition("?")[2] for _, url, _, _ in world.requests if self.LIST in url], ["maxResults=1000", "maxResults=1000&pageToken=next%2F2%26"])
+        # A list without an end.
+        endless = {self.LIST: (200, {}, json.dumps({"tables": [table("other")], "nextPageToken": "again"}).encode())}
+        self.assertEqual(self.line(endless), (1, "FAIL see that the table of Google's export has changed lately: not known, should be fresh"))
+
+    def test_denied_and_strange(self):
+        for part, reply, word in (
+            (self.LIST, no_google(403, "accessDenied"), "denied"), (f"/tables/{EXPORT}", no_google(403, "accessDenied"), "denied"),
+            (self.LIST, (500, {}, b"{}"), "not known"), (f"/tables/{EXPORT}", (503, {}, b"no"), "not known"), (self.LIST, (200, {}, b"[]"), "not known"), (self.LIST, (200, {}, b'{"tables": {}}'), "not known"),
+            (self.LIST, (200, {}, b"not json"), "not known"), (self.LIST, (200, {}, json.dumps({"tables": [5, None, table(EXPORT)], "nextPageToken": 7}).encode()), "not known"),
+            (f"/tables/{EXPORT}", (200, {}, b"not json"), "not known"), (f"/tables/{EXPORT}", (200, {}, b'{"lastModifiedTime": "soon"}'), "not known"), (f"/tables/{EXPORT}", (200, {}, b"{}"), "not known"),
+            (f"/tables/{EXPORT}", (200, {}, b'{"lastModifiedTime": "99999999999999"}'), "not known"), (f"/tables/{EXPORT}", (200, {}, b"[]"), "not known"),
+        ):
+            with self.subTest(part=part, reply=reply):
+                self.assertEqual(self.line({part: reply}), (1, f"FAIL see that the table of Google's export has changed lately: {word}, should be fresh"))
+
+    def test_nothing_without_the_list(self):
+        code, lines = Cost.go(self, "gcp", World({"/tables?": no_google(403, "accessDenied")}))
+        self.assertEqual((code, [line for line in lines if "export" in line]), (1, []))
+
+    def test_its_window(self):
+        self.assertEqual(checks.QUIET, datetime.timedelta(days=3))
+
+
 if __name__ == "__main__":
     unittest.main()
+

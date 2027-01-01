@@ -124,6 +124,12 @@ Costs only arrive after a person has switched them on once: AWS's Cost Explorer 
 charges" in a billing profile if there is one, and Google's billing export into the dataset `billing_export`. Google
 fills in no past for a dataset in London. AWS charges 0.01 USD for each question.
 
+An empty dataset answers like a full one, so on Google the check also asks when the table of the standard export last
+changed. Its next run is red if that was before the start of the day three days ago (UTC), so after 72 to 96 hours without a
+change, or if there is no such table. It looks only when `cost` runs: after a push to `main` that touches `bootstrap/` or
+`cost.yml`, or when somebody starts it. It says only fresh, stale, missing, denied or not known: the table is named after the
+billing account.
+
 ### The domain's identity
 
 The domain's zone on Cloudflare (`dns/` in cloud-labs) keeps its Terraform state in the AWS bucket, under `cloud-labs-dns/`. Its
